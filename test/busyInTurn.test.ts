@@ -363,6 +363,43 @@ describe('the Webapp names what it acts on', () => {
     expect(left).toBe('do this instead')
   })
 
+  it('Interrupt on a queued message hands its words back when the open chat changes while its cancel is out', async () => {
+    const hook = renderHook(
+      (p: { storedId: string | null }) => {
+        const chat = useChat(p.storedId, undefined, true, true, false, undefined, 'h1')
+        return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+      },
+      { storedId: 'a' }
+    )
+    mounted.push(hook)
+    await settle()
+    act(() => listeners.forEach(l => l({ type: 'message.start', session_id: 'live-a', payload: {} })))
+    await settle()
+    expect(hook.result().transcript.running).toBe(true)
+    calls = []
+    answers['session.resume'] = (params: Record<string, unknown>) => ({
+      ok: true,
+      result: { session_id: `live-${String(params.session_id)}`, stored_session_id: String(params.session_id), messages: [] }
+    })
+    let releaseCancel: () => void = () => undefined
+    answers['prompt.cancel'] = () => new Promise(resolve => { releaseCancel = () => resolve({ ok: true, result: { status: 'terminal' } }) })
+    const interrupt = hook.result().interruptQueued
+    let left: Promise<string | null> | undefined
+    await act(async () => {
+      left = interrupt({ admissionId: 'adm-9', inputId: '', text: 'do this instead', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+      await Promise.resolve()
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    // The open chat changes before the cancel comes back: the words come back, and nothing goes to the new chat.
+    await hook.rerender({ storedId: 'b' })
+    await settle()
+    await act(async () => { releaseCancel() })
+    expect(await left).toBe('do this instead')
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.steer')).toEqual([])
+    expect(sent('prompt.submit')).toEqual([])
+  })
+
   it('a queued message with no words stays queued: Interrupt sends nothing and cancels nothing', async () => {
     const hook = await runningChat()
     await act(async () => {
@@ -532,6 +569,31 @@ describe("the profile's busy mode for a surface (the queue dock's alternate acti
     await settle()
     expect(hook.result()).toBe('queue')
     expect(reads).toEqual(['/api/config?profile=yelan', '/api/config?profile=yelan'])
+  })
+
+  it('reads Interrupt on a profile change until the new profile’s read lands', async () => {
+    busy = 'queue'
+    const hook = renderHook((p: { profile?: string; refresh: number }) => useBusyMode(p.profile, true, p.refresh), { profile: 'yelan', refresh: 0 })
+    mounted.push(hook)
+    await settle()
+    expect(hook.result()).toBe('queue')
+    // Hold the new profile's read: only the reset can make the hook read Interrupt before it lands.
+    const conduit = (window as unknown as { conduit: { httpOutcome: (method: string, path: string) => Promise<unknown> } }).conduit
+    const read = conduit.httpOutcome
+    let releaseRead: () => void = () => undefined
+    conduit.httpOutcome = (method: string, path: string) => {
+      if (method === 'GET' && path === '/api/config?profile=work') {
+        reads.push(path)
+        return new Promise(resolve => { releaseRead = () => resolve({ ok: true, result: { display: { busy_input_mode: 'steer' } } }) })
+      }
+      return read(method, path)
+    }
+    await hook.rerender({ profile: 'work', refresh: 0 })
+    expect(hook.result()).toBe('interrupt')
+    expect(reads).toEqual(['/api/config?profile=yelan', '/api/config?profile=work'])
+    await act(async () => { releaseRead() })
+    await settle()
+    expect(hook.result()).toBe('steer')
   })
 
   it('reads display.busy_input_mode, an unset mode being Interrupt', async () => {
