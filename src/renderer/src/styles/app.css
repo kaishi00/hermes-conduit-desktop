@@ -3358,6 +3358,46 @@ html[data-window='quick'] body {
   padding-left: 0;
 }
 
+/* Hermes Cloud's agents on the sign-in screen */
+.cloud-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cloud-agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+}
+
+.cloud-agent-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-agent-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-agent-state {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 /* Pairing from the phone */
 .or-line {
   align-self: center;

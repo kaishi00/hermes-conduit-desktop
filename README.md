@@ -191,6 +191,12 @@ install.
 3. Already signed in on the iPhone? Choose **Pair with your iPhone** instead,
    then in Conduit on the phone open Settings > Connection > Pair a Computer
    and scan the code.
+4. On Hermes Cloud? Choose **Sign in with Hermes Cloud**, sign in with your
+   Nous account in the browser, and pick an agent from the list: there's no
+   address to type and no sign-in per agent. Conduit signs in to Nous Portal
+   the way Hermes Desktop does, and asks the portal for each agent's sign-in
+   as it needs one. **Sign out of Hermes Cloud** on that screen forgets the
+   portal sign-in on this computer.
 
 Conduit remembers the sign-in, with its password or token encrypted by the
 Mac's Keychain or Windows' own encryption. Add more Hermes hosts with

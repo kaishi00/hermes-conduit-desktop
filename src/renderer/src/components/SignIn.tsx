@@ -3,6 +3,7 @@ import type { HostSummary, SignInMethod, TroubleshootingTopic } from '@shared/ip
 import { t } from '@shared/i18n'
 import { ServerCertificate } from './ServerCertificate'
 import { PairWithPhone } from './PairWithPhone'
+import { HermesCloudPanel } from './HermesCloud'
 import { IPhoneAppPanel } from './IPhoneApp'
 import { Troubleshooting } from './Troubleshooting'
 import { composerDrafts } from '../state/composerDrafts'
@@ -71,6 +72,10 @@ export function SignIn({
   /** Repair's address saved as another dashboard: Switch goes there. */
   const [savedAs, setSavedAs] = useState<string | null>(null)
   const [pairing, setPairing] = useState(false)
+  const [cloud, setCloud] = useState(false)
+  /** The Hermes Cloud agent at this address, when this computer is signed in to Hermes Cloud: its browser sign-in goes through that. */
+  const [cloudAt, setCloudAt] = useState<{ url: string; agent: string } | null>(null)
+  const cloudAgent = cloudAt && cloudAt.url === url ? cloudAt.agent : null
   const [gettingApp, setGettingApp] = useState(false)
   const [proxyOpen, setProxyOpen] = useState(false)
   const [accessId, setAccessId] = useState('')
@@ -119,6 +124,8 @@ export function SignIn({
       setSignInPage(probe.browser ?? null)
       return
     }
+    setCloudAt(null)
+    if (probe.methods.includes('oidc')) void cloudAgentAt(probe.url)
     setUrl(probe.url)
     setMethods(probe.methods)
     setMethod(editing && probe.methods.includes(editing.method) ? editing.method : (probe.methods[0] ?? 'password'))
@@ -128,7 +135,17 @@ export function SignIn({
     }
   }
 
+  /** Whether Hermes Cloud lists an agent at `target`, asked only when this computer is signed in to it. */
+  async function cloudAgentAt(target: string) {
+    const kept = await window.conduit.cloudStatus(false)
+    if (!kept.signedIn) return
+    const listed = await window.conduit.cloudStatus()
+    const agent = listed.ok ? listed.agents?.find(a => a.url === target) : undefined
+    if (agent) setCloudAt({ url: target, agent: agent.id })
+  }
+
   async function signIn(target: string, chosen: SignInMethod) {
+    const viaCloud = chosen === 'oidc' && cloudAgent && target === url ? cloudAgent : undefined
     const currentAttempt = ++attempt.current
     setBusy(true)
     setError(null)
@@ -138,7 +155,7 @@ export function SignIn({
     if (editing) {
       // What this computer keeps for the host goes to its new address before that window opens.
       const copied = copyHostData(editing.url, target)
-      const result = await window.conduit.editHost(editing.url, { url: target, method: chosen, username, password, token, headers })
+      const result = await window.conduit.editHost(editing.url, { url: target, method: chosen, cloudAgent: viaCloud, username, password, token, headers })
       if (currentAttempt !== attempt.current) {
         undoHostCopy(copied)
         return
@@ -162,7 +179,7 @@ export function SignIn({
     // what this computer keeps for it goes to the new address first, as for Edit Connection.
     const moving = hostOnOtherScheme(savedHostUrls(), target)
     const copied = moving ? copyHostData(moving, target) : []
-    const result = await window.conduit.signIn({ url: target, method: chosen, username, password, token, headers })
+    const result = await window.conduit.signIn({ url: target, method: chosen, cloudAgent: viaCloud, username, password, token, headers })
     if (currentAttempt !== attempt.current) {
       undoHostCopy(copied)
       return
@@ -196,6 +213,14 @@ export function SignIn({
     return (
       <div className="signin">
         <PairWithPhone onBack={() => setPairing(false)} />
+      </div>
+    )
+  }
+
+  if (cloud) {
+    return (
+      <div className="signin">
+        <HermesCloudPanel onBack={() => setCloud(false)} />
       </div>
     )
   }
@@ -300,6 +325,9 @@ export function SignIn({
           ) : (
             <>
               <div className="or-line">{t('or')}</div>
+              <button className="secondary pair-button" type="button" onClick={() => setCloud(true)}>
+                {t('Sign in with Hermes Cloud')}
+              </button>
               <button className="secondary pair-button" type="button" onClick={() => setPairing(true)}>
                 {t('Pair with your iPhone')}
               </button>
@@ -346,12 +374,12 @@ export function SignIn({
             </label>
           ) : null}
           {method === 'open' ? <p>{t('This dashboard doesn’t ask for a sign-in.')}</p> : null}
-          {method === 'oidc' ? <p>{t('This will open your browser to sign in.')}</p> : null}
+          {method === 'oidc' ? <p>{cloudAgent ? t('This is one of your Hermes Cloud agents, so Conduit signs in with your Hermes Cloud sign-in.') : t('This will open your browser to sign in.')}</p> : null}
           {method === 'browser' ? <p>{t('This opens the dashboard’s sign-in page in a Conduit window.')}</p> : null}
           {error ? <div className="error-text" role="alert">{error}</div> : null}
           {switchToSaved}
           <button className="primary" type="submit" disabled={busy}>
-            {busy ? t('Signing in…') : method === 'oidc' ? t('Sign in with browser') : method === 'browser' ? t('Open Sign-In Page') : t('Sign in')}
+            {busy ? t('Signing in…') : method === 'oidc' ? (cloudAgent ? t('Sign in with Hermes Cloud') : t('Sign in with browser')) : method === 'browser' ? t('Open Sign-In Page') : t('Sign in')}
           </button>
           <button
             className="link-button"

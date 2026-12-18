@@ -14,6 +14,7 @@
  */
 import { Connection, type ConnectionDeps, type ConnectionStore, type HandedSocket, type SocketFactory } from './connection'
 import type { Fetch } from './auth'
+import type { OidcGrant } from './oidc'
 import { BOTS_META_KEY } from '../shared/botsMeta'
 import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, PendingRequest } from '../shared/ipc'
 
@@ -135,6 +136,8 @@ export const STOP_GRACE_MS = 15_000
 export interface KeptHostsDeps {
   fetch: Fetch
   store: ConnectionStore
+  /** A Hermes Cloud agent's next grant (connection.ts's cloudGrant). */
+  cloudGrant?: (agent: string, url: string) => Promise<OidcGrant>
   createSocket: SocketFactory
   onChange: (hosts: KeptHost[]) => void
   /** The hosts with a dashboard window of their own (main/dashboardWindows.ts), kept whether combined or not. */
@@ -275,6 +278,7 @@ export class KeptHosts {
       fetch: this.deps.fetch,
       store: pinned,
       oidcStore: store,
+      cloudGrant: this.deps.cloudGrant,
       createSocket: this.deps.createSocket,
       onStatus: status => {
         const kept = this.kept.get(url)

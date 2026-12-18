@@ -47,8 +47,19 @@ import { addressNamesNothing, hostDisplayName } from '../shared/hostNames'
 import { differsOnlyByScheme, hostOnOtherScheme } from '../shared/hostAddress'
 import { describeConnectionFailure } from './connectionFailure'
 import { OidcError, canRevokeAt, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
+import { CloudError } from './hermesCloud'
 
 // One rotation per store and host, including a host kept open in another window.
+/** What a grant renews from: its refresh handle, or its token when it has none (a Hermes Cloud agent's, an access-token-only session). */
+function grantHandle(grant: OidcGrant): string {
+  return grant.refresh_token || grant.access_token
+}
+
+/** The same sign-in: the same refresh handle, or for a grant without one the same token. */
+function sameGrant(a: OidcGrant, b: OidcGrant): boolean {
+  return grantHandle(a) === grantHandle(b)
+}
+
 const oidcRefreshes = new WeakMap<ConnectionStore, Map<string, Promise<OidcGrant>>>()
 const oidcEpochs = new WeakMap<ConnectionStore, Map<string, number>>()
 
@@ -184,6 +195,8 @@ export interface ConnectionDeps {
   forgetBrowser?: (url: string) => void
   /** Authoritative store shared by the open and kept connections. */
   oidcStore?: ConnectionStore
+  /** Hermes Cloud (hermesCloud.ts): a grant the portal mints for the agent whose dashboard is at `url`. */
+  cloudGrant?: (agent: string, url: string) => Promise<OidcGrant>
   createSocket: SocketFactory
   onStatus: (status: ConnectionStatus) => void
   onEvent: (event: GatewayEventMessage) => void
@@ -602,11 +615,17 @@ export class Connection {
         if (saved.headers) {
           throw new Error(t('Browser sign-in cannot send proxy headers. Make the sign-in page accessible in your browser without those headers.'))
         }
-        if (!this.deps.openExternal) throw new Error(t('Browser sign-in is unavailable.'))
-        browserAttempt = new AbortController()
-        this.browserSignIn?.abort()
-        this.browserSignIn = browserAttempt
-        saved.oidc = await oidcLogin(url, this.fetchFor(saved), this.deps.openExternal, browserAttempt.signal)
+        if (request.cloudAgent) {
+          // A Hermes Cloud agent: the portal mints its grant from the Hermes Cloud sign-in, no page of its own.
+          if (!this.deps.cloudGrant) throw new Error(t('Hermes Cloud sign-in is unavailable.'))
+          saved.oidc = await this.deps.cloudGrant(request.cloudAgent, url)
+        } else {
+          if (!this.deps.openExternal) throw new Error(t('Browser sign-in is unavailable.'))
+          browserAttempt = new AbortController()
+          this.browserSignIn?.abort()
+          this.browserSignIn = browserAttempt
+          saved.oidc = await oidcLogin(url, this.fetchFor(saved), this.deps.openExternal, browserAttempt.signal)
+        }
         this.newOidc.add(saved)
       } else if (request.method === 'browser') {
         if (!this.deps.browserSignIn) throw new Error(t('Browser sign-in is unavailable.'))
@@ -1401,7 +1420,9 @@ export class Connection {
     if (error instanceof AuthError && error.signedOut && (this.saved?.method !== 'password' || this.deps.refusedWaits)) {
       // A token that stopped working won't start again: ask to sign in.
       this.teardown()
-      this.setStatus({ ...this.identity(), phase: 'failed', error: t('Hermes signed this computer out. Sign in again.') })
+      // A Hermes Cloud agent's sign-in ended at the portal, not at the agent: say which to sign in to again.
+      const cloudEnded = (error as AuthError & { cloud?: boolean }).cloud === true
+      this.setStatus({ ...this.identity(), phase: 'failed', error: cloudEnded ? error.message : t('Hermes signed this computer out. Sign in again.') })
       return message
     }
     this.scheduleRetry(generation, message)
@@ -1452,7 +1473,8 @@ export class Connection {
         try {
           return webSocketUrl(saved.url, { ticket: (await send()).ticket }, path)
         } catch (error) {
-          if (!(error instanceof AuthError && error.signedOut)) throw error
+          // A Hermes Cloud sign-in that ended has nothing left to renew from.
+          if (!(error instanceof AuthError && error.signedOut) || (error as AuthError & { cloud?: boolean }).cloud) throw error
           await this.oidcAccess(saved, true)
           return webSocketUrl(saved.url, { ticket: (await send()).ticket }, path)
         }
@@ -1559,7 +1581,7 @@ export class Connection {
     if (!grant) throw new AuthError(t('Your browser sign-in has expired. Sign in again.'), 401)
     const store = this.deps.oidcStore ?? this.deps.store
     const latest = this.newOidc.has(saved) ? undefined : store.get?.(saved.url)?.oidc
-    if (latest && latest.refresh_token !== grant.refresh_token) {
+    if (latest && !sameGrant(latest, grant)) {
       saved.oidc = grant = latest
       force = false
     }
@@ -1569,28 +1591,37 @@ export class Connection {
       pendingByHost = new Map()
       oidcRefreshes.set(store, pendingByHost)
     }
-    const key = `${saved.url}\0${grant.refresh_token}`
+    const key = `${saved.url}\0${grantHandle(grant)}`
     let pending = pendingByHost.get(key)
     if (!pending) {
       const current = grant
       const epoch = oidcEpochs.get(store)?.get(saved.url) ?? 0
-      pending = refreshOidc(saved.url, current, this.fetchFor(saved)).then(next => {
+      const cloudGrant = this.deps.cloudGrant
+      // A Hermes Cloud agent's grant has no refresh handle: the portal mints the next one.
+      const renewal = current.cloud_agent
+        ? cloudGrant
+          ? cloudGrant(current.cloud_agent, saved.url)
+          : Promise.reject(new CloudError(t('Hermes Cloud sign-in is unavailable.'), 'signIn'))
+        : refreshOidc(saved.url, current, this.fetchFor(saved))
+      pending = renewal.then(next => {
         if ((oidcEpochs.get(store)?.get(saved.url) ?? 0) !== epoch) {
           void revokeOidc(saved.url, next, this.fetchFor(saved)).catch(() => {})
           throw new AuthError(t('Sign-in was cancelled.'), 401)
         }
         const stored = store.get?.(saved.url)
-        if (!this.newOidc.has(saved) && stored?.oidc?.refresh_token === current.refresh_token) {
+        if (!this.newOidc.has(saved) && stored?.oidc && sameGrant(stored.oidc, current)) {
           store.update?.({ ...stored, oidc: next })
         }
         return next
       }).catch(error => {
-        if (!(error instanceof OidcError) || !error.isRejected) throw error
+        const cloudEnded = error instanceof CloudError && (error.kind === 'signIn' || error.kind === 'access')
+        if (!cloudEnded && (!(error instanceof OidcError) || !error.isRejected)) throw error
         const stored = store.get?.(saved.url)
-        if (!this.newOidc.has(saved) && stored?.oidc?.refresh_token === current.refresh_token) {
+        if (!this.newOidc.has(saved) && stored?.oidc && sameGrant(stored.oidc, current)) {
           store.update?.({ ...stored, oidc: undefined })
         }
-        if (saved.oidc?.refresh_token === current.refresh_token) saved.oidc = undefined
+        if (saved.oidc && sameGrant(saved.oidc, current)) saved.oidc = undefined
+        if (cloudEnded) throw Object.assign(new AuthError((error as Error).message, 401), { cloud: true })
         throw new AuthError(t('Your browser sign-in has expired. Sign in again.'), 401)
       }).finally(() => pendingByHost!.delete(key))
       pendingByHost.set(key, pending)
@@ -1603,7 +1634,7 @@ export class Connection {
       if (error instanceof AuthError && error.signedOut && this.saved === saved && this.status.phase === 'open') {
         this.generation++
         this.teardown()
-        this.setStatus({ ...this.identity(), phase: 'failed', error: t('Hermes signed this computer out. Sign in again.') })
+        this.setStatus({ ...this.identity(), phase: 'failed', error: (error as AuthError & { cloud?: boolean }).cloud === true ? error.message : t('Hermes signed this computer out. Sign in again.') })
       }
       throw error
     }

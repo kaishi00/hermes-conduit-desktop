@@ -71,9 +71,26 @@ export type TroubleshootingTopic = 'network' | 'tls' | 'cloudflare'
 /** The root certificate a server sends, read for the person to check and install. */
 export type CertificateCheck = { ok: true; fingerprint: string; name: string } | { ok: false; reason: 'noRoot' | 'unreachable' | 'notHttps' }
 
+/** A Hermes Cloud agent, as the Nous portal lists it. */
+export interface CloudAgentSummary {
+  id: string
+  name: string
+  /** The portal's word for its state (RUNNING, STOPPED, …). */
+  status: string
+  /** Its dashboard address, or null while it has none to open. */
+  url: string | null
+  sleeping: boolean
+}
+
+export type CloudResult =
+  | { ok: true; signedIn: boolean; team?: string; agents?: CloudAgentSummary[] }
+  | { ok: false; error: string; signedIn: boolean }
+
 export interface SignInRequest {
   url: string
   method: SignInMethod
+  /** With `oidc`: the Hermes Cloud agent at `url`, signed in through the Hermes Cloud sign-in instead of its own page. */
+  cloudAgent?: string
   username?: string
   password?: string
   token?: string
@@ -473,6 +490,13 @@ export interface ConduitApi {
   /** `movedFrom`: the saved host that signed in again in its place, its address on the other scheme before (shared/hostAddress.ts). */
   signIn(request: SignInRequest): Promise<{ ok: true; movedFrom?: string } | { ok: false; error: string }>
   cancelSignIn(): Promise<void>
+  /** Hermes Cloud: whether this computer is signed in to it, and the agents it reaches (none read when `read` is false). */
+  cloudStatus(read?: boolean): Promise<CloudResult>
+  /** Signs in to Hermes Cloud in the browser, then lists its agents. */
+  cloudSignIn(): Promise<CloudResult>
+  cloudCancelSignIn(): Promise<void>
+  /** Forgets the Hermes Cloud sign-in on this computer; dashboards already connected stay until their sign-ins run out. */
+  cloudSignOut(): Promise<void>
   /** Edit Connection: the open host signs in again at a new address or with a new sign-in, in its place. */
   editHost(from: string, request: SignInRequest): Promise<{ ok: true; url: string } | { ok: false; error: string; savedAs?: string }>
   signOut(): Promise<void>
@@ -906,6 +930,10 @@ export const IPC = {
   probe: 'conduit:probe',
   signIn: 'conduit:sign-in',
   cancelSignIn: 'conduit:cancel-sign-in',
+  cloudStatus: 'conduit:cloud-status',
+  cloudSignIn: 'conduit:cloud-sign-in',
+  cloudCancelSignIn: 'conduit:cloud-cancel-sign-in',
+  cloudSignOut: 'conduit:cloud-sign-out',
   editHost: 'conduit:edit-host',
   signOut: 'conduit:sign-out',
   switchHost: 'conduit:switch-host',

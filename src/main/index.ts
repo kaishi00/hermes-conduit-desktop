@@ -46,7 +46,7 @@ import { probeHost } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
-import type { KeptHost, LinksOpenIn } from '../shared/ipc'
+import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
@@ -68,6 +68,8 @@ import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { Pairing } from './pairing'
 import { PhoneSignIn } from './phoneSignIn'
 import { createFileStore } from './store'
+import { createCloudFileStorage } from './cloudStore'
+import { HermesCloud, type CloudStatus } from './hermesCloud'
 import { QuickAsk } from './quickAsk'
 import { PetWindows, petPlacesPath } from './petWindows'
 import { GlobalHotkey } from './hotkey'
@@ -964,6 +966,22 @@ openLinksInConduit((contents, url) => linksOpenIn() === 'conduit' && sharedBrows
 editMenuOpensLinks(contents => (sharedBrowser.chatBrowser(contents.id) ? url => void (sharedBrowser.openLink(contents.id, url) || shell.openExternal(url)) : null))
 
 const hostStore = createFileStore()
+/** Hermes Cloud: the Nous portal sign-in and the agents it hosts (hermesCloud.ts). */
+const hermesCloud = new HermesCloud({
+  fetch: globalThis.fetch.bind(globalThis),
+  storage: createCloudFileStorage(),
+  openExternal: url => shell.openExternal(url)
+})
+const cloudGrant = (agent: string, url: string) => hermesCloud.agentGrant(agent, url)
+
+/** A Hermes Cloud answer for the window: what failed in words, with whether the sign-in is still there. */
+async function cloudResult(read: () => Promise<CloudStatus>): Promise<CloudResult> {
+  try {
+    return { ok: true, ...(await read()) }
+  } catch (error) {
+    return { ok: false, error: (error as Error).message, signedIn: hermesCloud.signedIn }
+  }
+}
 // Browsers' WebSocket can't set headers; `ws` can, and has the same shape.
 const createSocket = (url: string, headers: Record<string, string>) => new WebSocket(url, { headers }) as unknown as WebSocketLike
 
@@ -971,6 +989,7 @@ const createSocket = (url: string, headers: Record<string, string>) => new WebSo
 const keptHosts: KeptHosts = new KeptHosts({
   fetch: globalThis.fetch.bind(globalThis),
   store: hostStore,
+  cloudGrant,
   createSocket,
   windowed: () => [...dashboardBrowsers.keys()],
   onChange: hosts => {
@@ -1009,6 +1028,7 @@ const connection = new Connection({
   fetch: globalThis.fetch.bind(globalThis),
   store: hostStore,
   openExternal: url => shell.openExternal(url),
+  cloudGrant,
   browserSignIn: (url, headers, signal, signedIn) => openSignInWindow({ url, headers, signal, signedIn, parent: mainWindow }),
   forgetBrowser: forgetSignInSession,
   // A dashboard removed from this computer takes its bots' browsers with it: signed out, storage emptied (desktop#1202).
@@ -1793,6 +1813,10 @@ function registerIpc(): void {
   const mainOnly = { ok: false, error: t('Only Conduit’s main window can do that.') }
   ipcMain.handle(IPC.signIn, (event, request: SignInRequest) => (dashboardPages.has(event.sender.id) ? mainOnly : connection.signIn(request)))
   ipcMain.handle(IPC.cancelSignIn, event => (dashboardPages.has(event.sender.id) ? undefined : connection.cancelSignIn()))
+  ipcMain.handle(IPC.cloudStatus, (event, read?: boolean) => (dashboardPages.has(event.sender.id) ? mainOnly : cloudResult(() => (read === false ? Promise.resolve({ signedIn: hermesCloud.signedIn }) : hermesCloud.status()))))
+  ipcMain.handle(IPC.cloudSignIn, event => (dashboardPages.has(event.sender.id) ? mainOnly : cloudResult(() => hermesCloud.signIn())))
+  ipcMain.handle(IPC.cloudCancelSignIn, event => (dashboardPages.has(event.sender.id) ? undefined : hermesCloud.cancelSignIn()))
+  ipcMain.handle(IPC.cloudSignOut, event => (dashboardPages.has(event.sender.id) ? undefined : hermesCloud.signOut()))
   ipcMain.handle(IPC.editHost, (event, from: unknown, request: SignInRequest) =>
     dashboardPages.has(event.sender.id)
       ? mainOnly
