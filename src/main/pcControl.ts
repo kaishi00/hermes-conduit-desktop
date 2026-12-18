@@ -20,6 +20,7 @@ import { randomBytes } from 'node:crypto'
 import { t } from '../shared/i18n'
 import type { PcControlSettings, PcControlState, PcRequest } from '../shared/ipc'
 import { artifactFor, deleteDriver, driver, driverPath, installDriver, stopDriver } from './pcDriver'
+import { stopLocalGuidance } from './localGuidanceOverlay'
 import { Executor, OWN_TITLES } from './pcExecutor'
 import { choosePcControl, pcControlSettings } from './settings'
 import { adoptBareBots, pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../shared/pcControl'
@@ -479,6 +480,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
 /** Stop: the bar goes, and each allowed bot's plugin hears it (the renderer posts /pc/stop). */
 export function stopControl(tell = true) {
   stops++
+  stopLocalGuidance()
   talkInFlight?.abort()
   // Stop takes away the asks too: a no, as the phone's answer closing one is.
   closeAsks()
@@ -536,6 +538,8 @@ function pinBar(win: BrowserWindow) {
 }
 
 function showBar(botName: string, host: string, chat: string) {
+  // Remove the read-only marker before any bot can observe or drive the screen.
+  stopLocalGuidance()
   active = { bot: botName, host, chat }
   if (barTimer) clearTimeout(barTimer)
   barTimer = null

@@ -69,6 +69,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
         </dd>
         {state.on && (
           <>
+            {state.driver === 'ready' && state.platform === 'mac' && <LocalGuidanceSetting key={host} />}
             <dt data-setting="browser.pcName">{t('This computer’s name')}</dt>
             <dd>
               <input
@@ -95,7 +96,6 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
           </>
         )}
         {state.on && state.driver === 'ready' && <TalkControlSetting key={host} host={host} />}
-        {state.on && state.driver === 'ready' && state.platform === 'mac' && <LocalGuidanceSetting key={host} />}
       </dl>
     </section>
   )

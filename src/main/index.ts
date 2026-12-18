@@ -1427,15 +1427,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.deviceReports, () => deviceReports())
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.handle(IPC.loginItem, () => loginItemState())
-  let priorGuideStop: number | undefined
   initPcControl({
-    notify: state => {
-      if (!state.on || state.active || (priorGuideStop !== undefined && priorGuideStop !== state.stops)) stopLocalGuidance()
-      priorGuideStop = state.stops
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.pcControlChanged, state)
-    },
+    notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
     stopped: () => {
-      stopLocalGuidance()
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
     },
     // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
@@ -1456,7 +1450,6 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guidanceStart, (event, app: unknown, label: unknown) => {
     if (!fromMain(event) || !mainWindow) return false
     const startStops = pcControlState().stops
-    priorGuideStop ??= startStops
     return startLocalGuidance(mainWindow, app, label, () => {
       const state = pcControlState()
       return state.on && !state.active && state.stops === startStops

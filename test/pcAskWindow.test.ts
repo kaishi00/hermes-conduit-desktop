@@ -137,6 +137,7 @@ vi.mock('../src/main/settings', () => ({
 }))
 
 import { driver, stopDriver } from '../src/main/pcDriver'
+import * as guidance from '../src/main/localGuidanceOverlay'
 import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, runTalkClick, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
@@ -525,6 +526,23 @@ describe('the allow list, per dashboard', () => {
 
 describe('the bar for Run on this computer', () => {
   const liveBars = () => windows.filter(w => w.options.title === 'Conduit control' && !w.destroyed)
+
+  it('stops guidance before the first bar appears and again on a remote Stop', () => {
+    stopControl(false)
+    const observed: number[] = []
+    const stop = vi.spyOn(guidance, 'stopLocalGuidance').mockImplementation(() => { observed.push(liveBars().length) })
+    try {
+      showScreenBar('Sample', 'Home')
+      expect(observed).toEqual([0])
+      expect(liveBars()).toHaveLength(1)
+      stopControl(false)
+      expect(observed).toEqual([0, 1])
+    } finally {
+      stop.mockRestore()
+      endScreenBar(true)
+      stopControl(false)
+    }
+  })
 
   it('holds the bar past the minute while a screen command runs, and lingers only after the last ends', () => {
     vi.useFakeTimers()
