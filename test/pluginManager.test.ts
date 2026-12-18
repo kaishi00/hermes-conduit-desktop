@@ -64,6 +64,23 @@ describe('reading a dashboard’s plugin list', () => {
     await manager.refreshPlugins('https://one.test')
     expect(manager.$pluginsServed.get()).toBe(true)
   })
+
+  it('starts a fresh read after an unload while the previous read was still out', async () => {
+    // A docked chat pane re-keyed to another chat runs unload then refresh on the same dashboard.
+    let answerFirst: (value: unknown) => void = () => {}
+    hostHttp(async () => new Promise(resolve => { answerFirst = resolve }))
+    const first = manager.refreshPlugins('https://one.test')
+
+    manager.unloadAllPlugins()
+    hostHttp(async () => ({ plugins: [{ name: 'genui' }] }))
+    const second = manager.refreshPlugins('https://one.test')
+
+    // The superseded read landing late must not clear or answer the new one.
+    answerFirst({ plugins: [] })
+    await Promise.all([first, second])
+    expect(manager.$pluginsServed.get()).toBe(true)
+    expect((manager.$plugins.get() as { folder: string }[]).map(each => each.folder)).toEqual(['genui'])
+  })
 })
 
 describe('loading Hermes Desktop’s controls', () => {

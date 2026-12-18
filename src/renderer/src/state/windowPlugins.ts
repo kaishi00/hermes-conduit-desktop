@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { refreshPlugins, unloadAllPlugins } from '../plugins/manager'
+import { PLUGINS_ENABLED_KEY, refreshPlugins, unloadAllPlugins } from '../plugins/manager'
 import { hostState } from '../plugins/sdk'
 
 /**
@@ -18,6 +18,16 @@ export function useWindowPlugins(phase: string | undefined, url: string | null |
     hostState.connectionId.set(url ?? '')
     hostState.gateway.set(connected ? 'open' : 'closed')
     if (connected && url) void refreshPlugins(url)
+  }, [connected, url])
+  // Turning a plugin on or off in another window of this app writes the shared
+  // store; read the dashboard's list again so the new plugin draws here too.
+  useEffect(() => {
+    if (!connected || !url) return
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PLUGINS_ENABLED_KEY) void refreshPlugins(url)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [connected, url])
   useEffect(() => () => unloadAllPlugins(), [])
 }

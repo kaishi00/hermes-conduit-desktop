@@ -28,7 +28,9 @@ import { $plugins, type PluginRecord } from './pluginList'
 /** Whether the dashboard on screen serves desktop plugins at all: null until asked. */
 export const $pluginsServed = atom<boolean | null>(null)
 
-const ENABLED_KEY = 'conduit.hermesPlugins.v1'
+/** The shared store of turned-on plugins; a window writes it and every other window hears `storage`. */
+export const PLUGINS_ENABLED_KEY = 'conduit.hermesPlugins.v1'
+const ENABLED_KEY = PLUGINS_ENABLED_KEY
 const IMPORT_TIMEOUT_MS = 10_000
 const SOURCE_MAX_BYTES = 16 * 1024 * 1024
 
@@ -347,8 +349,11 @@ export async function setPluginEnabled(host: string, folder: string, on: boolean
 
 /** Unloads everything: the window signed out or its dashboard changed. */
 export function unloadAllPlugins(): void {
-  // A list read still out must not bring them back.
+  // A list read still out must not bring them back. Forget it, so the next
+  // refresh on this dashboard (a re-keyed chat pane, a remounted page) starts
+  // a fresh read instead of joining the one this unload already doomed.
   refreshCount++
+  reading = null
   for (const each of $plugins.get()) unload(each.host, each.folder)
   $plugins.set([])
   $pluginsServed.set(null)

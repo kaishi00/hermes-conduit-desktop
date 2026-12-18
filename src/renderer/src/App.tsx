@@ -339,8 +339,9 @@ import { $contributions, pluginNavItems, routeFor } from './plugins/contribution
 import { $chatsOnScreen, paneOfTab, paneTab, pluginPanes } from './plugins/panes'
 import { PluginPanePanel } from './components/PluginPanePanel'
 import { StudioPanel, useStudioBeside } from './components/StudioPanel'
-import { hostState, setActionRunner, setNavigator, useValue } from './plugins/sdk'
+import { setActionRunner, setNavigator, useValue } from './plugins/sdk'
 import { useWindowPlugins } from './state/windowPlugins'
+import { useHostChatState } from './state/pluginHostState'
 import { acceleratorComboName, commandFor } from './plugins/commands'
 import { refreshKeptTheme } from './plugins/themes'
 import { $pluginSettingsRequest, openPluginSettings, pluginSettingsPages, pluginSettingsTarget, takePluginSettingsRequest } from './plugins/settingsPages'
@@ -1234,22 +1235,18 @@ function Shell({
   // What Hermes Desktop plugins read of the chat on screen (plugins/sdk's host.state).
   const pluginProfile = selected.profile ?? chatProfile ?? 'default'
   const pluginStoredId = chat.storedId ?? selected.id
-  const pluginModel = chat.model ?? null
-  useEffect(() => {
-    const live = chat.liveId ?? null
-    hostState.profile.set(chatProfile ?? 'default')
-    hostState.activeSessionId.set(live)
-    hostState.focusedSessionId.set(live)
-    hostState.focusedStoredSessionId.set(pluginStoredId ?? null)
-    hostState.focusedSessionProfile.set(pluginStoredId ? pluginProfile : null)
-    hostState.focusedSessionOwner.set(pluginStoredId ? { connectionId: status.url ?? '', profile: pluginProfile } : null)
-    hostState.cwd.set(cwd ?? null)
-    hostState.model.set(pluginModel)
-    hostState.busy.set(running)
-    hostState.busyBySession.set(live && running ? { [live]: true } : {})
-    hostState.awaitingResponse.set(awaitingFirstReply)
-    hostState.focusedUsage.set(chat.usage ?? null)
-  }, [chat.liveId, chatProfile, pluginStoredId, pluginProfile, status.url, cwd, pluginModel, running, awaitingFirstReply, chat.usage])
+  useHostChatState({
+    profile: chatProfile ?? 'default',
+    focusedProfile: pluginProfile,
+    connectionId: status.url ?? '',
+    liveId: chat.liveId ?? null,
+    storedId: pluginStoredId ?? null,
+    cwd: cwd ?? null,
+    model: chat.model ?? null,
+    running,
+    awaitingFirstReply,
+    usage: chat.usage ?? null
+  })
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
     cwd,

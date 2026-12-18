@@ -7,8 +7,16 @@ import { renderHook, settle } from './hookHarness'
 // A chat in a window of its own drew a reply's plugin directive (GenUI's ::blocks layout) only as text: no
 // plugin claiming it was loaded in that window, so the layout showed in the main view only (issue 2076).
 
-const { refresh, unload } = vi.hoisted(() => ({ refresh: vi.fn(async () => undefined), unload: vi.fn() }))
-vi.mock('../src/renderer/src/plugins/manager', () => ({ refreshPlugins: refresh, unloadAllPlugins: unload }))
+const { refresh, unload, enabledKey } = vi.hoisted(() => ({
+  refresh: vi.fn(async () => undefined),
+  unload: vi.fn(),
+  enabledKey: 'conduit.hermesPlugins.v1'
+}))
+vi.mock('../src/renderer/src/plugins/manager', () => ({
+  refreshPlugins: refresh,
+  unloadAllPlugins: unload,
+  PLUGINS_ENABLED_KEY: enabledKey
+}))
 
 /** The renderer files are loaded through variables: tsconfig.node.json type-checks this test, and a literal path pulls tsx in without --jsx. */
 type Atom<T> = { get(): T; set(value: T): void }
@@ -80,6 +88,26 @@ describe('a window’s Hermes Desktop plugins', () => {
     hook.unmount()
     expect(unload).toHaveBeenCalledTimes(1)
   })
+
+  it('read the list again when another window turns a plugin on or off', async () => {
+    const hook = mount({ phase: 'open', url: 'https://lab.test' })
+    await settle()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'some.other.key', newValue: '1' }))
+    await settle()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'conduit.hermesPlugins.v1', newValue: '{}' }))
+    await settle()
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenLastCalledWith('https://lab.test')
+
+    hook.unmount()
+    window.dispatchEvent(new StorageEvent('storage', { key: 'conduit.hermesPlugins.v1', newValue: '{}' }))
+    await settle()
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the wiring', () => {
@@ -91,6 +119,9 @@ describe('the wiring', () => {
     expect(main).toContain('useWindowPlugins(status.phase, status.url)')
     expect(main).not.toContain('refreshPlugins(')
     expect(chatWindow).toContain('useWindowPlugins(status?.phase, status?.url)')
+    // Both windows write the chat state plugins read (host.state): a chat window its own chat.
+    expect(main).toContain('useHostChatState(')
+    expect(chatWindow).toContain('useHostChatState(')
     // The chat window's composer is the primary one of its window: a plugin sending with no id reaches it.
     expect(chatWindow).toMatch(/<Composer\s+pluginSessions=\{\[chat\.liveId \?\? ''\, storedId \?\? ''\]\}\s+pluginPrimary/)
   })
