@@ -392,6 +392,7 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
   }
   const read = parseVocabulary(answer)
   if (!read) return 'missing'
+  let acknowledged: Vocabulary = read
   let list: Vocabulary = read
   const wasShared = isShared(host)
   let mergeFailed = false
@@ -401,16 +402,18 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
     const additions: Vocabulary[] = []
     if (!hostsIn(MERGED_KEY).has(host)) additions.push(readKey(STORE_KEY))
     if (hostsIn(PENDING_KEY).has(host)) additions.push(readKey(hostKey(host)))
-    const fromHost: Vocabulary = list
-    const merged: Vocabulary = additions.reduce(mergedVocabulary, fromHost)
-    if (JSON.stringify(merged) !== JSON.stringify(fromHost)) {
+    // Each round merges into the list the Hermes last answered with, never a merge it refused, so a newer edit here
+    // wins over it.
+    const merged: Vocabulary = additions.reduce(mergedVocabulary, acknowledged)
+    list = merged
+    mergeFailed = false
+    if (JSON.stringify(merged) !== JSON.stringify(acknowledged)) {
       try {
-        list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
-        mergeFailed = false
+        acknowledged = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
+        list = acknowledged
       } catch {
         // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time. An
         // edit made while it was on its way merges in below, as after a merge that was taken.
-        list = merged
         mergeFailed = true
       }
     }
