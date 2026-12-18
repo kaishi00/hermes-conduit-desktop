@@ -61,15 +61,28 @@ describe("In messages on another combined dashboard", () => {
     const far = (id: string, host: string) => ({ ...row(id), host })
     const hits = [
       ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }, { session_id: 'n', snippet: 'gpu', title: 'New' }] }, 'gpu', 'default', 'https://mac.example')!,
-      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }] }, 'gpu', 'default')!
+      ...hitsFrom({ results: [{ session_id: 'z', snippet: 'gpu' }] }, 'gpu', 'default')!
     ]
     expect(hits.map(h => h.host ?? '')).toEqual(['https://mac.example', 'https://mac.example', ''])
     // This dashboard's own `a` listed doesn't hide Mac's `a`; Mac's own listed `a` does.
-    const rows = contentRows(hits, [row('a')], [row('a'), far('a', 'https://mac.example')])
+    const rows = contentRows(hits, [row('a'), row('z')], [row('a'), far('a', 'https://mac.example')])
     expect(rows.map(r => [r.row.id, (r.row as { host?: string }).host ?? '', r.known])).toEqual([
       ['a', 'https://mac.example', true],
       ['n', 'https://mac.example', false]
     ])
     expect(contentRows(hits, [far('a', 'https://mac.example')], [], [row('x')]).map(r => r.row.id)).toEqual(['n'])
+  })
+})
+
+describe('In messages, one Hermes saved at two addresses', () => {
+  it("lists a chat both searches found once, as this host's", () => {
+    const hits = [
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }] }, 'gpu', 'default')!,
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }, { session_id: 'b', snippet: 'gpu' }] }, 'gpu', 'default', 'https://twin.example')!
+    ]
+    expect(contentRows(hits, [], []).map(r => [r.row.id, (r.row as { host?: string }).host ?? ''])).toEqual([
+      ['a', ''],
+      ['b', 'https://twin.example']
+    ])
   })
 })

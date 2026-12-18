@@ -202,9 +202,13 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
   const knownById = new Map(known.map(r => [rowScoped(r), r]))
   const allowedIds = allowed ? new Set(allowed.map(rowScoped)) : null
   const shown = new Set<string>()
+  // One Hermes saved at two combined addresses answers both searches: its chat is listed once, as this host's, as the
+  // list lists it (keptHosts otherHostsChats).
+  const ownHits = new Set(hits.filter(hit => !hit.host).flatMap(hit => [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])]))
   return hits.flatMap((hit): ContentRow[] => {
     const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])].map(id => scoped(hit.profile, id, hit.host))
     if (ids.some(id => listedIds.has(id)) || hit.archived) return []
+    if (hit.host && (ownHits.has(hit.sessionId) || (hit.lineageRoot && ownHits.has(hit.lineageRoot)))) return []
     if (allowedIds && !hit.host && !ids.some(id => allowedIds.has(id))) return []
     const knownRow = ids.map(id => knownById.get(id)).find(Boolean)
     const row: ChatRow = knownRow ?? {

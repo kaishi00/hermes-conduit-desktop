@@ -605,7 +605,7 @@ export function ChatList({
   // Another dashboard's face lists that profile's chats alone, which its own list heads (issue 3899 review).
   const categorizes = !grouped && !otherProfile && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
-  const { sections, listed, listedOthers, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
+  const { sections, listed, listedOthers, searchedOthers, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
     const inProfile = inShown
     // Filter › Dashboards without this one leaves only the others' chats (issue 3899).
@@ -631,6 +631,13 @@ export function ChatList({
               hostShown(r.host) &&
               (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host }))
           )
+        : []
+    // The other hosts' chats In messages searches the profiles of: those the list shows while browsing, whatever the
+    // words typed, as this dashboard's are its whole list's (a message-only match is what it's for).
+    const searchedOthers = otherProfile
+      ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name))
+      : !profile && !narrowing.length
+        ? otherRows.filter(r => hostShown(r.host) && !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host }))
         : []
     const sections = sectionRows(grouped ? filtered : [...filtered, ...others])
     // The Pinned section in the person's order, arranged from every pinned chat the view holds (including other combined hosts in All or their profile).
@@ -702,6 +709,7 @@ export function ChatList({
       sections: nestedOut,
       listed: filtered,
       listedOthers: others,
+      searchedOthers,
       allowed: active.length ? sourced : undefined,
       pinnedSection: pinned,
       nesting,
@@ -770,14 +778,14 @@ export function ChatList({
         ).map(name => ({ host: searchScope, profile: name }))
     if (profile) return own
     const far = new Map<string, Set<string>>()
-    for (const row of listedOthers) {
+    for (const row of searchedOthers) {
       const names = far.get(row.host) ?? new Set<string>()
-      names.add((row.profile || 'default').toLowerCase())
+      names.add(row.profile || 'default')
       far.set(row.host, names)
     }
     const others = [...far].flatMap(([host, names]) => [...names].sort().slice(0, MAX_SEARCH_PROFILES).map(name => ({ host, profile: name, far: true })))
     return [...own, ...others]
-  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, listedOthers])
+  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers])
   const content = useContentSearch(query, searchTargets, searchHttp)
   const contentMatches = useMemo(
     () =>
