@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DelegatedTurn,
   TurnAssembler,
+  type ServerEvent,
   appendMessages,
   APPEND_MAX_BYTES,
   FRAMELESS_BRIEFING_PREFIX,
@@ -90,6 +92,108 @@ describe('GPT-Live events', () => {
     expect(turns.receive({ type: 'input', text: 'Thanks' })[0]).toEqual({ type: 'turnDone', role: 'assistant', transcript: 'On it.' })
     expect(turns.flush()).toEqual({ type: 'turnDone', role: 'user', transcript: 'Thanks' })
     expect(turns.open).toBe(false)
+  })
+})
+
+/**
+ * The request words as GptLiveCall keeps them: the user's words since the last delegation, with the delegated turn's
+ * late words left out (desktop issue 2040).
+ */
+function requests(dialect: 'ga' | 'frameless', events: (ServerEvent | { type: 'wait'; ms: number })[]) {
+  const turns = new TurnAssembler()
+  const delegated = new DelegatedTurn()
+  let words = { done: '', open: '' }
+  let now = 0
+  const sent: string[] = []
+  const handle = (event: ServerEvent) => {
+    if (event.type === 'input') {
+      if (!delegated.input(dialect, now)) words.open += event.text
+    } else if (event.type === 'output') delegated.output(dialect)
+    else if (event.type === 'turnDone' && event.role === 'user') {
+      if (!delegated.userDone()) words = { done: [words.done, event.transcript.trim() || words.open.trim()].filter(Boolean).join(' '), open: '' }
+    } else if (event.type === 'delegation') {
+      sent.push([words.done, words.open].join(' ').trim())
+      words = { done: '', open: '' }
+      delegated.delegated(dialect, now)
+    }
+  }
+  for (const event of events) {
+    if (event.type === 'wait') {
+      now += event.ms
+      continue
+    }
+    if (dialect === 'frameless') handle(event)
+    else for (const each of turns.receive(event)) handle(each)
+  }
+  return sent
+}
+
+describe('a delegated turn’s late words', () => {
+  it('GA: words written after the delegation end its turn, not the next request (issue 2040)', () => {
+    expect(
+      requests('ga', [
+        { type: 'input', text: 'Check the weather in' },
+        { type: 'delegation', id: 'a', text: '' },
+        { type: 'input', text: ' Boston please' },
+        { type: 'output', text: 'I’ll check.' },
+        { type: 'wait', ms: 5000 },
+        { type: 'input', text: 'And the news' },
+        { type: 'delegation', id: 'b', text: '' }
+      ])
+    ).toEqual(['Check the weather in', 'And the news'])
+  })
+
+  it('earlier events: the turn.done after the delegation is the delegated turn, said once', () => {
+    expect(
+      requests('frameless', [
+        { type: 'input', text: 'Check the weather' },
+        { type: 'delegation', id: 'a', text: '' },
+        { type: 'input', text: ' in Boston' },
+        { type: 'turnDone', role: 'user', transcript: 'Check the weather in Boston' },
+        { type: 'output', text: 'I’ll check.' },
+        { type: 'turnDone', role: 'assistant', transcript: 'I’ll check.' },
+        { type: 'input', text: 'And the news' },
+        { type: 'turnDone', role: 'user', transcript: 'And the news' },
+        { type: 'delegation', id: 'b', text: '' }
+      ])
+    ).toEqual(['Check the weather', 'And the news'])
+  })
+
+  it('earlier events: a turn finished before its delegation leaves the next turn whole', () => {
+    expect(
+      requests('frameless', [
+        { type: 'input', text: 'Check the weather' },
+        { type: 'turnDone', role: 'user', transcript: 'Check the weather' },
+        { type: 'delegation', id: 'a', text: '' },
+        { type: 'input', text: 'And the news' },
+        { type: 'turnDone', role: 'user', transcript: 'And the news' },
+        { type: 'delegation', id: 'b', text: '' }
+      ])
+    ).toEqual(['Check the weather', 'And the news'])
+  })
+
+  it('GA: the user speaking again after the model is a new request, a repeat included', () => {
+    expect(
+      requests('ga', [
+        { type: 'input', text: 'Say hello' },
+        { type: 'delegation', id: 'a', text: '' },
+        { type: 'output', text: 'Sure.' },
+        { type: 'input', text: 'Say hello' },
+        { type: 'delegation', id: 'b', text: '' }
+      ])
+    ).toEqual(['Say hello', 'Say hello'])
+  })
+
+  it('GA: words begun well after the delegation, the model still quiet, are new', () => {
+    expect(
+      requests('ga', [
+        { type: 'input', text: 'Check the repo' },
+        { type: 'delegation', id: 'a', text: '' },
+        { type: 'wait', ms: DelegatedTurn.TAIL_MS + 500 },
+        { type: 'input', text: 'Also the tests' },
+        { type: 'delegation', id: 'b', text: '' }
+      ])
+    ).toEqual(['Check the repo', 'Also the tests'])
   })
 })
 

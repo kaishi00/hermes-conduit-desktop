@@ -10,6 +10,7 @@ import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequ
 import type { TranscriptItem } from '../state/transcript'
 import {
   DATA_CHANNEL,
+  DelegatedTurn,
   NOTHING_TO_READ,
   NOTHING_TO_SEND,
   turnPrompt,
@@ -187,6 +188,8 @@ export function GptLiveCall({
   const speaker = useRef<HTMLAudioElement | null>(null)
   const dialect = useRef<Dialect>('frameless')
   const turns = useRef(new TurnAssembler())
+  // The turn the last delegation was made on, while its late words still come in (issue 2040).
+  const delegatedTurn = useRef(new DelegatedTurn())
   const quiet = useRef<number | null>(null)
   const ended = useRef(false)
   const finder = useRef(chatFinder(profile))
@@ -262,6 +265,17 @@ export function GptLiveCall({
   const askFirst = useRef(new DelegatedAskFirst(liveAsksFirst()))
   const [asking, setAsking] = useState(askFirst.current.on)
   const keep = (role: CallTurn['role'], text: string) => text.trim() && record.current.push({ role, text: text.trim(), at: Date.now() / 1000 })
+  /**
+   * The delegated turn's end, its words already handed over (issue 2040): kept in the saved call once. The earlier
+   * events' whole-turn transcript is the turn itself; a GA tail joins the turn it ends, kept as the delegation closed it.
+   */
+  const keepDelegated = (text: string) => {
+    const words = text.trim()
+    if (!words) return
+    const last = record.current.at(-1)
+    if (dialect.current === 'ga' && last?.role === 'user') last.text = `${last.text} ${words}`
+    else keep('user', words)
+  }
   const save = () => {
     if (saved.current) return
     saved.current = true
@@ -411,6 +425,7 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true) => {
     const said = [words.current.done, words.current.open].join(' ').trim()
     words.current = { done: '', open: '' }
+    delegatedTurn.current.delegated(dialect.current)
     if (isEndCall(text) || (!text.trim() && GOODBYE.test(said))) {
       ending.current = true
       setPhase('ending')
@@ -609,11 +624,13 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
-        words.current.open += event.text
+        // The delegated turn's late words went with it: shown and saved, never the next request's.
+        if (!delegatedTurn.current.input(dialect.current)) words.current.open += event.text
         addLine('user', event.text)
         return
       case 'output':
         heard.current = true
+        delegatedTurn.current.output(dialect.current)
         if (!ending.current) setPhase('speaking')
         addLine('assistant', event.text)
         return
@@ -621,7 +638,8 @@ export function GptLiveCall({
         trace.current?.step(`Turn done: ${event.role}`)
         if (event.role === 'user') {
           closeLine('user', event.transcript)
-          userFinished(event.transcript.trim() || words.current.open.trim())
+          if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
+          else userFinished(event.transcript.trim() || words.current.open.trim())
         } else if (event.role === 'assistant') {
           closeLine('assistant', event.transcript)
           keep('assistant', event.transcript)
@@ -711,6 +729,7 @@ export function GptLiveCall({
       if (quiet.current) window.clearTimeout(quiet.current)
       quiet.current = null
       turns.current = new TurnAssembler()
+      delegatedTurn.current.reset()
       channel.current?.close()
       pc.current?.close()
       channel.current = null

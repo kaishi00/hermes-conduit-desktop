@@ -269,6 +269,65 @@ export class TurnAssembler {
   }
 }
 
+/**
+ * The user's turn a delegation was made on, while its last words may still
+ * come in (desktop issue 2040). Transcription runs behind the audio: the
+ * model can delegate before the turn's last words are written, and the
+ * earlier events send the whole turn's `turn.done` after the delegation.
+ * Those words were already handed over, so they aren't the next request's,
+ * as on the phone, where the request's late words land in its own entries.
+ * The earlier events end the turn with its `turn.done`. The GA events close
+ * the turn at the delegation (TurnAssembler), so late words open a turn of
+ * their own: one begun within TAIL_MS of the delegation, before the model
+ * speaks, is that turn's tail. Words after the model speaks are new, as the
+ * other speaker starting closes a turn on the phone.
+ */
+export class DelegatedTurn {
+  static readonly TAIL_MS = 2000
+  private spent = false
+  private tail = false
+  private userOpen = false
+  private at = 0
+
+  /** A delegation was made on the user's words so far. */
+  delegated(dialect: Dialect, now = Date.now()): void {
+    this.spent = dialect === 'ga' || this.userOpen
+    this.tail = false
+    this.at = now
+  }
+
+  /** One fragment of what the user said: true when it is the delegated turn's late words, which no request takes. */
+  input(dialect: Dialect, now = Date.now()): boolean {
+    this.userOpen = true
+    if (this.spent && dialect === 'ga' && !this.tail) {
+      if (now - this.at > DelegatedTurn.TAIL_MS) this.spent = false
+      else this.tail = true
+    }
+    return this.spent
+  }
+
+  /** The model started speaking: with the GA events, what the user says next is a new turn. */
+  output(dialect: Dialect): void {
+    if (dialect === 'ga') this.spent = false
+  }
+
+  /** A user turn finished: true when it was the delegated turn (its words already went), or, with the GA events, its tail. */
+  userDone(): boolean {
+    const was = this.spent
+    this.userOpen = false
+    this.spent = false
+    this.tail = false
+    return was
+  }
+
+  /** A new session: nothing of the last one's turns is open. */
+  reset(): void {
+    this.spent = false
+    this.tail = false
+    this.userOpen = false
+  }
+}
+
 // MARK: Client → server
 
 const encoder = new TextEncoder()

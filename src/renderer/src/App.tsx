@@ -3943,6 +3943,15 @@ function Shell({
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
+  // A call from Hermes during a call here doesn't ring over it, whoever calls (another bot's or another profile's,
+  // whose presence this call doesn't hold): it's missed at once, as on the phone (desktop issue 2040).
+  const inCall = calling || dockedCalling || windowCalling
+  const busyRing = inCall ? ring : undefined
+  const missBusyRing = useRef<(call: Ring) => void>(() => undefined)
+  missBusyRing.current = call => declineRing(call, true)
+  useEffect(() => {
+    if (busyRing) missBusyRing.current(busyRing)
+  }, [busyRing?.id])
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call.id)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
@@ -4235,7 +4244,7 @@ function Shell({
           }
         />
       ) : null}
-      {ring ? (
+      {ring && !inCall ? (
         <IncomingCall
           key={ring.id}
           ring={ring}
