@@ -272,6 +272,45 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(readVocabulary('b').words).toEqual(['Beta', 'Phone'])
   })
 
+  it('keeps a change its Hermes didn’t take through a correction it did', async () => {
+    let list = { words: ['Conduit'], corrections: [] as DictationCorrection[] }
+    let failing = false
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (failing) throw Object.assign(new Error('unreachable'), { code: 503 })
+      if (method === 'PUT') list = body as never
+      if (method === 'POST') list = { ...list, corrections: [...list.corrections, body as DictationCorrection] }
+      return { vocabulary: list }
+    }) as never
+    await syncVocabulary('k', http)
+    failing = true
+    await saveVocabulary({ words: ['Conduit', 'Offline'], corrections: [] }, 'k', http)
+    failing = false
+    await learnCorrection(pair('milan', 'Milim'), 'k', http)
+    expect(readVocabulary('k').words).toEqual(['Conduit', 'Offline'])
+    expect(await syncVocabulary('k', http)).toBe(true)
+    expect(list.words).toEqual(['Conduit', 'Offline'])
+  })
+
+  it('shares a list it read when its merge isn’t taken, sending it next time', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: ['Offline'], corrections: [] }))
+    let list = { words: ['Alpha'], corrections: [] as DictationCorrection[] }
+    let failPut = true
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (method === 'PUT') {
+        if (failPut) throw Object.assign(new Error('unreachable'), { code: 503 })
+        list = body as never
+      }
+      return { vocabulary: list }
+    }) as never
+    expect(await syncVocabulary('m', http)).toBe(true)
+    expect(isShared('m')).toBe(true)
+    expect(readVocabulary('m').words).toEqual(['Alpha', 'Offline'])
+    expect(list.words).toEqual(['Alpha'])
+    failPut = false
+    expect(await syncVocabulary('m', http)).toBe(true)
+    expect(list.words).toEqual(['Alpha', 'Offline'])
+  })
+
   it('asks a Hermes without the route once a session', async () => {
     let asked = 0
     const http = (async () => {

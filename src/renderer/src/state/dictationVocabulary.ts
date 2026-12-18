@@ -394,6 +394,7 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
   if (!read) return 'missing'
   let list: Vocabulary = read
   const wasShared = isShared(host)
+  let mergeFailed = false
   // An edit made here while the merge was on its way is merged in too, before the list counts as shared.
   for (let round = 0; ; round++) {
     const before = editsTouching(host)
@@ -406,14 +407,17 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
       try {
         list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
       } catch {
-        return 'failed'
+        // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time.
+        list = merged
+        mergeFailed = true
+        break
       }
     }
     if (editsTouching(host) === before) break
     if (round >= 2) return 'failed'
   }
   setHost(MERGED_KEY, host, true)
-  setHost(PENDING_KEY, host, false)
+  setHost(PENDING_KEY, host, mergeFailed)
   setHost(SHARED_KEY, host, true)
   // An edit to this copy since the read has its own write on the way, whose answer is kept instead.
   if (!wasShared || editsTouching(host) === start) keepVocabulary(list, hostKey(host))
@@ -487,19 +491,25 @@ const editsTouching = (host: string) => editCount(host) + editCount('')
 /** Writes go one at a time, in the order they were made. */
 let writes: Promise<unknown> = Promise.resolve()
 
-function send(host: string, write: () => Promise<unknown>): Promise<Vocabulary | null> {
+/**
+ * `whole`: the write sends the whole list (Settings), so once taken nothing waits. A correction sends its pair alone:
+ * after a change that wasn't taken, its answer lacks that change, so the copy here is kept and still waits.
+ */
+function send(host: string, write: () => Promise<unknown>, whole: boolean): Promise<Vocabulary | null> {
   const edit = editCount(host)
-  const sent = writes.then(write).then(
-    answer => {
+  const sent = writes.then(() => {
+    const waiting = !whole && hostsIn(PENDING_KEY).has(host)
+    return write().then(answer => {
       const saved = parseVocabulary(answer)
-      return saved && edit === editCount(host) ? keepVocabulary(saved, hostKey(host)) : null
-    },
-    () => {
-      // The Hermes didn't take it: its next read merges this copy in.
-      setHost(PENDING_KEY, host, true)
-      return null
-    }
-  )
+      if (!saved || waiting || edit !== editCount(host)) return null
+      setHost(PENDING_KEY, host, false)
+      return keepVocabulary(saved, hostKey(host))
+    })
+  }).catch(() => {
+    // The Hermes didn't take it: its next read merges this copy in.
+    setHost(PENDING_KEY, host, true)
+    return null
+  })
   writes = sent
   return sent
 }
@@ -509,7 +519,7 @@ export async function saveVocabulary(vocabulary: Vocabulary, host: string | null
   noteEdit(host)
   const kept = keepVocabulary(vocabulary, keyFor(host))
   if (!host || !isShared(host)) return kept
-  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept))) ?? readVocabulary(host)
+  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept), true)) ?? readVocabulary(host)
 }
 
 /** A correction the person said yes to. On the Hermes it's added to whatever its list holds by then. */
@@ -520,5 +530,5 @@ export async function learnCorrection(pair: DictationCorrection, host: string | 
   const now = readVocabulary(host)
   keepVocabulary({ ...now, corrections: [...now.corrections, clean] }, keyFor(host))
   if (!host || !isShared(host)) return
-  await send(host, () => http('POST', LEARN_PATH, clean))
+  await send(host, () => http('POST', LEARN_PATH, clean), false)
 }
