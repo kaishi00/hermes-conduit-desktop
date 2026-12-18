@@ -311,6 +311,22 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(list.words).toEqual(['Alpha', 'Offline'])
   })
 
+  it('keeps an edit made while a merge that fails is on its way', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: ['Offline'], corrections: [] }))
+    const list = { words: ['Alpha'], corrections: [] as DictationCorrection[] }
+    let edit: Promise<unknown> | null = null
+    const http = (async (method: string) => {
+      if (method === 'PUT') {
+        edit ??= saveVocabulary({ words: ['Offline', 'Meanwhile'], corrections: [] }, 'w', http)
+        throw Object.assign(new Error('unreachable'), { code: 503 })
+      }
+      return { vocabulary: list }
+    }) as never
+    expect(await syncVocabulary('w', http)).toBe(true)
+    await edit
+    expect(readVocabulary('w').words).toEqual(['Alpha', 'Offline', 'Meanwhile'])
+  })
+
   it('asks a Hermes without the route once a session', async () => {
     let asked = 0
     const http = (async () => {

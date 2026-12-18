@@ -406,11 +406,12 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
     if (JSON.stringify(merged) !== JSON.stringify(fromHost)) {
       try {
         list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
+        mergeFailed = false
       } catch {
-        // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time.
+        // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time. An
+        // edit made while it was on its way merges in below, as after a merge that was taken.
         list = merged
         mergeFailed = true
-        break
       }
     }
     if (editsTouching(host) === before) break
