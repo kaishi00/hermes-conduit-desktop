@@ -1,4 +1,4 @@
-import type { ConduitApi, LiveSocketEvent } from '@shared/ipc'
+import type { ConduitApi, LiveSocketEvent } from '../../../shared/ipc'
 
 type Bridge = Pick<ConduitApi, 'talkSttOpen' | 'liveSend' | 'liveClose' | 'onLive'>
 
