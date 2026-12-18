@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, type ReactNode, useEffect, useReducer, useRef, useState } from 'react'
 import {
   editDeck,
   editableHistory,
@@ -16,7 +16,23 @@ import { usePageDialogs } from '../state/dialogs'
 import { OverWindow } from './OverWindow'
 import { PageFull } from './PagePreview'
 
-export function EditablePresentation({ initial, onClose }: { initial?: readonly EditableSlide[]; onClose: () => void }) {
+// A local draft belongs to the window. A section switch or a refreshed chat can
+// remove its launcher while the editor (or its presentation) is still open.
+type Draft = { initial?: readonly EditableSlide[] }
+const PresentationContext = createContext<{ open: (draft: Draft) => void; active: boolean } | null>(null)
+export const usePresentationEditor = () => useContext(PresentationContext)
+
+export function PresentationHost({ children }: { children?: ReactNode }) {
+  const [draft, setDraft] = useState<Draft | null>(null)
+  return (
+    <PresentationContext.Provider value={{ open: setDraft, active: draft !== null }}>
+      {children}
+      {draft && <EditablePresentation initial={draft.initial} onClose={() => setDraft(null)} />}
+    </PresentationContext.Provider>
+  )
+}
+
+function EditablePresentation({ initial, onClose }: { initial?: readonly EditableSlide[]; onClose: () => void }) {
   const { ask } = usePageDialogs()
   const [history, dispatch] = useReducer(editDeck, initial, editableHistory)
   const { slides, index } = history.current
@@ -116,8 +132,7 @@ export function EditablePresentation({ initial, onClose }: { initial?: readonly 
   if (presenting) return <PageFull url={presenting} name={slides[0]?.title || t('Presentation editor')} onClose={() => setPresenting(null)} />
   return (
     <OverWindow>
-      <div
-        className="page-full editable-presentation"
+      <div className="page-full editable-presentation"
         ref={dialog}
         role="dialog"
         aria-modal="true"

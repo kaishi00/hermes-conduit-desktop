@@ -13,6 +13,7 @@ import { ScreenWindow } from './components/ScreenWindow'
 import { screenWindowRequest } from '@shared/screenWindows'
 import { BrowserWindowPage } from './components/SharedBrowser'
 import { browserWindowRequest } from '@shared/sharedBrowser'
+import { PresentationHost } from './components/EditablePresentation'
 import { PictureViewerHost } from './components/Picture'
 import { DialogHost } from './components/Dialogs'
 import './styles/theme.css'
@@ -99,7 +100,9 @@ followChatWidth()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PictureViewerHost>
-      {quick ? <QuickAsk /> : petWindow ? <PetWindow profile={petWindow} /> : chatWindow ? <ChatPage first={chatWindow} /> : pulseFrame ? <DockedPulse /> : roomFrame ? <DockedRoom request={roomFrame} /> : screenWindow ? <ScreenWindow screen={screenWindow} /> : browserWindow ? <BrowserWindowPage bot={browserWindow} /> : <App />}
+      <PresentationHost>
+        {quick ? <QuickAsk /> : petWindow ? <PetWindow profile={petWindow} /> : chatWindow ? <ChatPage first={chatWindow} /> : pulseFrame ? <DockedPulse /> : roomFrame ? <DockedRoom request={roomFrame} /> : screenWindow ? <ScreenWindow screen={screenWindow} /> : browserWindow ? <BrowserWindowPage bot={browserWindow} /> : <App />}
+      </PresentationHost>
       <DialogHost />
     </PictureViewerHost>
   </StrictMode>

@@ -50,13 +50,18 @@ async function openLiveDeck() {
       id: string; title: string; store: { host: null; profile: string }; onClose: () => void
     }>
   }
+  const editor = '../src/renderer/src/components/EditablePresentation.tsx'
+  const { PresentationHost } = await import(/* @vite-ignore */ editor) as { PresentationHost: FunctionComponent }
   const dialogs = '../src/renderer/src/components/Dialogs.tsx'
   const { DialogHost } = await import(/* @vite-ignore */ dialogs) as { DialogHost: FunctionComponent }
-  act(() => root.render(createElement(Fragment, null,
-    createElement(LivePageFull, { id: 'slides', title: 'Slides', store: { host: null, profile: 'default' }, onClose: () => undefined }),
+  const render = (visible: boolean) => act(() => root.render(createElement(Fragment, null,
+    createElement(PresentationHost, null, visible ?
+    createElement(LivePageFull, { id: 'slides', title: 'Slides', store: { host: null, profile: 'default' }, onClose: () => undefined }) : null),
     createElement(DialogHost)
   )))
+  render(true)
   await settle()
+  return () => render(false)
 }
 
 function click(label: string, within: ParentNode = document) {
@@ -114,6 +119,27 @@ describe('Live Pages presentation editor in the real view', () => {
     click('Discard')
     await settle()
     expect(portal()).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  it('retains an unsaved copy after the originating section unmounts, including through presentation', async () => {
+    const leave = await openLiveDeck()
+    click('Edit a copy')
+    const title = portal().querySelector<HTMLInputElement>('input[maxlength]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Keep this')
+      title.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    leave()
+    expect(portal().querySelector('h2')?.textContent).toBe('Keep this')
+    click('Done', portal())
+    click('Cancel')
+    await settle()
+    click('Present slides', portal())
+    await settle()
+    expect(sendPage.mock.calls.at(-1)?.[0]).toContain('Keep this')
+    click('Done')
+    expect(portal().querySelector('h2')?.textContent).toBe('Keep this')
     expect(writes).toEqual([])
   })
 

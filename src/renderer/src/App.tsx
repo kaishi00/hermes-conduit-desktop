@@ -35,6 +35,7 @@ import { ContextPanel } from './components/ContextPanel'
 import { RoomView } from './components/RoomView'
 import { Tasks } from './components/Tasks'
 import { Inbox } from './components/Inbox'
+import { usePresentationEditor } from './components/EditablePresentation'
 import { LivePages, LivePagesContext, useLivePagesServed, usePluginServed } from './components/LivePages'
 import { useFeeds } from './components/Feeds'
 import { FEEDS_CAPABILITY, type FeedStore } from './state/feeds'
@@ -932,8 +933,11 @@ function Shell({
     void window.conduit.takeLinkUrl().then(open).catch(() => undefined)
     return window.conduit.onLinkUrl(open)
   }, [openNewChatLink])
+  const editorActive = usePresentationEditor()?.active
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
+    // Menu accelerators and keyboard shortcuts must not focus or mutate a hidden chat.
+    if (editorActive) return
     if (action === 'new-chat') newChat()
     else if (action === 'new-window') {
       // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.

@@ -11,7 +11,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { KeptHost } from '@shared/ipc'
 import { t } from '@shared/i18n'
-import { readEditablePresentation, type EditableSlide } from '@shared/editablePresentation'
+import { readEditablePresentation } from '@shared/editablePresentation'
 import { presentationPrelude, presentsAsSlides } from '@shared/livePresentation'
 import { dashboardHttp, gateway } from '../gateway'
 import { ask, tell } from '../state/dialogs'
@@ -40,7 +40,7 @@ import {
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { relativeTime } from '../state/pulseLook'
 import { Icon } from './icons'
-import { EditablePresentation } from './EditablePresentation'
+import { usePresentationEditor } from './EditablePresentation'
 import { PageCard, PageFull } from './PagePreview'
 import { PageLoading } from './PageLoading'
 import { PictureProfile } from './Picture'
@@ -301,7 +301,7 @@ export function LivePageFull({
   const deckRead = loaded && 'html' in loaded && presentsAsSlides(loaded.html) ? loaded : null
   const deck = deckRead ? deckRead.html : null
   const editableDeck = useMemo(() => deck ? readEditablePresentation(deck) : null, [deck])
-  const [editingCopy, setEditingCopy] = useState<readonly EditableSlide[] | null>(null)
+  const editor = usePresentationEditor()
   const [presenting, setPresenting] = useState<string | null>(null)
   // The read whose Present slides attempt failed, by identity: a re-read (version pick, Reload) drops the note.
   const [presentFailedOn, setPresentFailedOn] = useState<Loaded | null>(null)
@@ -323,7 +323,7 @@ export function LivePageFull({
       if (run === presentRun.current) setPresentFailedOn(read)
     }
   }, [])
-  if (editingCopy) return <EditablePresentation initial={editingCopy} onClose={() => setEditingCopy(null)} />
+  if (editor?.active) return null
   if (presenting) return <PageFull url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
@@ -370,7 +370,7 @@ export function LivePageFull({
         </Select>
       ) : null}
       {editableDeck ? (
-        <button className="secondary" onClick={() => setEditingCopy(editableDeck)}>{t('Edit a copy')}</button>
+        <button className="secondary" onClick={() => editor?.open({ initial: editableDeck })}>{t('Edit a copy')}</button>
       ) : null}
       {deck && deckRead ? (
         <button className="secondary" onClick={() => void present(deck, deckRead)}>
@@ -557,7 +557,7 @@ export function LivePages({
   const [reload, setReload] = useState(0)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<PageRow | null>(null)
-  const [editorOpen, setEditorOpen] = useState(false)
+  const editor = usePresentationEditor()
   const [now, setNow] = useState(() => new Date())
   const run = useRef(0)
   const ownKey = served ? stores.map(store => `${storeKey(store)}\u0000${store.label ?? ''}`).join('\n') : ''
@@ -660,12 +660,11 @@ export function LivePages({
               {t('Create presentation')}
             </button>
           ) : null}
-          <button className="secondary" onClick={() => setEditorOpen(true)}>{t('Presentation editor')}</button>
+          <button className="secondary" onClick={() => editor?.open({})}>{t('Presentation editor')}</button>
           <button className="round" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || loading} onClick={() => setReload(count => count + 1)}>
             <Icon name="refresh" />
           </button>
         </div>
-        {editorOpen ? <EditablePresentation onClose={() => setEditorOpen(false)} /> : null}
         {children}
         {rows.length > 0 || query ? (
           <label className="chatlist-search ws-search live-pages-search">
