@@ -88,6 +88,7 @@ import { useRevealRow } from '../state/revealRow'
 import { PANEL_COLUMN, clampWidth, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
+import { useWindowPlugins } from '../state/windowPlugins'
 import { useChatFolder } from './ChatFolder'
 import { useQuoteDesk } from '../state/quoteDesk'
 import { useSeesBotChat } from '../state/botsUnread'
@@ -199,6 +200,8 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
   }, [status, request.docked])
   // A chat in a window of its own reports its sends, and asks whether its plugin takes marks, on its dashboard (turnSurface.ts).
   useTurnSurfaceHost(status?.phase, status?.url)
+  // Its replies draw a plugin's transcript directives (GenUI's ::blocks layout), so this window loads the dashboard's plugins too (issue 2076).
+  useWindowPlugins(status?.phase, status?.url)
   if (!status?.url) return <div className="chat-window-page" />
   return (
     <SummaryHost.Provider value={status.url}>
@@ -1011,6 +1014,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
         />
         <Composer
+          pluginSessions={[chat.liveId ?? '', storedId ?? '']}
+          pluginPrimary
           compressing={compressing}
           browserPage={chatBrowser.viewing}
           sendNow={sendNow}

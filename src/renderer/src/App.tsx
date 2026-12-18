@@ -339,8 +339,8 @@ import { $contributions, pluginNavItems, routeFor } from './plugins/contribution
 import { $chatsOnScreen, paneOfTab, paneTab, pluginPanes } from './plugins/panes'
 import { PluginPanePanel } from './components/PluginPanePanel'
 import { StudioPanel, useStudioBeside } from './components/StudioPanel'
-import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
 import { hostState, setActionRunner, setNavigator, useValue } from './plugins/sdk'
+import { useWindowPlugins } from './state/windowPlugins'
 import { acceleratorComboName, commandFor } from './plugins/commands'
 import { refreshKeptTheme } from './plugins/themes'
 import { $pluginSettingsRequest, openPluginSettings, pluginSettingsPages, pluginSettingsTarget, takePluginSettingsRequest } from './plugins/settingsPages'
@@ -648,12 +648,7 @@ function Shell({
     })
     return () => setNavigator(() => {})
   }, [])
-  useEffect(() => {
-    hostState.connectionId.set(status.url ?? '')
-    hostState.gateway.set(connected ? 'open' : 'closed')
-    if (connected && status.url) void refreshPlugins(status.url)
-  }, [connected, status.url])
-  useEffect(() => () => unloadAllPlugins(), [])
+  useWindowPlugins(status.phase, status.url)
   // A question still up when this page goes (a dashboard switch, sign-out, lock) goes with it (issue 1646).
   useDialogsEndWithPage()
   const selectRailSection = useCallback((target: RailSection) => {

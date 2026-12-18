@@ -932,7 +932,7 @@ export function Composer({
     return true
   }
 
-  // `host.composer` reaches this box while it shows the main window's chat or the one beside it (plugins/composerBus.ts).
+  // `host.composer` reaches this box while it shows the main window's chat, the chat beside it or a chat window's (plugins/composerBus.ts).
   const busSessions = pluginSessions?.filter(Boolean).join('\n')
   // The ids live with the send, so an address and the chat it sends from never come from different renders.
   const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions })
