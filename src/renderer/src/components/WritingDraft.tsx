@@ -24,8 +24,12 @@ export function WritingDraft({
   const [confirm, setConfirm] = useState<'close' | 'reset' | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const dirty = draft !== (saved ?? original)
-  const remember = (text: string | null) => {
-    const outcome = saveWritingDraft(host, draftKey, saved, text)
+  const [saving, setSaving] = useState(false)
+  const remember = async (text: string | null) => {
+    if (saving) return false
+    setSaving(true)
+    const outcome = await saveWritingDraft(host, draftKey, saved, text)
+    setSaving(false)
     if (outcome === 'conflict') {
       setNotice(t('This draft changed in another window. Copy your edits before reopening it.'))
       return false
@@ -39,6 +43,7 @@ export function WritingDraft({
       return false
     }
     setWritingScratch(host, draftKey, null)
+    setConfirm(null)
     setSaved(text)
     setNotice(text === null ? t('Draft reset') : t('Saved on this device'))
     return true
@@ -60,11 +65,12 @@ export function WritingDraft({
       <div className="writing-draft-head">
         <strong>{t('Writing draft')}</strong>
         <span className="meta">{t('This device only. The original reply stays unchanged.')}</span>
-        <button type="button" className="secondary" onClick={close}>{t('Close')}</button>
+        <button type="button" className="secondary" disabled={saving} onClick={close}>{t('Close')}</button>
       </div>
       <textarea
         aria-label={t('Writing draft text')}
         ref={input}
+        readOnly={saving}
         value={draft}
         maxLength={WRITING_DRAFT_LIMIT}
         onChange={e => {
@@ -82,7 +88,7 @@ export function WritingDraft({
         }}
       />
       <div className="writing-draft-tools">
-        <button type="button" className="primary" disabled={!dirty} onClick={() => remember(draft)}>{t('Save draft')}</button>
+        <button type="button" className="primary" disabled={!dirty || saving} onClick={() => remember(draft)}>{t('Save draft')}</button>
         <button type="button" className="secondary" onClick={() => void copy()}>{t('Copy')}</button>
         {onRevision ? (
           <button type="button" className="secondary" onMouseDown={e => e.preventDefault()} onClick={() => {
@@ -97,22 +103,21 @@ export function WritingDraft({
             setNotice(t('Revision request added to the composer. Review it before sending.'))
           }}>{t('Ask Hermes to revise selection')}</button>
         ) : null}
-        {dirty || saved !== null ? <button type="button" className="secondary" onClick={() => setConfirm('reset')}>{t('Reset to original')}</button> : null}
+        {dirty || saved !== null ? <button type="button" className="secondary" disabled={saving} onClick={() => setConfirm('reset')}>{t('Reset to original')}</button> : null}
       </div>
       {confirm ? (
         <div className="writing-draft-tools" role="group" aria-label={t('Discard changes?')}>
           <span>{confirm === 'close' ? t('Discard unsaved changes?') : t('Remove this draft and restore the original text?')}</span>
-          <button type="button" className="secondary" onClick={() => {
+          <button type="button" className="secondary" disabled={saving} onClick={async () => {
             if (confirm === 'close') {
               setWritingScratch(host, draftKey, null)
               onClose()
-            }
-            else if (remember(null)) {
+            } else if (await remember(null)) {
               setDraft(original)
-                  setConfirm(null)
+              setConfirm(null)
             }
           }}>{t('Discard')}</button>
-          <button type="button" className="secondary" onClick={() => {
+          <button type="button" className="secondary" disabled={saving} onClick={() => {
             setConfirm(null)
             input.current?.focus()
           }}>{t('Cancel')}</button>

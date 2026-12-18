@@ -4527,6 +4527,7 @@ function Shell({
                     <LiveTranscript
                       store={transcriptStore}
                       chatId={selected.id || undefined}
+                      writingChatId={openId ?? null}
                       writingHost={status.url || undefined}
                       keepsPlace={keepsPlace}
                       loading={loading}

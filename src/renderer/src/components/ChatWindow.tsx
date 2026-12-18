@@ -918,6 +918,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
               <LiveTranscript
                 store={transcriptStore}
                 chatId={request.id || undefined}
+                writingChatId={chatId}
                 writingHost={host || undefined}
                 loading={loading}
                 error={error}

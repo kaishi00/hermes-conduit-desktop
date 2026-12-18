@@ -1627,6 +1627,7 @@ export function Transcript({
   keepsPlace,
   replySpeeds,
   quoteDesk,
+  writingChatId = chatId,
   writingHost
 }: {
   state: TranscriptState
@@ -1654,6 +1655,8 @@ export function Transcript({
   chatId?: string
   /** The dashboard which owns this transcript; missing on read-only/temporary transcripts. */
   writingHost?: string
+  /** A pop-out may have a stable pane ID before Hermes stores the chat. */
+  writingChatId?: string | null
   /** Voice calls saved with this chat, each drawn as a card where it started. */
   calls?: ChatCall[]
   onOpenCall?: (callId: string) => void
@@ -2155,9 +2158,9 @@ export function Transcript({
   const renderItem = (item: TranscriptItem) => (
     <Item
       writing={
-        writingHost && chatId && !loading && !error && item.kind === 'assistant' && item.rowId && !item.streaming && !repliesToTeammates.has(item.key) &&
+        writingHost && writingChatId && !loading && !error && item.kind === 'assistant' && item.rowId && !item.streaming && !repliesToTeammates.has(item.key) &&
         item.text.trim() && item.text.length <= WRITING_DRAFT_LIMIT
-          ? { host: writingHost, key: writingDraftKey(profile, chatId, item.rowId) }
+          ? { host: writingHost, key: writingDraftKey(profile, writingChatId, item.rowId) }
           : undefined
       }
       key={drawKey(chatItemKey(item.key))}

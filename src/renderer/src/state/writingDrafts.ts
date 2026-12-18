@@ -22,7 +22,7 @@ export function setWritingScratch(host: string, key: string, value: Scratch | nu
 }
 
 export function writingDraftKey(profile: string | undefined, chat: string, replyId: number): string {
-  return JSON.stringify([profile ?? '', chat, replyId])
+  return JSON.stringify([profile === 'default' ? '' : profile ?? '', chat, replyId])
 }
 
 const read = (host: string, storage: Storage): Records => {
@@ -40,27 +40,31 @@ export function readWritingDraft(host: string, key: string, storage: Storage = l
 }
 
 /** A second window's saved change wins until the user reopens the draft and can see that change. */
-export function saveWritingDraft(
+export async function saveWritingDraft(
   host: string,
   key: string,
   expected: string | null,
   text: string | null,
   storage: Storage = localStorage
-): 'saved' | 'conflict' | 'full' | 'unavailable' {
+): Promise<'saved' | 'conflict' | 'full' | 'unavailable'> {
   if (!host || (text !== null && text.length > WRITING_DRAFT_LIMIT)) return 'unavailable'
   try {
-    const all = read(host, storage)
-    if ((all[key] ?? null) !== expected) return 'conflict'
-    if (text === null) {
-      delete all[key]
-      if (!Object.keys(all).length) storage.removeItem(PREFIX + host)
-      else storage.setItem(PREFIX + host, JSON.stringify(all))
-    } else {
-      if (!Object.hasOwn(all, key) && Object.keys(all).length >= MAX_RECORDS) return 'full'
-      all[key] = text
-      storage.setItem(PREFIX + host, JSON.stringify(all))
-    }
-    return 'saved'
+    // One origin-wide lock per dashboard covers every reply in its shared record.
+    // Fail closed when the platform cannot coordinate windows.
+    return await navigator.locks.request(PREFIX + host, () => {
+      const all = read(host, storage)
+      if ((all[key] ?? null) !== expected) return 'conflict'
+      if (text === null) {
+        delete all[key]
+        if (!Object.keys(all).length) storage.removeItem(PREFIX + host)
+        else storage.setItem(PREFIX + host, JSON.stringify(all))
+      } else {
+        if (!Object.hasOwn(all, key) && Object.keys(all).length >= MAX_RECORDS) return 'full'
+        all[key] = text
+        storage.setItem(PREFIX + host, JSON.stringify(all))
+      }
+      return 'saved'
+    })
   } catch {
     return 'unavailable'
   }
