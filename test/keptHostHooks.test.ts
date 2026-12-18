@@ -3,7 +3,7 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
+import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
 import { useShownAgain } from '../src/renderer/src/state/keptScroll'
@@ -213,6 +213,26 @@ describe("a kept host's chats read", () => {
     await settle()
     expect(reads).toBe(2)
     expect(hook.result()[0]?.pinned).toBe(true)
+    hook.unmount()
+  })
+})
+
+describe('Delete Group Chat on another combined dashboard’s rooms (#3280 audit)', () => {
+  it('is offered only where the host can disband, and a failed read is asked again', async () => {
+    vi.useFakeTimers()
+    let fails = true
+    ;(window as unknown as { conduit: { keptRpc: unknown } }).conduit.keptRpc = async (url: string, method: string) => {
+      if (method !== 'groups.capabilities') return { ok: false, error: 'no' }
+      if (url === HOST) return fails ? { ok: false, error: 'down' } : { ok: true, result: { methods: ['groups.disband'] } }
+      return { ok: true, result: {} }
+    }
+    const two: KeptHost[] = [...live, { url: 'https://other.example', state: 'live' }]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptCanDisband(kept, true), { kept: two })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect([...hook.result()]).toEqual([])
+    fails = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect([...hook.result()]).toEqual([HOST])
     hook.unmount()
   })
 })

@@ -3818,29 +3818,31 @@ function Shell({
     [keptHosts, status.url, pcState, otherBots]
   )
   // Every other live combined host's pins, listed beside this one's (each kept on this computer per host, as the
-  // phone lists its other combined dashboards'), opened docked on their host with no switch.
+  // phone lists its other combined dashboards'), opened docked on their host with no switch. Read whether or not
+  // the sheet is open, so Chats offers the sheet when only another host has pins.
   const [farPinsRevision, setFarPinsRevision] = useState(0)
   const farPins = useMemo(
-    () =>
-      pinSheet
-        ? keptHosts.filter(h => h.state === 'live' && h.url !== status.url).flatMap(h => loadPins(h.url).map(pin => ({ ...pin, host: h.url })))
-        : [],
-    // farPinsRevision: a far pin unpinned or labelled reads its host's again.
+    () => keptHosts.filter(h => h.state === 'live' && h.url !== status.url).flatMap(h => loadPins(h.url).map(pin => ({ ...pin, host: h.url }))),
+    // farPinsRevision: a far pin unpinned or labelled reads its host's again; pinSheet: opening the sheet reads them
+    // afresh, for a pin made in that host's own window meanwhile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [pinSheet, keptHosts, status.url, farPinsRevision]
   )
   const changeFarPins = (host: string, change: (current: PinnedReply[]) => PinnedReply[]) => {
     savePins(host, change(loadPins(host)))
     setFarPinsRevision(n => n + 1)
   }
-  const shownPinTitle = (pin: PinnedReply) => {
-    if (!pin.host) return pinChatTitle(pin)
-    const listed = otherChats.find(r => r.host === pin.host && r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())
-    return `${cleanTitle(listed?.title ?? '') || pin.chatTitle || t('Chat')} · ${hostName(pin.host)}`
-  }
+  const farPinRow = (pin: PinnedReply) =>
+    otherChats.find(r => r.host === pin.host && r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())
+  const farPinChatTitle = (pin: PinnedReply) => cleanTitle(farPinRow(pin)?.title ?? '') || pin.chatTitle || t('Chat')
+  const shownPinTitle = (pin: PinnedReply) => (pin.host ? `${farPinChatTitle(pin)} · ${hostName(pin.host)}` : pinChatTitle(pin))
   const openShownPin = (pin: PinnedReply) => {
     if (!pin.host) return openPin(pin)
     setPinSheet(null)
-    openOtherChat({ host: pin.host, id: pin.chat, title: shownPinTitle(pin), profile: pin.profile === 'default' ? undefined : pin.profile, pinned: false })
+    // Its listed row when Chats has it (its lineage kept), opened docked at the chat's end: a docked chat takes no
+    // reply to scroll to.
+    const listed = farPinRow(pin)
+    openOtherChat(listed ?? { host: pin.host, id: pin.chat, title: farPinChatTitle(pin), profile: pin.profile === 'default' ? undefined : pin.profile, pinned: false })
   }
   const ring = rings.ringing.at(-1)
   // The wake phrase: heard offline while Conduit is connected and showing, never during a call or a ring.
@@ -4409,7 +4411,7 @@ function Shell({
                   projects={projectFilter}
                   onNeedsYou={waiting.available || otherWaiting.length ? () => setSection('needs') : undefined}
                   searchScope={markHost}
-                  onPinnedReplies={pins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
+                  onPinnedReplies={pins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
                   moveTargets={moveTargets}
                   onMove={moveToProject}
                   otherRows={otherChats}

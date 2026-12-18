@@ -435,6 +435,7 @@ export function BotsHome({
     ? (bot: Bot, tile?: MixedTile) => (e: MouseEvent) => {
         e.preventDefault();
         setHeadingMenu(null);
+        setFarRoomMenu(null);
         setMenu({ bot, tile, x: e.clientX, y: e.clientY });
       }
     : undefined;
@@ -896,6 +897,10 @@ export function BotsHome({
   const farMenuRoom = farRoomMenu
     ? [...otherRoomsBefore, ...otherRoomsAfter].find((other) => other.host === farRoomMenu.host && other.kind === "room" && other.room.roomId === farRoomMenu.roomId)
     : undefined;
+  // Its room gone (the host dropped, the room disbanded): the menu closes, so it can't come back by itself on a reconnect.
+  useEffect(() => {
+    if (farRoomMenu && !farMenuRoom) setFarRoomMenu(null);
+  }, [farRoomMenu, farMenuRoom]);
   const farRoomMenuEl = farRoomMenu && farMenuRoom?.kind === "room" ? (
     <div className="host-menu row-menu" role="menu" aria-label={farMenuRoom.room.name} data-room-menu="menu" style={{ left: Math.min(farRoomMenu.x, window.innerWidth - 200), top: Math.max(8, Math.min(farRoomMenu.y, window.innerHeight - 44)) }}>
       <button role="menuitem" data-room-menu="disband" className="danger" onClick={() => void disbandRoom(farMenuRoom.room, farMenuRoom.host)}>
@@ -953,6 +958,7 @@ export function BotsHome({
                 e.preventDefault();
                 setMenu(null);
                 setRoomMenu(null);
+                setFarRoomMenu(null);
                 setHeadingMenu({ name: section.name!, x: e.clientX, y: e.clientY });
               }
             : undefined
@@ -1179,6 +1185,7 @@ export function BotsHome({
               e.stopPropagation();
               setMenu(null);
               setHeadingMenu(null);
+              setFarRoomMenu(null);
               setRoomMenu({ roomId: room.roomId, x: e.clientX, y: e.clientY });
             }
           : undefined,

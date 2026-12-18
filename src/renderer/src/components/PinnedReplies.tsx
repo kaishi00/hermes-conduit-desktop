@@ -231,7 +231,7 @@ export function PinnedRepliesSheet({
                       </form>
                     ) : (
                       <>
-                        <button className="pinned-row-open" title={t('Opens the chat at this reply')} onClick={() => onOpen(pin)}>
+                        <button className="pinned-row-open" title={pin.host ? t('Open chat') : t('Opens the chat at this reply')} onClick={() => onOpen(pin)}>
                           {pin.label ? <strong>{pin.label}</strong> : null}
                           <span className={pin.label ? 'meta' : undefined}>
                             {/* A passage reads as a quote of its reply. */}
