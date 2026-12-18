@@ -78,6 +78,7 @@ import { newCallId, saveCall, type CallResume, type CallTurn } from '../state/vo
 import { Icon } from './icons'
 import { MicLevelBars } from './MicLevelBars'
 import { spokenGreeting } from '../state/liveGreeting'
+import { briefBlock, spokenBrief, type CallBrief } from '../state/callBrief'
 import { AskFirst, SEND_REQUEST, SET_ASK_FIRST, liveAsksFirst, switchedNote } from '../state/askFirst'
 import { AskFirstButton } from './AskFirstButton'
 import { CallCards } from './CallCards'
@@ -135,6 +136,8 @@ interface Props {
   resume?: CallResume
   /** The ring of a call from Hermes this call answers, sent with its save. */
   ringId?: string | null
+  /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
+  brief?: CallBrief | null
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'failed'
@@ -196,7 +199,8 @@ export function LocalLiveCall({
   onLeft,
   requests = [],
   resume,
-  ringId
+  ringId,
+  brief = null
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -715,7 +719,8 @@ export function LocalLiveCall({
     // The readiness check's ask: answered with nothing, so the server says nothing.
     if (marker.current && words === marker.current) {
       // The greeting, once per call, is the check's answer: the server reads it as written, and it's the cue to talk.
-      const greeting = greeted.current ? null : spokenGreeting()
+      // A call answered from Hermes' ring says why it rang instead, greeting or not (issue 2040).
+      const greeting = greeted.current ? null : brief ? spokenBrief(brief) : spokenGreeting()
       if (greeting) {
         greeted.current = true
         checking.current = false
@@ -981,7 +986,7 @@ export function LocalLiveCall({
               extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone),
               language: language(),
               persona,
-              asked,
+              asked: asked + (brief ? briefBlock(brief, false) : ''),
               chat: chatContext(resumed.current?.turns ?? turns, !!resumed.current),
               phoneNow: phoneReads.context,
               phoneTools: phoneReads.tools,

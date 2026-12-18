@@ -36,6 +36,7 @@ import {
   dropHeld,
   holdSent,
   releaseHeld,
+  joinBatched,
   startQueuedWords,
   reholdEdited,
   attachBoards,
@@ -117,6 +118,7 @@ type Action =
   | { type: 'queueRead'; rows: { admission: string; sequence: number }[] }
   | { type: 'queuedStarted'; admission: string; text: string }
   | { type: 'released' | 'dropped' | 'started'; admission: string }
+  | { type: 'batched'; rows: QueuedPrompt[] }
   | { type: 'edited'; admission: string; edited: string; text: string }
   | { type: 'failed'; error: string; key?: string }
   | { type: 'withdrawn'; key?: string }
@@ -341,6 +343,8 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
     }
     case 'queueRead':
       return { ...state, ahead: action.rows }
+    case 'batched':
+      return joinBatched(state, action.rows)
     case 'liveIdle':
       // No turn runs there: no unnamed start is still to come.
       return state.readStarted || state.otherStarts ? { ...state, readStarted: undefined, otherStarts: undefined } : state
@@ -860,7 +864,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           setChat(c => ({ ...c, ...settings, ...usageOf(event.payload), ...(context ? { context } : {}), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           const info = event.payload as { pending?: unknown; running?: unknown; queue_held?: unknown } | undefined
           const rows = queueFrom(info?.pending, info)
-          if (rows) setQueue(rows)
+          if (rows) {
+            setQueue(rows)
+            // Messages Hermes runs in the turn that just started, with the one it named (Hermes 1.0.7).
+            dispatch({ type: 'batched', rows })
+          }
           return
         }
         if (event.type === 'session.usage' || event.type === 'message.complete') {

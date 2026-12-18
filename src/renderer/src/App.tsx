@@ -280,7 +280,8 @@ import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
-import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
+import { answerOnHost, ringMissedWhileBusy, declineOnHost, useRings, type Ring } from './state/rings'
+import { ringBrief } from './state/callBrief'
 import { isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
@@ -1392,7 +1393,7 @@ function Shell({
     callWasRunning.current = false
     setBridgeCall(null)
     setCallTarget(callTargetForSelection())
-    chatCall.start(ring?.id, ring?.scheduled ?? false)
+    chatCall.start(ring?.id, ring?.scheduled ?? false, ring ? ringBrief(ring) : null)
   }
   /** Brings the call's chat back on screen, from wherever the reader went. */
   const openCallChat = () => {
@@ -3944,6 +3945,14 @@ function Shell({
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
+  // A call from Hermes during a call here doesn't ring over it: it's missed at once (ringMissedWhileBusy).
+  const inCall = calling || dockedCalling || windowCalling
+  const missedRing = ringMissedWhileBusy(ring, inCall)
+  const missBusyRing = useRef<(call: Ring) => void>(() => undefined)
+  missBusyRing.current = call => declineRing(call, true)
+  useEffect(() => {
+    if (missedRing) missBusyRing.current(missedRing)
+  }, [missedRing?.id])
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call.id)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
@@ -4236,7 +4245,7 @@ function Shell({
           }
         />
       ) : null}
-      {ring ? (
+      {ring && !inCall ? (
         <IncomingCall
           key={ring.id}
           ring={ring}

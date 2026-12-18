@@ -476,3 +476,39 @@ describe("GPT-Live's start window (issue 4487)", () => {
     act(() => root.unmount())
   })
 })
+
+describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
+  const delta = (text: string) => ({ type: 'session.input_transcript.delta', delta: text })
+  const spoken = (text: string) => ({ type: 'session.output_transcript.delta', delta: text })
+
+  it('joins a GA tail to the turn the delegation closed, in the saved call', async () => {
+    gaEvents = true
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, delta('Check the weather in'))
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+    for (let i = 0; i < 6; i++) await settle()
+    deliver(channels[0]!, delta(' Boston'))
+    deliver(channels[0]!, spoken('I’ll check.'))
+    for (let i = 0; i < 6; i++) await settle()
+    act(() => root.unmount())
+    expect(asked.join('\n')).not.toContain('Boston')
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the weather in Boston'])
+  })
+
+  it('keeps a GA tail its own turn when the delegation closed no user turn', async () => {
+    gaEvents = true
+    const { root } = await startCall()
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, delta('Book a table'))
+    deliver(channels[0]!, spoken('Sure.'))
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+    for (let i = 0; i < 6; i++) await settle()
+    deliver(channels[0]!, delta('for eight'))
+    deliver(channels[0]!, spoken('Done.'))
+    for (let i = 0; i < 6; i++) await settle()
+    act(() => root.unmount())
+    expect(savedTurns.map(turn => turn.text).slice(0, 3)).toEqual(['Book a table', 'Sure.', 'for eight'])
+  })
+})

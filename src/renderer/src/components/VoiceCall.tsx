@@ -8,6 +8,7 @@ import { CallLevelBars } from './CallLevelBars'
 import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
 import { afterReply, continuousConversation, pushToTalk } from '../state/classicVoice'
+import { spokenBrief, type CallBrief } from '../state/callBrief'
 import { Icon } from './icons'
 
 interface Props {
@@ -29,6 +30,8 @@ interface Props {
   modeMenu?: ReactNode
   /** Show a picture: the button on the call's row, and the waiting picture's chip. */
   pictureControls?: ReactNode
+  /** Why Hermes called, for a call answered from its ring: said before the call listens (issue 2040). */
+  brief?: CallBrief | null
 }
 
 /**
@@ -39,7 +42,7 @@ interface Props {
  * microphone button held down; with Continuous Conversation off, the call
  * waits after each reply for you to start the next turn (classicVoice.ts).
  */
-export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastFailure, onStop, onEnd, modeMenu, pictureControls }: Props) {
+export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastFailure, onStop, onEnd, modeMenu, pictureControls, brief = null }: Props) {
   const recorder = useRecorder()
   const [phase, setPhase] = useState<CallPhase>('starting')
   const [muted, setMuted] = useState(false)
@@ -59,6 +62,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const [continuous] = useState(continuousConversation)
   /** The microphone button is held down (push to talk). */
   const holding = useRef(false)
+  /** Why Hermes called is still to be said, before the reply that was running as the call opened. */
+  const briefOwed = useRef(false)
 
   const listen = async () => {
     if (ended.current) return
@@ -86,7 +91,10 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     if (running) {
       waitingFrom.current = turnsDone
       setPhase('thinking')
-    } else if (holdToTalk) setPhase('ready')
+      // Why Hermes called goes first once the reply running now ends (its run writing its report, say).
+      briefOwed.current = !!brief
+    } else if (brief) sayLine(spokenBrief(brief))
+    else if (holdToTalk) setPhase('ready')
     else void listen()
     return () => {
       ended.current = true
@@ -152,16 +160,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     }
   }
 
-  // The reply's turn ended: speak it, then listen.
-  useEffect(() => {
-    if (phase !== 'thinking' || waitingFrom.current === null || turnsDone === waitingFrom.current || running) return
-    waitingFrom.current = null
-    const words = spokenText(lastReply ?? '')
-    if (!words) {
-      // The request failed (Hermes refused it, or the provider erred): say why on the call, then listen.
-      if (lastFailure?.trim()) setProblem(lastFailure.trim())
-      return next()
-    }
+  /** Says `words` with the call's voice (a reply, or why Hermes called), then listens again or waits. */
+  function sayLine(words: string) {
     setPhase('speaking')
     const output = speechOutput(profile)
     if (output !== 'hermes') {
@@ -197,6 +197,20 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
         setProblem(t("Hermes couldn't read this aloud: {error}", { error: e instanceof Error ? e.message : String(e) }))
         next()
       })
+  }
+
+  // The reply's turn ended: speak it, then listen.
+  useEffect(() => {
+    if (phase !== 'thinking' || waitingFrom.current === null || turnsDone === waitingFrom.current || running) return
+    waitingFrom.current = null
+    const owed = briefOwed.current && brief ? spokenBrief(brief) : ''
+    briefOwed.current = false
+    const reply = spokenText(lastReply ?? '')
+    const words = owed && reply ? `${owed}\n\n${reply}` : owed || reply
+    // The request failed (Hermes refused it, or the provider erred): say why on the call, then listen.
+    if (!reply && lastFailure?.trim()) setProblem(lastFailure.trim())
+    if (!words) return next()
+    sayLine(words)
   }, [turnsDone, running, phase])
 
   useEffect(() => {

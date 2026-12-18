@@ -74489,6 +74489,21 @@
     "zh-Hans": "选择证书…",
     "zh-Hant": "選擇憑證…"
   },
+  "Hi, it’s {name}.": {
+    "de": "Hallo, hier ist {name}.",
+    "es": "Hola, soy {name}.",
+    "fr": "Bonjour, c’est {name}.",
+    "id": "Halo, ini {name}.",
+    "it": "Ciao, sono {name}.",
+    "ja": "こんにちは、{name}です。",
+    "ko": "안녕하세요, {name}입니다.",
+    "pl": "Cześć, tu {name}.",
+    "pt-BR": "Oi, aqui é {name}.",
+    "ru": "Привет, это {name}.",
+    "tr": "Merhaba, ben {name}.",
+    "zh-Hans": "你好，我是 {name}。",
+    "zh-Hant": "你好，我是 {name}。"
+  },
   "Remember for dictation?": {
     "de": "Für das Diktat merken?",
     "es": "¿Recordar para el dictado?",

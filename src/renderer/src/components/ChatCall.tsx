@@ -29,6 +29,7 @@ import { GeminiLiveCall } from './GeminiLiveCall'
 import { GrokLiveCall } from './GrokLiveCall'
 import { LocalLiveCall } from './LocalLiveCall'
 import { VoiceCall } from './VoiceCall'
+import type { CallBrief } from '../state/callBrief'
 
 const NO_ITEMS: TranscriptItem[] = []
 /** A side chat's transcript before its bridge draws. */
@@ -93,7 +94,7 @@ export interface ChatCallState {
    * Starts a call in the mode Settings > Voice has (a wake phrase, a ring answered: its id goes with the call's save).
    * `scheduled`: the ring came from a scheduled job's run, whose chat takes no messages (hermes-conduit issue 4376).
    */
-  start: (ringId?: string, scheduled?: boolean) => void
+  start: (ringId?: string, scheduled?: boolean, brief?: CallBrief | null) => void
   end: () => void
   /** A saved call's Resume: a live call in its chat that continues it, on the mode picked now. */
   resume: (callId: string, call: CallTranscript) => void
@@ -131,11 +132,15 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // That ring came from a scheduled job's run: the run's chat takes no messages, so the call runs its requests in
   // a new chat of its own and is kept there (hermes-conduit issue 4376).
   const [scheduled, setScheduled] = useState(false)
+  // Why Hermes called, for the mode the call opened in: it opens by saying so (desktop issue 2040). Another mode
+  // picked during the call opens as usual, since the user already heard it.
+  const [brief, setBrief] = useState<CallBrief | null>(null)
   useEffect(() => {
     if (calling) return
     setResume(null)
     setRingId(null)
     setScheduled(false)
+    setBrief(null)
   }, [calling])
   // The mode is set with the call, never a render later: a Classic call drawn first would open the microphone.
   // A long chat's call runs its requests in a side chat, the chat staying its home (notifier issue 1247): asked
@@ -304,11 +309,12 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     rememberSideChat(sideKept.current.scope, sideKept.current.home, sideKept.current.side)
     sideKept.current = null
   }, [calling])
-  const start = (ring?: string, fromRun = false) => {
+  const start = (ring?: string, fromRun = false, why: CallBrief | null = null) => {
     const mode = voiceMode()
     setCallMode(mode)
     setRingId(ring || null)
     setScheduled(!!ring && fromRun)
+    setBrief(ring ? why : null)
     decideSideChat(mode, ring, false, !!ring && fromRun)
     setCalling(true)
   }
@@ -398,6 +404,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setVoiceMode(mode)
     if (!calling || mode === callMode) return
     setResume(null)
+    setBrief(null)
     setCallMode(mode)
     // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's stays in
     // the chat; a scheduled run's call takes a new chat in any mode).
@@ -656,6 +663,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       lastFailure,
       onEnd: end,
       onLeft: callLeft,
+      // A live call that failed falls back to Classic, which says why Hermes called if the live one didn't get to.
       onClassic: () => {
         setCallMode('classic')
         decideSideChat('classic', null, false, scheduled)
@@ -663,7 +671,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       requests,
       resume: resume ?? undefined,
       // A scheduled run takes no hand-off of what was said: the call is its own chat's.
-      ringId: scheduled ? null : ringId
+      ringId: scheduled ? null : ringId,
+      brief
     }
     // The side chat, kept live while the call runs: its session, transcript and send (CallChatBridge).
     const sideBridge =
@@ -705,6 +714,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         lastFailure={lastFailure}
         onStop={side ? () => sideData?.stop() : onStop}
         onEnd={end}
+        brief={brief}
       />
     ) : null
     // The call's bot's pet stands by the bars, whichever mode draws them (CallPet).

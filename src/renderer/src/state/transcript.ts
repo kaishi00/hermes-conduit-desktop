@@ -17,6 +17,7 @@ import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry 
 import { silenceShown, streamShown } from './silence'
 import { shownToolName } from './liveDoing'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
+import { isAutomated, type QueuedPrompt } from './chatQueue'
 
 export interface UserItem {
   kind: 'user'
@@ -538,6 +539,13 @@ export interface TranscriptState {
   /** The held sends brought back lately, by admission: a later read that names one doesn't draw it twice. */
   released?: string[]
   /**
+   * The admission the running turn's `message.start` named, which a batch's later messages run with (joinBatched).
+   * It and `startedItems` stay past the turn's end: Hermes never names an admission twice, so a later push can't match.
+   */
+  turnAdmission?: string
+  /** The bubble each of those came back as, by admission: a later message Hermes ran in the same turn joins it (joinBatched). */
+  startedItems?: { admission: string; key: string }[]
+  /**
    * Where the running turn's rows begin, from its `message.start`. A turn
    * with no row of the user's (a hidden one) has nothing else to say which
    * replies are its own.
@@ -923,8 +931,8 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // rows before it is confirmed, so its own row never sits between a board and the
       // reply that named it (issue 550).
       const items = promotePending(state.items)
-      const started = { ...state, running: true, status: undefined, items, turnFrom: items.length, turnAt: Date.now() }
       const admission = event.admission_id ?? str(payload.admission_id)
+      const started = { ...state, running: true, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission }
       if (admission) return releaseHeld(started, admission)
       // `hermes dashboard` relays a forwarded message's own turn without naming it: the oldest held one
       // (liveWork.ts). The Webapp names every turn's admission, so this never guesses there.
@@ -1494,8 +1502,56 @@ export function releaseHeld(state: TranscriptState, admission: string, steer = f
     ...state,
     items: [...seal(state.items), { ...held.item, at: Date.now(), ...(steer ? { steer: true as const } : {}) }],
     held: state.held!.filter(h => h !== held),
-    released: [...(state.released ?? []).slice(-15), admission]
+    released: [...(state.released ?? []).slice(-15), admission],
+    ...(steer ? {} : { startedItems: [...(state.startedItems ?? []).slice(-15), { admission, key: held.item.key }] })
   }
+}
+
+/**
+ * Hermes 1.0.7 runs one sender's waiting messages as one turn (gateway/session_queue_batch.py): their words joined by
+ * a blank line, the turn's `message.start` naming only the first, and the queue then lists the rest `started` in that
+ * turn's generation. A held one of those comes back with the first: into its bubble, as Hermes stores the turn's one
+ * message, or below it on its own when the first isn't a message of ours drawn here or either is automated. Only the
+ * turn whose start this chat saw (`turnAdmission`): another brings back none, as it brings back no first message.
+ * Hermes 1.0.6 runs one message a turn, so nothing here changes for it.
+ */
+export function joinBatched(state: TranscriptState, rows: QueuedPrompt[]): TranscriptState {
+  if (!state.held?.length) return state
+  const inTurn = (row: QueuedPrompt) => row.status === 'started' && !row.steering && row.generation !== undefined
+  const head = rows.find(row => row.admissionId === state.turnAdmission && inTurn(row))
+  if (!head) return state
+  let next = state
+  for (const row of [...rows].sort((a, b) => a.sequence - b.sequence)) {
+    if (row === head || !inTurn(row) || row.generation !== head.generation || row.sequence < head.sequence) continue
+    const held = next.held?.find(h => h.admission === row.admissionId)
+    if (!held) continue
+    const key = isAutomated(head) || isAutomated(row) ? undefined : next.startedItems?.find(s => s.admission === head.admissionId)?.key
+    const at = key ? next.items.findIndex(item => item.kind === 'user' && item.key === key) : -1
+    const rest = { held: next.held!.filter(h => h !== held), released: [...(next.released ?? []).slice(-15), row.admissionId] }
+    if (at >= 0) {
+      const into = next.items[at] as UserItem
+      const attachments = [...(into.attachments ?? []), ...(held.item.attachments ?? [])]
+      const joined: UserItem = { ...into, text: `${into.text}\n\n${held.item.text}`, ...(attachments.length ? { attachments } : {}) }
+      next = { ...next, ...rest, items: next.items.map((item, i) => (i === at ? joined : item)) }
+      continue
+    }
+    // On its own, below the turn's last message of the user's, above its replies: at the turn's first row when it
+    // has none of the user's yet, even if its reply began before this push came.
+    const turnFrom = next.turnFrom
+    const below = Math.max(next.items.findLastIndex((item, i) => item.kind === 'user' && i >= (turnFrom ?? 0)) + 1, turnFrom ?? 0)
+    if (turnFrom === undefined) {
+      next = releaseHeld(next, row.admissionId)
+      continue
+    }
+    const item: UserItem = { ...held.item, at: Date.now() }
+    next = {
+      ...next,
+      ...rest,
+      items: [...next.items.slice(0, below), item, ...next.items.slice(below)],
+      startedItems: [...(next.startedItems ?? []).slice(-15), { admission: row.admissionId, key: item.key }]
+    }
+  }
+  return next
 }
 
 /**

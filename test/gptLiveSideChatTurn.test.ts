@@ -174,7 +174,9 @@ describe('a request sent while the side chat is being decided (issue 1501)', () 
     for (let i = 0; i < 6; i++) await settle()
 
     const sent = said(channels[0]!).join('\n')
-    expect(sent).toContain('Booked for eight, a table for two.')
+    // The reply's text, whole across the 500-byte pieces it went in.
+    const told = channels[0]!.sent.map(text => (JSON.parse(text) as { content?: { text?: string }[] }).content?.[0]?.text ?? '').join('')
+    expect(told).toContain('Booked for eight, a table for two.')
     expect(sent).not.toContain(NO_REPLY)
     act(() => root.unmount())
   })

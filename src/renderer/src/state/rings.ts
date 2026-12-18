@@ -110,6 +110,12 @@ export function startOver(state: { after: Map<string, number>; served: Map<strin
   state.seen.clear()
 }
 
+/**
+ * The ring a call here misses at once: any ring while a call is on, whoever calls (another bot's or another
+ * profile's, whose presence this call doesn't hold), as on the phone (desktop issue 2040).
+ */
+export const ringMissedWhileBusy = (ring: Ring | undefined, inCall: boolean): Ring | undefined => (inCall ? ring : undefined)
+
 export const answerBody = (ring: Ring) => ({ call_id: ring.id, device: 'computer', hold_s: PRESENCE_S })
 
 export function answerOnHost(ring: Ring): void {

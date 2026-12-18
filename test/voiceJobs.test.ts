@@ -7,6 +7,8 @@ import {
   VoiceJobs,
   completionPrompt,
   correctionMayHaveGone,
+  CHANGE_SAY,
+  STARTED_SAY,
   jobTitle,
   listResult,
   mergeLedger,
@@ -71,6 +73,9 @@ describe('background jobs from a call', () => {
     // Its turn says it was spoken here, as the phone's job does.
     expect(surfaced).toEqual([['report', 's1', jobPrompt('Research the best GPU for training'), 'spoken', false]])
     expect(started).toMatchObject({ status: 'started', job_id: 'job-1' })
+    // Issue 2041: nothing more after the acknowledgement, or a first-person line, never a messenger's.
+    expect(started.message).toContain(STARTED_SAY)
+    expect(started.message.replace(STARTED_SAY, '')).not.toMatch(/on its way|Hermes|in a few words/)
     expect(calls).toEqual([
       ['session.create', { cols: 96, source: 'desktop', title: 'Research the best GPU for training', profile: 'work' }],
       ['prompt.submit', { session_id: 's1', text: jobPrompt('Research the best GPU for training'), profile: 'work' }]
@@ -141,6 +146,8 @@ describe('correcting a running job', () => {
     const sent = await jobs.followUp('job-1', 'make it three')
     expect(sent).toMatchObject({ status: 'sent' })
     expect(sent.message).toMatch(/at once/)
+    expect(sent.message).toContain(CHANGE_SAY)
+    expect(sent.message).not.toContain('Hermes')
     expect(corrected).toEqual([['s1', '(voice) make it three', 'work']])
     emit({ type: 'message.complete', session_id: 's1', payload: { text: 'Booked.' } })
     expect((await jobs.followUp('job-1', 'and a high chair')).status).toBe('not_sent')
