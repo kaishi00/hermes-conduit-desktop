@@ -2189,21 +2189,6 @@
     "zh-Hans": "阻塞它的任务都已完成，但 Hermes 不会自动解除由智能体或用户设置的阻塞。解除阻塞即可推进。",
     "zh-Hant": "阻擋它的任務都已完成，但 Hermes 不會自動解除由代理或使用者設定的封鎖。解除封鎖即可推進。"
   },
-  "Find primary sources. Check competing explanations. Summarize evidence and uncertainty.": {
-    "de": "Primärquellen finden. Alternative Erklärungen prüfen. Belege und Unsicherheiten zusammenfassen.",
-    "es": "Busca fuentes primarias. Comprueba explicaciones alternativas. Resume las pruebas y las dudas.",
-    "fr": "Trouvez des sources primaires. Vérifiez les explications alternatives. Résumez les preuves et les incertitudes.",
-    "id": "Cari sumber primer. Periksa penjelasan alternatif. Ringkas bukti dan ketidakpastian.",
-    "it": "Trova fonti primarie. Verifica spiegazioni alternative. Riassumi le prove e le incertezze.",
-    "ja": "一次資料を探し、別の説明も確認して、証拠と不確実な点を要約します。",
-    "ko": "1차 출처를 찾고 다른 설명을 검토한 뒤 근거와 불확실성을 요약합니다.",
-    "pl": "Znajdź źródła pierwotne. Sprawdź inne wyjaśnienia. Podsumuj dowody i niepewność.",
-    "pt-BR": "Busque fontes primárias. Verifique explicações alternativas. Resuma as evidências e incertezas.",
-    "ru": "Найдите первоисточники. Проверьте альтернативные объяснения. Кратко изложите доказательства и неопределённость.",
-    "tr": "Birincil kaynakları bulun. Alternatif açıklamaları kontrol edin. Kanıtları ve belirsizlikleri özetleyin.",
-    "zh-Hans": "查找一手来源，核对其他解释，并总结证据和不确定之处。",
-    "zh-Hant": "查找第一手來源，核對其他解釋，並總結證據和不確定之處。"
-  },
   "Monitor": {
     "de": "Monitor",
     "es": "Monitor",
@@ -4933,51 +4918,6 @@
     "tr": "Hiçbir şey yeniden yüklenmedi: şu MCP sunucuları bağlanmadı: {names}",
     "zh-Hans": "未重新加载任何内容：以下 MCP 服务器未能连接：{names}",
     "zh-Hant": "未重新載入任何內容：以下 MCP 伺服器未能連線：{names}"
-  },
-  "Only the links below": {
-    "de": "Nur die Links unten",
-    "es": "Solo los enlaces de abajo",
-    "fr": "Uniquement les liens ci-dessous",
-    "id": "Hanya tautan di bawah",
-    "it": "Solo i collegamenti qui sotto",
-    "ja": "以下のリンクのみ",
-    "ko": "아래 링크만",
-    "pl": "Tylko poniższe linki",
-    "pt-BR": "Apenas os links abaixo",
-    "ru": "Только ссылки ниже",
-    "tr": "Yalnızca aşağıdaki bağlantılar",
-    "zh-Hans": "仅限以下链接",
-    "zh-Hant": "僅限以下連結"
-  },
-  "Open draft": {
-    "de": "Entwurf öffnen",
-    "es": "Abrir borrador",
-    "fr": "Ouvrir le brouillon",
-    "id": "Buka draf",
-    "it": "Apri bozza",
-    "ja": "下書きを開く",
-    "ko": "초안 열기",
-    "pl": "Otwórz szkic",
-    "pt-BR": "Abrir rascunho",
-    "ru": "Открыть черновик",
-    "tr": "Taslağı aç",
-    "zh-Hans": "打开草稿",
-    "zh-Hant": "開啟草稿"
-  },
-  "Public web": {
-    "de": "Öffentliches Web",
-    "es": "Web pública",
-    "fr": "Web public",
-    "id": "Web publik",
-    "it": "Web pubblico",
-    "ja": "公開ウェブ",
-    "ko": "공개 웹",
-    "pl": "Publiczna sieć",
-    "pt-BR": "Web pública",
-    "ru": "Открытый интернет",
-    "tr": "Açık web",
-    "zh-Hans": "公开网络",
-    "zh-Hant": "公開網路"
   },
   "Reply": {
     "de": "Antworten",
@@ -12403,6 +12343,21 @@
     "tr": "Filtre",
     "zh-Hans": "筛选",
     "zh-Hant": "篩選"
+  },
+  "Find primary sources. Check competing explanations. Summarize evidence and uncertainty.": {
+    "de": "Primärquellen finden. Alternative Erklärungen prüfen. Belege und Unsicherheiten zusammenfassen.",
+    "es": "Busca fuentes primarias. Comprueba explicaciones alternativas. Resume las pruebas y las dudas.",
+    "fr": "Trouvez des sources primaires. Vérifiez les explications alternatives. Résumez les preuves et les incertitudes.",
+    "id": "Cari sumber primer. Periksa penjelasan alternatif. Ringkas bukti dan ketidakpastian.",
+    "it": "Trova fonti primarie. Verifica spiegazioni alternative. Riassumi le prove e le incertezze.",
+    "ja": "一次資料を探し、別の説明も確認して、証拠と不確実な点を要約します。",
+    "ko": "1차 출처를 찾고 다른 설명을 검토한 뒤 근거와 불확실성을 요약합니다.",
+    "pl": "Znajdź źródła pierwotne. Sprawdź inne wyjaśnienia. Podsumuj dowody i niepewność.",
+    "pt-BR": "Busque fontes primárias. Verifique explicações alternativas. Resuma as evidências e incertezas.",
+    "ru": "Найдите первоисточники. Проверьте альтернативные объяснения. Кратко изложите доказательства и неопределённость.",
+    "tr": "Birincil kaynakları bulun. Alternatif açıklamaları kontrol edin. Kanıtları ve belirsizlikleri özetleyin.",
+    "zh-Hans": "查找一手来源，核对其他解释，并总结证据和不确定之处。",
+    "zh-Hant": "查找第一手來源，核對其他解釋，並總結證據和不確定之處。"
   },
   "Find models": {
     "de": "Modelle suchen",
@@ -23144,6 +23099,21 @@
     "zh-Hans": "只有你选的机器人会回答。一个都不选时，所有机器人都可以回答。",
     "zh-Hant": "只有你選的機器人會回答。一個都不選時，所有機器人都可以回答。"
   },
+  "Only the links below": {
+    "de": "Nur die Links unten",
+    "es": "Solo los enlaces de abajo",
+    "fr": "Uniquement les liens ci-dessous",
+    "id": "Hanya tautan di bawah",
+    "it": "Solo i collegamenti qui sotto",
+    "ja": "以下のリンクのみ",
+    "ko": "아래 링크만",
+    "pl": "Tylko poniższe linki",
+    "pt-BR": "Apenas os links abaixo",
+    "ru": "Только ссылки ниже",
+    "tr": "Yalnızca aşağıdaki bağlantılar",
+    "zh-Hans": "仅限以下链接",
+    "zh-Hant": "僅限以下連結"
+  },
   "Only the start of this file is shown.": {
     "de": "Nur der Anfang dieser Datei wird angezeigt.",
     "es": "Solo se muestra el principio de este archivo.",
@@ -23248,6 +23218,21 @@
     "tr": "Conduit’i aç",
     "zh-Hans": "打开 Conduit",
     "zh-Hant": "開啟 Conduit"
+  },
+  "Open draft": {
+    "de": "Entwurf öffnen",
+    "es": "Abrir borrador",
+    "fr": "Ouvrir le brouillon",
+    "id": "Buka draf",
+    "it": "Apri bozza",
+    "ja": "下書きを開く",
+    "ko": "초안 열기",
+    "pl": "Otwórz szkic",
+    "pt-BR": "Abrir rascunho",
+    "ru": "Открыть черновик",
+    "tr": "Taslağı aç",
+    "zh-Hans": "打开草稿",
+    "zh-Hant": "開啟草稿"
   },
   "Open full screen": {
     "de": "Im Vollbild öffnen",
@@ -48598,6 +48583,21 @@
     "tr": "Neyin değiştiğini görmek için bir dosya seçin.",
     "zh-Hans": "选择一个文件查看其中的更改。",
     "zh-Hant": "選擇一個檔案查看其中的變更。"
+  },
+  "Public web": {
+    "de": "Öffentliches Web",
+    "es": "Web pública",
+    "fr": "Web public",
+    "id": "Web publik",
+    "it": "Web pubblico",
+    "ja": "公開ウェブ",
+    "ko": "공개 웹",
+    "pl": "Publiczna sieć",
+    "pt-BR": "Web pública",
+    "ru": "Открытый интернет",
+    "tr": "Açık web",
+    "zh-Hans": "公开网络",
+    "zh-Hant": "公開網路"
   },
   "Publish Branch": {
     "de": "Branch veröffentlichen",
