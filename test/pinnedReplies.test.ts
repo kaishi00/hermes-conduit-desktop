@@ -62,6 +62,15 @@ describe('pinned replies', () => {
     expect(nextBarIndex(0, 3)).toBe(2)
   })
 
+  it('lists another combined host’s chat apart from a same-id chat here, and never first as the open chat', () => {
+    const here = newPin(reply('row-1', 'here'), 'a', 'default', 'A', 1)
+    const there = { ...newPin(reply('row-2', 'there'), 'a', 'default', 'A', 5), host: 'https://far.example' }
+    const sections = overview([here, there], { chat: 'a', profile: 'default' })
+    expect(sections).toHaveLength(2)
+    expect(sections[0]!.pins[0]!.host).toBeUndefined()
+    expect(overview([here, there]).map(s => s.pins[0]!.host)).toEqual(['https://far.example', undefined])
+  })
+
   it('lists a section per chat, the open one first, and drops a deleted chat’s pins', () => {
     const pin = (chat: string, at: number, profile = 'default'): PinnedReply => ({ ...newPin(reply(`row-${at}`, 't'), chat, profile, chat, at) })
     const pins = [pin('a', 1), pin('b', 5), pin('a', 3), pin('c', 2, 'furina')]

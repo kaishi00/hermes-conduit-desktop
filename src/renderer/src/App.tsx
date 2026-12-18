@@ -3817,6 +3817,31 @@ function Shell({
         .filter(h => h.bots.length),
     [keptHosts, status.url, pcState, otherBots]
   )
+  // Every other live combined host's pins, listed beside this one's (each kept on this computer per host, as the
+  // phone lists its other combined dashboards'), opened docked on their host with no switch.
+  const [farPinsRevision, setFarPinsRevision] = useState(0)
+  const farPins = useMemo(
+    () =>
+      pinSheet
+        ? keptHosts.filter(h => h.state === 'live' && h.url !== status.url).flatMap(h => loadPins(h.url).map(pin => ({ ...pin, host: h.url })))
+        : [],
+    // farPinsRevision: a far pin unpinned or labelled reads its host's again.
+    [pinSheet, keptHosts, status.url, farPinsRevision]
+  )
+  const changeFarPins = (host: string, change: (current: PinnedReply[]) => PinnedReply[]) => {
+    savePins(host, change(loadPins(host)))
+    setFarPinsRevision(n => n + 1)
+  }
+  const shownPinTitle = (pin: PinnedReply) => {
+    if (!pin.host) return pinChatTitle(pin)
+    const listed = otherChats.find(r => r.host === pin.host && r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())
+    return `${cleanTitle(listed?.title ?? '') || pin.chatTitle || t('Chat')} · ${hostName(pin.host)}`
+  }
+  const openShownPin = (pin: PinnedReply) => {
+    if (!pin.host) return openPin(pin)
+    setPinSheet(null)
+    openOtherChat({ host: pin.host, id: pin.chat, title: shownPinTitle(pin), profile: pin.profile === 'default' ? undefined : pin.profile, pinned: false })
+  }
   const ring = rings.ringing.at(-1)
   // The wake phrase: heard offline while Conduit is connected and showing, never during a call or a ring.
   const [wakeRevision, setWakeRevision] = useState(0)
@@ -4524,14 +4549,22 @@ function Shell({
               <PanelPresence edge="pop">
                 {pinSheet ? (
                   <PinnedRepliesSheet
-                    pins={pins}
+                    pins={farPins.length ? [...pins, ...farPins] : pins}
                     open={{ profile: selected.profile, chat: pinChat }}
                     initialScope={pinSheet.scope}
                     editing={pinSheet.editing}
-                    chatTitle={pinChatTitle}
-                    onOpen={openPin}
-                    onUnpin={pin => updatePins(current => current.filter(p => p.id !== pin.id))}
-                    onLabel={(pin, label) => updatePins(current => current.map(p => (p.id === pin.id ? { ...p, label } : p)))}
+                    chatTitle={shownPinTitle}
+                    onOpen={openShownPin}
+                    onUnpin={pin => {
+                      const change = (current: PinnedReply[]) => current.filter(p => p.id !== pin.id)
+                      if (pin.host) changeFarPins(pin.host, change)
+                      else updatePins(change)
+                    }}
+                    onLabel={(pin, label) => {
+                      const change = (current: PinnedReply[]) => current.map(p => (p.id === pin.id ? { ...p, label } : p))
+                      if (pin.host) changeFarPins(pin.host, change)
+                      else updatePins(change)
+                    }}
                     onClose={() => setPinSheet(null)}
                   />
                 ) : null}

@@ -31,6 +31,8 @@ export interface PinnedReply {
   label?: string
   /** The selected text, when the pin holds a passage of the reply rather than all of it. */
   passage?: string
+  /** Another combined host's pin, listed beside this host's: set only in the list, never saved. */
+  host?: string
 }
 
 /** What a pin needs of a transcript row. */
@@ -218,10 +220,11 @@ export function nextBarIndex(current: number, count: number): number {
 export function overview(pins: PinnedReply[], first?: { profile?: string; chat?: string | null }): { key: string; pins: PinnedReply[] }[] {
   const sections = new Map<string, PinnedReply[]>()
   for (const pin of pins) {
-    const key = `${pin.profile.toLowerCase()}\t${pin.chat}`
+    const key = `${pin.host ?? ''}\t${pin.profile.toLowerCase()}\t${pin.chat}`
     sections.set(key, [...(sections.get(key) ?? []), pin])
   }
-  const isFirst = (list: PinnedReply[]) => !!first?.chat && list[0]!.chat === first.chat && sameProfile(list[0]!.profile, first.profile)
+  const isFirst = (list: PinnedReply[]) =>
+    !!first?.chat && !list[0]!.host && list[0]!.chat === first.chat && sameProfile(list[0]!.profile, first.profile)
   return [...sections.entries()]
     .map(([key, list]) => ({ key, pins: [...list].sort((a, b) => b.pinnedAt - a.pinnedAt) }))
     .sort((a, b) => Number(isFirst(b.pins)) - Number(isFirst(a.pins)) || b.pins[0]!.pinnedAt - a.pins[0]!.pinnedAt)

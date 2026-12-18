@@ -142,7 +142,7 @@ export function PinnedRepliesSheet({
 }) {
   const sections = overview(pins, open)
   const chatPins = open?.chat
-    ? sections.find(s => s.pins[0]!.chat === open.chat && s.pins[0]!.profile.toLowerCase() === (open.profile || 'default').toLowerCase())
+    ? sections.find(s => !s.pins[0]!.host && s.pins[0]!.chat === open.chat && s.pins[0]!.profile.toLowerCase() === (open.profile || 'default').toLowerCase())
     : undefined
   const [scope, setScope] = useState<'chat' | 'all'>(chatPins ? initialScope : 'all')
   const [editing, setEditing] = useState<string | null>(editingFirst ?? null)
