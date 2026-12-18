@@ -70,7 +70,9 @@ export interface NotificationSpec {
 /**
  * Shows a notification and asks for attention with it: while no Conduit window is in front, the Mac's Dock icon
  * bounces and the taskbar button flashes until one comes forward (main/attention.ts; no setting, Eric 2026-12-11).
- * Every notification goes through here but Try a test call's, which answers a ring the user just took.
+ * Every notification goes through here but Try a test call's (confirmTestRing in App): the ring the user just answered
+ * asks for no attention, and the test ring a call held back skips only that attention request while following
+ * Settings › Notifications (desktop issue 2057).
  */
 export function showNotification(title: string, options: NotificationOptions): Notification {
   // The sound picked in Settings › Notifications, which Conduit plays itself (notificationSound.ts).
