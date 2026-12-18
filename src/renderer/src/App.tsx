@@ -323,7 +323,7 @@ import { ThisComputerSetting } from './components/ThisComputerSetting'
 import { StudioSetting } from './components/StudioSetting'
 import { WorkbenchSetting } from './components/WorkbenchSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
-import { usePcControl, usePcControlState } from './state/pcControl'
+import { FarPcControl, farPcBots, usePcControl, usePcControlState } from './state/pcControl'
 import { HideDockSetting } from './components/HideDockSetting'
 import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
@@ -3805,6 +3805,15 @@ function Shell({
   // Control from Hermes: allowed bots' actions run on this computer.
   const pcState = usePcControlState()
   usePcControl(connected, status.url ?? '', status.url ? hostName(status.url) : '', roster.bots ?? [], pcState)
+  // Another combined dashboard's ticked bots ask too, through its kept connection, with no switch (#3280's audit).
+  const farPcHosts = useMemo(
+    () =>
+      keptHosts
+        .filter(h => h.state === 'live' && h.url !== status.url)
+        .map(h => ({ host: h.url, bots: farPcBots(pcState, h.url, otherBots.filter(o => o.host === h.url).map(o => o.bot)) }))
+        .filter(h => h.bots.length),
+    [keptHosts, status.url, pcState, otherBots]
+  )
   const ring = rings.ringing.at(-1)
   // The wake phrase: heard offline while Conduit is connected and showing, never during a call or a ring.
   const [wakeRevision, setWakeRevision] = useState(0)
@@ -4155,6 +4164,7 @@ function Shell({
 
   return (
     <GlowContext.Provider value={glowOf}>
+      {farPcHosts.map(h => <FarPcControl key={h.host} host={h.host} hostName={hostName(h.host)} bots={h.bots} state={pcState} />)}
       {/* The chat a call belongs to, kept live while another chat or section is on screen. */}
       {callTarget && !callTargetSelected ? (
         <CallChatBridge
