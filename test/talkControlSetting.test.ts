@@ -13,6 +13,9 @@ vi.mock('../src/renderer/src/state/useRecorder', () => ({ useRecorder: () => moc
 vi.mock('../src/renderer/src/state/voice', () => ({ blobToBase64: () => 'test', transcribe: mocks.transcribe }))
 
 let host: HTMLElement
+let dashboard: string
+let status: (value: { url: string }) => void
+let sequence = 0
 let root: Root
 const talk = vi.fn()
 const getButton = (label: string) => [...host.querySelectorAll('button')].find(button => button.textContent === label)!
@@ -20,17 +23,18 @@ const key = (kind: string) => new KeyboardEvent(kind, { key: ' ', bubbles: true,
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  dashboard = `https://fixture-${++sequence}.invalid`
   talk.mockReset()
   talk.mockImplementation(async ({ mode }) => ({
     ok: true, route: 'instant', mode, steps: [{ verdict: 'allow', action: { action: 'scroll' } }], message: 'Scroll down'
   }))
-  ;(window as unknown as { conduit: unknown }).conduit = { onStatus: () => () => undefined, pcControl: { talk, onStopped: () => () => undefined } }
+  ;(window as unknown as { conduit: unknown }).conduit = { onStatus: (listener: typeof status) => { status = listener; return () => undefined }, pcControl: { talk, onStopped: () => () => undefined } }
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   const path = '../src/renderer/src/components/TalkControlSetting'
   const { TalkControlSetting } = await import(/* @vite-ignore */ path)
-  await act(async () => root.render(createElement('dl', null, createElement(TalkControlSetting, { host: 'https://fixture.invalid', stops: 0 }))))
+  await act(async () => root.render(createElement('dl', null, createElement(TalkControlSetting, { host: dashboard, stops: 0 }))))
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -78,7 +82,7 @@ it.each(['Preview', 'Run'])('recovers after remote Stop during %s and ignores la
   const path = '../src/renderer/src/components/TalkControlSetting'
   const { TalkControlSetting } = await import(/* @vite-ignore */ path)
   await act(async () => root.render(createElement('dl', null,
-    createElement(TalkControlSetting, { host: 'https://fixture.invalid', stops: 1 }))))
+    createElement(TalkControlSetting, { host: dashboard, stops: 1 }))))
   expect(input.disabled).toBe(false)
   await act(async () => reply())
   expect(host.textContent).not.toContain('late')
@@ -87,9 +91,12 @@ it.each(['Preview', 'Run'])('recovers after remote Stop during %s and ignores la
   expect(getButton('Run').disabled).toBe(false)
 })
 
-it('keeps streamed partials out of the draft and makes final text editable on release', async () => {
+it.each(['finish', 'cancel', 'switch'])('uses the original dashboard’s live corrections once, even with a late read: %s', async action => {
+  let resolve!: (result: unknown) => void
+  const httpOutcome = vi.fn(() => new Promise(done => { resolve = done }))
   let emit!: (event: unknown) => void
   Object.assign(window.conduit, {
+    httpOutcome,
     onLive: (listener: typeof emit) => { emit = listener; return () => undefined },
     talkSttOpen: async () => ({ ok: true, id: 'sample' }),
     liveClose: vi.fn(),
@@ -110,7 +117,16 @@ it('keeps streamed partials out of the draft and makes final text editable on re
   emit({ type: 'message', id: 'sample', data: JSON.stringify({ type: 'partial', text: 'unfinished' }) })
   expect(draft.value).toBe('')
   await act(async () => { mic.dispatchEvent(key('keyup')) })
-  expect(draft.value).toBe('draft')
+  expect(httpOutcome).toHaveBeenCalledWith('GET', '/api/plugins/conduit_push/dictation/vocabulary', undefined, undefined, dashboard)
+  expect(draft.value).toBe('')
+  await act(async () => {
+    if (action === 'cancel') getButton('Cancel').click()
+    if (action === 'switch') status({ url: 'https://other.invalid' })
+    resolve({ ok: true, result: { vocabulary: { words: [], corrections: [
+      { heard: 'draft', written: 'corrected' }, { heard: 'corrected', written: 'twice' }
+    ] } } })
+  })
+  expect(draft.value).toBe(action === 'finish' ? 'corrected' : '')
   expect(draft.disabled).toBe(false)
   expect(talk).not.toHaveBeenCalled()
 })

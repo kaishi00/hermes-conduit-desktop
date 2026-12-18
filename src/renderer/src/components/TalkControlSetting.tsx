@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { canRunTalkPreview } from '../state/talkPreview'
 import { createTalkCapture } from '../state/talkCapture'
+import { applyCorrections, readVocabulary, vocabularyReady } from '../state/dictationVocabulary'
 import { talkDictation } from '../state/talkDictation'
 import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, transcribe } from '../state/voice'
@@ -19,6 +20,7 @@ export function TalkControlSetting({ host, stops }: { host: string; stops: numbe
   const active = useRef<symbol | null>(null)
   const [streaming, setStreaming] = useState(false)
   const useStreaming = useRef(false)
+  const vocabulary = useRef<Promise<void> | null>(null)
   const utterance = useRef<symbol | null>(null)
   const relay = useRef<ReturnType<typeof talkDictation> | null>(null)
   function cancelRelay() {
@@ -30,6 +32,8 @@ export function TalkControlSetting({ host, stops }: { host: string; stops: numbe
     start() {
       const turn = Symbol()
       utterance.current = turn
+      // Start the bounded read during the hold, alongside live audio.
+      vocabulary.current = useStreaming.current ? vocabularyReady(host) : null
       return start(useStreaming.current ? (samples, rate) => {
         if (utterance.current !== turn) return
         relay.current ??= talkDictation(window.conduit, host, rate)
@@ -50,7 +54,10 @@ export function TalkControlSetting({ host, stops }: { host: string; stops: numbe
       const words = await live?.finish(clip.duration)
       if (relay.current === live) relay.current = null
       if (signal.aborted) return ''
-      if (typeof words === 'string') return words
+      if (typeof words === 'string') {
+        await vocabulary.current
+        return signal.aborted ? '' : applyCorrections(words, readVocabulary(host).corrections)
+      }
       const data = await blobToBase64(clip.blob)
       if (signal.aborted) return ''
       return transcribe(data, clip.mime, undefined, signal, host)

@@ -21,6 +21,7 @@ import {
   vocabularyNote,
   type DictationCorrection
 } from '../src/renderer/src/state/dictationVocabulary'
+import { transcribe } from '../src/renderer/src/state/voice'
 import { briefing } from '../src/renderer/src/state/gptLive'
 
 const pair = (heard: string, written: string): DictationCorrection => ({ heard, written })
@@ -36,6 +37,20 @@ describe('dictation words and corrections (issue 4858)', () => {
       removeItem: (key: string) => void store.delete(key)
     })
     vi.stubGlobal('window', { dispatchEvent: () => true })
+  })
+
+  it('pins the recording fallback and its corrections to the same Talk dashboard', async () => {
+    const host = 'https://talk.invalid'
+    const httpOutcome = vi.fn(async (method: string) => ({
+      ok: true,
+      result: method === 'GET'
+        ? { vocabulary: { words: [], corrections: [pair('pages', 'screens'), pair('screens', 'twice')] } }
+        : { transcript: 'Two pages' }
+    }))
+    vi.stubGlobal('window', { dispatchEvent: () => true, conduit: { httpOutcome } })
+    expect(await transcribe('AA==', 'audio/webm', undefined, undefined, host)).toBe('Two screens')
+    expect(httpOutcome).toHaveBeenCalledWith('GET', VOCABULARY_PATH, undefined, undefined, host)
+    expect(httpOutcome).toHaveBeenCalledWith('POST', '/api/audio/transcribe', expect.any(Object), expect.any(Number), host)
   })
 
   it('replaces whole words ignoring case', () => {

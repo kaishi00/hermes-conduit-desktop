@@ -10,7 +10,7 @@ import { gateway } from '../gateway'
 import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
-import { applyCorrections, vocabularyReady } from './dictationVocabulary'
+import { applyCorrections, readVocabulary, vocabularyReady } from './dictationVocabulary'
 
 /** The file name a voice message gets, as the phone names it, so the chat shows it as one. */
 export const VOICE_FILE_PREFIX = 'voice-message-'
@@ -81,7 +81,7 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal, pinnedHost?: string): Promise<string> {
   const dataUrl = `data:${mime};base64,${base64}`
   // A change made on the phone since reaches the fix-ups, read while Hermes listens.
-  const ready = vocabularyReady()
+  const ready = vocabularyReady(pinnedHost)
   const answer = await gateway.http<{ transcript?: unknown; text?: unknown; error?: unknown }>(
     'POST',
     withProfile('/api/audio/transcribe', profile),
@@ -94,7 +94,7 @@ export async function transcribe(base64: string, mime: string, profile?: string,
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''
   // The person's corrections, whatever the words are for (issue 4858).
   await ready
-  return applyCorrections(words.trim())
+  return applyCorrections(words.trim(), readVocabulary(pinnedHost).corrections)
 }
 
 /** A reply as Hermes' speech says it: the words, without Markdown's marks, code, tags or links' addresses; a page said to be one. */
