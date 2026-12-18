@@ -123,7 +123,8 @@ import { useKeptBeside } from './state/useKeptBeside'
 import { useFollowUps, usePredictions } from './state/usePredictions'
 import { SummaryHost } from './state/useStepSummaries'
 import { PRESENTATION_PROMPT } from '@shared/livePresentation'
-import { chatDraft, claimedDraftKey, composerDrafts } from './state/composerDrafts'
+import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './state/composerDrafts'
+import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import type { Bot } from './state/bots'
@@ -3386,6 +3387,9 @@ function Shell({
   }
  // A new chat's draft is its tab's own, so two new chats in tabs keep their words apart (ids come once they're sent).
   const newChatTabDraft = !selected.botChat && tabs.active ? `new\u0000${tabs.active}` : null
+  // The composer's draft key, for the queue dock's unsent words to come back to this chat's own draft (queueReturn.ts).
+  const composerDraft = chatDraft(selected.profile, selected.id ?? newChatTabDraft)
+  const composerDraftKey = draftStoreKey(status.url ?? '', composerDraft)
   const tabsSpanBots = new Set(tabs.tabs.map(tab => (tab.chat.profile ?? 'default').toLowerCase())).size > 1
 
   /** The chats this window opened, by live id: a request's card outside its chat, and a notification's click. */
@@ -4678,21 +4682,12 @@ function Shell({
                 chatKey={selected.id ?? 'new'}
                 busyMode={running ? busyMode : undefined}
                 onSendNow={sendQueuedNow}
-                onSteer={async row => {
-                  const words = await steerQueued(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
-                onInterrupt={async row => {
-                  const words = await interruptQueued(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
+                onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+                onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
                 onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
                 onCancel={cancelQueued}
                 onDiscard={discardLost}
-                onResend={async row => {
-                  const words = await resendLost(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
+                onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
               />
               <Composer
                 stageFiles={petFiles}
@@ -4735,7 +4730,7 @@ function Shell({
                 onSuggestion={text => void onSend(text, [])}
                 onStop={() => void stop()}
                 focusKey={selected.id ?? 'new'}
-                draftKey={chatDraft(selected.profile, selected.id ?? newChatTabDraft)}
+                draftKey={composerDraft}
                 draftClaim={draftClaimKey}
                 canAttach
                 canReferenceWorkspace

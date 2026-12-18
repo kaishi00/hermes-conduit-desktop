@@ -25,7 +25,8 @@ import { useChatTasks } from '../state/useChatTasks'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { usePredictions } from '../state/usePredictions'
 import { SummaryHost } from '../state/useStepSummaries'
-import { chatDraft } from '../state/composerDrafts'
+import { chatDraft, draftStoreKey } from '../state/composerDrafts'
+import { giveBackQueueWords } from '../state/queueReturn'
 import { openElsewhereMessage, owner } from '../state/chatTakeover'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
 import { orderedBots, useSavedBotOrder } from '../state/botOrder'
@@ -820,6 +821,9 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   })
   // The composer's folder chip moves the chat to another folder (ChatFolder.tsx).
   const folderChip = useChatFolder({ on: !!chat.storedId, connected, host, profile, cwd: chat.cwd, title: chat.title, setFolder })
+  // The composer's draft key, for the queue dock's unsent words to come back to this chat's own draft (queueReturn.ts).
+  const composerDraft = chatDraft(profile, callWindow ? `${request.id}-${openedAt}` : request.id)
+  const composerDraftKey = draftStoreKey(host, composerDraft)
 
   return (
     <div className="chat-window-page" style={{ ...(panelWidth !== null ? { '--panel-width': `${panelWidth}px` } : {}), '--browser-width': `${browserWidth}px` } as CSSProperties}>
@@ -999,21 +1003,12 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           chatKey={request.id}
           busyMode={running ? busyMode : undefined}
           onSendNow={sendQueuedNow}
-          onSteer={async row => {
-            const words = await steerQueued(row)
-            if (words) setQuote(prefillRequest(words, botTitle))
-          }}
-          onInterrupt={async row => {
-            const words = await interruptQueued(row)
-            if (words) setQuote(prefillRequest(words, botTitle))
-          }}
+          onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+          onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
           onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
           onCancel={cancelQueued}
           onDiscard={discardLost}
-          onResend={async row => {
-            const words = await resendLost(row)
-            if (words) setQuote(prefillRequest(words, botTitle))
-          }}
+          onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
         />
         <Composer
           compressing={compressing}
@@ -1052,7 +1047,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           onSuggestion={text => void onSend(text, [])}
           onStop={() => void stop()}
           focusKey={request.id}
-          draftKey={chatDraft(profile, callWindow ? `${request.id}-${openedAt}` : request.id)}
+          draftKey={composerDraft}
           canAttach
           canReferenceWorkspace
           dropZone={pane}
