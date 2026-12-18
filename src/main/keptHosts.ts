@@ -25,14 +25,17 @@ import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, Pe
  */
 export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
-export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list']
+export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list', 'groups.capabilities']
 /**
  * The changes a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
  * else in that call, so a category filed or renamed on the combined Bots grid reaches another
  * dashboard's bots without a switch, as the phone writes them; and New Bot made there in place
- * (the phone's BotEditorSheet, no switch): the profile itself and its picture.
+ * (the phone's BotEditorSheet, no switch): the profile itself and its picture; and a room it hosts
+ * deleted from its row in the bots list (`groups.disband`, the room's id and nothing else).
  */
 export function keptRpcWritable(method: string, params: Record<string, unknown>): boolean {
+  // Delete Group Chat from another dashboard's room row, with no switch (#3280's audit): that room alone.
+  if (method === 'groups.disband') return typeof params.room_id === 'string' && !!params.room_id && Object.keys(params).every(key => key === 'room_id')
   if (method === 'profiles.create') return typeof params.name === 'string' && !!params.name
   if (method === 'profiles.set_asset')
     return typeof params.name === 'string' && params.asset === 'avatar' && Object.keys(params).every(key => key === 'name' || key === 'asset' || key === 'data')

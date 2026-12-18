@@ -15,7 +15,7 @@ import { CHAT_LIST_PAGE, CHAT_LIST_PATH, keepSameRows, rowsFromResponse, type Ch
 import { keptRosters, rosterFromProfiles, type Bot } from './bots'
 import { PULSE, parseFeed } from './pulse'
 import type { ArtifactItem } from './artifacts'
-import { listAllRooms, type Room } from './groups'
+import { listAllRooms, roomCapabilities, type Room } from './groups'
 import { arrange, hostOrder, loadOrder, ROOMS_SYNC_KEY, saveOrder } from './botOrder'
 import { PREFS_PATH } from './pinnedOrder'
 import { COPIES_PATH, parseCopies, type RoomCopy } from './roomCopies'
@@ -425,6 +425,43 @@ const roomsShown = (urls: string[]) => new Map(urls.flatMap(url => {
 }))
 
 const roomsDropped = new Set<() => void>()
+
+/** A room deleted from another dashboard's row leaves that host's list now, not at the next minute's read. */
+export function dropKeptRoom(url: string, roomId: string): void {
+  const kept = keptRoomsByHost.get(url)
+  if (kept) keptRoomsByHost.set(url, { ...kept, rooms: kept.rooms.filter(r => r.roomId !== roomId) })
+  const own = keptOwnRooms.get(url)
+  if (own) keptOwnRooms.set(url, { ...own, rooms: own.rooms.filter(r => r.roomId !== roomId) })
+  for (const listener of roomsDropped) listener()
+}
+
+/**
+ * The other combined dashboards whose Hermes serves `groups.disband`, read once per host while it's live and the
+ * bots list shows, so their rooms' rows offer Delete Group Chat as this dashboard's do (#3280's audit).
+ */
+export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): ReadonlySet<string> {
+  const live = kept
+    .filter(h => h.state === 'live')
+    .map(h => h.url)
+    .join('\n')
+  const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    if (!on || !live) return
+    let stopped = false
+    void Promise.all(
+      live.split('\n').map(async url => {
+        const outcome = await window.conduit.keptRpc(url, 'groups.capabilities', {})
+        return outcome.ok && roomCapabilities(outcome.result).canDisband ? url : null
+      })
+    ).then(found => {
+      if (!stopped) setHosts(new Set(found.filter((url): url is string => !!url)))
+    })
+    return () => {
+      stopped = true
+    }
+  }, [live, on])
+  return hosts
+}
 
 /** A copy deleted where it's open in place leaves that host's list now, not at the next minute's read. */
 export function dropKeptCopy(url: string, copyId: string): void {

@@ -237,6 +237,8 @@ import {
   useKeptBots,
   useKeptWork,
   useKeptRooms,
+  useKeptCanDisband,
+  dropKeptRoom,
   keptChatsRead,
   dropKeptCopy,
   combinedRooms,
@@ -3116,6 +3118,7 @@ function Shell({
   const hasOtherBots = otherBots.length > 0
   // ...and their group chats: each room once, under the host you talk in it from (Eric, 2026-11-20).
   const keptRooms = useKeptRooms(keptHosts, botsListShown)
+  const keptCanDisband = useKeptCanDisband(keptHosts, botsListShown)
   // combinedRooms reads each kept host's room order from storage, which useKeptRooms saves on each read and then
   // answers a new Map: keptRooms changing is what draws a host's newly synced order (desktop#248).
   const groupChats = useMemo(
@@ -4142,6 +4145,16 @@ function Shell({
     copies: groupChats.copies,
     otherRoomsBefore: groupChats.before,
     otherRoomsAfter: groupChats.after,
+    otherRoomDisband: keptCanDisband.size
+      ? {
+          hosts: keptCanDisband,
+          warning: async (host: string, room: Room) => disbandWarning(room.members, await readRoomChatsKept(host)),
+          run: async (host: string, room: Room) => {
+            await keptGateway(host).rpc('groups.disband', { room_id: room.roomId })
+            dropKeptRoom(host, room.roomId)
+          }
+        }
+      : undefined,
     onOpenOtherRoom: openOtherRoom,
     copiesWaiting: copiesWaiting,
     onOpenCopy: copy => {

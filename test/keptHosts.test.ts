@@ -191,7 +191,7 @@ describe('combined dashboards in the main process', () => {
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', soul: 'y' })).rejects.toThrow(/Only reads/)
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', ui_meta: { other: {} } })).rejects.toThrow(/Only reads/)
     // Its bots' pictures are a read, and so are its list of group chats and its models (a scheduled job's there).
-    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list'])
+    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list', 'groups.capabilities'])
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toThrow(/Not connected/)
     // One not connected now says the request never left, as the dashboard showing does (desktop#744 review).
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toMatchObject({ data: { reason: 'not_connected' } })
@@ -783,6 +783,14 @@ describe('keptRpcWritable', () => {
     expect(keptRpcWritable('profiles.configure', { name: 'a', ui_meta: { 'hermes-bots': {} }, ui_meta_expected_revisions: { other: 1 } })).toBe(false)
     expect(keptRpcWritable('profiles.configure', { ui_meta: { 'hermes-bots': {} } })).toBe(false)
     expect(keptRpcWritable('profiles.configure', { name: 'a', ui_meta: [] })).toBe(false)
+  })
+
+  it('takes a room it hosts deleted from its row, by the room id alone', () => {
+    expect(keptRpcWritable('groups.disband', { room_id: 'r1' })).toBe(true)
+    expect(keptRpcWritable('groups.disband', { room_id: '' })).toBe(false)
+    expect(keptRpcWritable('groups.disband', { room_id: 'r1', force: true })).toBe(false)
+    expect(keptRpcWritable('groups.disband', {})).toBe(false)
+    expect(keptRpcWritable('groups.leave', { room_id: 'r1' })).toBe(false)
   })
 
   it('takes New Bot made there in place: the profile and its picture, nothing else of a profile', () => {

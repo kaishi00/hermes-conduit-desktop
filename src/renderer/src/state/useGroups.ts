@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { GatewayError, gateway } from '../gateway'
+import { GatewayError, gateway, keptGateway } from '../gateway'
 import { uploadRoomAttachments, type StagedAttachment } from './attachments'
 import { roomFilesText } from './roomFiles'
 import {
@@ -37,15 +37,18 @@ export async function disbandRoom(roomId: string): Promise<void> {
 /** How long the Disband confirmation waits for the host's `room_chats_kept` before it shows with the default warning. */
 export const ROOM_CHATS_KEPT_BUDGET_MS = 1_500
 
-/** Whether this host keeps its members' sessions when a room ends (the plugin's `room_chats_kept`); false when it doesn't say, or not within the budget. */
-export async function readRoomChatsKept(): Promise<boolean> {
+/**
+ * Whether this host keeps its members' sessions when a room ends (the plugin's `room_chats_kept`); false when it doesn't say, or not within the budget.
+ * `host`: another combined dashboard's, read through its kept connection (its rooms' Delete Group Chat).
+ */
+export async function readRoomChatsKept(host?: string): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<false>(resolve => {
     timer = setTimeout(() => resolve(false), ROOM_CHATS_KEPT_BUDGET_MS)
   })
   const read = (async () => {
     try {
-      const body = await gateway.http('GET', STATUS_PATH, undefined, ROOM_CHATS_KEPT_BUDGET_MS)
+      const body = await (host ? keptGateway(host) : gateway).http('GET', STATUS_PATH, undefined, ROOM_CHATS_KEPT_BUDGET_MS)
       return !!body && typeof body === 'object' && (body as Record<string, unknown>).room_chats_kept === true
     } catch {
       return false

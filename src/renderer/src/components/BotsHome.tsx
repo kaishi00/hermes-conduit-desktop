@@ -253,6 +253,11 @@ interface Props {
    */
   otherRoomsBefore?: OtherRoom[];
   otherRoomsAfter?: OtherRoom[];
+  /**
+   * Delete Group Chat from another combined dashboard's room row, through its kept connection with no switch (#3280's
+   * audit), offered where that host serves `groups.disband` (`hosts`): its warning and the call, as `roomDisband`'s.
+   */
+  otherRoomDisband?: { hosts: ReadonlySet<string>; warning: (host: string, room: Room) => Promise<string>; run: (host: string, room: Room) => Promise<void> };
   /** The other hosts' bots' work, by keptWorkKey, for their pills. */
   otherWork?: ReadonlyMap<string, BotWork>;
   onOpenOtherRoom?: (other: OtherRoom) => void;
@@ -364,6 +369,7 @@ export function BotsHome({
   otherBots = [],
   otherRoomsBefore = [],
   otherRoomsAfter = [],
+  otherRoomDisband,
   otherWork,
   onOpenOtherRoom,
   badgeFor,
@@ -408,12 +414,15 @@ export function BotsHome({
   const [managingCategories, setManagingCategories] = useState(false);
   /** A group chat's menu: Group Settings, Category (`sub`: its items showing), Move Earlier and Later, Delete Group Chat. */
   const [roomMenu, setRoomMenu] = useState<{ roomId: string; x: number; y: number; sub?: boolean } | null>(null);
+  /** Another combined dashboard's group chat's menu: Delete Group Chat. */
+  const [farRoomMenu, setFarRoomMenu] = useState<{ host: string; roomId: string; x: number; y: number } | null>(null);
   useEffect(() => {
-    if (!menu && !headingMenu && !roomMenu) return;
+    if (!menu && !headingMenu && !roomMenu && !farRoomMenu) return;
     const close = () => {
       setMenu(null);
       setHeadingMenu(null);
       setRoomMenu(null);
+      setFarRoomMenu(null);
     };
     window.addEventListener("click", close);
     window.addEventListener("blur", close);
@@ -421,7 +430,7 @@ export function BotsHome({
       window.removeEventListener("click", close);
       window.removeEventListener("blur", close);
     };
-  }, [menu, headingMenu, roomMenu]);
+  }, [menu, headingMenu, roomMenu, farRoomMenu]);
   const openMenu = onEdit
     ? (bot: Bot, tile?: MixedTile) => (e: MouseEvent) => {
         e.preventDefault();
@@ -768,29 +777,37 @@ export function BotsHome({
     if (next) onMoveRoom?.(roomId, next, line);
   };
   /** The disband being asked or run: a newer one, or its room leaving the list, ends it, so a late answer changes nothing. */
-  const disbanding = useRef<{ roomId: string; stop: AbortController } | null>(null);
+  const disbanding = useRef<{ roomId: string; host?: string; stop: AbortController } | null>(null);
   useEffect(() => {
     const pending = disbanding.current;
-    if (pending && !(rooms ?? []).some((room) => room.roomId === pending.roomId)) pending.stop.abort();
-  }, [rooms]);
+    if (!pending) return;
+    const listed = pending.host
+      ? [...otherRoomsBefore, ...otherRoomsAfter].some((other) => other.host === pending.host && other.kind === "room" && other.room.roomId === pending.roomId)
+      : (rooms ?? []).some((room) => room.roomId === pending.roomId);
+    if (!listed) pending.stop.abort();
+  }, [rooms, otherRoomsBefore, otherRoomsAfter]);
   useEffect(() => () => disbanding.current?.stop.abort(), []);
-  const disbandRoom = async (room: Room) => {
+  const disbandRoom = async (room: Room, host?: string) => {
     setRoomMenu(null);
-    if (!roomDisband) return;
+    setFarRoomMenu(null);
+    const disband = host
+      ? otherRoomDisband && { warning: (r: Room) => otherRoomDisband.warning(host, r), run: (r: Room) => otherRoomDisband.run(host, r) }
+      : roomDisband;
+    if (!disband) return;
     disbanding.current?.stop.abort();
-    const mine = { roomId: room.roomId, stop: new AbortController() };
+    const mine = { roomId: room.roomId, host, stop: new AbortController() };
     disbanding.current = mine;
     const current = () => disbanding.current === mine && !mine.stop.signal.aborted;
     // The name on one line, the same in the question and in a failure (another client can set one with line breaks).
     const shownName = room.name.replace(/\s+/g, " ");
     setActionError(null);
     try {
-      const warning = await roomDisband.warning(room);
+      const warning = await disband.warning(room);
       if (!current()) return;
       const title = t('Delete "{name}"?', { name: shownName });
       if (!(await ask(`${title}\n\n${warning}`, { confirm: t("Delete"), destructive: true, signal: mine.stop.signal }))) return;
       if (!current()) return;
-      await roomDisband.run(room);
+      await disband.run(room);
     } catch (e) {
       if (current()) setActionError(t("Couldn’t delete {name}: {error}", { name: shownName, error: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -876,6 +893,16 @@ export function BotsHome({
       </div>
     );
   })() : null;
+  const farMenuRoom = farRoomMenu
+    ? [...otherRoomsBefore, ...otherRoomsAfter].find((other) => other.host === farRoomMenu.host && other.kind === "room" && other.room.roomId === farRoomMenu.roomId)
+    : undefined;
+  const farRoomMenuEl = farRoomMenu && farMenuRoom?.kind === "room" ? (
+    <div className="host-menu row-menu" role="menu" aria-label={farMenuRoom.room.name} data-room-menu="menu" style={{ left: Math.min(farRoomMenu.x, window.innerWidth - 200), top: Math.max(8, Math.min(farRoomMenu.y, window.innerHeight - 44)) }}>
+      <button role="menuitem" data-room-menu="disband" className="danger" onClick={() => void disbandRoom(farMenuRoom.room, farMenuRoom.host)}>
+        {t("Delete Group Chat")}
+      </button>
+    </div>
+  ) : null;
   const headingMenuEl = headingMenu ? (() => {
     const at = categoryNames.findIndex((name) => sameCategory(name, headingMenu.name));
     const left = Math.max(8, Math.min(headingMenu.fromRight ? headingMenu.x - 180 : headingMenu.x, window.innerWidth - 200));
@@ -1102,7 +1129,7 @@ export function BotsHome({
           ) : null}
           {categories && menu.tile ? categoryItems(menu.tile) : null}
         </div>
-      ) : headingMenuEl ?? roomMenuEl;
+      ) : headingMenuEl ?? roomMenuEl ?? farRoomMenuEl;
 
   const roomRow = (key: string, faces: ReactNode, name: string, line: string | null, onClick: () => void, extra?: { className?: string; current?: boolean; waiting?: boolean; sorts?: boolean; unread?: boolean; onContextMenu?: (e: MouseEvent) => void }) => (
     <SortableButton
@@ -1180,6 +1207,17 @@ export function BotsHome({
         className: other.kind === "copy" && isOver(other.copy) ? "over" : undefined,
         current: side.openHost === other.host && side.openRoomId === room.roomId,
         unread: other.kind === "room" ? roomUnread?.(other.room, other.host) : false,
+        onContextMenu:
+          other.kind === "room" && otherRoomDisband?.hosts.has(other.host)
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenu(null);
+                setHeadingMenu(null);
+                setRoomMenu(null);
+                setFarRoomMenu({ host: other.host, roomId: other.room.roomId, x: e.clientX, y: e.clientY });
+              }
+            : undefined,
       },
     );
   };
