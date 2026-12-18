@@ -1521,15 +1521,22 @@ describe('clip scenes', () => {
     const folder = tmp()
     const { p } = production(folder)
     mkdirSync(join(folder, 'busy.mp4'))
-    p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
     const tries = () => (p as any).unreadable.get(join(folder, 'busy.mp4'))
-    for (let i = 0; i < 50 && !tries(); i++) await new Promise(r => setTimeout(r, 20))
-    expect(tries().n).toBe(1)
-    const first = tries().at
-    await new Promise(r => setTimeout(r, 3300))
-    // the retry fired on its own and failed again: the next wait is longer
-    expect(tries().n).toBe(2)
-    expect(tries().at - first).toBeGreaterThan(5500)
+    // The retry uses both a timer and Date.now(). Advance them together, but
+    // wait for each real file stream's error instead of assuming when it lands.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      p.setPlan({ page: null, scenes: [{ id: 'shot', file: 'busy.mp4' }], music: null })
+      await vi.waitFor(() => expect(tries()?.n).toBe(1), { interval: 10, timeout: 2000 })
+      const first = tries().at
+      await vi.advanceTimersByTimeAsync(first - Date.now() - 1)
+      expect(tries().n).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.waitFor(() => expect(tries()?.n).toBe(2), { interval: 10, timeout: 2000 })
+      expect(tries().at - first).toBeGreaterThan(5500)
+    } finally {
+      vi.useRealTimers()
+    }
   }, 10_000)
 
   it('starts the back-off over for a replaced unreadable clip, even at the same mtime', async () => {
