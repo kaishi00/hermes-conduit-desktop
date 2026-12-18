@@ -176,7 +176,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   })
 
   function item(label: string, run: () => void, disabled = false, shortcut = '') {
-    return <button type="button" disabled={disabled} onClick={() => { end(); run() }}>
+    return <button className="terminal-action" type="button" disabled={disabled} onClick={() => { end(); run() }}>
       {label}{shortcut && <kbd>{shortcut}</kbd>}
     </button>
   }
@@ -206,8 +206,8 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
               }}>
                 <input aria-label={t('Rename')} autoFocus value={name} onFocus={e => e.target.select()}
                   onChange={e => setName(Array.from(e.target.value).slice(0, 80).join(''))} />
-                <button disabled={busy || !name.trim()} title={t('Save')} aria-label={t('Save')}>✓</button>
-                <button type="button" onClick={end} aria-label={t('Cancel')}>×</button>
+                <button className="terminal-action" disabled={busy || !name.trim()} title={t('Save')} aria-label={t('Save')}>✓</button>
+                <button className="terminal-action" type="button" onClick={end} aria-label={t('Cancel')}>×</button>
               </form> : <>
                 <button role={panel === 'rename' ? undefined : 'tab'} aria-selected={panel === 'rename' ? undefined : on} tabIndex={on ? 0 : -1} title={row.title + (row.exited ? ' · ' + t('Ended') : '')}
                   onClick={() => select(row.id)} onDoubleClick={() => edit(row)}
@@ -239,15 +239,15 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
         <button className="ws-tab-new" disabled={!available || busy} aria-label={t('New Terminal')} title={t('New Terminal') + ' · ' + mod + 'T'} onClick={() => start()}>+</button>
       </div>
       <div className="terminal-tools">
-        <button disabled={cannotSplit} aria-label={splitRight} title={splitRight + ' · ' + splitKey} onClick={() => start('right')}>
+        <button className="terminal-action" disabled={cannotSplit} aria-label={splitRight} title={splitRight + ' · ' + splitKey} onClick={() => start('right')}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M10 3v14"/></svg>
         </button>
-        <button disabled={cannotSplit} aria-label={splitBelow} title={splitBelow + ' · ' + belowKey} onClick={() => start('below')}>
+        <button className="terminal-action" disabled={cannotSplit} aria-label={splitBelow} title={splitBelow + ' · ' + belowKey} onClick={() => start('below')}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 10h16"/></svg>
         </button>
-        {split && <button aria-label={zoomTitle} title={zoomTitle} onClick={zoom}><Icon name={zoomed ? 'collapse' : 'maximize'} /></button>}
-        <button aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={search}><Icon name="search" /></button>
-        <button title={t('Terminal actions')} aria-label={t('Terminal actions')} aria-expanded={!!menu} onClick={e => {
+        {split && <button className="terminal-action" aria-label={zoomTitle} title={zoomTitle} onClick={zoom}><Icon name={zoomed ? 'collapse' : 'maximize'} /></button>}
+        <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={search}><Icon name="search" /></button>
+        <button className="terminal-action" title={t('Terminal actions')} aria-label={t('Terminal actions')} aria-expanded={!!menu} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()
           showMenu(active, r.left, r.bottom)
         }}><Icon name="more" /></button>
@@ -275,9 +275,9 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       {item(t('Copy'), copy, !clients.get(active)?.hasSelection())}
       {item(t('Paste'), () => setPanel('paste'), current.exited)}
       <div className="terminal-tools">
-        <button title={t('Zoom Out')} aria-label={t('Zoom Out')} onClick={() => resize(font - 1)}>−</button>
-        <button title={t('Reset')} aria-label={t('Reset')} onClick={() => resize(12.5)}>{font}px</button>
-        <button title={t('Zoom In')} aria-label={t('Zoom In')} onClick={() => resize(font + 1)}>+</button>
+        <button className="terminal-action" title={t('Zoom Out')} aria-label={t('Zoom Out')} onClick={() => resize(font - 1)}>−</button>
+        <button className="terminal-action" title={t('Reset')} aria-label={t('Reset')} onClick={() => resize(12.5)}>{font}px</button>
+        <button className="terminal-action" title={t('Zoom In')} aria-label={t('Zoom In')} onClick={() => resize(font + 1)}>+</button>
       </div>
       <hr />
       {item(t('Close Tab'), () => requestClose(current), busy)}
@@ -287,14 +287,14 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
         onChange={e => { setQuery(e.target.value); setMiss(false) }}
         onKeyDown={e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); find(true) } }} />
       {miss && <span role="status">{t('No matches')}</span>}
-      <button type="button" aria-label={t('Previous match')} title={t('Previous match')} onClick={() => find(true)}><Icon name="chevronUp" /></button>
-      <button aria-label={t('Next match')} title={t('Next match')}><Icon name="chevronDown" /></button>
-      <button type="button" aria-label={t('Close')} onClick={end}>×</button>
+      <button className="terminal-action" type="button" aria-label={t('Previous match')} title={t('Previous match')} onClick={() => find(true)}><Icon name="chevronUp" /></button>
+      <button className="terminal-action" aria-label={t('Next match')} title={t('Next match')}><Icon name="chevronDown" /></button>
+      <button className="terminal-action" type="button" aria-label={t('Close')} onClick={end}>×</button>
     </form>}
     {panel === 'close' && <div className="terminal-inline" role="alertdialog" aria-label={t('End terminal')}>
       <span>{t('End “{name}”? This stops the shell and its running processes on the host.', { name: current.title })}</span>
-      <button autoFocus onClick={end}>{t('Cancel')}</button>
-      <button disabled={busy} className="danger" onClick={() => { dismiss(); close(current) }}>{t('End terminal')}</button>
+      <button className="terminal-action" autoFocus onClick={end}>{t('Cancel')}</button>
+      <button className="terminal-action danger" disabled={busy} onClick={() => { dismiss(); close(current) }}>{t('End terminal')}</button>
     </div>}
     {panel === 'paste' && <form className="terminal-inline" onSubmit={e => {
       e.preventDefault()
@@ -305,9 +305,9 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       <input autoFocus aria-label={t('Paste')} placeholder={t('Paste into the terminal with {shortcut}.', { shortcut: mac ? '⌘V' : 'Ctrl+V' })}
         value={paste} onChange={e => setPaste(e.target.value.replace(/[\x00-\x1f\x7f]/g, ''))}
         onPaste={e => { e.preventDefault(); setPaste(e.clipboardData.getData('text/plain').replace(/[\x00-\x1f\x7f]+/g, ' ')) }} />
-      <button disabled={!paste || current.exited}>{t('Paste')}</button>
-      <button type="button" onClick={end}>{t('Cancel')}</button>
+      <button className="terminal-action" disabled={!paste || current.exited}>{t('Paste')}</button>
+      <button className="terminal-action" type="button" onClick={end}>{t('Cancel')}</button>
     </form>}
-    {copied && <span role="status" className="terminal-inline">{t('Copied')}<button onClick={end}>×</button></span>}
+    {copied && <span role="status" className="terminal-inline">{t('Copied')}<button className="terminal-action" aria-label={t('Close')} onClick={end}>×</button></span>}
   </>
 }

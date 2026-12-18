@@ -40,10 +40,7 @@
   gap: 2px;
 }
 
-.terminal-tools button,
-.terminal-bar form button,
-.terminal-menu > button,
-.terminal-inline button {
+.terminal-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -61,17 +58,13 @@
   white-space: nowrap;
 }
 
-.terminal-tools button:hover,
-.terminal-bar form button:hover,
-.terminal-inline button:hover,
-.terminal-menu > button:hover {
+.terminal-action:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-.terminal-bar button:disabled,
-.terminal-inline button:disabled,
-.terminal-menu button:disabled {
+.terminal-action:disabled,
+.terminal-bar .ws-tab-new:disabled {
   opacity: .45;
   cursor: default;
 }
@@ -103,7 +96,7 @@
   box-shadow: 0 10px 32px rgb(0 0 0 / .2);
 }
 
-.terminal-menu > button {
+.terminal-menu > .terminal-action {
   width: 100%;
   justify-content: space-between;
   padding: 4px 10px;
@@ -140,7 +133,7 @@
   margin-right: auto;
 }
 
-.terminal-inline button.danger {
+.terminal-inline .terminal-action.danger {
   color: var(--danger, #c34e43);
   font-weight: 600;
 }
@@ -192,7 +185,7 @@
   opacity: .65;
 }
 
-.terminal-inline > button {
+.terminal-inline > .terminal-action {
   flex: none;
 }
 
@@ -207,14 +200,14 @@
   overflow-wrap: anywhere;
 }
 
-.terminal-inline[role='alertdialog'] > button {
+.terminal-inline[role='alertdialog'] > .terminal-action {
   padding-inline: 10px;
   white-space: normal;
   max-width: 100%;
 }
 
 @media (max-height: 620px) {
-  .terminal-menu > button {
+  .terminal-menu > .terminal-action {
     padding-block: 2px;
     min-height: 24px;
   }

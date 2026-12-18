@@ -12,8 +12,8 @@ function files(dir: string, ext: string): string[] {
   })
 }
 
-// The main window's stylesheets (main.tsx); the Studio window styles every button itself (studio/studio.css).
-const css = ['theme.css', 'app.css', 'plugins.css'].map(name => readFileSync(join(renderer, 'styles', name), 'utf8')).join('\n')
+// The main window's stylesheets (main.tsx and TerminalTabs.tsx); the Studio window styles every button itself (studio/studio.css).
+const css = ['theme.css', 'app.css', 'plugins.css', 'terminalTabs.css'].map(name => readFileSync(join(renderer, 'styles', name), 'utf8')).join('\n')
 const mainWindow = files(renderer, '.tsx').filter(path => !path.startsWith(join(renderer, 'studio') + sep))
 const named = (path: string) => relative(renderer, path).split(sep).join('/')
 // A class that leads a compound selector (.link of .link.danger) or qualifies a button (button.ghost), not one that only qualifies another class (the danger of .link.danger) or is ruled out (:not(.on)).
