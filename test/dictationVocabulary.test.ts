@@ -147,6 +147,26 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(readVocabulary()).toEqual({ words: ['Conduit', 'Zed'], corrections: [] })
   })
 
+  it('reads the whole draft as dictation left it, typed words before it included', () => {
+    noteDictated('chat', 'Please contact Milan')
+    expect(takeCorrections('chat', 'Please contact Milim')).toEqual([pair('Milan', 'Milim')])
+  })
+
+  it('sends writes in order, an older reply never replacing a newer edit', async () => {
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (method === 'GET') return { vocabulary: { words: [], corrections: [] } }
+      // The first write answers last.
+      const words = (body as { words: string[] }).words
+      await new Promise(resolve => setTimeout(resolve, words.length === 1 ? 20 : 0))
+      return { vocabulary: body }
+    }) as never
+    await syncVocabulary('order', http)
+    const first = saveVocabulary({ words: ['A'], corrections: [] }, 'order', http)
+    const second = saveVocabulary({ words: ['A', 'B'], corrections: [] }, 'order', http)
+    await Promise.all([first, second])
+    expect(readVocabulary().words).toEqual(['A', 'B'])
+  })
+
   it('keeps the list on this computer for a Hermes without the route', async () => {
     const http = (async () => {
       throw new Error('404')

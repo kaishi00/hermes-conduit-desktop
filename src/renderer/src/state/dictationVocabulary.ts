@@ -306,13 +306,11 @@ export function correctionCandidates(dictated: string, sent: string, known: read
   return found
 }
 
-/** What dictation wrote into each draft (by its key), read against the sent message. */
+/** Each draft (by its key) as dictation last left it, typed words around its words included, read against the sent message. */
 const dictatedByDraft = new Map<string, string>()
 
-export function noteDictated(key: string, words: string): void {
-  if (!words.trim()) return
-  const before = dictatedByDraft.get(key)
-  dictatedByDraft.set(key, before ? `${before} ${words}` : words)
+export function noteDictated(key: string, draft: string): void {
+  if (draft.trim()) dictatedByDraft.set(key, draft)
 }
 
 export function forgetDictated(key: string): void {
@@ -398,6 +396,27 @@ export function syncVocabularyOnce(host: string | null | undefined): void {
   void syncVocabulary(host).catch(() => readThisSession.delete(host))
 }
 
+/** Edits made here, counted: a reply sent before the newest edit doesn't replace it (that edit's own write follows). */
+let edits = 0
+/** Writes go one at a time, in the order they were made. */
+let writes: Promise<unknown> = Promise.resolve()
+
+function send(write: () => Promise<unknown>): Promise<Vocabulary | null> {
+  const edit = ++edits
+  const sent = writes.then(write).then(
+    answer => {
+      const saved = parseVocabulary(answer)
+      return saved && edit === edits ? keepVocabulary(saved) : null
+    },
+    () => {
+      unmerged()
+      return null
+    }
+  )
+  writes = sent
+  return sent
+}
+
 /** Settings' lists, here at once and on `host`'s Hermes when it keeps them. */
 export async function saveVocabulary(vocabulary: Vocabulary, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<Vocabulary> {
   const kept = keepVocabulary(vocabulary)
@@ -405,13 +424,7 @@ export async function saveVocabulary(vocabulary: Vocabulary, host: string | null
     unmerged()
     return kept
   }
-  try {
-    const saved = parseVocabulary(await http('PUT', VOCABULARY_PATH, kept))
-    return saved ? keepVocabulary(saved) : kept
-  } catch {
-    unmerged()
-    return kept
-  }
+  return (await send(() => http('PUT', VOCABULARY_PATH, kept))) ?? readVocabulary()
 }
 
 /** A correction the person said yes to. On the Hermes it's added to whatever its list holds by then. */
@@ -424,10 +437,5 @@ export async function learnCorrection(pair: DictationCorrection, host: string | 
     unmerged()
     return
   }
-  try {
-    const saved = parseVocabulary(await http('POST', LEARN_PATH, clean))
-    if (saved) keepVocabulary(saved)
-  } catch {
-    unmerged()
-  }
+  await send(() => http('POST', LEARN_PATH, clean))
 }

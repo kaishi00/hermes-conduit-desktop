@@ -311,8 +311,14 @@ export function Composer({
   const promptCacheShown = usePromptCacheInComposer()
   const storeKey = draftStoreKey(host, draftKey ?? focusKey)
   // An emptied draft starts its dictation over: what it said before isn't read against the next message.
+  // A dictation's words just went into this draft: the draft as it left it is read against what's sent (issue 4858).
+  const dictatedInto = useRef<string | null>(null)
   useEffect(() => {
     if (!text.trim()) forgetDictated(storeKey)
+    else if (dictatedInto.current === storeKey) {
+      dictatedInto.current = null
+      noteDictated(storeKey, text)
+    }
   }, [text, storeKey])
   useEffect(() => {
     if (!correctionOffer.length) return
@@ -1035,7 +1041,7 @@ export function Composer({
         return
       }
       await dictationClips.release(clip.id)
-      noteDictated(forKey, words)
+      if (forKey === storeKey) dictatedInto.current = forKey
       // By its chat, like a failed send: this composer may have closed or been replaced since (desktop#1112).
       composerDrafts.addWords(forKey, words)
       setNotice(null)
