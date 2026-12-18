@@ -147,7 +147,8 @@ export function jobFollowUpMarker(request: string): { jobId: string; words: stri
 /**
  * What may be said once a request has started: nothing when the model acknowledged it before delegating, as
  * GPT-Live does, else a few words in the first person. "It's on its way" here had the voice speak as a messenger
- * after its own acknowledgement (desktop issue 2041, hermes-conduit issue 4198's one assistant).
+ * after its own acknowledgement (desktop issue 2041, hermes-conduit issue 4198's one assistant). GPT-Live gets its
+ * notes as commentary, as the phone's, since it acknowledged before it delegated and nothing needs saying.
  */
 export const STARTED_SAY =
   'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re on it ("I\'m checking."), never that it was sent, passed on or is on its way.'
