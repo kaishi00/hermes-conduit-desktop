@@ -101,7 +101,7 @@ describe('a window’s Hermes Desktop plugins', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'conduit.hermesPlugins.v1', newValue: '{}' }))
     await settle()
     expect(refresh).toHaveBeenCalledTimes(2)
-    expect(refresh).toHaveBeenLastCalledWith('https://lab.test')
+    expect(refresh).toHaveBeenLastCalledWith('https://lab.test', true)
 
     hook.unmount()
     window.dispatchEvent(new StorageEvent('storage', { key: 'conduit.hermesPlugins.v1', newValue: '{}' }))

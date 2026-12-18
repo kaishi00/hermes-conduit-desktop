@@ -24,7 +24,7 @@ export function useWindowPlugins(phase: string | undefined, url: string | null |
   useEffect(() => {
     if (!connected || !url) return
     const onStorage = (event: StorageEvent) => {
-      if (event.key === PLUGINS_ENABLED_KEY) void refreshPlugins(url)
+      if (event.key === PLUGINS_ENABLED_KEY) void refreshPlugins(url, true)
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)

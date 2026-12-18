@@ -277,11 +277,14 @@ let refreshCount = 0
  * Everything from another dashboard is unloaded first. A read that fails
  * (a timeout, a drop) leaves what is running as it is: only a host that
  * has neither route counts as serving none.
+ * `fresh` starts a new read even while one for this dashboard is still out:
+ * after the shared enabled store changed, a read that already sampled the old
+ * set must not answer this ask.
  */
-export function refreshPlugins(host: string): Promise<void> {
+export function refreshPlugins(host: string, fresh = false): Promise<void> {
   // A read of this dashboard that is still out answers this ask too: a second
   // one would only replace it, and a slow host would never be heard.
-  if (reading?.host === host) return reading.read
+  if (!fresh && reading?.host === host) return reading.read
   const read = readPlugins(host).finally(() => {
     if (reading?.read === read) reading = null
   })
@@ -328,6 +331,17 @@ async function readPlugins(host: string): Promise<void> {
     return { ...(kept ?? { missing: [], notShown: [], state: 'off' as const }), host, ...each, enabled: enabled[keyOf(host, each.folder)] === true }
   })
   for (const each of before) if (!found.some(now => now.folder === each.folder)) unload(each.host, each.folder)
+  // Turned off in another window (its shared store read again): unload the copy running here, as a local off does.
+  for (const each of found) {
+    const kept = before.find(old => old.host === each.host && old.folder === each.folder)
+    if (kept?.enabled && !each.enabled) {
+      unload(each.host, each.folder)
+      each.state = 'off'
+      each.error = undefined
+      each.missing = []
+      each.notShown = []
+    }
+  }
   $plugins.set(found)
   $pluginsServed.set(true)
   // One already on, or on its way, is left alone: a second refresh never loads it twice.
