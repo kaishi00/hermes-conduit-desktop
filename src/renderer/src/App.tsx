@@ -278,7 +278,6 @@ import { shownTitle, type WorkItem } from './state/work'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
-import { showVocabularyHost } from './state/dictationVocabulary'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
@@ -614,8 +613,6 @@ function Shell({
   // Before any picture is read for this host: its pictures are kept under it.
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
-  // The open Hermes' dictation words and corrections, read as it opens (issue 4858).
-  useEffect(() => showVocabularyHost(connected ? status.url : null), [connected, status.url])
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
   /** Files dropped on the floating pet, for the chat's composer to attach (FloatingPet's onFiles). */
   const [petFiles, setPetFiles] = useState<{ id: number; files: File[] } | null>(null)

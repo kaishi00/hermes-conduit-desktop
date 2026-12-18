@@ -20,7 +20,7 @@ import { Icon } from './icons'
  * Hermes' own speech to text share them; on this computer otherwise.
  */
 export function DictationWordsSettings({ host }: { host?: string }) {
-  const [vocabulary, setVocabulary] = useState<Vocabulary>(readVocabulary)
+  const [vocabulary, setVocabulary] = useState<Vocabulary>(() => readVocabulary(host))
   const [shared, setShared] = useState(() => isShared(host))
   const [word, setWord] = useState('')
   const [heard, setHeard] = useState('')
@@ -28,7 +28,7 @@ export function DictationWordsSettings({ host }: { host?: string }) {
 
   useEffect(() => {
     const changed = () => {
-      setVocabulary(readVocabulary())
+      setVocabulary(readVocabulary(host))
       setShared(isShared(host))
     }
     window.addEventListener(VOCABULARY_EVENT, changed)

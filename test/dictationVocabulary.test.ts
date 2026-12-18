@@ -14,6 +14,7 @@ import {
   readVocabulary,
   saveVocabulary,
   syncVocabulary,
+  syncVocabularyOnce,
   takeCorrections,
   tokens,
   vocabularyHints,
@@ -147,18 +148,20 @@ describe('dictation words and corrections (issue 4858)', () => {
     }) as never
     expect(await syncVocabulary('h', http)).toBe(true)
     expect(calls.map(c => c[0])).toEqual(['GET', 'PUT'])
-    expect(readVocabulary().words).toEqual(['Conduit', 'Hermes'])
+    expect(readVocabulary('h').words).toEqual(['Conduit', 'Hermes'])
     expect(isShared('h')).toBe(true)
     // Merged once: the next read takes the host's list as it is.
     kept = { words: ['Conduit'], corrections: [] }
     await syncVocabulary('h', http)
-    expect(readVocabulary().words).toEqual(['Conduit'])
+    expect(readVocabulary('h').words).toEqual(['Conduit'])
     await learnCorrection(pair('milan', 'Milim'), 'h', http)
     expect(calls.at(-1)?.[1]).toBe(LEARN_PATH)
-    expect(readVocabulary().corrections).toEqual([pair('milan', 'Milim')])
+    expect(readVocabulary('h').corrections).toEqual([pair('milan', 'Milim')])
     await saveVocabulary({ words: ['Conduit', 'Zed'], corrections: [] }, 'h', http)
     expect(calls.at(-1)?.slice(0, 2)).toEqual(['PUT', VOCABULARY_PATH])
-    expect(readVocabulary()).toEqual({ words: ['Conduit', 'Zed'], corrections: [] })
+    expect(readVocabulary('h')).toEqual({ words: ['Conduit', 'Zed'], corrections: [] })
+    // This computer's own list stays its own.
+    expect(readVocabulary(null).words).toEqual(['Hermes'])
   })
 
   it('reads the whole draft as dictation left it, typed words before it included', () => {
@@ -178,7 +181,7 @@ describe('dictation words and corrections (issue 4858)', () => {
     const first = saveVocabulary({ words: ['A'], corrections: [] }, 'order', http)
     const second = saveVocabulary({ words: ['A', 'B'], corrections: [] }, 'order', http)
     await Promise.all([first, second])
-    expect(readVocabulary().words).toEqual(['A', 'B'])
+    expect(readVocabulary('order').words).toEqual(['A', 'B'])
   })
 
   it('never merges one Hermes’ list into another’s', async () => {
@@ -192,12 +195,46 @@ describe('dictation words and corrections (issue 4858)', () => {
         return { vocabulary: lists[host] }
       }) as never
     expect(await syncVocabulary('a', httpFor('a'))).toBe(true)
+    await saveVocabulary({ words: ['Alpha', 'Apple'], corrections: [] }, 'a', httpFor('a'))
     expect(await syncVocabulary('b', httpFor('b'))).toBe(true)
     expect(lists.b!.words).toEqual(['Beta'])
-    expect(readVocabulary().words).toEqual(['Beta'])
-    // Back on A: its own list again.
-    expect(await syncVocabulary('a', httpFor('a'))).toBe(true)
-    expect(readVocabulary().words).toEqual(['Alpha'])
+    expect(readVocabulary('b').words).toEqual(['Beta'])
+    expect(readVocabulary('a').words).toEqual(['Alpha', 'Apple'])
+    // A Hermes without the route uses this computer's own list, not A's.
+    const missing = (async () => {
+      throw Object.assign(new Error('Not found'), { code: 404 })
+    }) as never
+    expect(await syncVocabulary('old', missing)).toBe(false)
+    expect(readVocabulary('old').words).toEqual([])
+  })
+
+  it('merges a change its Hermes didn’t take on the next read', async () => {
+    let list = { words: ['Conduit'], corrections: [] as DictationCorrection[] }
+    let down = false
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (down) throw Object.assign(new Error('unreachable'), { code: 503 })
+      if (method === 'PUT') list = body as never
+      return { vocabulary: list }
+    }) as never
+    await syncVocabulary('p', http)
+    down = true
+    await saveVocabulary({ words: ['Conduit', 'Offline'], corrections: [] }, 'p', http)
+    expect(readVocabulary('p').words).toEqual(['Conduit', 'Offline'])
+    down = false
+    list = { words: ['Conduit', 'Phone'], corrections: [] }
+    expect(await syncVocabulary('p', http)).toBe(true)
+    expect(list.words).toEqual(['Conduit', 'Phone', 'Offline'])
+  })
+
+  it('asks a Hermes without the route once a session', async () => {
+    let asked = 0
+    const http = (async () => {
+      asked++
+      throw Object.assign(new Error('Not found'), { code: 404 })
+    }) as never
+    expect(await syncVocabularyOnce('once', http)).toBe(false)
+    expect(await syncVocabularyOnce('once', http)).toBe(false)
+    expect(asked).toBe(1)
   })
 
   it('stays shared through a failed read', async () => {

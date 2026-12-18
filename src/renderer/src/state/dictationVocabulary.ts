@@ -36,15 +36,16 @@ export interface Vocabulary {
   corrections: DictationCorrection[]
 }
 
+/** This computer's own list: for a Hermes that doesn't keep one, and merged into each Hermes' list the first time it keeps one. */
 const STORE_KEY = 'conduit.dictation.vocabulary'
-/**
- * The host whose Hermes this computer's list came from. Absent, the list is this computer's own (a change no Hermes
- * took): it merges into the next Hermes that keeps one, so nothing typed offline is lost. Present, the list is that
- * Hermes' copy and never merges into another's (one list per Hermes), and another host's list is read before its use.
- */
-const OWNER_KEY = 'conduit.dictation.vocabularyHost'
+/** A copy of each Hermes' list, by host, for when it's out of reach: one Hermes' list never serves or merges into another's. */
+const hostKey = (host: string) => `${STORE_KEY}@${host}`
 /** Hosts whose Hermes keeps the list, as last read. */
 const SHARED_KEY = 'conduit.dictation.vocabularyShared'
+/** Hosts this computer's own list has merged into once. */
+const MERGED_KEY = 'conduit.dictation.vocabularyMerged'
+/** Hosts whose copy here has a change their Hermes didn't take: the next read merges it in. */
+const PENDING_KEY = 'conduit.dictation.vocabularyPending'
 
 // MARK: Lists
 
@@ -91,20 +92,28 @@ export function cleanCorrections(pairs: readonly unknown[]): DictationCorrection
   return result.slice(-MAX_CORRECTIONS)
 }
 
-export function readVocabulary(): Vocabulary {
+/** Where `host`'s list is kept here: its Hermes' copy when it keeps one, else this computer's own. */
+const keyFor = (host: string | null | undefined) => (host && isShared(host) ? hostKey(host) : STORE_KEY)
+
+/** The list for `host` (this window's Hermes when not given). */
+export function readVocabulary(host: string | null | undefined = shownHost): Vocabulary {
+  return readKey(keyFor(host))
+}
+
+function readKey(key: string): Vocabulary {
   try {
-    const kept = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as Partial<Vocabulary> | null
+    const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Vocabulary> | null
     return { words: cleanWords(kept?.words ?? []), corrections: cleanCorrections(kept?.corrections ?? []) }
   } catch {
     return { words: [], corrections: [] }
   }
 }
 
-function keepVocabulary(vocabulary: Vocabulary): Vocabulary {
+function keepVocabulary(vocabulary: Vocabulary, key: string): Vocabulary {
   const kept = { words: cleanWords(vocabulary.words), corrections: cleanCorrections(vocabulary.corrections) }
   try {
-    if (!kept.words.length && !kept.corrections.length) localStorage.removeItem(STORE_KEY)
-    else localStorage.setItem(STORE_KEY, JSON.stringify(kept))
+    if (!kept.words.length && !kept.corrections.length) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(kept))
   } catch {
     // Kept for this session only.
   }
@@ -355,23 +364,6 @@ function setHost(key: string, host: string, on: boolean): void {
   }
 }
 
-function owner(): string | null {
-  try {
-    return localStorage.getItem(OWNER_KEY)
-  } catch {
-    return null
-  }
-}
-
-function setOwner(host: string | null): void {
-  try {
-    if (host) localStorage.setItem(OWNER_KEY, host)
-    else localStorage.removeItem(OWNER_KEY)
-  } catch {
-    // Asked again next time.
-  }
-}
-
 /** Whether `host`'s Hermes kept the list when last asked. */
 export const isShared = (host: string | null | undefined) => !!host && hostsIn(SHARED_KEY).has(host)
 
@@ -381,65 +373,75 @@ const errorCode = (error: unknown): number | undefined => {
 }
 
 /**
- * Reads `host`'s list into this computer's, merging this computer's own list in when it has one. False when its
- * Hermes doesn't keep one (a plugin without the route) or couldn't be reached; only the first says it isn't shared.
+ * Reads `host`'s list into its copy here, merging in this computer's own list the first time and a change its Hermes
+ * didn't take. 'missing' for a Hermes that doesn't keep one (a plugin without the route), 'failed' when it couldn't be
+ * reached: only the first says it isn't shared.
  */
-export async function syncVocabulary(host: string, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<boolean> {
+async function readHost(host: string, http: DashboardHttp): Promise<'shared' | 'missing' | 'failed'> {
+  const start = edits
   let answer: unknown
   try {
     answer = await http('GET', VOCABULARY_PATH)
   } catch (error) {
-    if (errorCode(error) === 404) {
-      setHost(SHARED_KEY, host, false)
-      window.dispatchEvent(new Event(VOCABULARY_EVENT))
-    }
-    return false
+    if (errorCode(error) !== 404) return 'failed'
+    setHost(SHARED_KEY, host, false)
+    window.dispatchEvent(new Event(VOCABULARY_EVENT))
+    return 'missing'
   }
-  let list = parseVocabulary(answer)
-  if (!list) return false
-  if (!owner()) {
-    // An edit made here while the merge was on its way is merged in too, before the list counts as shared.
-    for (let round = 0; ; round++) {
-      const before = edits
-      const host = list
-      const merged = mergedVocabulary(host, readVocabulary())
-      list = merged
-      if (JSON.stringify(merged) !== JSON.stringify(host)) {
-        try {
-          list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
-        } catch {
-          return false
-        }
+  const read = parseVocabulary(answer)
+  if (!read) return 'missing'
+  let list: Vocabulary = read
+  const wasShared = isShared(host)
+  // An edit made here while the merge was on its way is merged in too, before the list counts as shared.
+  for (let round = 0; ; round++) {
+    const before = edits
+    const additions: Vocabulary[] = []
+    if (!hostsIn(MERGED_KEY).has(host)) additions.push(readKey(STORE_KEY))
+    if (wasShared && hostsIn(PENDING_KEY).has(host)) additions.push(readKey(hostKey(host)))
+    const fromHost: Vocabulary = list
+    const merged: Vocabulary = additions.reduce(mergedVocabulary, fromHost)
+    if (JSON.stringify(merged) !== JSON.stringify(fromHost)) {
+      try {
+        list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
+      } catch {
+        return 'failed'
       }
-      if (edits === before) break
-      if (round >= 2) return false
     }
+    if (edits === before) break
+    if (round >= 2) return 'failed'
   }
+  setHost(MERGED_KEY, host, true)
+  setHost(PENDING_KEY, host, false)
   setHost(SHARED_KEY, host, true)
-  keepVocabulary(list)
-  setOwner(host)
-  return true
+  // An edit to this copy since the read has its own write on the way, whose answer is kept instead.
+  if (!wasShared || edits === start) keepVocabulary(list, hostKey(host))
+  else window.dispatchEvent(new Event(VOCABULARY_EVENT))
+  return 'shared'
+}
+
+/** Reads `host`'s list into its copy here. False when its Hermes doesn't keep one or couldn't be reached. */
+export async function syncVocabulary(host: string, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<boolean> {
+  return (await readHost(host, http)) === 'shared'
 }
 
 const readThisSession = new Set<string>()
 const reading = new Map<string, Promise<boolean>>()
 
 /**
- * `host`'s list, read once a session and again when this computer's copy is another host's, so a change made on the
- * phone arrives and one Hermes' corrections never serve another. A read that failed is tried again next time.
+ * `host`'s list, read once a session, so a change made on the phone arrives. A Hermes without the route is asked once;
+ * a read that failed is tried again next time.
  */
-export function syncVocabularyOnce(host: string | null | undefined): Promise<boolean> {
+export function syncVocabularyOnce(host: string | null | undefined, http?: DashboardHttp): Promise<boolean> {
   if (!host) return Promise.resolve(false)
-  if (readThisSession.has(host) && owner() === host) return Promise.resolve(true)
+  if (readThisSession.has(host)) return Promise.resolve(isShared(host))
   const running = reading.get(host)
   if (running) return running
-  const read = syncVocabulary(host)
-    .catch(() => false)
-    .then(ok => {
+  const read = readHost(host, http ?? pinnedHttp(host))
+    .catch(() => 'failed' as const)
+    .then(outcome => {
       reading.delete(host)
-      if (ok) readThisSession.add(host)
-      else readThisSession.delete(host)
-      return ok
+      if (outcome !== 'failed') readThisSession.add(host)
+      return outcome === 'shared'
     })
   reading.set(host, read)
   return read
@@ -447,13 +449,23 @@ export function syncVocabularyOnce(host: string | null | undefined): Promise<boo
 
 let shownHost: string | null = null
 
-/** The host on screen: its list is read as it opens, so a voice message or a call there uses its words and corrections. */
+/** This window's Hermes: its list is read as it opens, so dictation, a voice message or a call there uses its own. */
 export function showVocabularyHost(host: string | null | undefined): void {
-  shownHost = host || null
+  const next = host || null
+  if (next === shownHost) return
+  shownHost = next
   if (shownHost) void syncVocabularyOnce(shownHost)
+  window.dispatchEvent(new Event(VOCABULARY_EVENT))
 }
 
-/** The list for `host` (the one on screen) before a transcription uses it: read first, waiting at most `waitMs`. */
+/** Every window follows its own dashboard (main.tsx), whichever page it draws. */
+export function followVocabularyHost(): void {
+  const show = (status: { phase?: string; url?: string } | null | undefined) => showVocabularyHost(status?.phase === 'open' ? status.url : null)
+  window.conduit.onStatus(show)
+  void window.conduit.status().then(show, () => undefined)
+}
+
+/** The list for `host` (this window's) before a transcription uses it: read first, waiting at most `waitMs`. */
 export async function vocabularyReady(host: string | null | undefined = shownHost, waitMs = 2000): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([syncVocabularyOnce(host), new Promise(resolve => (timer = setTimeout(resolve, waitMs)))])
@@ -465,16 +477,16 @@ let edits = 0
 /** Writes go one at a time, in the order they were made. */
 let writes: Promise<unknown> = Promise.resolve()
 
-function send(write: () => Promise<unknown>): Promise<Vocabulary | null> {
-  const edit = ++edits
+function send(host: string, write: () => Promise<unknown>): Promise<Vocabulary | null> {
+  const edit = edits
   const sent = writes.then(write).then(
     answer => {
       const saved = parseVocabulary(answer)
-      return saved && edit === edits ? keepVocabulary(saved) : null
+      return saved && edit === edits ? keepVocabulary(saved, hostKey(host)) : null
     },
     () => {
-      // The Hermes didn't take it: the next read merges it in.
-      setOwner(null)
+      // The Hermes didn't take it: its next read merges this copy in.
+      setHost(PENDING_KEY, host, true)
       return null
     }
   )
@@ -484,23 +496,19 @@ function send(write: () => Promise<unknown>): Promise<Vocabulary | null> {
 
 /** Settings' lists, here at once and on `host`'s Hermes when it keeps them. */
 export async function saveVocabulary(vocabulary: Vocabulary, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<Vocabulary> {
-  const kept = keepVocabulary(vocabulary)
-  if (!host || !isShared(host)) {
-    setOwner(null)
-    return kept
-  }
-  return (await send(() => http('PUT', VOCABULARY_PATH, kept))) ?? readVocabulary()
+  edits++
+  const kept = keepVocabulary(vocabulary, keyFor(host))
+  if (!host || !isShared(host)) return kept
+  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept))) ?? readVocabulary(host)
 }
 
 /** A correction the person said yes to. On the Hermes it's added to whatever its list holds by then. */
 export async function learnCorrection(pair: DictationCorrection, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<void> {
   const clean = cleanCorrection(pair)
   if (!clean) return
-  const now = readVocabulary()
-  keepVocabulary({ ...now, corrections: [...now.corrections, clean] })
-  if (!host || !isShared(host)) {
-    setOwner(null)
-    return
-  }
-  await send(() => http('POST', LEARN_PATH, clean))
+  edits++
+  const now = readVocabulary(host)
+  keepVocabulary({ ...now, corrections: [...now.corrections, clean] }, keyFor(host))
+  if (!host || !isShared(host)) return
+  await send(host, () => http('POST', LEARN_PATH, clean))
 }
