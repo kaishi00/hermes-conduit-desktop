@@ -32,3 +32,19 @@ describe('Markdown document formatting', () => {
     expect(list.text).toBe('- one\n- two\nthree')
   })
 })
+
+it('excludes the following line when a selection ends at its start, including reversed selections', () => {
+  const lines = 'one\ntwo\nthree'
+  expect(formatDocument(lines, 0, 4, 'list').text).toBe('- one\ntwo\nthree')
+  expect(formatDocument(lines, 8, 0, 'heading').text).toBe('## one\n## two\nthree')
+  expect(formatDocument(lines, 4, 4, 'heading').text).toBe('one\n## two\nthree')
+  expect(formatDocument(lines, 0, 4, 'table').text).toMatch(/\n\ntwo\nthree$/)
+})
+
+it('toggles italic independently of bold around the same selection', () => {
+  const bold = formatDocument('word', 0, 4, 'bold')
+  const both = formatDocument(bold.text, bold.start, bold.end, 'italic')
+  expect(both.text).toBe('***word***')
+  expect(formatDocument(both.text, both.start, both.end, 'italic')).toEqual(bold)
+  expect(formatDocument(both.text, both.start, both.end, 'bold').text).toBe('*word*')
+})

@@ -11,7 +11,10 @@ export function formatDocument(text: string, start: number, end: number, format:
 
   if (format === 'bold' || format === 'italic') {
     const mark = format === 'bold' ? '**' : '*'
-    if (selected && text.slice(left - mark.length, left) === mark && text.slice(right, right + mark.length) === mark)
+    // Two stars mean bold. Only an odd paired run includes italic.
+    let pairs = 0
+    while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
+    if (selected && (format === 'bold' ? pairs >= 2 : pairs % 2 === 1))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
@@ -21,9 +24,11 @@ export function formatDocument(text: string, start: number, end: number, format:
     const value = '[' + label + '](https://)'
     return replace(left, right, value, value.length - 9, value.length - 1)
   }
+  // Selecting through a newline excludes the line that starts at the selection end.
+  const last = right > left ? right - 1 : right
   if (format === 'table') {
     // Never replace highlighted prose with a table. Start an independent block after the selected line(s).
-    const after = text.indexOf('\n', right)
+    const after = text.indexOf('\n', last)
     const at = after < 0 ? text.length : after
     const prefix = at === 0 ? '' : '\n\n'
     const table = '| Column 1 | Column 2 |\n| --- | --- |\n|  |  |'
@@ -31,7 +36,7 @@ export function formatDocument(text: string, start: number, end: number, format:
     return replace(at, at, value, prefix.length + 2, prefix.length + 10)
   }
   const from = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
-  const to = text.indexOf('\n', right)
+  const to = text.indexOf('\n', last)
   const limit = to < 0 ? text.length : to
   const lines = text.slice(from, limit)
   const marker = format === 'heading' ? '## ' : '- '
