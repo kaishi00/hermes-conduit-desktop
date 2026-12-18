@@ -18,7 +18,8 @@ import { LiveWorkDock } from './LiveWorkDock'
 import { useLiveWork } from '../state/useLiveWork'
 import { useCommands } from '../state/useCommands'
 import { approvalMark } from '../state/approvalMode'
-import { chatDraft } from '../state/composerDrafts'
+import { chatDraft, draftStoreKey } from '../state/composerDrafts'
+import { giveBackQueueWords } from '../state/queueReturn'
 import { looksLikeSlashCommand } from '../state/slash'
 import { useBots } from '../state/useBots'
 import { usePredictions } from '../state/usePredictions'
@@ -207,6 +208,9 @@ export function BesideChatPane({
   // The mouse's back button goes back to the work list, as Back elsewhere.
   useMouseBack(onBack)
   const shown = transcript.items.length > BESIDE_ROWS ? { ...transcript, items: transcript.items.slice(-BESIDE_ROWS) } : transcript
+  // The composer's draft key, for the queue dock's unsent words to come back to this chat's own draft (queueReturn.ts).
+  const composerDraft = chatDraft(chat.profile, chat.id)
+  const composerDraftKey = draftStoreKey(host, composerDraft)
   return (
     <aside ref={pane} className="ws-panel beside-chat" aria-label={onBack ? open.title || chat.title || t('Chat') : t('Beside chat')}>
       <div className="ws-head">
@@ -266,21 +270,12 @@ export function BesideChatPane({
         chatKey={chat.id}
         busyMode={transcript.running ? busyMode : undefined}
         onSendNow={sendQueuedNow}
-        onSteer={async row => {
-          const words = await steerQueued(row)
-          if (words) setQuote(prefillRequest(words, author))
-        }}
-        onInterrupt={async row => {
-          const words = await interruptQueued(row)
-          if (words) setQuote(prefillRequest(words, author))
-        }}
+        onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), author)}
+        onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), author)}
         onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile))}
         onCancel={cancelQueued}
         onDiscard={discardLost}
-        onResend={async row => {
-          const words = await resendLost(row)
-          if (words) setQuote(prefillRequest(words, author))
-        }}
+        onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), author)}
       />
       <Composer
         pluginSessions={[open.liveId ?? '', open.storedId ?? '']}
@@ -318,7 +313,7 @@ export function BesideChatPane({
         onStop={() => void stop()}
         fieldId="beside-composer-input"
         focusKey={`beside-${chat.id}`}
-        draftKey={chatDraft(chat.profile, chat.id)}
+        draftKey={composerDraft}
         canAttach
         dropZone={pane}
         voice={{ profile: chat.profile }}

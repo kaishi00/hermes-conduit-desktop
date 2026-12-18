@@ -21545,3 +21545,31 @@ html[data-window='pet'][data-platform='linux'] body {
   height: 8px;
   flex: none;
 }
+
+/* Settings > Voice > Dictation: the person's words and corrections (issue 4858). */
+.dictation-words-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dictation-words-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dictation-words-list li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dictation-words-add {
+  display: flex;
+  gap: 8px;
+}
+.dictation-words-add input {
+  flex: 1;
+  min-width: 0;
+}

@@ -512,3 +512,29 @@ describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
     expect(savedTurns.map(turn => turn.text).slice(0, 3)).toEqual(['Book a table', 'Sure.', 'for eight'])
   })
 })
+
+describe('a GA approval answered by the user’s own words (desktop issue 2057)', () => {
+  it('answers the waiting approval from a plain yes when the GA delegation carries no text', async () => {
+    gaEvents = true
+    const answerRequest = vi.fn(async () => true)
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      onEvent: () => () => {},
+      httpOutcome: async () => ({ ok: true, result: {} }),
+      answerRequest
+    }
+    const asked: string[] = []
+    const { root, props } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    const request = { id: 'a1', method: 'approval', sessionId: 's1', params: { description: 'Delete the build folder', command: 'rm -rf build' }, receivedAt: 1 }
+    act(() => root.render(createElement(GptLiveCallRef.current as never, { ...props, requests: [request] })))
+    for (let i = 0; i < 6; i++) await settle()
+    // GA: the user's words arrive on input events, and the delegation that answers carries no text.
+    deliver(channels[0]!, { type: 'session.input_transcript.delta', delta: 'yes' })
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(answerRequest).toHaveBeenCalledWith('a1', { choice: 'once' })
+    expect(asked).toEqual([])
+    expect(said(channels[0]!).join('\n')).toContain('Allowed once. Hermes goes on.')
+    act(() => root.unmount())
+  })
+})

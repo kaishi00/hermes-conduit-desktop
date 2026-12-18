@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { settle } from './hookHarness'
+
+// Issue 2056 (leftover from #2054's reviews): a "Job 2: …" follow-up that Hermes took in goes out as
+// commentary, never speakable (issue 2041: the voice spoke as a messenger after its own acknowledgement);
+// a not-sent or failed one stays speakable so the voice tells the user.
+
+let redirect: (sessionId: string) => unknown = () => ({ status: 'redirected' })
+const rpcCalls: [string, Record<string, unknown>][] = []
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: {
+    http: async (method: string, path: string) => {
+      if (method === 'POST' && String(path).includes('/gpt-live/session')) {
+        return { ok: true, auth: 'subscription', transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
+      }
+      return {}
+    },
+    rpc: async (method: string, params: Record<string, unknown>) => {
+      rpcCalls.push([method, params])
+      if (method === 'session.redirect') return redirect(String(params.session_id ?? ''))
+      return {}
+    }
+  },
+  keptGateway: () => ({ http: async () => ({}), rpc: async () => ({}) }),
+  dashboardHttp: () => async () => ({}),
+  GatewayError: class extends Error {}
+}))
+
+vi.mock('../src/renderer/src/state/voiceSave', async original => ({
+  ...(await original<typeof import('../src/renderer/src/state/voiceSave')>()),
+  saveCall: async () => undefined
+}))
+
+interface Channel {
+  readyState: string
+  sent: string[]
+  onmessage: ((event: { data: string }) => void) | null
+}
+interface Peer {
+  connectionState: string
+  onconnectionstatechange: (() => void) | null
+  closed: boolean
+}
+const peers: Peer[] = []
+const channels: Channel[] = []
+const LEDGER_KEY = 'conduit.voiceJobs.v1'
+
+beforeEach(() => {
+  peers.length = 0
+  channels.length = 0
+  rpcCalls.length = 0
+  redirect = () => ({ status: 'redirected' })
+  localStorage.clear()
+  const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
+  ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
+    getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] })
+  }
+  class Context {
+    sampleRate = 16000
+    currentTime = 0
+    destination = {}
+    createMediaStreamSource() {
+      return { connect() {} }
+    }
+    createAnalyser() {
+      return { connect() {}, disconnect() {}, getByteTimeDomainData() {}, getFloatTimeDomainData: (out: Float32Array) => out.fill(0.3), fftSize: 256 }
+    }
+    createOscillator() {
+      return { frequency: {}, connect: () => ({ connect() {} }), start() {}, stop() {} }
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} } }
+    }
+    close() {
+      return Promise.resolve()
+    }
+  }
+  ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
+  class FakePeer implements Peer {
+    iceGatheringState = 'complete'
+    connectionState = 'new'
+    localDescription = { sdp: 'v=0' }
+    onconnectionstatechange: (() => void) | null = null
+    closed = false
+    constructor() {
+      peers.push(this)
+    }
+    addTrack() {}
+    createDataChannel() {
+      const channel: Channel & Record<string, unknown> = {
+        readyState: 'open',
+        sent: [],
+        onmessage: null,
+        addEventListener() {},
+        close() {},
+        send(text: string) {
+          channel.sent.push(text)
+        }
+      }
+      channels.push(channel)
+      return channel
+    }
+    async createOffer() {
+      return { type: 'offer', sdp: 'v=0' }
+    }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    addEventListener() {}
+    close() {
+      this.closed = true
+    }
+  }
+  ;(globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePeer
+  ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => {}, httpOutcome: async () => ({ ok: true, result: {} }) }
+})
+
+afterEach(() => vi.useRealTimers())
+
+// A running job an earlier call in this chat left: the call restores it from its saved ledger (VoiceJobs.keepWith).
+const seedRunningJob = () =>
+  localStorage.setItem(
+    LEDGER_KEY,
+    JSON.stringify([
+      {
+        profile: 'default',
+        chat: 'c1',
+        title: 'Book a table',
+        stored: 'stored1',
+        sid: 's1',
+        sentAt: Date.now() - 1000,
+        status: 'running'
+      }
+    ])
+  )
+
+const deliver = (channel: Channel, message: Record<string, unknown>) => act(() => channel.onmessage?.({ data: JSON.stringify(message) }))
+const delegate = (channel: Channel, id: string, text: string) =>
+  deliver(channel, {
+    type: 'delegation.created',
+    item: { type: 'delegation', target: 'client', id, content: [{ type: 'input_text', text }] }
+  })
+/** What the call appended for one delegation, with the channel it went out on. */
+const appends = (channel: Channel, id: string) =>
+  channel.sent
+    .map(text => JSON.parse(text) as Record<string, unknown>)
+    .filter(m => m.delegation_item_id === id || m.delegation_id === id)
+    .map(m => ({
+      channel: typeof m.channel === 'string' ? m.channel : null,
+      text: typeof m.content === 'string' ? m.content : ((m.content as { text?: string }[] | undefined)?.[0]?.text ?? '')
+    }))
+
+async function startCall() {
+  const path = '../src/renderer/src/components/GptLiveCall'
+  const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const props = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  act(() => root.render(createElement(mod.GptLiveCall as never, props)))
+  for (let i = 0; i < 6; i++) await settle()
+  return { host, root }
+}
+
+describe("GPT-Live's job follow-ups (issue 2041)", () => {
+  it('sends a taken-in "Job 1:" follow-up as commentary, never speakable', async () => {
+    seedRunningJob()
+    redirect = () => ({ status: 'redirected' })
+    const { root } = await startCall()
+    deliver(channels[0]!, { type: 'session.started' })
+    delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
+    for (let i = 0; i < 6; i++) await settle()
+
+    const sent = appends(channels[0]!, 'd1')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent.every(m => m.channel === 'commentary')).toBe(true)
+    expect(sent.map(m => m.text).join(' ')).toContain('changes course now')
+    expect(rpcCalls).toContainEqual(['session.redirect', expect.objectContaining({ session_id: 's1', text: '(voice) make it Alex' })])
+    act(() => root.unmount())
+  })
+
+  it('keeps a not-sent or failed follow-up speakable', async () => {
+    seedRunningJob()
+    redirect = () => ({ status: 'rejected' })
+    const { root } = await startCall()
+    deliver(channels[0]!, { type: 'session.started' })
+    // Hermes says nothing was running to take the words.
+    delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
+    for (let i = 0; i < 6; i++) await settle()
+    // No such job at all.
+    delegate(channels[0]!, 'd2', 'Job 9: make it Alex')
+    for (let i = 0; i < 6; i++) await settle()
+
+    const notSent = appends(channels[0]!, 'd1')
+    expect(notSent.length).toBeGreaterThan(0)
+    expect(notSent.every(m => m.channel === 'speakable')).toBe(true)
+    expect(notSent.map(m => m.text).join(' ')).toContain('had already finished')
+    const unknown = appends(channels[0]!, 'd2')
+    expect(unknown.length).toBeGreaterThan(0)
+    expect(unknown.every(m => m.channel === 'speakable')).toBe(true)
+    expect(unknown.map(m => m.text).join(' ')).toContain('Unknown job_id')
+    act(() => root.unmount())
+  })
+})

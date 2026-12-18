@@ -154,11 +154,11 @@ export function jobFollowUpMarker(request: string): { jobId: string; words: stri
  * after its own acknowledgement (desktop issue 2041, hermes-conduit issue 4198's one assistant). GPT-Live gets its
  * notes as commentary, as the phone's, since it acknowledged before it delegated and nothing needs saying.
  */
-export const STARTED_SAY =
-  'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re on it ("I\'m checking."), never that it was sent, passed on or is on its way.'
+const ACK_SAY = (doing: string) =>
+  `If you already acknowledged it, say nothing more now. If you didn't, say in a few words, in the first person, that you're ${doing}, never that it was sent, passed on or is on its way.`
+export const STARTED_SAY = ACK_SAY('on it ("I\'m checking.")')
 /** The same for words put into a running job, as the phone's changeSay. */
-export const CHANGE_SAY =
-  'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re changing it, never that it was sent, passed on or is on its way.'
+export const CHANGE_SAY = ACK_SAY('changing it')
 /** Said on a delegation that started a job. */
 export const JOB_STARTED = `[Started as a background job in a chat of its own. ${STARTED_SAY} Its result follows on this delegation; don't guess it.]`
 

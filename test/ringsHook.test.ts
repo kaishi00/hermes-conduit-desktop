@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { RINGS_CAPABILITY, RINGS_PATH, useRings } from '../src/renderer/src/state/rings'
@@ -30,6 +31,32 @@ describe('rings across a dropped connection (desktop#216)', () => {
     await settle()
     held[1]!({ ok: true, result: { now: 101, rings: [{ id: 'r1', at: 95, state: 'ringing', name: 'Nahida' }] } })
     await settle()
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['r1'])
+    hook.unmount()
+  })
+})
+
+describe('a test ring handled here across a dropped connection (desktop issue 2057)', () => {
+  it('is not delivered again, while an ordinary ring still rings again', async () => {
+    const hook = renderHook(({ connected }: { connected: boolean }) => useRings(connected, []), { connected: true })
+    await settle()
+    const rings = [
+      // A Settings Try a test call ring: the host never hears of its settlement and goes on ringing it for its TTL.
+      { id: 't1', at: 98, state: 'ringing', name: 'Hermes', session_ids: ['conduit-test-call'] },
+      { id: 'r1', at: 98, state: 'ringing', name: 'Nahida' }
+    ]
+    held[0]!({ ok: true, result: { now: 100, rings } })
+    await settle()
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['t1', 'r1'])
+    act(() => hook.result().dismiss('t1'))
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['r1'])
+
+    hook.rerender({ connected: false })
+    hook.rerender({ connected: true })
+    await settle()
+    held[1]!({ ok: true, result: { now: 101, rings } })
+    await settle()
+    // The dismissed test ring stays gone (no second confirmation); the ordinary ring still rings, as on a fresh launch.
     expect(hook.result().ringing.map(r => r.id)).toEqual(['r1'])
     hook.unmount()
   })
