@@ -1,9 +1,9 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
 import {
   CLOSE_GONE,
   Drawn,
@@ -15,6 +15,7 @@ import {
   parseFrame,
   parseList,
   parseRow,
+  renamePath,
   reconnectDelayMs,
   reconnects,
   resizeFrame,
@@ -24,6 +25,9 @@ import {
 import type { TimelineStep } from '../state/benchTimeline'
 import { BotCommands } from './BenchTimeline'
 import { PaneAway } from './KeptPane'
+import { joined, layout, leaves, prunePane, readOrder, replacePane, saveOrder, terminalScope, type Pane, type Axis, type Box } from '../state/terminalPanes'
+import { TerminalTabs } from './TerminalTabs'
+import { TerminalDivider } from './TerminalDivider'
 import { TabStrip } from './TabStrip'
 import { Icon } from './icons'
 
@@ -46,6 +50,7 @@ export const TERMINALS_RETRY_MS = 10_000
  */
 export function TerminalDrawer({
   root,
+  hostKey,
   profile,
   onFold,
   folded,
@@ -56,6 +61,7 @@ export function TerminalDrawer({
   botTurn
 }: {
   root: string
+  hostKey?: string | null
   profile?: string
   /** Folds the drawer to its tab row (its terminals keep running). */
   onFold: () => void
@@ -77,13 +83,29 @@ export function TerminalDrawer({
   // A list read that failed while the drawer had a list: the list stays, with this note and Try Again.
   const [readFailed, setReadFailed] = useState<string | null>(null)
 
+  const drawer = useRef<HTMLElement>(null)
+  const [clients] = useState(() => new Map<string, Terminal>())
+  const scope = terminalScope(hostKey, profile, root)
+  const [order, setOrder] = useState(() => readOrder(scope))
+  const [splits, setGroups] = useState<Pane[]>([])
+  const [zoomed, setZoomed] = useState(false)
+  const [font, setFont] = useState(12.5)
+  const [changing, setChanging] = useState(false)
+  const writing = useRef(false)
+  const revision = useRef(0)
+  const http = useMemo(() => hostKey ? shownHostHttp(hostKey) : gateway.http, [hostKey])
+
   const read = useCallback(async () => {
+    if (writing.current) return
+    const request = ++revision.current
     try {
-      const list = parseList(await gateway.http('GET', listPath(root, profile)))
+      const list = parseList(await http('GET', listPath(root, profile)))
+      if (request !== revision.current) return
       setListed(list)
       setReadFailed(null)
-      setActive(current => (current === BOT_TAB || (current && list.terminals.some(row => row.id === current)) ? current : (list.terminals.at(-1)?.id ?? null)))
+      setActive(current => current ?? list.terminals.at(-1)?.id ?? null)
     } catch (e) {
+      if (request !== revision.current) return
       // An older plugin has no terminals route: that stays until the plugin is updated.
       if ((e as { code?: unknown }).code === 404) {
         setReadFailed(null)
@@ -96,7 +118,7 @@ export function TerminalDrawer({
       setListed(current => (current !== 'loading' && !('error' in current) ? current : { error: why, retry: true }))
       setReadFailed(why)
     }
-  }, [root, profile])
+  }, [root, profile, http])
   useEffect(() => {
     if (!shells) return
     setListed('loading')
@@ -113,30 +135,68 @@ export function TerminalDrawer({
     return () => window.clearInterval(timer)
   }, [retrying, folded, read])
 
-  const start = async () => {
+  const start = async (axis?: Axis) => {
+    if (writing.current || !available) return
+    writing.current = true
+    revision.current++
     setStarting(true)
     setFailed(null)
     try {
-      const answer = (await gateway.http('POST', createPath(profile), { root, cols: 100, rows: 24 })) as { terminal?: unknown }
+      const answer = (await http('POST', createPath(profile), { root, cols: 100, rows: 24 })) as { terminal?: unknown }
       const row = parseRow(answer?.terminal)
       if (!row) throw new Error(t("The terminal didn't start."))
       setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: [...current.terminals, row] } : current))
+      if (axis && shownId) setGroups(groups => joined(groups, shownId, axis, row.id))
+      setZoomed(false)
       setActive(row.id)
       if (folded) onFold()
     } catch (e) {
       setFailed(message(e))
     } finally {
+      writing.current = false
       setStarting(false)
     }
   }
-  const close = async (row: TerminalRow) => {
-    setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== row.id) } : current))
-    setActive(current => (current === row.id ? null : current))
+  async function rename(row: TerminalRow, title: string) {
+    if (writing.current) return false
+    writing.current = true
+    revision.current++
+    setChanging(true)
+    setFailed(null)
     try {
-      await gateway.http('DELETE', closePath(row.id, profile))
-    } catch {
-      // Already gone (its shell ended, or the dashboard restarted).
+      const result = await http<{ terminal?: unknown }>('POST', renamePath(profile), { id: row.id, title })
+      const updated = parseRow(result.terminal)
+      if (!updated || updated.id !== row.id) throw new Error(t('Hermes didn’t rename it.'))
+      setListed(list => list !== 'loading' && !('error' in list) ? {
+        ...list, terminals: list.terminals.map(item => item.id === row.id ? { ...item, title: updated.title } : item)
+      } : list)
+      return true
+    } catch (error) {
+      setFailed(message(error))
+      return false
+    } finally {
+      writing.current = false
+      setChanging(false)
     }
+  }
+  const close = async (row: TerminalRow) => {
+    if (writing.current) return
+    writing.current = true
+    revision.current++
+    setChanging(true)
+    setFailed(null)
+    try {
+      await http('DELETE', closePath(row.id, profile))
+    } catch (error) {
+      if ((error as { code?: number }).code !== 404) {
+        setFailed(message(error))
+        return
+      }
+    } finally {
+      writing.current = false
+      setChanging(false)
+    }
+    gone(row.id)
     void read()
   }
   const ended = (id: string, code: number | null) =>
@@ -146,15 +206,54 @@ export function TerminalDrawer({
   const gone = (id: string) =>
     setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== id) } : current))
 
-  const terminals = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
-  const shownId = (!code && active === BOT_TAB) || terminals.some(r => r.id === active) ? active : (terminals.at(-1)?.id ?? (code ? null : BOT_TAB))
+  const all = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
+  // Collapse orphaned branches when a shell exits the list. Always resize
+  // against this same normalized tree so divider identities remain valid.
+  const groups = useMemo(() => {
+    if (listed === 'loading' || 'error' in listed) return splits
+    const ids = listed.terminals.map(row => row.id)
+    const live = splits.map(group => prunePane(group, ids)).filter((item): item is Pane => !!item && typeof item !== 'string')
+    return live.length === splits.length && live.every((item, i) => item === splits[i]) ? splits : live
+  }, [splits, listed])
+  useEffect(() => {
+    if (groups !== splits) setGroups(groups)
+  }, [groups, splits])
+  const terminals = code ? [...all].sort((a, b) =>
+    (order.includes(a.id) ? order.indexOf(a.id) : Infinity) - (order.includes(b.id) ? order.indexOf(b.id) : Infinity)) : all
+  const previous = active && splits.find(group => leaves(group).includes(active))
+  const sibling = previous && leaves(previous).find(id => all.some(row => row.id === id))
+  const shownId = (!code && active === BOT_TAB) || terminals.some(r => r.id === active)
+    ? active : (sibling || terminals.at(-1)?.id || (code ? null : BOT_TAB))
+  useEffect(() => {
+    if (active !== BOT_TAB && active && shownId !== active && listed !== 'loading' && !('error' in listed)) {
+      setActive(shownId)
+      setZoomed(false)
+    }
+  }, [active, shownId, listed])
   const available = listed !== 'loading' && !('error' in listed) && listed.available
   const onBot = shownId === BOT_TAB
+  const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
+  const panes = group ? leaves(group) : shownId ? [shownId] : []
+  const geometry = layout((!zoomed && group) || shownId || '')
+  const pick = (id: string) => {
+    if (!panes.includes(id)) setZoomed(false)
+    setActive(id)
+  }
+  const detach = (id: string) => {
+    setGroups(existing => existing.map(item => prunePane(item, leaves(item).filter(leaf => leaf !== id)))
+      .filter((item): item is Pane => !!item && typeof item !== 'string'))
+    setZoomed(false)
+  }
 
   return (
-    <section className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
-      {code && !terminals.length ? null : <TabStrip<typeof BOT_TAB | TerminalRow>
-        tabs={code ? terminals : [BOT_TAB, ...terminals]}
+    <section ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
+      {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
+        font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
+        pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
+        rename={rename} close={row => void close(row)} start={axis => void start(axis)}
+        detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
+        resize={value => setFont(Math.max(9, Math.min(32, value)))} /> : <TabStrip<typeof BOT_TAB | TerminalRow>
+        tabs={[BOT_TAB, ...terminals]}
         keyOf={row => (row === BOT_TAB ? BOT_TAB : row.id)}
         active={shownId}
         label={row =>
@@ -169,16 +268,17 @@ export function TerminalDrawer({
         onClose={row => {
           if (row !== BOT_TAB) void close(row)
         }}
-        onNewTab={available && (!code || !starting) ? () => void start() : undefined}
+        onNewTab={available && !starting ? () => void start() : undefined}
         newTabLabel={t('New Terminal')}
         ariaLabel={t('Terminals')}
         className="bench-drawer-tabs"
-        trailing={code ? null : (
+        trailing={
           <button className="git-icon" title={folded ? t('Show Terminals') : t('Hide Terminals')} aria-label={folded ? t('Show Terminals') : t('Hide Terminals')} onClick={onFold}>
             <Icon name={folded ? 'chevronUp' : 'chevronDown'} />
           </button>
-        )}
+        }
       />}
+      {failed && !onBot ? <div className="bench-note error-text" role="alert">{failed}</div> : null}
       {/* Folded, the views stay mounted, so their shells keep their sockets and screens. */}
       <div className="bench-drawer-body" hidden={folded}>
         {code ? null : <BotCommands steps={steps} at={at} shown={onBot && !folded} />}
@@ -204,7 +304,7 @@ export function TerminalDrawer({
             </button>
           </div>
         ) : null}
-        {failed && !onBot ? <div className="bench-note error-text">{failed}</div> : null}
+
         {readFailed && (!onBot || !terminals.length) && listed !== 'loading' && !('error' in listed) ? (
           <div className="bench-note error-text">
             {t('Couldn’t read the terminals: {reason}', { reason: readFailed })}
@@ -213,8 +313,16 @@ export function TerminalDrawer({
             </button>
           </div>
         ) : null}
-        {terminals.map(row => (
-          <TerminalView code={code} key={row.id} row={row} profile={profile} shown={row.id === shownId && !folded} onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)} />
+        {all.map(row => (
+          <TerminalView code={code} key={row.id} row={row} profile={profile} clients={clients}
+            shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
+            box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
+            font={code ? font : 12.5} onFocus={() => pick(row.id)}
+            onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)} />
+        ))}
+        {group && geometry.dividers.map((divider, index) => (
+          <TerminalDivider key={index} divider={divider} change={ratio =>
+            setGroups(groups.map(item => item === group ? replacePane(item, divider.node, { ...divider.node, ratio }) : item))} />
         ))}
       </div>
     </section>
@@ -239,6 +347,11 @@ function TerminalView({
   row,
   profile,
   shown,
+  focused,
+  clients,
+  box,
+  font,
+  onFocus,
   onEnded,
   onGone
 }: {
@@ -246,6 +359,11 @@ function TerminalView({
   row: TerminalRow
   profile?: string
   shown: boolean
+  focused: boolean
+  clients: Map<string, Terminal>
+  box?: Box
+  font: number
+  onFocus: () => void
   onEnded: (code: number | null) => void
   onGone: () => void
 }) {
@@ -270,6 +388,7 @@ function TerminalView({
     term.loadAddon(fit)
     term.open(host.current)
     view.current = { term, fit }
+    clients.set(row.id, term)
     const drawn = new Drawn()
     let socket: string | null = null
     let exited = false
@@ -314,7 +433,7 @@ function TerminalView({
         if (reconnects(event.code, exited)) later()
       }
     })
-    const typed = term.onData(data => send(inputFrame(data)))
+    const typed = term.onData(data => { if (!exited) send(inputFrame(data)) })
     const resized = term.onResize(({ cols, rows }) => send(resizeFrame(cols, rows)))
     const observer = new ResizeObserver(() => {
       if (host.current?.offsetParent) {
@@ -335,10 +454,18 @@ function TerminalView({
       resized.dispose()
       observer.disconnect()
       if (socket) window.conduit.liveClose(socket)
+      clients.delete(row.id)
       term.dispose()
       view.current = null
     }
-  }, [row.id, profile])
+  }, [row.id, profile, clients])
+
+  useEffect(() => {
+    const current = view.current
+    if (!current || !current.term.options || current.term.options.fontSize === font) return
+    current.term.options.fontSize = font
+    if (shown && !away) current.fit.fit()
+  }, [font, shown, away])
 
   useEffect(() => {
     if (!shown || away || !view.current) return
@@ -349,10 +476,13 @@ function TerminalView({
       } catch {
         // Not laid out yet.
       }
-      term.focus()
+      const drawer = host.current?.closest('.bench-drawer')
+      if (focused && !drawer?.querySelector('.terminal-bar input:focus, .terminal-inline :focus, .terminal-menu :focus, [role=tab]:focus')) term.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [shown, code, away])
+  }, [shown, focused, code, away])
 
-  return <div className="bench-terminal" ref={host} hidden={!shown} />
+  return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
+    style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
+    ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus} />
 }
