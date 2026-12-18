@@ -277,14 +277,14 @@ export function GptLiveCall({
     text.trim() && record.current.push({ role, text: role === 'user' ? applyCorrections(text.trim()) : text.trim(), at: Date.now() / 1000 })
   /**
    * The delegated turn's end, its words already handed over (issue 2040): kept in the saved call once. The earlier
-   * events' whole-turn transcript is the turn itself; a GA tail joins the turn it ends, kept as the delegation closed it.
+   * events' whole-turn transcript is the turn itself; a GA tail joins the turn it ends, kept as the delegation closed it, with its corrections made.
    */
   const keepDelegated = (text: string) => {
     const words = text.trim()
     if (!words) return
     const closed = delegatedRecord.current
     delegatedRecord.current = null
-    if (dialect.current === 'ga' && closed && record.current.at(-1) === closed) closed.text = `${closed.text} ${words}`
+    if (dialect.current === 'ga' && closed && record.current.at(-1) === closed) closed.text = `${closed.text} ${applyCorrections(words)}`
     else keep('user', words)
   }
   const save = () => {

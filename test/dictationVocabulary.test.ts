@@ -226,6 +226,52 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(list.words).toEqual(['Conduit', 'Phone', 'Offline'])
   })
 
+  it('merges what waited here when the route comes back after going away', async () => {
+    let list = { words: ['Conduit'], corrections: [] as DictationCorrection[] }
+    let answer: 'ok' | 'down' | 'gone' = 'ok'
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (answer === 'down') throw Object.assign(new Error('unreachable'), { code: 503 })
+      if (answer === 'gone') throw Object.assign(new Error('Not found'), { code: 404 })
+      if (method === 'PUT') list = body as never
+      return { vocabulary: list }
+    }) as never
+    await syncVocabulary('r', http)
+    answer = 'down'
+    await saveVocabulary({ words: ['Conduit', 'Offline'], corrections: [] }, 'r', http)
+    // An older plugin for a while: edits go to this computer's own list.
+    answer = 'gone'
+    expect(await syncVocabulary('r', http)).toBe(false)
+    await saveVocabulary({ words: ['Meanwhile'], corrections: [] }, 'r', http)
+    expect(readVocabulary(null).words).toEqual(['Meanwhile'])
+    answer = 'ok'
+    expect(await syncVocabulary('r', http)).toBe(true)
+    expect(list.words).toEqual(['Conduit', 'Meanwhile', 'Offline'])
+    expect(readVocabulary('r').words).toEqual(['Conduit', 'Meanwhile', 'Offline'])
+  })
+
+  it('keeps a read’s answer when only another Hermes’ list was edited meanwhile', async () => {
+    const lists: Record<string, { words: string[]; corrections: DictationCorrection[] }> = {
+      a: { words: ['Alpha'], corrections: [] },
+      b: { words: ['Beta'], corrections: [] }
+    }
+    let release = () => {}
+    const held = new Promise<void>(resolve => (release = resolve))
+    const httpFor = (host: string, hold = false) =>
+      (async (method: string, _path: string, body?: unknown) => {
+        if (method === 'PUT') lists[host] = body as never
+        if (hold && method === 'GET') await held
+        return { vocabulary: lists[host] }
+      }) as never
+    await syncVocabulary('a', httpFor('a'))
+    await syncVocabulary('b', httpFor('b'))
+    lists.b = { words: ['Beta', 'Phone'], corrections: [] }
+    const reading = syncVocabulary('b', httpFor('b', true))
+    await saveVocabulary({ words: ['Alpha', 'Apple'], corrections: [] }, 'a', httpFor('a'))
+    release()
+    expect(await reading).toBe(true)
+    expect(readVocabulary('b').words).toEqual(['Beta', 'Phone'])
+  })
+
   it('asks a Hermes without the route once a session', async () => {
     let asked = 0
     const http = (async () => {
