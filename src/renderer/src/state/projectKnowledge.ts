@@ -6,12 +6,12 @@ export const EMPTY_KNOWLEDGE: ProjectKnowledge = { instructions: '', files: [] }
 type KnowledgeStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 /** Do not share projects' templates across dashboard/profile IDs or put credentials in the storage key. */
-export function projectKnowledgeKey(host: string, profile: string | undefined, id: string): string | null {
-  if (!profile || !id || [host, profile, id].some(value => value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value))) return null
+export function projectKnowledgeKey(host: string, profile: string | undefined, id: string, folder: string): string | null {
+  if (!profile || !id || !folder || [host, profile, id, folder].some(value => value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value))) return null
   try {
     const url = new URL(host)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
-    return PREFIX + JSON.stringify([url.origin + url.pathname.replace(/\/+$/, ''), profile, id])
+    return PREFIX + JSON.stringify([url.origin + url.pathname.replace(/\/+$/, ''), profile, id, folder])
   } catch {
     return null
   }

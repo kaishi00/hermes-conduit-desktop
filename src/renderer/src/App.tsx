@@ -4348,6 +4348,7 @@ function Shell({
             <div className="list-keeper" ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
               {projectsOpen ? (
                 <ProjectsPane
+                  key={JSON.stringify([status.url, chatProfile, connected])}
                   host={status.url ?? ''}
                   profile={chatProfile}
                   profiles={roster.bots ?? undefined}

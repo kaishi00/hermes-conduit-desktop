@@ -140,9 +140,6 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
     }
   }, [connected, profile, gathered, reload, reloadKey])
 
-  // Don't keep an opened project when the active dashboard or profile changes.
-  useLayoutEffect(() => setOpen(null), [host, profile])
-
   // Under All a project's calls name its own profile.
   const paramsOf = (project: Project, params: Record<string, unknown>) => {
     const own = project.profile ?? profile
@@ -190,9 +187,9 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
   }
 
   if (open) {
-    // A project shelf never falls through to whichever bot the composer selects next.
-    const owner = open.profile ?? profile ?? (profiles?.length === 1 ? profiles[0]!.name : undefined)
-    const key = owner && open.path && !open.isHome && !open.isAuto ? projectKnowledgeKey(host, owner, open.id) : null
+    // Match project_sessions. An unscoped RPC reads the active bot, which may be hidden.
+    const owner = scope
+    const key = owner && open.path && !open.isHome && !open.isAuto ? projectKnowledgeKey(host, owner, open.id, open.path) : null
     return (
       <ProjectPage
         project={open}

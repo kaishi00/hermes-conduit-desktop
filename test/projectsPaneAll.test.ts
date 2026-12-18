@@ -62,6 +62,31 @@ async function mount(extra: Record<string, unknown> = {}) {
 }
 
 describe('the Projects view under All (desktop#1165)', () => {
+  it('never assigns an unscoped remote project to the only visible bot', async () => {
+    const host = await mount({ host: 'https://remote.example', profiles: [{ name: 'atlas', title: 'Atlas' }] })
+    act(() => host.querySelector<HTMLElement>('.project-row')!.click())
+    await settle()
+    expect(calls.find(c => c.method === 'projects.project_sessions')?.params).toEqual({ project_id: 'p_site' })
+    expect(host.textContent).not.toContain('Project Knowledge')
+  })
+
+  it('stages the selected remote folder and RPC profile even for duplicate IDs under All', async () => {
+    const { projectKnowledgeKey, saveProjectKnowledge } = await import('../src/renderer/src/state/projectKnowledge')
+    const dashboard = 'https://remote.example'
+    const onNewChat = vi.fn()
+    const host = await mount({ host: dashboard, onNewChat, profiles: [{ name: 'default', title: 'Hermes' }, { name: 'atlas', title: 'Atlas' }] })
+    for (const name of ['default', 'atlas']) {
+      saveProjectKnowledge(localStorage, projectKnowledgeKey(dashboard, name, 'p_site', '/work/site')!, name, name + '.md')
+    }
+    act(() => (host.querySelectorAll('.project-row')[1] as HTMLElement).click())
+    await settle()
+    const stage = [...host.querySelectorAll('button')].find(button => button.textContent === 'New chat with context')
+    act(() => stage!.click())
+    expect(onNewChat).toHaveBeenCalledExactlyOnceWith('/work/site', expect.objectContaining({ id: 'p_site' }),
+      { profile: 'atlas', text: expect.stringContaining('atlas.md') })
+    expect(onNewChat.mock.calls[0]![2].text).not.toContain('default.md')
+  })
+
   it('lists every profile’s projects, each with its profile on a line below the project', async () => {
     const host = await mount({ profile: null, profiles: [{ name: 'default', title: 'Hermes' }, { name: 'atlas', title: 'Atlas' }] })
     const rows = [...host.querySelectorAll('.project-row')]
