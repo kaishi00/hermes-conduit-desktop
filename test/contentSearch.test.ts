@@ -86,3 +86,13 @@ describe('In messages, one Hermes saved at two addresses', () => {
     ])
   })
 })
+
+describe('In messages, one Hermes saved at two far addresses', () => {
+  it('lists a chat both far searches found once, as the first host’s', () => {
+    const hits = [
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }] }, 'gpu', 'default', 'https://mac.example')!,
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }] }, 'gpu', 'default', 'https://pc.example')!
+    ]
+    expect(contentRows(hits, [], []).map(r => (r.row as { host?: string }).host)).toEqual(['https://mac.example'])
+  })
+})

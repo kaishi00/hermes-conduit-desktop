@@ -202,13 +202,21 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
   const knownById = new Map(known.map(r => [rowScoped(r), r]))
   const allowedIds = allowed ? new Set(allowed.map(rowScoped)) : null
   const shown = new Set<string>()
-  // One Hermes saved at two combined addresses answers both searches: its chat is listed once, as this host's, as the
-  // list lists it (keptHosts otherHostsChats).
-  const ownHits = new Set(hits.filter(hit => !hit.host).flatMap(hit => [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])]))
+  // One Hermes saved at two combined addresses answers both searches: its chat is listed once, this host's first, then
+  // the first far host's, as the list lists it (keptHosts otherHostsChats).
+  const bare = (hit: ContentHit) => [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])]
+  const ordered = [...hits.filter(hit => !hit.host), ...hits.filter(hit => hit.host)]
+  const answered = new Set<string>()
+  const firstAnswers = new Set<ContentHit>()
+  for (const hit of ordered) {
+    if (bare(hit).some(id => answered.has(id))) continue
+    firstAnswers.add(hit)
+    for (const id of bare(hit)) answered.add(id)
+  }
   return hits.flatMap((hit): ContentRow[] => {
     const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])].map(id => scoped(hit.profile, id, hit.host))
     if (ids.some(id => listedIds.has(id)) || hit.archived) return []
-    if (hit.host && (ownHits.has(hit.sessionId) || (hit.lineageRoot && ownHits.has(hit.lineageRoot)))) return []
+    if (!firstAnswers.has(hit)) return []
     if (allowedIds && !hit.host && !ids.some(id => allowedIds.has(id))) return []
     const knownRow = ids.map(id => knownById.get(id)).find(Boolean)
     const row: ChatRow = knownRow ?? {
