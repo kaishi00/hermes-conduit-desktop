@@ -194,6 +194,8 @@ export function GptLiveCall({
   const turns = useRef(new TurnAssembler())
   // The turn the last delegation was made on, while its late words still come in (issue 2040).
   const delegatedTurn = useRef(new DelegatedTurn())
+  /** The record entry the delegation closed, which a GA tail joins while nothing came after it. */
+  const delegatedRecord = useRef<CallTurn | null>(null)
   const quiet = useRef<number | null>(null)
   const ended = useRef(false)
   const finder = useRef(chatFinder(profile))
@@ -276,8 +278,9 @@ export function GptLiveCall({
   const keepDelegated = (text: string) => {
     const words = text.trim()
     if (!words) return
-    const last = record.current.at(-1)
-    if (dialect.current === 'ga' && last?.role === 'user') last.text = `${last.text} ${words}`
+    const closed = delegatedRecord.current
+    delegatedRecord.current = null
+    if (dialect.current === 'ga' && closed && record.current.at(-1) === closed) closed.text = `${closed.text} ${words}`
     else keep('user', words)
   }
   const save = () => {
@@ -430,6 +433,8 @@ export function GptLiveCall({
     const said = [words.current.done, words.current.open].join(' ').trim()
     words.current = { done: '', open: '' }
     delegatedTurn.current.delegated(dialect.current)
+    const last = record.current.at(-1)
+    delegatedRecord.current = last?.role === 'user' ? last : null
     if (isEndCall(text) || (!text.trim() && GOODBYE.test(said))) {
       ending.current = true
       setPhase('ending')
@@ -734,6 +739,7 @@ export function GptLiveCall({
       quiet.current = null
       turns.current = new TurnAssembler()
       delegatedTurn.current.reset()
+      delegatedRecord.current = null
       channel.current?.close()
       pc.current?.close()
       channel.current = null

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerBody, declineBody, freshRings, holdCallPresence, PRESENCE_CAPABILITY, PRESENCE_S, ringChanges, ringsFrom, startOver } from '../src/renderer/src/state/rings'
+import { answerBody, busyRing, declineBody, freshRings, holdCallPresence, PRESENCE_CAPABILITY, PRESENCE_S, ringChanges, ringsFrom, startOver } from '../src/renderer/src/state/rings'
 import { askPluginStatus, type PluginStatus } from '../src/renderer/src/state/plugin'
 
 describe('calls from Hermes on this computer', () => {
@@ -151,5 +151,16 @@ describe('call presence', () => {
     expect(await askPluginStatus(() => Promise.reject(new Error('timed out')))).toBeNull()
     expect(await askPluginStatus(() => Promise.resolve('<html>'))).toBeNull()
     expect(await askPluginStatus(() => Promise.resolve({ capabilities: ['x'] }))).toMatchObject({ state: 'reported', capabilities: ['x'] })
+  })
+})
+
+describe('a ring during a call here (desktop issue 2040)', () => {
+  const ring = ringsFrom({ ok: true, now: 1, rings: [{ id: 'r1', kind: 'done', name: 'Atlas', body: 'Done', session_ids: ['s1'], at: 1 }] }, 'work').rings[0]
+  it('is missed while a call is on, whichever profile calls', () => {
+    expect(busyRing(ring, true)).toBe(ring)
+  })
+  it('rings when no call is on', () => {
+    expect(busyRing(ring, false)).toBeUndefined()
+    expect(busyRing(undefined, true)).toBeUndefined()
   })
 })

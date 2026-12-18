@@ -24,6 +24,7 @@ describe('why Hermes called (desktop issue 2040)', () => {
     expect(ringBrief(ring())).toEqual({ kind: 'done', title: 'Nightly backup', reason: 'The nightly backup finished with two warnings', name: 'Furina' })
     expect(ringBrief(ring({ reason: '' }))?.reason).toBe('Your job finished.')
     expect(ringBrief(ring({ kind: null, reason: '', body: '', title: '' }))).toBeNull()
+    expect(ringBrief(ring({ title: 'x'.repeat(400) }))?.title).toHaveLength(120)
   })
 
   it('tells the live model the call is its own and what it is about, fenced as data', () => {

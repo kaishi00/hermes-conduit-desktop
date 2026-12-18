@@ -62,6 +62,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const [continuous] = useState(continuousConversation)
   /** The microphone button is held down (push to talk). */
   const holding = useRef(false)
+  /** Why Hermes called is still to be said, before the reply that was running as the call opened. */
+  const briefOwed = useRef(false)
 
   const listen = async () => {
     if (ended.current) return
@@ -89,6 +91,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     if (running) {
       waitingFrom.current = turnsDone
       setPhase('thinking')
+      // Why Hermes called goes first once the reply running now ends (its run writing its report, say).
+      briefOwed.current = !!brief
     } else if (brief) sayLine(spokenBrief(brief))
     else if (holdToTalk) setPhase('ready')
     else void listen()
@@ -158,53 +162,54 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
 
   /** Says `words` with the call's voice (a reply, or why Hermes called), then listens again or waits. */
   function sayLine(words: string) {
-  setPhase('speaking')
-  const output = speechOutput(profile)
-  if (output !== 'hermes') {
-    const spoken = speakHere(words, output, profile)
-    stopComputer.current = spoken.stop
-    spoken.done
+    setPhase('speaking')
+    const output = speechOutput(profile)
+    if (output !== 'hermes') {
+      const spoken = speakHere(words, output, profile)
+      stopComputer.current = spoken.stop
+      spoken.done
+        .catch(e => {
+          if (ended.current) return
+          const error = e instanceof Error ? e.message : String(e)
+          setProblem(output === 'server' ? t("Your speech server couldn't read this aloud: {error}", { error }) : t("This computer couldn't read this aloud: {error}", { error }))
+        })
+        .finally(() => {
+          // Interrupted: the interrupt already moved on.
+          if (stopComputer.current !== spoken.stop) return
+          stopComputer.current = null
+          next()
+        })
+      return
+    }
+    speak(words, profile)
+      .then(url => {
+        if (ended.current) return
+        const player = new Audio(url)
+        audio.current = player
+        player.onended = () => {
+          audio.current = null
+          next()
+        }
+        return player.play()
+      })
       .catch(e => {
         if (ended.current) return
-        const error = e instanceof Error ? e.message : String(e)
-        setProblem(output === 'server' ? t("Your speech server couldn't read this aloud: {error}", { error }) : t("This computer couldn't read this aloud: {error}", { error }))
-      })
-      .finally(() => {
-        // Interrupted: the interrupt already moved on.
-        if (stopComputer.current !== spoken.stop) return
-        stopComputer.current = null
+        setProblem(t("Hermes couldn't read this aloud: {error}", { error: e instanceof Error ? e.message : String(e) }))
         next()
       })
-    return
-  }
-  speak(words, profile)
-    .then(url => {
-      if (ended.current) return
-      const player = new Audio(url)
-      audio.current = player
-      player.onended = () => {
-        audio.current = null
-        next()
-      }
-      return player.play()
-    })
-    .catch(e => {
-      if (ended.current) return
-      setProblem(t("Hermes couldn't read this aloud: {error}", { error: e instanceof Error ? e.message : String(e) }))
-      next()
-    })
   }
 
   // The reply's turn ended: speak it, then listen.
   useEffect(() => {
     if (phase !== 'thinking' || waitingFrom.current === null || turnsDone === waitingFrom.current || running) return
     waitingFrom.current = null
-    const words = spokenText(lastReply ?? '')
-    if (!words) {
-      // The request failed (Hermes refused it, or the provider erred): say why on the call, then listen.
-      if (lastFailure?.trim()) setProblem(lastFailure.trim())
-      return next()
-    }
+    const owed = briefOwed.current && brief ? spokenBrief(brief) : ''
+    briefOwed.current = false
+    const reply = spokenText(lastReply ?? '')
+    const words = owed && reply ? `${owed}\n\n${reply}` : owed || reply
+    // The request failed (Hermes refused it, or the provider erred): say why on the call, then listen.
+    if (!reply && lastFailure?.trim()) setProblem(lastFailure.trim())
+    if (!words) return next()
     sayLine(words)
   }, [turnsDone, running, phase])
 

@@ -279,7 +279,7 @@ import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
-import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
+import { answerOnHost, busyRing, declineOnHost, useRings, type Ring } from './state/rings'
 import { ringBrief } from './state/callBrief'
 import { isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
@@ -3944,15 +3944,14 @@ function Shell({
     setSelected({ id, profile, title: known?.title ?? call.title })
     setSection('chats')
   }
-  // A call from Hermes during a call here doesn't ring over it, whoever calls (another bot's or another profile's,
-  // whose presence this call doesn't hold): it's missed at once, as on the phone (desktop issue 2040).
+  // A call from Hermes during a call here doesn't ring over it: it's missed at once (busyRing).
   const inCall = calling || dockedCalling || windowCalling
-  const busyRing = inCall ? ring : undefined
+  const missedRing = busyRing(ring, inCall)
   const missBusyRing = useRef<(call: Ring) => void>(() => undefined)
   missBusyRing.current = call => declineRing(call, true)
   useEffect(() => {
-    if (busyRing) missBusyRing.current(busyRing)
-  }, [busyRing?.id])
+    if (missedRing) missBusyRing.current(missedRing)
+  }, [missedRing?.id])
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call.id)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
