@@ -86,7 +86,8 @@ export const JOB_TOOL_SPECS = [
   },
   {
     name: LIST_JOBS,
-    description: "List the user's background jobs from this call and their status. Call only when the user asks about their jobs.",
+    description:
+      "List the user's background jobs from this call and their status. Call only when the user asks about their jobs. Work the bot runs outside this call (its Bot Chat's workstreams) isn't listed: to change or stop it, pass the user's words to Hermes with ask_thread, which reaches it.",
     parameters: { type: 'object', properties: {} }
   },
   {
