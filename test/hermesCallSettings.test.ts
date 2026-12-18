@@ -3,6 +3,7 @@ import {
   cleanRules,
   gapChoices,
   gapText,
+  heldTestRingLine,
   isTestRing,
   parseCallsStatus,
   parseTestCall,
@@ -76,5 +77,15 @@ describe('Calls from Hermes settings', () => {
     expect(isTestRing(['conduit-test-call'])).toBe(true)
     expect(isTestRing(['st-1'])).toBe(false)
     expect(testCallSpokenLine('Furina')).toBe('This is a test call from Furina. Calls from Hermes ring this computer. Goodbye.')
+  })
+
+  it('confirms a test ring held back by a call, and says nothing for other rings or no call (#2057)', () => {
+    expect(heldTestRingLine({ sessionIds: ['conduit-test-call'], name: 'Furina' }, true)).toBe(
+      'This is a test call from Furina. Calls from Hermes ring this computer. Goodbye.'
+    )
+    expect(heldTestRingLine({ sessionIds: ['conduit-test-call'], name: '' }, true)).toContain('This is a test call from Hermes.')
+    expect(heldTestRingLine({ sessionIds: ['conduit-test-call'], name: 'Furina' }, false)).toBeNull()
+    expect(heldTestRingLine({ sessionIds: ['st-1'], name: 'Atlas' }, true)).toBeNull()
+    expect(heldTestRingLine(undefined, true)).toBeNull()
   })
 })

@@ -281,7 +281,7 @@ import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { answerOnHost, ringMissedWhileBusy, declineOnHost, useRings, type Ring } from './state/rings'
 import { ringBrief } from './state/callBrief'
-import { isTestRing, testCallSpokenLine } from './state/callSettings'
+import { heldTestRingLine, isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
 import { readAloud, readsRepliesAloud, setReadsRepliesAloud } from './state/readAloud'
@@ -3911,22 +3911,25 @@ function Shell({
       }),
     []
   )
+  // Settings' Try a test call confirms itself: said aloud, or shown when this computer has no voice to say it with.
+  // A test ring held back by a call here is shown only, never spoken over the call (desktop issue 2057).
+  const confirmTestRing = (call: Ring, line: string, spoken: boolean) => {
+    const show = () => {
+      // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
+      if (typeof Notification !== 'undefined') {
+        const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
+        new Notification(t('Try a test call'), sounded.options)
+        if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
+      }
+    }
+    if (spoken && computerCanSpeak()) void speakOnComputer(line).done.catch(show)
+    else show()
+  }
   const answerRing = (call: Ring) => {
     rings.dismiss(call.id)
     // Settings' Try a test call: no chat to open, nothing for Hermes to hear. It says calls ring here.
     if (isTestRing(call.sessionIds)) {
-      // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
-      const line = testCallSpokenLine(call.name || 'Hermes')
-      const show = () => {
-        // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
-        if (typeof Notification !== 'undefined') {
-          const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
-          new Notification(t('Try a test call'), sounded.options)
-          if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
-        }
-      }
-      if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
-      else show()
+      confirmTestRing(call, testCallSpokenLine(call.name || 'Hermes'), true)
       return
     }
     window.conduit.window.show()
@@ -3948,7 +3951,14 @@ function Shell({
   const inCall = calling || dockedCalling || windowCalling
   const missedRing = ringMissedWhileBusy(ring, inCall)
   const missBusyRing = useRef<(call: Ring) => void>(() => undefined)
-  missBusyRing.current = call => declineRing(call, true)
+  missBusyRing.current = call => {
+    // Settings' Try a test call is confirmed, not dropped without a word, when a call here held its ring back (issue 2057).
+    const line = heldTestRingLine(call, inCall)
+    if (line) {
+      rings.dismiss(call.id)
+      confirmTestRing(call, line, false)
+    } else declineRing(call, true)
+  }
   useEffect(() => {
     if (missedRing) missBusyRing.current(missedRing)
   }, [missedRing?.id])
