@@ -1430,7 +1430,7 @@ function registerIpc(): void {
   let priorGuideStop: number | undefined
   initPcControl({
     notify: state => {
-      if (!state.on || (priorGuideStop !== undefined && priorGuideStop !== state.stops)) stopLocalGuidance()
+      if (!state.on || state.active || (priorGuideStop !== undefined && priorGuideStop !== state.stops)) stopLocalGuidance()
       priorGuideStop = state.stops
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.pcControlChanged, state)
     },

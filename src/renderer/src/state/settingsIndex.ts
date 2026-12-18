@@ -184,6 +184,13 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Use the Workbench'), t('Turn off'), t('Code'), t('Terminal')]
     },
     {
+      id: 'browser.pcGuide',
+      label: t('Point to a Mac control'),
+      page: 'browser',
+      section: t('Control from Hermes'),
+      terms: [t('Control label'), t('Start guidance')]
+    },
+    {
       id: 'browser.pcTalk',
       label: t('Talk, it clicks'),
       page: 'browser',

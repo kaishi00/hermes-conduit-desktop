@@ -62,6 +62,7 @@ export function startLocalGuidance(owner: BrowserWindow, app: unknown, label: un
       })
       overlay.setIgnoreMouseEvents(true)
       overlay.setContentProtection(true)
+      overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
       overlay.setAlwaysOnTop(true, 'floating')
       await overlay.loadURL(marker)
       if (!current()) { done(); return }
