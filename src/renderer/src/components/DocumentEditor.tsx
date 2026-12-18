@@ -51,7 +51,7 @@ export function DocumentEditor({
         {buttons.map(([kind, label]) => (
           <button type="button" key={kind} className="secondary" onMouseDown={e => e.preventDefault()} onClick={() => formatting(kind)}>{label}</button>
         ))}
-        <button type="button" className="secondary" aria-pressed={preview} onClick={() => setPreview(on => !on)}>{t('Preview')}</button>
+        <button type="button" className="secondary" aria-pressed={preview} onClick={() => setPreview(on => !on)}>{t('Live preview')}</button>
       </div>
       <div className={preview ? 'document-editor-panes split' : 'document-editor-panes'}>
         <textarea

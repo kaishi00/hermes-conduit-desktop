@@ -46454,6 +46454,21 @@
     "zh-Hans": "文档预览",
     "zh-Hant": "文件預覽"
   },
+  "Live preview": {
+    "de": "Live-Vorschau",
+    "es": "Vista previa en vivo",
+    "fr": "Aperçu en direct",
+    "id": "Pratinjau langsung",
+    "it": "Anteprima dal vivo",
+    "ja": "ライブプレビュー",
+    "ko": "실시간 미리보기",
+    "pl": "Podgląd na żywo",
+    "pt-BR": "Prévia ao vivo",
+    "ru": "Предпросмотр",
+    "tr": "Canlı önizleme",
+    "zh-Hans": "实时预览",
+    "zh-Hant": "即時預覽"
+  },
   "Preview": {
     "de": "Anhören",
     "es": "Escuchar",
