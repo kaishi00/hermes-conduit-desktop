@@ -18,6 +18,7 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open() {}
     write() {}
+    hasSelection() { return false }
     focus() { focus() }
     dispose() {}
     onData() {
@@ -42,6 +43,7 @@ beforeEach(() => {
     disconnect() {}
   }
   ;(window as unknown as { conduit: unknown }).conduit = {
+    platform: 'darwin',
     liveOpen: async (_kind: string, query: string) => {
       opened.push(query)
       return { ok: true, id: `socket-${opened.length}` }
@@ -203,5 +205,128 @@ describe('the terminal drawer when a list read fails (issue 681)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Code terminal controls', () => {
+  const control = (host: HTMLElement, name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
+  const tabs = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+  const panes = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('.bench-terminal:not([hidden])')]
+  const key = (target: Element, key: string, options: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })
+    act(() => { target.dispatchEvent(event) })
+    return event.defaultPrevented
+  }
+  async function split(host: HTMLElement, name: string, id: string) {
+    http.mockResolvedValueOnce({ terminal: row(id) })
+    act(() => control(host, name).click())
+    await settle()
+  }
+
+  it('renames through the host, retains its socket, and leaves the old name on rejection', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    function edit(value: string) {
+      act(() => { tabs(host)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+      const input = host.querySelector<HTMLInputElement>('input[aria-label=Rename]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      return input
+    }
+    const long = '🪴'.repeat(85)
+    http.mockResolvedValueOnce({ terminal: { ...row('one'), title: 'shared' } })
+    expect(edit(long).value).toBe('🪴'.repeat(80))
+    act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await settle()
+    expect(http.mock.calls[1]).toEqual(['POST', '/api/plugins/conduit_push/terminals/rename?profile=dev', { id: 'one', title: '🪴'.repeat(80) }])
+    expect(tabs(host)[0]!.textContent).toBe('shared')
+    http.mockRejectedValueOnce(new Error('denied'))
+    edit('rejected')
+    act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await settle()
+    expect(host.textContent).toContain('denied')
+    key(host.querySelector('input')!, 'Escape')
+    expect(tabs(host)[0]!.textContent).toBe('shared')
+    expect(opened).toHaveLength(1)
+    expect(closed).toHaveLength(0)
+    act(() => root.unmount())
+  })
+
+  it('keeps a surviving sibling focused, resizes a collapsed split and never opens duplicate clients', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    await split(host, 'Split right', 'two')
+    await split(host, 'Split below', 'three')
+    expect(panes(host)).toHaveLength(3)
+    expect(host.querySelectorAll('[role=separator]')).toHaveLength(2)
+    act(() => control(host, 'Zoom pane').click())
+    expect(panes(host)).toHaveLength(1)
+    act(() => control(host, 'Restore panes').click())
+    await split(host, 'New Terminal', 'unrelated')
+    act(() => tabs(host)[2]!.click())
+    expect(panes(host)).toHaveLength(3)
+    act(() => host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[2]!.click())
+    expect(http.mock.calls.every(call => call[0] !== 'DELETE')).toBe(true)
+    http.mockResolvedValueOnce({}).mockResolvedValueOnce(list('one', 'two', 'unrelated'))
+    act(() => buttons(host, 'End terminal')[0]!.click())
+    await settle()
+    expect(http.mock.calls.at(-2)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=three&profile=dev'])
+    expect(panes(host)).toHaveLength(2)
+    const divider = host.querySelector('[role=separator]')!
+    key(divider, 'ArrowRight')
+    expect(divider.getAttribute('aria-valuenow')).toBe('55')
+    expect(panes(host)[0]!.style.width).toContain('55')
+    expect(opened).toHaveLength(4)
+    expect(closed).toEqual(['socket-3'])
+    act(() => root.unmount())
+  })
+
+  it('never redirects an open close, paste or rename to a different pane', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    await split(host, 'Split right', 'two')
+    function switchPane(at: number) {
+      act(() => { panes(host)[at]!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+    }
+    act(() => host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    expect(host.querySelector('[role=alertdialog]')).not.toBeNull()
+    switchPane(0)
+    expect(host.querySelector('[role=alertdialog]')).toBeNull()
+    key(tabs(host)[0]!, 'F2')
+    expect(host.querySelector('input[aria-label=Rename]')).not.toBeNull()
+    switchPane(1)
+    expect(host.querySelector('input')).toBeNull()
+    act(() => control(host, 'Terminal actions').click())
+    act(() => buttons(host, 'Paste')[0]!.click())
+    expect(host.querySelector('input[aria-label=Paste]')).not.toBeNull()
+    switchPane(0)
+    expect(host.querySelector('input')).toBeNull()
+    expect(http).toHaveBeenCalledTimes(2)
+    expect(closed).toHaveLength(0)
+    act(() => root.unmount())
+  })
+
+  it('routes native Find locally, leaves shell Ctrl+D alone, and disables shortcuts when hidden', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root, render } = await mount(true)
+    const shell = panes(host)[0]!
+    const drawer = host.querySelector('.bench-drawer')!
+    const find = () => drawer.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'search', cancelable: true }))
+    act(() => { expect(find()).toBe(false) })
+    expect(host.querySelector('input[type=search]')).not.toBeNull()
+    key(host.querySelector('input')!, 'Escape')
+    expect(key(shell, 'd', { ctrlKey: true })).toBe(false)
+    expect(http).toHaveBeenCalledTimes(1)
+    render(true, false, true)
+    expect(find()).toBe(true)
+    expect(key(shell, 'd', { metaKey: true })).toBe(false)
+    render(true)
+    http.mockResolvedValueOnce({ terminal: row('two') })
+    expect(key(shell, 'd', { metaKey: true })).toBe(true)
+    await settle()
+    expect(panes(host)).toHaveLength(2)
+    act(() => root.unmount())
   })
 })

@@ -936,6 +936,9 @@ function Shell({
   }, [openNewChatLink])
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
+    // The Mac menu consumes these keys before the renderer sees keydown.
+    const terminal = document.activeElement?.closest('.bench-code .bench-drawer')
+    if (terminal && !terminal.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
     if (action === 'new-chat') newChat()
     else if (action === 'new-window') {
       // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.
@@ -1017,6 +1020,8 @@ function Shell({
       }
     }
     const onKey = (event: KeyboardEvent) => {
+      // Keep readline and tmux Ctrl chords inside Code. Its shortcuts use Cmd or Ctrl+Shift.
+      if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.bench-code .bench-terminal')) return
       const action = shortcutFor(event, false)
       if (!action) return
       // A terminal keeps Ctrl+B (readline, tmux's prefix) and Ctrl+K (readline's kill to the end): the key goes to the shell there.

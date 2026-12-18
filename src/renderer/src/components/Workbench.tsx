@@ -347,7 +347,8 @@ export function Workbench({
           {code || drawer.folded ? null : <div className="bench-drawer-line" role="separator" aria-orientation="horizontal" aria-label={t('Terminal height')} onPointerDown={startDrag} />}
           <div className="bench-drawer-frame" style={code || drawer.folded ? undefined : { height: drawer.height }}>
             <TerminalDrawer
-              key={`${profile ?? ''}\t${root}`}
+              key={JSON.stringify([host, profile, root])}
+              hostKey={host}
               root={root}
               profile={profile}
               code={code}
