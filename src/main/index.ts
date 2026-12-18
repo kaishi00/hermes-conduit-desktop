@@ -1453,12 +1453,15 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pcControlTalk, (event, request: unknown) =>
     fromMain(event) && mainWindow ? runTalkClick(request && typeof request === 'object' ? (request as Record<string, unknown>) : {}, mainWindow) : refused
   )
-  ipcMain.handle(IPC.guidanceStart, (event, app: unknown, label: unknown) => fromMain(event) && !!mainWindow &&
-    startLocalGuidance(mainWindow, app, label, () => {
+  ipcMain.handle(IPC.guidanceStart, (event, app: unknown, label: unknown) => {
+    if (!fromMain(event) || !mainWindow) return false
+    const startStops = pcControlState().stops
+    priorGuideStop ??= startStops
+    return startLocalGuidance(mainWindow, app, label, () => {
       const state = pcControlState()
-      return state.on && !state.active
-    },
-      text => { if (!event.sender.isDestroyed()) event.sender.send(IPC.guidanceStatus, text) }))
+      return state.on && !state.active && state.stops === startStops
+    }, value => { if (!event.sender.isDestroyed()) event.sender.send(IPC.guidanceStatus, value) })
+  })
   ipcMain.on(IPC.guidanceStop, event => { if (fromMain(event)) stopLocalGuidance() })
   ipcMain.handle(IPC.pcControlAsk, (event, request: PcRequest) => (fromMain(event) ? askPc(request) : 'denied'))
   ipcMain.on(IPC.pcControlCloseAsk, (event, session: unknown) => {
