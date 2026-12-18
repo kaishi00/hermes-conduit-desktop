@@ -169,6 +169,31 @@ describe('Hermes Cloud', () => {
     await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
   })
 
+  it('ends a grant whose agent list a sign-out cut short as cancelled, not as a sign-in that ended', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.path !== '/api/agents') return undefined
+      cloud.signOut()
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    // 'failed' leaves the agent's grant alone; 'access' would forget it and ask to sign in to Hermes Cloud again.
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
+  it('ends a grant whose token renewal a sign-out cut short as cancelled, not as a sign-in that ended', async () => {
+    const { storage } = memoryStorage(signedIn({ expires_at: 1 }, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.body?.grant_type !== 'refresh_token') return undefined
+      cloud.signOut()
+      return json({ access_token: 'portal-access-2', refresh_token: 'portal-refresh-2', expires_in: 3600 })
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
   it('forgets a portal sign-in the portal refuses to renew', async () => {
     const { storage, state } = memoryStorage(signedIn({ expires_at: 1 }))
     const { fetchImpl } = portal(entry => (entry.body?.grant_type === 'refresh_token' ? json({ error: 'invalid_grant' }, 400) : undefined))
@@ -324,4 +349,107 @@ describe('a Hermes Cloud agent as a dashboard', () => {
     expect(result.ok).toBe(false)
     expect(store.get?.(AGENT_URL) ?? undefined).toBeUndefined()
   })
+
+  it('keeps a newer Cloud sign-in going when an older sign-in fails meanwhile', async () => {
+    const store = createHostList(() => {}, { hosts: [], active: null })
+    let loginAsked!: () => void
+    const asked = new Promise<void>(resolve => (loginAsked = resolve))
+    let refuseLogin!: (response: Response) => void
+    const refused = new Promise<Response>(resolve => (refuseLogin = resolve))
+    let grantAsked!: () => void
+    const grantStarted = new Promise<void>(resolve => (grantAsked = resolve))
+    let releaseGrant!: () => void
+    const grantReleased = new Promise<void>(resolve => (releaseGrant = resolve))
+    const fetchImpl: Fetch = async input => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/password-login') {
+        loginAsked()
+        return refused
+      }
+      if (path === '/api/auth/ws-ticket') return json({ ticket: 'ticket' })
+      return json({ ok: true })
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store,
+      cloudGrant: async (agent: string) => {
+        grantAsked()
+        await grantReleased
+        return { access_token: 'agent-bearer', refresh_token: '', expires_at: Math.floor(Date.now() / 1000) + 900, provider: 'hermes-cloud-agent', cloud_agent: agent }
+      },
+      createSocket: () => new OpenSocket() as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {}
+    })
+    expect((await connection.signIn({ url: 'https://one.example', method: 'token', token: 'a' })).ok).toBe(true)
+    const older = connection.signIn({ url: 'https://two.example', method: 'password', username: 'eric', password: 'pw' })
+    await asked
+    const newer = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
+    await grantStarted
+    refuseLogin(json({ detail: 'bad password' }, 401))
+    expect((await older).ok).toBe(false)
+    releaseGrant()
+    expect((await newer).ok).toBe(true)
+    expect(store.load()?.url).toBe(AGENT_URL)
+  })
+
+  it('keeps a newer Cloud sign-in going when an older Edit Connection attempt fails meanwhile', async () => {
+    const store = createHostList(() => {}, { hosts: [], active: null })
+    let loginAsked!: () => void
+    const asked = new Promise<void>(resolve => (loginAsked = resolve))
+    let refuseLogin!: (response: Response) => void
+    const refused = new Promise<Response>(resolve => (refuseLogin = resolve))
+    let grantAsked!: () => void
+    const grantStarted = new Promise<void>(resolve => (grantAsked = resolve))
+    let releaseGrant!: () => void
+    const grantReleased = new Promise<void>(resolve => (releaseGrant = resolve))
+    const fetchImpl: Fetch = async input => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/password-login') {
+        loginAsked()
+        return refused
+      }
+      if (path === '/api/auth/ws-ticket') return json({ ticket: 'ticket' })
+      return json({ ok: true })
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store,
+      cloudGrant: async (agent: string) => {
+        grantAsked()
+        await grantReleased
+        return { access_token: 'agent-bearer', refresh_token: '', expires_at: Math.floor(Date.now() / 1000) + 900, provider: 'hermes-cloud-agent', cloud_agent: agent }
+      },
+      createSocket: () => new OpenSocket() as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {}
+    })
+    expect((await connection.signIn({ url: 'https://one.example', method: 'token', token: 'a' })).ok).toBe(true)
+    const older = connection.editHost('https://one.example', { url: 'https://one.example', method: 'password', username: 'eric', password: 'wrong' })
+    await asked
+    const newer = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
+    await grantStarted
+    refuseLogin(json({ detail: 'bad password' }, 401))
+    expect((await older).ok).toBe(false)
+    releaseGrant()
+    expect((await newer).ok).toBe(true)
+    expect(store.load()?.url).toBe(AGENT_URL)
+  })
 })
+
+/** A dashboard socket that opens and declares session authority, as the app's does. */
+class OpenSocket extends EventTarget {
+  readyState = 0
+  constructor() {
+    super()
+    setTimeout(() => {
+      this.readyState = 1
+      this.dispatchEvent(new Event('open'))
+      this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'gateway.ready', payload: { session_authority: true } } }) }))
+    }, 0)
+  }
+  send() {}
+  close() {
+    this.readyState = 3
+  }
+}

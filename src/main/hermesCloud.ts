@@ -381,10 +381,16 @@ export class HermesCloud {
     if (!address) throw new CloudError(t('Hermes Cloud dashboards are reached over HTTPS.'), 'access')
     const wait = Math.ceil((this.exchangeNotBefore - this.nowMs()) / 1000)
     if (wait > 0) throw new CloudError(t('Hermes Cloud asked Conduit to wait {seconds} s before connecting again.', { seconds: wait }), 'busy', wait)
-    if ((await this.boundAgent(address)) !== agent) {
-      throw new CloudError(t('Hermes Cloud no longer lists this agent at this address. Sign in to it again from Hermes Cloud.'), 'access')
-    }
     const epoch = this.epoch
+    try {
+      if ((await this.boundAgent(address)) !== agent) {
+        throw new CloudError(t('Hermes Cloud no longer lists this agent at this address. Sign in to it again from Hermes Cloud.'), 'access')
+      }
+    } catch (error) {
+      // A sign-out or another sign-in while the list was read ended this attempt: the agent's grant stays for the next try.
+      if (epoch !== this.epoch && error instanceof CloudError && (error.kind === 'signIn' || error.kind === 'access')) throw this.endedSince(epoch)
+      throw error
+    }
     let subject = await this.accessToken()
     if (!subject) throw this.endedSince(epoch)
     for (let attempt = 0; ; attempt++) {

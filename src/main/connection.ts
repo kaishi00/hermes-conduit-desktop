@@ -556,7 +556,7 @@ export class Connection {
     // A failed sign-in to another host goes back to the one that was open. One cancelled while
     // its browser was out left that host saved but closed its socket; it opens again too, unless a
     // newer sign-in has taken over, whose own end decides.
-    if (!result.ok && previous && !this.browserSignIn && (!this.saved || (this.saved === previous && !this.client && !this.retryTimer))) {
+    if (!result.ok && previous && !this.browserSignIn && !this.cloudSignIn && (!this.saved || (this.saved === previous && !this.client && !this.retryTimer))) {
       this.open(previous)
     }
     return result
@@ -592,8 +592,8 @@ export class Connection {
       from
     )
     if (!result.ok) {
-      // The sign-in tore the open connection down: open the host as it was.
-      if (!this.saved || this.saved.url === from) this.open(previous)
+      // The sign-in tore the open connection down: open the host as it was, unless a newer Cloud sign-in is still under way.
+      if (!this.cloudSignIn && (!this.saved || this.saved.url === from)) this.open(previous)
       return result
     }
     return { ok: true, url }
