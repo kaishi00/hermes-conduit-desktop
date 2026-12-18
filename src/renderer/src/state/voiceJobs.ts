@@ -144,9 +144,15 @@ export function jobFollowUpMarker(request: string): { jobId: string; words: stri
   return m ? { jobId: `job-${Number(m[1])}`, words: m[2]!.trim() } : null
 }
 
+/**
+ * What may be said once a request has started: nothing when the model acknowledged it before delegating, as
+ * GPT-Live does, else a few words in the first person. "It's on its way" here had the voice speak as a messenger
+ * after its own acknowledgement (desktop issue 2041, hermes-conduit issue 4198's one assistant).
+ */
+export const STARTED_SAY =
+  'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re on it ("I\'m checking."), never that it was sent, passed on or is on its way.'
 /** Said on a delegation that started a job. */
-export const JOB_STARTED =
-  "[Started as a background job in a chat of its own: tell the user in a few words that it's running. Its result follows on this delegation; don't guess it.]"
+export const JOB_STARTED = `[Started as a background job in a chat of its own. ${STARTED_SAY} Its result follows on this delegation; don't guess it.]`
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled'
 
@@ -508,7 +514,7 @@ export class VoiceJobs {
     return {
       status: 'started',
       job_id: id,
-      message: "The job is running in a chat of its own. Acknowledge it in a few words; its result arrives later on this call, so don't guess it."
+      message: `The job is running in a chat of its own. ${STARTED_SAY} Its result arrives later on this call, so don't guess it.`
     }
   }
 
@@ -534,27 +540,27 @@ export class VoiceJobs {
     if (!text) return { status: 'error', error: 'message is required' }
     const quoted = `"${job.title}"`
     if (job.status !== 'running' || !job.sid)
-      return { status: 'not_sent', message: `${quoted} had already finished, so Hermes didn't get this. Tell the user, and ask what they want instead.` }
+      return { status: 'not_sent', message: `${quoted} had already finished, so this wasn't sent. Tell the user, and ask what they want instead.` }
     let outcome: Correction
     try {
       outcome = await this.correct(job.sid, `(voice) ${text}`, this.profile)
     } catch (e) {
       if (correctionMayHaveGone(e)) {
-        return { status: 'unknown', message: `The redirect to ${quoted} may have reached Hermes; don't send it again unless the user asks.` }
+        return { status: 'unknown', message: `The redirect may have reached ${quoted}; don't send it again unless the user asks.` }
       }
       return { status: 'not_sent', error: message(e) }
     }
     if (outcome === 'redirected')
       return {
         status: 'sent',
-        message: `Hermes took the user's words into ${quoted} at once and changes course now. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
+        message: `The user's words went into ${quoted} at once, and it changes course now. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
       }
     if (outcome === 'queued')
       return {
         status: 'sent',
-        message: `Hermes takes the user's words into ${quoted} right after the step it is finishing. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
+        message: `The user's words go into ${quoted} right after the step it is finishing. Tell the user in a few words; the result still comes back later on this call, so don't guess it.`
       }
-    return { status: 'not_sent', message: `${quoted} had already finished, so Hermes didn't get this. Tell the user, and ask what they want instead.` }
+    return { status: 'not_sent', message: `${quoted} had already finished, so this wasn't sent. Tell the user, and ask what they want instead.` }
   }
 
   private event(event: { type: string; session_id?: string; payload?: unknown }) {

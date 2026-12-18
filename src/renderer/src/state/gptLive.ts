@@ -12,7 +12,7 @@ import { DELEGATED_ASK_FIRST_RULE, askFirstInstructions, liveAsksFirst } from '.
 import { t } from '../../../shared/i18n'
 import { DELEGATED_REQUESTS_RULE } from './liveRequests'
 import { DELEGATED_FIND_CHAT_RULE } from './chatFinder'
-import { DELEGATED_JOBS_RULE, DELEGATED_JOB_FOLLOW_UPS } from './voiceJobs'
+import { DELEGATED_JOBS_RULE, DELEGATED_JOB_FOLLOW_UPS, STARTED_SAY } from './voiceJobs'
 import { CALL_ME_RULE } from './callbacks'
 import { namingFiles } from './media'
 import { phoneContextBlock } from './phoneReads'
@@ -511,8 +511,7 @@ const fenced = (reply: string) => {
 }
 
 /** Sent on a delegation once Hermes takes it. */
-export const SENT_TO_CHAT =
-  "[Sent to Hermes as the chat's next message: tell the user in a few words that it's on its way. Hermes' reply follows on this delegation; don't guess it.]"
+export const SENT_TO_CHAT = `[Sent to Hermes as the chat's next message, so the work has started. ${STARTED_SAY} Hermes' reply follows on this delegation; don't guess it.]`
 export const GPT_LIVE_UNCONFIRMED =
   '[Conduit could not confirm that Hermes started this request. Tell the user that clearly; do not claim completion or resend it.]'
 

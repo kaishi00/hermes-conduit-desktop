@@ -258,10 +258,12 @@ When the user says goodbye to you, or asks to end, hang up or close the call, sa
 
 // MARK: Tool answers (written for the model)
 
-export const SENT = { status: 'sent', message: "Sent to Hermes as the chat's next message. Hermes' reply arrives later on this call; don't guess it." }
+// Answers the voice may repeat name no worker, as the phone's start_job and ask_thread answers (notifier issue 1248)
+// and say nothing went somewhere for the user to hear (desktop issue 2041).
+export const SENT = { status: 'sent', message: "The work has started in the chat. Its reply arrives later on this call; don't guess it." }
 export const QUEUED = {
   status: 'sent',
-  message: "Hermes is still answering the chat's last message; this request goes once that's done. Its reply arrives later on this call; don't guess it."
+  message: "The chat's last message is still being answered; this request starts once that's done. Its reply arrives later on this call; don't guess it."
 }
 export const NO_REQUEST = { status: 'error', error: 'No request was given. Ask the user what they would like.' }
 export const BAD_ARGUMENTS = { status: 'error', error: "The call's arguments weren't readable. Try again." }
