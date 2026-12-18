@@ -318,6 +318,7 @@ import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, typ
 import { SCALES, applyScale, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
+import { ResearchDraft } from './components/ResearchDraft'
 import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
 import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
@@ -2653,7 +2654,15 @@ function Shell({
   // The open chat's header menu has the chat list row's lines, in its order (desktop issue 1244). Open Beside and Open in
   // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
   // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
-  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
+  const [researchOpen, setResearchOpen] = useState<string | null>(null)
+  const researchScope = JSON.stringify([status.url, selected.profile])
+  useEffect(() => setResearchOpen(null), [connected, researchScope])
+  const headerMenu = section === 'chats' && !dockedChat
+    ? [
+        ...(connected ? [{ key: 'research', label: t('Research'), onClick: () => setResearchOpen(researchScope) }] : []),
+        ...(openRow ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : [])
+      ]
+    : undefined
   // A chat in the Projects view (issue 1172): the menu its row has in the chat list, built from that row when the list
   // holds it, else from what the project lists (a Pin or Archive line only where the project's data says which it is).
   const projectChatMenu = (item: ProjectChat, projectId: string) => {
@@ -5186,6 +5195,12 @@ function Shell({
         )}
       </div>
       <PanelPresence edge="pop">{shortcutsOpen ? <ShortcutsSheet sections={visiblePinnedRail} onClose={closeShortcuts} /> : null}</PanelPresence>
+      {connected && researchOpen === researchScope ? (
+        <ResearchDraft onClose={() => setResearchOpen(null)} onStage={text => {
+          setResearchOpen(null)
+          void openNewChatLink({ text, title: t('Research'), profile: selected.profile, sends: false })
+        }} />
+      ) : null}
       {archivedOpen && section === 'chats' && connected ? (
         <ArchivedChats
           host={status.url ?? ''}

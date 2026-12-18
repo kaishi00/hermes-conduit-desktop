@@ -1,0 +1,26 @@
+.research-draft {
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border: 1px solid currentColor;
+  border-radius: 14px;
+  color: CanvasText;
+  background: Canvas;
+  padding: 1.2rem;
+}
+.research-draft::backdrop { background: rgb(0 0 0 / 48%); }
+.research-draft form, .research-draft label { display: grid; gap: .4rem; }
+.research-draft form { gap: .8rem; }
+.research-draft h2, .research-draft p { margin: 0; }
+.research-draft textarea, .research-draft select {
+  box-sizing: border-box;
+  width: 100%;
+  color: FieldText;
+  background: Field;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: .5rem;
+  font: inherit;
+}
+.research-draft textarea { resize: vertical; }
+.research-draft footer { display: flex; gap: .5rem; justify-content: end; }
+
