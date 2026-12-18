@@ -102,6 +102,8 @@ export interface SavedConnection {
   name?: string
   /** What its plugin calls its Hermes, the name of a host whose address names nothing (shared/hostNames.ts). */
   hermesName?: string
+  /** The Hermes Cloud agent this host is: kept past its grant, so a sign-in that lapsed says to sign in to Hermes Cloud. */
+  cloudAgent?: string
 }
 
 /** A sign-out Hermes didn't hear, kept encrypted until a later launch or reconnect retries it. */
@@ -315,6 +317,8 @@ export class Connection {
   private readonly setTimer: (fn: () => void, ms: number) => unknown
   private readonly newOidc = new WeakSet<SavedConnection>()
   private browserSignIn: AbortController | null = null
+  /** A Hermes Cloud agent's grant is being minted for a sign-in (trySignIn), which Use a Different Address cancels. */
+  private cloudSignIn = false
   /** A host the sign-in window just signed in to, dialing and not saved yet: cancelling the sign-in lets it go. */
   private newBrowser: SavedConnection | null = null
   /** One look at whether a sign-in window's cookies still pass, shared by the requests that were refused together. */
@@ -512,9 +516,11 @@ export class Connection {
   }
 
   cancelSignIn(): void {
-    if (!this.browserSignIn) return
+    if (!this.browserSignIn && !this.cloudSignIn) return
     this.generation++
-    this.browserSignIn.abort()
+    this.browserSignIn?.abort()
+    // A Hermes Cloud grant being minted lands on a generation that moved on, and is dropped there.
+    this.cloudSignIn = false
     if (this.saved && (this.newOidc.has(this.saved) || this.saved === this.newBrowser)) {
       this.teardown()
       this.saved = null
@@ -633,7 +639,13 @@ export class Connection {
         if (request.cloudAgent) {
           // A Hermes Cloud agent: the portal mints its grant from the Hermes Cloud sign-in, no page of its own.
           if (!this.deps.cloudGrant) throw new Error(t('Hermes Cloud sign-in is unavailable.'))
-          saved.oidc = await this.deps.cloudGrant(request.cloudAgent, url)
+          this.cloudSignIn = true
+          try {
+            saved.oidc = await this.deps.cloudGrant(request.cloudAgent, url)
+          } finally {
+            this.cloudSignIn = false
+          }
+          saved.cloudAgent = request.cloudAgent
         } else {
           if (!this.deps.openExternal) throw new Error(t('Browser sign-in is unavailable.'))
           browserAttempt = new AbortController()
@@ -1604,7 +1616,11 @@ export class Connection {
       throw new AuthError(t('Browser sign-in requires HTTPS, except on this computer.'))
     }
     let grant = saved.oidc
-    if (!grant) throw new AuthError(t('Your browser sign-in has expired. Sign in again.'), 401)
+    if (!grant) {
+      // A Hermes Cloud agent's grant lapsed at the portal (maybe on an earlier run): sign in to Hermes Cloud again.
+      if (saved.cloudAgent) throw Object.assign(new AuthError(t('Your Hermes Cloud sign-in has ended. Sign in to Hermes Cloud again.'), 401), { cloud: true })
+      throw new AuthError(t('Your browser sign-in has expired. Sign in again.'), 401)
+    }
     const store = this.deps.oidcStore ?? this.deps.store
     const latest = this.newOidc.has(saved) ? undefined : store.get?.(saved.url)?.oidc
     if (latest && !sameGrant(latest, grant)) {

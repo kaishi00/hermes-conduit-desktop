@@ -76,6 +76,8 @@ export function SignIn({
   const [cloud, setCloud] = useState(false)
   /** The Hermes Cloud agent at this address, when this computer is signed in to Hermes Cloud: its browser sign-in goes through that. */
   const [cloudAt, setCloudAt] = useState<{ url: string; agent: string } | null>(null)
+  /** Counts the Hermes Cloud lookups for an address, so only the latest one sets the offer. */
+  const cloudAsk = useRef(0)
   const cloudAgent = cloudAt && cloudAt.url === url ? cloudAt.agent : null
   const [gettingApp, setGettingApp] = useState(false)
   const [proxyOpen, setProxyOpen] = useState(!!editing?.certificate)
@@ -128,6 +130,7 @@ export function SignIn({
       return
     }
     setCloudAt(null)
+    cloudAsk.current++
     if (probe.methods.includes('oidc')) void cloudAgentAt(probe.url)
     setUrl(probe.url)
     setMethods(probe.methods)
@@ -140,9 +143,12 @@ export function SignIn({
 
   /** Whether Hermes Cloud lists an agent at `target`, asked only when this computer is signed in to it. */
   async function cloudAgentAt(target: string) {
+    // Only the latest address's answer counts: an older one landing last would drop this one's offer.
+    const asked = ++cloudAsk.current
     const kept = await window.conduit.cloudStatus(false)
-    if (!kept.signedIn) return
+    if (!kept.signedIn || asked !== cloudAsk.current) return
     const listed = await window.conduit.cloudStatus()
+    if (asked !== cloudAsk.current) return
     const agent = listed.ok ? listed.agents?.find(a => a.url === target) : undefined
     if (agent) setCloudAt({ url: target, agent: agent.id })
   }

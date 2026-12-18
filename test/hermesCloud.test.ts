@@ -233,4 +233,48 @@ describe('a Hermes Cloud agent as a dashboard', () => {
     expect(statuses.at(-1)?.error).toContain('Sign in to Hermes Cloud again')
     expect(store.get?.(url)?.oidc).toBeUndefined()
   })
+
+  it('still asks to sign in to Hermes Cloud on a later launch, once the grant is gone', async () => {
+    const url = AGENT_URL
+    const store = createHostList(() => {}, { hosts: [{ url, method: 'oidc', cloudAgent: 'agent-1' }], active: url })
+    const statuses: { phase: string; error?: string }[] = []
+    const connection = new Connection({
+      fetch: async () => json({ ok: true }),
+      store,
+      cloudGrant: async () => {
+        throw new Error('not asked')
+      },
+      createSocket: () => new EventTarget() as unknown as WebSocketLike,
+      onStatus: status => statuses.push(status),
+      onEvent: () => {}
+    })
+    await connection.restore()
+    expect(statuses.at(-1)?.error).toContain('Sign in to Hermes Cloud again')
+  })
+
+  it('drops a Cloud sign-in cancelled while the portal mints its grant', async () => {
+    const store = createHostList(() => {}, { hosts: [], active: null })
+    let release!: () => void
+    const minted = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const connection = new Connection({
+      fetch: async () => json({ ok: true }),
+      store,
+      cloudGrant: async (agent: string) => {
+        await minted
+        return { access_token: 'agent-bearer', refresh_token: '', expires_at: Math.floor(Date.now() / 1000) + 900, provider: 'hermes-cloud-agent', cloud_agent: agent }
+      },
+      createSocket: () => new EventTarget() as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {}
+    })
+    const signingIn = connection.signIn({ url: AGENT_URL, method: 'oidc', cloudAgent: 'agent-1' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    connection.cancelSignIn()
+    release()
+    const result = await signingIn
+    expect(result.ok).toBe(false)
+    expect(store.get?.(AGENT_URL) ?? undefined).toBeUndefined()
+  })
 })

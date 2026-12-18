@@ -21,6 +21,8 @@ interface StoredHost {
   combined?: boolean
   name?: string
   hermesName?: string
+  /** The Hermes Cloud agent this host is (hermesCloud.ts), kept past its grant so a lapsed sign-in says to sign in to Hermes Cloud. */
+  cloudAgent?: string
   /** base64 of safeStorage-encrypted JSON `{ password?, token?, cookies? }`. */
   secrets?: string
 }
@@ -83,7 +85,7 @@ export function createFileStore(): ConnectionStore {
 
   const decode = (stored: StoredHost): SavedConnection | null => {
     if (typeof stored.url !== 'string') return null
-    const saved: SavedConnection = { url: stored.url, method: stored.method, username: stored.username, ...(stored.combined ? { combined: true } : {}), ...names(stored) }
+    const saved: SavedConnection = { url: stored.url, method: stored.method, username: stored.username, ...(stored.combined ? { combined: true } : {}), ...names(stored), ...(typeof stored.cloudAgent === 'string' && stored.cloudAgent ? { cloudAgent: stored.cloudAgent } : {}) }
     if (stored.secrets && safeStorage.isEncryptionAvailable()) {
       try {
         const secrets = JSON.parse(safeStorage.decryptString(Buffer.from(stored.secrets, 'base64'))) as Partial<SavedConnection>
@@ -106,7 +108,7 @@ export function createFileStore(): ConnectionStore {
   }
 
   const encode = (connection: SavedConnection): StoredHost | null => {
-    const stored: StoredHost = { url: connection.url, method: connection.method, username: connection.username, ...(connection.combined ? { combined: true } : {}), ...names(connection) }
+    const stored: StoredHost = { url: connection.url, method: connection.method, username: connection.username, ...(connection.combined ? { combined: true } : {}), ...names(connection), ...(connection.cloudAgent ? { cloudAgent: connection.cloudAgent } : {}) }
     if (connection.method !== 'open' || connection.headers || connection.certificate) {
       // Without the keychain the secrets stay in memory for this launch only.
       if (!safeStorage.isEncryptionAvailable()) return null

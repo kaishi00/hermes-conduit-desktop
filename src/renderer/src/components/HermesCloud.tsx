@@ -3,6 +3,7 @@ import type { CloudAgentSummary, CloudResult } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { savedHostUrls } from '../state/savedHosts'
 import { switchEndingCall } from '../state/callSwitch'
+import { hostName } from '../state/hostNames'
 
 /** The portal's word for an agent's state, in the person's words. */
 export function cloudAgentState(agent: CloudAgentSummary): string {
@@ -36,6 +37,8 @@ export function HermesCloudPanel({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(true)
   const cancelled = useRef(false)
+  /** A portal sign-in is waiting on the browser: Back cancels it, so no sign-in lands with the panel gone. */
+  const signingIn = useRef(false)
 
   useEffect(() => {
     alive.current = true
@@ -47,6 +50,7 @@ export function HermesCloudPanel({ onBack }: { onBack: () => void }) {
     })
     return () => {
       alive.current = false
+      if (signingIn.current) void window.conduit.cloudCancelSignIn()
     }
   }, [])
 
@@ -54,7 +58,10 @@ export function HermesCloudPanel({ onBack }: { onBack: () => void }) {
     setBusy('signIn')
     setError(null)
     cancelled.current = false
-    const answer = await window.conduit.cloudSignIn()
+    signingIn.current = true
+    const answer = await window.conduit.cloudSignIn().finally(() => {
+      signingIn.current = false
+    })
     if (!alive.current) return
     setBusy(null)
     if (answer.ok) setResult(answer)
@@ -78,7 +85,8 @@ export function HermesCloudPanel({ onBack }: { onBack: () => void }) {
   async function connect(agent: CloudAgentSummary) {
     if (!agent.url) return
     // Opening another dashboard ends a call on this one: ask first, as Switch does.
-    if (!(await switchEndingCall(agent.name))) return
+    // A saved agent goes by the name it has here.
+    if (!(await switchEndingCall(saved.has(agent.url) ? hostName(agent.url) : agent.name))) return
     setBusy(agent.id)
     setError(null)
     const answer = await window.conduit.signIn({ url: agent.url, method: 'oidc', cloudAgent: agent.id })
@@ -127,7 +135,7 @@ export function HermesCloudPanel({ onBack }: { onBack: () => void }) {
           <p>{team ? t('Your agents on Hermes Cloud, in {team}.', { team }) : t('Your agents on Hermes Cloud.')}</p>
           {error ? <div className="error-text" role="alert">{error}</div> : null}
           {busy === 'read' && !agents.length ? <p>{t('Checking…')}</p> : null}
-          {result?.ok && !agents.length && busy !== 'read' ? <p>{t('This account has no agents on Hermes Cloud yet. Make one in Nous Portal, then check again.')}</p> : null}
+          {result?.ok && result.agents !== undefined && !agents.length && busy !== 'read' ? <p>{t('This account has no agents on Hermes Cloud yet. Make one in Nous Portal, then check again.')}</p> : null}
           {agents.length ? (
             <ul className="cloud-agents" aria-label={t('Hermes Cloud agents')}>
               {agents.map(agent => {
