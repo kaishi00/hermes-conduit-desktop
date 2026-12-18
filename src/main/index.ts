@@ -2347,6 +2347,7 @@ function registerIpc(): void {
       || pendingTalk.has(owner) || Array.from(talkSockets.keys()).some(id => liveOwners.owns(owner, id))) return { ok: false }
     const attempt = Symbol()
     const startStops = pcControlState().stops
+    lastTalkStop ??= startStops
     watchPage(event.sender)
     pendingTalk.set(owner, attempt)
     try {
