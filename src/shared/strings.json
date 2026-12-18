@@ -2144,6 +2144,21 @@
     "zh-Hans": "圈选",
     "zh-Hant": "圈選"
   },
+  "Couldn’t save project knowledge.": {
+    "de": "Projektwissen konnte nicht gespeichert werden.",
+    "es": "No se pudo guardar el conocimiento del proyecto.",
+    "fr": "Impossible d’enregistrer les connaissances du projet.",
+    "id": "Pengetahuan proyek tidak dapat disimpan.",
+    "it": "Impossibile salvare le informazioni del progetto.",
+    "ja": "プロジェクトの知識を保存できませんでした。",
+    "ko": "프로젝트 지식을 저장하지 못했습니다.",
+    "pl": "Nie udało się zapisać wiedzy projektu.",
+    "pt-BR": "Não foi possível salvar o conhecimento do projeto.",
+    "ru": "Не удалось сохранить знания проекта.",
+    "tr": "Proje bilgisi kaydedilemedi.",
+    "zh-Hans": "无法保存项目知识。",
+    "zh-Hant": "無法儲存專案知識。"
+  },
   "Each run sees what the last one reported, so it can avoid repeats.": {
     "de": "Jeder Lauf sieht, was der letzte gemeldet hat, und kann Wiederholungen vermeiden.",
     "es": "Cada ejecución ve lo que informó la anterior, así puede evitar repeticiones.",
@@ -2173,6 +2188,21 @@
     "tr": "Onu engelleyen her şey tamamlandı, ancak Hermes bir ajanın veya bir kişinin koyduğu engeli kendisi kaldırmaz. Engeli kaldır onu ilerletir.",
     "zh-Hans": "阻塞它的任务都已完成，但 Hermes 不会自动解除由智能体或用户设置的阻塞。解除阻塞即可推进。",
     "zh-Hant": "阻擋它的任務都已完成，但 Hermes 不會自動解除由代理或使用者設定的封鎖。解除封鎖即可推進。"
+  },
+  "Kept on this computer and only added when you open a chat with this context. Hermes memory rules do not change.": {
+    "de": "Bleibt auf diesem Computer und wird nur beim Öffnen eines Chats mit diesem Kontext eingefügt. Die Speicherregeln von Hermes bleiben unverändert.",
+    "es": "Se guarda en este equipo y solo se añade al abrir un chat con este contexto. Las reglas de memoria de Hermes no cambian.",
+    "fr": "Ces données restent sur cet ordinateur et ne sont ajoutées qu’à l’ouverture d’une conversation avec ce contexte. Les règles de mémoire de Hermes ne changent pas.",
+    "id": "Disimpan di komputer ini dan hanya ditambahkan saat membuka chat dengan konteks ini. Aturan memori Hermes tidak berubah.",
+    "it": "Salvate su questo computer e aggiunte solo quando apri una chat con questo contesto. Le regole di memoria di Hermes non cambiano.",
+    "ja": "このコンピュータに保存し、このコンテキストでチャットを開くときだけ追加します。Hermes のメモリのルールは変わりません。",
+    "ko": "이 컴퓨터에 저장되며 이 맥락으로 채팅을 열 때만 추가됩니다. Hermes의 메모리 규칙은 바뀌지 않습니다.",
+    "pl": "Dane są zapisywane na tym komputerze i dodawane tylko po otwarciu czatu z tym kontekstem. Reguły pamięci Hermesa nie ulegają zmianie.",
+    "pt-BR": "Salvo neste computador e adicionado apenas ao abrir um chat com este contexto. As regras de memória do Hermes não mudam.",
+    "ru": "Данные хранятся на этом компьютере и добавляются только при открытии чата с этим контекстом. Правила памяти Hermes не меняются.",
+    "tr": "Bu bilgisayarda saklanır ve yalnızca bu bağlamla sohbet açtığınızda eklenir. Hermes bellek kuralları değişmez.",
+    "zh-Hans": "保存在此电脑上，仅在使用此上下文开启聊天时添加。Hermes 的记忆规则不变。",
+    "zh-Hant": "保存在此電腦上，僅在使用此背景資訊開啟聊天時加入。Hermes 的記憶規則不變。"
   },
   "Monitor": {
     "de": "Monitor",
@@ -4754,6 +4784,21 @@
     "zh-Hans": "需要你回答",
     "zh-Hant": "需要你回答"
   },
+  "New chat with context": {
+    "de": "Neuer Chat mit Kontext",
+    "es": "Nuevo chat con contexto",
+    "fr": "Nouvelle conversation avec contexte",
+    "id": "Chat baru dengan konteks",
+    "it": "Nuova chat con contesto",
+    "ja": "コンテキスト付きの新規チャット",
+    "ko": "맥락을 포함한 새 채팅",
+    "pl": "Nowy czat z kontekstem",
+    "pt-BR": "Novo chat com contexto",
+    "ru": "Новый чат с контекстом",
+    "tr": "Bağlamla yeni sohbet",
+    "zh-Hans": "新建带上下文的聊天",
+    "zh-Hant": "建立含背景資訊的聊天"
+  },
   "No access": {
     "de": "Kein Zugriff",
     "es": "Sin acceso",
@@ -4903,6 +4948,51 @@
     "tr": "Hiçbir şey yeniden yüklenmedi: şu MCP sunucuları bağlanmadı: {names}",
     "zh-Hans": "未重新加载任何内容：以下 MCP 服务器未能连接：{names}",
     "zh-Hant": "未重新載入任何內容：以下 MCP 伺服器未能連線：{names}"
+  },
+  "Project Knowledge": {
+    "de": "Projektwissen",
+    "es": "Conocimiento del proyecto",
+    "fr": "Connaissances du projet",
+    "id": "Pengetahuan Proyek",
+    "it": "Informazioni del progetto",
+    "ja": "プロジェクトの知識",
+    "ko": "프로젝트 지식",
+    "pl": "Wiedza projektu",
+    "pt-BR": "Conhecimento do projeto",
+    "ru": "Знания проекта",
+    "tr": "Proje Bilgisi",
+    "zh-Hans": "项目知识",
+    "zh-Hant": "專案知識"
+  },
+  "Project instructions": {
+    "de": "Projektanweisungen",
+    "es": "Instrucciones del proyecto",
+    "fr": "Instructions du projet",
+    "id": "Instruksi proyek",
+    "it": "Istruzioni del progetto",
+    "ja": "プロジェクトの指示",
+    "ko": "프로젝트 지침",
+    "pl": "Instrukcje projektu",
+    "pt-BR": "Instruções do projeto",
+    "ru": "Инструкции проекта",
+    "tr": "Proje talimatları",
+    "zh-Hans": "项目指令",
+    "zh-Hant": "專案指示"
+  },
+  "Reference files (one relative path per line)": {
+    "de": "Referenzdateien (ein relativer Pfad pro Zeile)",
+    "es": "Archivos de referencia (una ruta relativa por línea)",
+    "fr": "Fichiers de référence (un chemin relatif par ligne)",
+    "id": "File referensi (satu jalur relatif per baris)",
+    "it": "File di riferimento (un percorso relativo per riga)",
+    "ja": "参照ファイル（1 行に相対パス 1 件）",
+    "ko": "참조 파일(한 줄에 상대 경로 하나)",
+    "pl": "Pliki referencyjne (jedna ścieżka względna w wierszu)",
+    "pt-BR": "Arquivos de referência (um caminho relativo por linha)",
+    "ru": "Справочные файлы (один относительный путь в строке)",
+    "tr": "Referans dosyaları (satır başına bir göreli yol)",
+    "zh-Hans": "参考文件（每行一个相对路径）",
+    "zh-Hant": "參考檔案（每行一個相對路徑）"
   },
   "Reply": {
     "de": "Antworten",
@@ -5263,6 +5353,21 @@
     "tr": "Önceki çalıştırmanın çıktısını kullan",
     "zh-Hans": "使用上次运行的输出",
     "zh-Hant": "使用上次執行的輸出"
+  },
+  "Use up to 12 paths inside this project. Do not include secret files.": {
+    "de": "Verwende bis zu 12 Pfade in diesem Projekt. Füge keine geheimen Dateien hinzu.",
+    "es": "Usa hasta 12 rutas dentro de este proyecto. No incluyas archivos secretos.",
+    "fr": "Utilisez jusqu’à 12 chemins dans ce projet. N’incluez pas de fichiers secrets.",
+    "id": "Gunakan hingga 12 jalur di dalam proyek ini. Jangan sertakan file rahasia.",
+    "it": "Usa fino a 12 percorsi all’interno di questo progetto. Non includere file segreti.",
+    "ja": "このプロジェクト内のパスを最大 12 件指定してください。機密ファイルは含めないでください。",
+    "ko": "이 프로젝트 안의 경로를 최대 12개 사용하세요. 비밀 파일은 포함하지 마세요.",
+    "pl": "Użyj maksymalnie 12 ścieżek wewnątrz projektu. Nie dodawaj poufnych plików.",
+    "pt-BR": "Use até 12 caminhos neste projeto. Não inclua arquivos secretos.",
+    "ru": "Укажите до 12 путей внутри проекта. Не включайте секретные файлы.",
+    "tr": "Bu proje içinden en fazla 12 yol kullanın. Gizli dosyaları eklemeyin.",
+    "zh-Hans": "请使用此项目内的路径（最多 12 个），不要包含机密文件。",
+    "zh-Hant": "請使用此專案內的路徑（最多 12 個），請勿包含機密檔案。"
   },
   "Videos": {
     "de": "Videos",

@@ -4354,7 +4354,11 @@ function Shell({
                   connected={connected}
                   selectedId={chat.storedId ?? selected.id}
                   onSelect={item => setSelected({ id: item.id, profile: item.profile ?? chatProfile ?? undefined, title: item.title })}
-                  onNewChat={(folder, project) => setSelected({ id: null, profile: project.profile ?? newChatBot(), folder, draft: ++draftCount.current })}
+                  onNewChat={(folder, project, context) => {
+                    const draft = ++draftCount.current
+                    setSelected({ id: null, profile: context?.profile ?? project.profile ?? newChatBot(), folder, draft })
+                    if (context) setLinkSend({ draft, text: context.text, sends: false })
+                  }}
                   onClose={() => setProjectsOpen(false)}
                   isUnread={projectChatUnread}
                   menuFor={projectChatMenu}

@@ -1,0 +1,15 @@
+.project-knowledge { padding: .4rem .8rem; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.project-knowledge-dialog {
+  width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); border: 1px solid currentColor;
+  border-radius: 14px; color: CanvasText; background: Canvas; padding: 1.2rem;
+}
+.project-knowledge-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.project-knowledge-dialog form, .project-knowledge-dialog label { display: grid; gap: .4rem; }
+.project-knowledge-dialog form { gap: .8rem; }
+.project-knowledge-dialog h2, .project-knowledge-dialog p { margin: 0; }
+.project-knowledge-dialog textarea {
+  box-sizing: border-box; width: 100%; font: inherit; resize: vertical;
+  color: FieldText; background: Field; border: 1px solid currentColor; border-radius: 6px; padding: .5rem;
+}
+.project-knowledge-dialog footer { display: flex; gap: .5rem; justify-content: end; }
+

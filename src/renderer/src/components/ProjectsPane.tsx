@@ -8,6 +8,8 @@ import { HideListButton } from './HideListButton'
 import { ProjectForm } from './NewProjectForm'
 import { folderStart } from '../state/projectFolders'
 import { Icon } from './icons'
+import { ProjectKnowledge } from './ProjectKnowledge'
+import { projectKnowledgeKey } from '../state/projectKnowledge'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
 import { ask, askText, tell } from '../state/dialogs'
 import { includedInAll, readLeftOut } from '../state/profileGroups'
@@ -34,7 +36,7 @@ interface Props {
   selectedId: string | null
   onSelect: (chat: ProjectChat) => void
   /** A new chat working in the project's folder. */
-  onNewChat: (folder: string | undefined, project: Project) => void
+  onNewChat: (folder: string | undefined, project: Project, context?: { text: string; profile: string }) => void
   onClose: () => void
   /** Whether a chat draws its unread dot, as its chat row does: the open chat only when marked unread by hand. */
   isUnread?: (chat: ProjectChat) => boolean
@@ -138,8 +140,8 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
     }
   }, [connected, profile, gathered, reload, reloadKey])
 
-  // Another profile's projects are its own.
-  useEffect(() => setOpen(null), [profile])
+  // Don't keep an opened project when the active dashboard or profile changes.
+  useLayoutEffect(() => setOpen(null), [host, profile])
 
   // Under All a project's calls name its own profile.
   const paramsOf = (project: Project, params: Record<string, unknown>) => {
@@ -188,6 +190,9 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
   }
 
   if (open) {
+    // A project shelf never falls through to whichever bot the composer selects next.
+    const owner = open.profile ?? profile ?? (profiles?.length === 1 ? profiles[0]!.name : undefined)
+    const key = owner && open.path && !open.isHome && !open.isAuto ? projectKnowledgeKey(host, owner, open.id) : null
     return (
       <ProjectPage
         project={open}
@@ -200,6 +205,11 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
         reloadKey={reloadKey}
         onSelect={onSelect}
         onNewChat={() => onNewChat(open.path, open)}
+        knowledge={key && owner ? (
+          <ProjectKnowledge key={key} storageKey={key} canStart={connected} onOpenDraft={text => {
+            if (connected) onNewChat(open.path, open, { text, profile: owner })
+          }} />
+        ) : undefined}
         onBack={() => setOpen(null)}
         onHide={onHide}
         onChanged={project => {
@@ -382,7 +392,8 @@ function ProjectPage({
   onNewChat,
   onBack,
   onChanged,
-  onHide
+  onHide,
+  knowledge
 }: {
   project: Project
   connected: boolean
@@ -396,6 +407,7 @@ function ProjectPage({
   onNewChat: () => void
   onBack: () => void
   onChanged: (project: Project | null) => void
+  knowledge?: React.ReactNode
   onHide?: () => void
 }) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
@@ -507,6 +519,7 @@ function ProjectPage({
           </span>
         ) : null}
       </div>
+      {knowledge}
       <div className="chatlist-scroll">
         {!detail && !error ? <div className="empty">{t('Loading chats…')}</div> : null}
         {error ? <div className="empty">{t('Couldn’t load your chats: {error}', { error })}</div> : null}
