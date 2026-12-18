@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { STATUS_PATH, askPluginStatus, serves, type PluginStatus } from './plugin'
+import { isTestRing } from './callSettings'
 
 const withProfile = (path: string, profile?: string, query = '') => {
   const params = new URLSearchParams(query)
@@ -102,7 +103,8 @@ export function ringChanges(rings: Ring[], seen: ReadonlySet<string>): { added: 
  * and the rings already shown. A ring still ringing when the connection comes
  * back rings again, as it would on a fresh launch, so its miss is still
  * reported; one already declined or missed is settled on the host and stays
- * gone (desktop#205).
+ * gone (desktop#205). A test ring handled here is the exception: the host never
+ * settles it, so the hook keeps its id in `seen` across this reset (issue 2057).
  */
 export function startOver(state: { after: Map<string, number>; served: Map<string, boolean>; seen: Set<string> }) {
   state.after.clear()
@@ -201,11 +203,20 @@ export function useRings(connected: boolean, profiles: readonly string[]) {
   const after = useRef(new Map<string, number>())
   const served = useRef(new Map<string, boolean>())
   const seen = useRef(new Set<string>())
+  const ringingRef = useRef<Ring[]>([])
+  ringingRef.current = ringing
+  // A test ring settled here is never settled on the host (which goes on ringing it for its TTL), so a dropped
+  // connection would deliver it again and confirm it a second time: its id is kept across startOver (desktop issue 2057).
+  const handledTest = useRef(new Set<string>())
   // Moves on at each start over, so a poll asked before it can't write the old host's state back (desktop#216).
   const generation = useRef(0)
   const profileKey = profiles.join('\n')
 
-  const dismiss = useCallback((id: string) => setRinging(current => current.filter(ring => ring.id !== id)), [])
+  const dismiss = useCallback((id: string) => {
+    const ring = ringingRef.current.find(r => r.id === id)
+    if (ring && isTestRing(ring.sessionIds)) handledTest.current.add(id)
+    setRinging(current => current.filter(ring => ring.id !== id))
+  }, [])
 
   const read = useCallback(async () => {
     const names = profileKey ? profileKey.split('\n') : ['']
@@ -255,6 +266,8 @@ export function useRings(connected: boolean, profiles: readonly string[]) {
     if (connected) return
     generation.current += 1
     startOver({ after: after.current, served: served.current, seen: seen.current })
+    // A test ring handled here stays handled: the host still says it rings, and the next answer must not deliver it again.
+    handledTest.current.forEach(id => seen.current.add(id))
     setRinging([])
   }, [connected])
 

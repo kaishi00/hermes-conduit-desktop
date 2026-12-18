@@ -3956,7 +3956,9 @@ function Shell({
     const line = heldTestRingLine(call, inCall)
     if (line) {
       rings.dismiss(call.id)
-      confirmTestRing(call, line, false)
+      // Shown by notification only, and a ring the user never took: it follows the Notifications setting as every
+      // other unsolicited notification does (desktop issue 2057 review).
+      if (notificationsEnabled()) confirmTestRing(call, line, false)
     } else declineRing(call, true)
   }
   useEffect(() => {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   cleanRules,
@@ -87,5 +89,29 @@ describe('Calls from Hermes settings', () => {
     expect(heldTestRingLine({ sessionIds: ['conduit-test-call'], name: 'Furina' }, false)).toBeNull()
     expect(heldTestRingLine({ sessionIds: ['st-1'], name: 'Atlas' }, true)).toBeNull()
     expect(heldTestRingLine(undefined, true)).toBeNull()
+  })
+})
+
+/**
+ * App.tsx cannot be mounted in these tests, so this pin keeps the held test ring's wiring honest: it is dismissed here
+ * (the host never learns), and confirmed by notification only while notifications are on, since it is a ring the user
+ * never took (desktop issue 2057 review).
+ */
+describe('a held test ring’s confirmation in App (desktop issue 2057)', () => {
+  const heldCall = () => {
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    const start = app.indexOf('const line = heldTestRingLine(call, inCall)')
+    const end = app.indexOf('} else declineRing(call, true)', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    return app.slice(start, end).replace(/\s+/g, ' ')
+  }
+
+  it('dismisses the held test ring here and confirms it by notification only when notifications are on', () => {
+    const source = heldCall()
+    expect(source).toContain('if (line) { rings.dismiss(call.id)')
+    expect(source).toContain('if (notificationsEnabled()) confirmTestRing(call, line, false)')
+    // One confirmation, and it sits inside the gate above.
+    expect(source.match(/confirmTestRing\(call, line, false\)/g)).toHaveLength(1)
   })
 })
