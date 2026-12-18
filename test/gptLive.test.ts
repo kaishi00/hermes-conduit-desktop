@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DelegatedTurn,
+  withVoiceInstructions,
   TurnAssembler,
   type ServerEvent,
   appendMessages,
@@ -47,6 +48,7 @@ describe('GPT-Live on the host', () => {
       billing: 'subscription',
       briefingApplied: true,
       briefingRest: null,
+      voiceInstructions: null,
       dialect: 'frameless',
       voice: null
     })
@@ -55,6 +57,10 @@ describe('GPT-Live on the host', () => {
     expect(sessionAnswer({ ...answer, briefing_applied: false, briefing_rest: 'x' }, 'subscription')).toMatchObject({ briefingRest: null })
     // Codex's GA endpoint drops the request's briefing.
     expect(sessionAnswer({ ...answer, events: 'ga' }, 'subscription')).toMatchObject({ dialect: 'ga', briefingApplied: false })
+    // hermes-conduit issue 4846: the profile's voice instructions, handed back when the session didn't take the briefing.
+    const block = '<voice_instructions>\nCall me Captain.\n</voice_instructions>'
+    expect(sessionAnswer({ ...answer, events: 'ga', voice_instructions: block }, 'subscription')).toMatchObject({ voiceInstructions: block })
+    expect(sessionAnswer({ ...answer, voice_instructions: block }, 'subscription')).toMatchObject({ voiceInstructions: null })
     expect(() => sessionAnswer(answer, 'api')).toThrow()
     expect(() => sessionAnswer({ ok: false, detail: 'No Codex sign-in' }, 'subscription')).toThrow('No Codex sign-in')
     expect(() => sessionAnswer({ ...answer, transport: { type: 'webrtc', sdp: 'nope' } }, 'subscription')).toThrow()
@@ -320,7 +326,7 @@ describe('a request Hermes refused (hermes-conduit issue 4376)', () => {
     ] as TranscriptItem[]
     const failure = lastFailureOf(items)
     expect(failure).toBe('This chat belongs to a scheduled task and runs only that.')
-    expect(turnPrompt(lastReplyOf(items), failure)).toContain("Hermes couldn't run that request")
+    expect(turnPrompt(lastReplyOf(items), failure)).toContain("That request couldn't run")
     expect(turnPrompt(lastReplyOf(items), failure)).toContain('runs only that.')
     expect(turnPrompt(null, null)).toBe(NO_REPLY)
     expect(turnPrompt('Booked for eight.', failure)).toContain('Booked for eight.')
@@ -342,5 +348,13 @@ describe('the start watchdog (issue 4487)', () => {
     expect(startDeadlinePassed(false, true)).toBe('no connection')
     expect(startDeadlinePassed(true, false)).toBe('not started')
     expect(startDeadlinePassed(true, true)).toBe('not started')
+  })
+})
+
+describe('the profile voice instructions (hermes-conduit issue 4846)', () => {
+  it('go before the language rule, which still ends the briefing', () => {
+    expect(withVoiceInstructions('[Rules]\nLanguage: speak German.', '<v>\nX\n</v>')).toBe('[Rules]\n<v>\nX\n</v>\nLanguage: speak German.')
+    expect(withVoiceInstructions('[Rules]', ' <v>X</v> ')).toBe('[Rules]\n<v>X</v>')
+    expect(withVoiceInstructions('[Rules]', null)).toBe('[Rules]')
   })
 })

@@ -49,6 +49,7 @@ import {
   readBack,
   requestWords,
   sessionAnswer,
+  withVoiceInstructions,
   teachesPhoneReads,
   rememberGptLiveDialect,
   withProfile,
@@ -913,7 +914,10 @@ export function GptLiveCall({
       await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
       // Given with the session where the host takes it; otherwise once it starts.
       // Or only what the session couldn't take (issues 4342, 4445).
-      const late = !answer.briefingApplied ? (teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false)) : answer.briefingRest
+      // With the profile's voice instructions the session didn't take (hermes-conduit issue 4846).
+      const late = !answer.briefingApplied
+        ? withVoiceInstructions(teachesPhoneReads(billing, answer.dialect) ? briefedText : briefed(false), answer.voiceInstructions)
+        : answer.briefingRest
       if (late) {
         const sendBriefing = () => pc.current === peer && append(late, 'instructions', null)
         if (dc.readyState === 'open') sendBriefing()
