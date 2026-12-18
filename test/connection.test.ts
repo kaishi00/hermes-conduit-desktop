@@ -1851,3 +1851,53 @@ describe('a dashboard signed in through the sign-in window', () => {
     expect(await connection.signIn({ url, method: 'browser' })).toEqual({ ok: false, error: 'Browser sign-in is unavailable.' })
   })
 })
+
+describe('Talk dictation socket', () => {
+  function configured(url: string, reply: Response) {
+    const token = 'example-private-dashboard-session'
+    const frames: Array<{ url: URL; init: RequestInit }> = []
+    const opened: URL[] = []
+    const saved: SavedConnection = { url, method: 'token', token }
+    const connection = new Connection({
+      store: { load: () => saved, save: () => {}, clear: () => {} },
+      fetch: async (input, init = {}) => {
+        const target = new URL(String(input))
+        frames.push({ url: target, init })
+        if (target.pathname.endsWith('/api/webapp/socket-ticket')) return reply
+        return json({})
+      },
+      createSocket: (target, headers) => {
+        opened.push(new URL(target))
+        return new FakeSocket(target, headers) as unknown as WebSocketLike
+      },
+      onStatus: () => {}, onEvent: () => {}
+    })
+    return { url, token, connection, frames, opened }
+  }
+
+  it('mints on the saved origin and base path, never placing the session token in the audio socket URL', async () => {
+    const h = configured('https://hermes.example.test/prefix', json({ ticket: 'one-use-voice-123456' }))
+    await h.connection.restore()
+    const socket = await h.connection.openTalkDictation(h.url)
+    try {
+      const post = h.frames.find(frame => frame.url.pathname === '/prefix/api/webapp/socket-ticket')
+      expect(post?.url.searchParams.get('socket')).toBe('transcribe-stream')
+      expect(post?.init).toMatchObject({ method: 'POST', redirect: 'manual' })
+      expect(Array.from(new Headers(post?.init.headers).values())).toContain(h.token)
+      expect(h.opened.at(-1)?.toString()).toBe('wss://hermes.example.test/prefix/api/audio/transcribe-stream?ticket=one-use-voice-123456')
+    } finally { socket.close(); h.connection.close() }
+  })
+
+  it('declines a switched host, unencrypted remote, or ticket redirect without opening an audio socket', async () => {
+    const h = configured('https://hermes.example.test', new Response(null, { status: 302, headers: { Location: 'https://elsewhere.test' } }))
+    const http = configured('http://192.168.1.20:9119', json({ ticket: 'one-use-voice-123456' }))
+    await h.connection.restore()
+    await http.connection.restore()
+    try {
+      await expect(h.connection.openTalkDictation('https://old.example.test')).rejects.toThrow('changed')
+      await expect(h.connection.openTalkDictation(h.url)).rejects.toThrow('could not open')
+      await expect(http.connection.openTalkDictation(http.url)).rejects.toThrow('HTTPS')
+      expect([...h.opened, ...http.opened].some(url => url.pathname.endsWith('/transcribe-stream'))).toBe(false)
+    } finally { h.connection.close(); http.connection.close() }
+  })
+})

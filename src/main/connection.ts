@@ -1092,7 +1092,7 @@ export class Connection {
   }
 
   /** One dashboard request with this sign-in's credential; a password sign-in whose session ran out signs in again once. */
-  private async request(method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept = 'application/json', raw?: RawRequest): Promise<Response> {
+  private async request(method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept = 'application/json', raw?: RawRequest, noRedirect = false): Promise<Response> {
     const saved = this.saved
     if (!saved) throw new Error(t('Not signed in.'))
     if (!path.startsWith('/api/')) throw new Error('Only dashboard API paths can be called.')
@@ -1111,7 +1111,7 @@ export class Connection {
       return this.fetchFor(saved)(endpoint(saved.url, path), {
         method,
         headers,
-        redirect: saved.method === 'oidc' ? 'manual' : 'follow',
+        redirect: noRedirect || saved.method === 'oidc' ? 'manual' : 'follow',
         body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal
       })
@@ -1202,6 +1202,26 @@ export class Connection {
     if ((saved.method === 'password' || saved.method === 'browser') && saved.cookies) headers.Cookie = cookieHeader(saved.cookies)
     if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
     return this.deps.createSocket(url.toString(), withProxyHeaders(headers, url.toString(), saved.url, saved.headers), certificateSocketOptions(url.toString(), saved.url, saved.certificate))
+  }
+
+  /** Talk uses only this dashboard's default dictation profile and a fresh audio-purpose ticket. */
+  async openTalkDictation(expectedHost: string): Promise<WebSocketLike> {
+    const saved = this.saved
+    if (!saved || saved.url !== expectedHost) throw new Error('The dictation dashboard changed.')
+    const host = new URL(saved.url)
+    // No one-use ticket or microphone audio on an unencrypted remote hop.
+    if (host.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname)) throw new Error('Live dictation needs HTTPS or a loopback host.')
+    const response = await this.request('POST', '/api/webapp/socket-ticket?socket=transcribe-stream', {}, AbortSignal.timeout(2500), 'application/json', undefined, true)
+    if (!response.ok || this.saved !== saved) throw new Error('Hermes could not open live dictation.')
+    const { ticket } = await response.json() as { ticket?: unknown }
+    if (this.saved !== saved || typeof ticket !== 'string' || !/^[a-zA-Z0-9._~+/-]{10,2048}={0,2}$/.test(ticket)) throw new Error('Hermes did not return an audio ticket.')
+    const url = webSocketUrl(saved.url, { ticket }, '/api/audio/transcribe-stream')
+    const headers: Record<string, string> = { ...CONDUIT_HEADERS, Origin: host.origin }
+    // Some reverse proxies gate the upgrade as well as ticket creation.
+    if ((saved.method === 'password' || saved.method === 'browser') && saved.cookies) headers.Cookie = cookieHeader(saved.cookies)
+    if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
+    if (this.saved !== saved) throw new Error('The dictation dashboard changed.')
+    return this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers), certificateSocketOptions(url, saved.url, saved.certificate))
   }
 
   /** A saved host's client certificate, for Connection Setup's check before it signs in again. */

@@ -1426,9 +1426,11 @@ function registerIpc(): void {
   ipcMain.handle(IPC.deviceReports, () => deviceReports())
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.handle(IPC.loginItem, () => loginItemState())
+  let stopTalkSockets = () => {}
   initPcControl({
     notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
     stopped: () => {
+      stopTalkSockets()
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
     },
     // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
@@ -2243,6 +2245,8 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
+  const talkSockets = new Map<string, ReturnType<typeof setTimeout>>()
+  const pendingTalk = new Map<number, symbol>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
   const binaryFrame = (data: unknown): Uint8Array =>
     Array.isArray(data)
@@ -2257,6 +2261,8 @@ function registerIpc(): void {
   const forgetLive = (id: string) => {
     liveSockets.delete(id)
     liveStalls.delete(id)
+    clearTimeout(talkSockets.get(id))
+    talkSockets.delete(id)
     liveOwners.remove(id)
   }
   /** Ends a socket whose page went: nothing more reaches that window from it. */
@@ -2265,6 +2271,10 @@ function registerIpc(): void {
     forgetLive(id)
     if (socket) endSocket(socket, close)
   }
+  stopTalkSockets = () => {
+    pendingTalk.clear()
+    for (const id of talkSockets.keys()) liveStalls.get(id)?.()
+  }
   /** Watches a page once for its webContents' life, however many sockets it opens, so listeners don't stack up. */
   const watchPage = (sender: Electron.WebContents) => {
     const owner = sender.id
@@ -2272,11 +2282,15 @@ function registerIpc(): void {
     watchedPages.add(owner)
     // A reload keeps the webContents, so `destroyed` doesn't fire: the old page's sockets end as the new page starts loading.
     sender.on('did-start-navigation', navigation => {
-      if (replacesPage(navigation)) for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      if (replacesPage(navigation)) {
+        pendingTalk.delete(owner)
+        for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      }
     })
     // A window that goes away takes its call with it.
     sender.once('destroyed', () => {
       watchedPages.delete(owner)
+      pendingTalk.delete(owner)
       for (const id of liveOwners.take(owner)) endLive(id, PAGE_CLOSED)
     })
   }
@@ -2322,6 +2336,33 @@ function registerIpc(): void {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
+  ipcMain.handle(IPC.talkSttOpen, async (event, host: unknown) => {
+    const owner = event.sender.id
+    if (!fromMain(event) || typeof host !== 'string' || !pcControlState().on
+      || pendingTalk.has(owner) || Array.from(talkSockets.keys()).some(id => liveOwners.owns(owner, id))) return { ok: false }
+    const attempt = Symbol()
+    const startStops = pcControlState().stops
+    watchPage(event.sender)
+    pendingTalk.set(owner, attempt)
+    try {
+      const through = connectionOf(owner)
+      if (!through) return { ok: false }
+      const socket = await through.openTalkDictation(host)
+      const now = pcControlState()
+      if (event.sender.isDestroyed() || pendingTalk.get(owner) !== attempt
+        || connectionOf(owner) !== through || !now.on || now.stops !== startStops) {
+        endSocket(socket, PAGE_CLOSED)
+        return { ok: false }
+      }
+      const id = keepLive(event.sender, socket)
+      talkSockets.set(id, setTimeout(() => liveStalls.get(id)?.(), 23_000))
+      return { ok: true, id }
+    } catch {
+      return { ok: false }
+    } finally {
+      if (pendingTalk.get(owner) === attempt) pendingTalk.delete(owner)
+    }
+  })
   ipcMain.handle(IPC.pageUrl, (_event, html: unknown, storage: unknown) => pageUrl(html, storage))
   // The asking window's own Hermes: a dashboard window's or a far chat window's, else the one on screen (issue 1823).
   ipcMain.handle(IPC.hostPageKey, event => {
@@ -2346,13 +2387,18 @@ function registerIpc(): void {
       return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }
     }
   })
-  ipcMain.on(IPC.liveSend, (_event, id: unknown, data: unknown) => {
-    const socket = typeof id === 'string' ? liveSockets.get(id) : undefined
+  ipcMain.on(IPC.liveSend, (event, id: unknown, data: unknown) => {
+    const socket = typeof id === 'string' && liveOwners.owns(event.sender.id, id) ? liveSockets.get(id) : undefined
     if (!socket || socket.readyState !== 1) return
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) return
+    if (talkSockets.has(id as string) &&
+      (typeof data === 'string' ? data.length > 40 : data.byteLength > 8192)) {
+      liveStalls.get(id as string)?.()
+      return
+    }
     // A socket that stopped taking frames: late audio is dropped, and anything else closes it (liveBacklog.ts).
     const decision = liveSendDecision(socket.bufferedAmount, data)
-    if (decision === 'drop') return
+    if (decision === 'drop') return talkSockets.has(id as string) ? liveStalls.get(id as string)?.() : undefined
     if (decision === 'stalled') return liveStalls.get(id as string)?.()
     if (typeof data === 'string') socket.send(data)
     else socket.send(Uint8Array.from(data))
@@ -2371,8 +2417,8 @@ function registerIpc(): void {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
-  ipcMain.on(IPC.liveClose, (_event, id: unknown, code: unknown) => {
-    const socket = typeof id === 'string' ? liveSockets.get(id) : undefined
+  ipcMain.on(IPC.liveClose, (event, id: unknown, code: unknown) => {
+    const socket = typeof id === 'string' && liveOwners.owns(event.sender.id, id) ? liveSockets.get(id) : undefined
     if (!socket) return
     forgetLive(id as string)
     try {

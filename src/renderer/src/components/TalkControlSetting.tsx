@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { canRunTalkPreview } from '../state/talkPreview'
 import { createTalkCapture } from '../state/talkCapture'
+import { talkDictation } from '../state/talkDictation'
 import { useRecorder } from '../state/useRecorder'
 import { blobToBase64, transcribe } from '../state/voice'
 
@@ -16,9 +17,39 @@ export function TalkControlSetting({ host }: { host: string }) {
   const [result, setResult] = useState('')
   const [preview, setPreview] = useState<{ command: string; app: string } | null>(null)
   const active = useRef<symbol | null>(null)
+  const [streaming, setStreaming] = useState(false)
+  const useStreaming = useRef(false)
+  const utterance = useRef<symbol | null>(null)
+  const relay = useRef<ReturnType<typeof talkDictation> | null>(null)
+  function cancelRelay() {
+    utterance.current = null
+    relay.current?.cancel()
+    relay.current = null
+  }
   const [capture] = useState(() => createTalkCapture({
-    start, stop, cancel,
+    start() {
+      const turn = Symbol()
+      utterance.current = turn
+      return start(useStreaming.current ? (samples, rate) => {
+        if (utterance.current !== turn) return
+        relay.current ??= talkDictation(window.conduit, host, rate)
+        relay.current.push(samples)
+      } : undefined)
+    },
+    async stop() {
+      // Freeze live input on release, not when MediaRecorder finishes encoding.
+      utterance.current = null
+      const clip = await stop()
+      if (!clip) cancelRelay()
+      return clip
+    },
+    cancel() { cancelRelay(); cancel() },
     async transcribe(clip, signal) {
+      const live = relay.current
+      const words = await live?.finish(clip.duration)
+      if (relay.current === live) relay.current = null
+      if (signal.aborted) return ''
+      if (typeof words === 'string') return words
       const data = await blobToBase64(clip.blob)
       if (signal.aborted) return ''
       return transcribe(data, clip.mime, undefined, signal)
@@ -84,6 +115,15 @@ export function TalkControlSetting({ host }: { host: string }) {
       <dt data-setting="browser.pcTalk">{t('Talk, it clicks')}</dt>
       <dd>
         <p className="meta">{t('Hold to record. Audio goes to Hermes dictation. Review the words and preview before running.')}</p>
+        <label>
+          <input type="checkbox" checked={streaming} disabled={!host || busy || phase !== 'idle'}
+            onChange={event => {
+              useStreaming.current = event.target.checked
+              setStreaming(useStreaming.current)
+            }} />
+          {t('Try live dictation while holding')}
+        </label>
+        <p className="meta">{t('When supported, send audio to this Hermes during the hold. If live dictation is unavailable, send the recorded clip on release as usual.')}</p>
         <label>
           {t('Target app')}
           <input type="text" maxLength={120} value={app} disabled={busy} placeholder="Safari"

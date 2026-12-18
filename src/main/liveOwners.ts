@@ -50,6 +50,10 @@ export class LiveOwners {
     if (ids && !ids.size) this.byOwner.delete(owner)
   }
 
+  owns(owner: number, id: string): boolean {
+    return this.ownerOf.get(id) === owner
+  }
+
   /** The sockets the owner's page still has, forgotten here: the page went, and the caller ends them. */
   take(owner: number): string[] {
     const ids = [...(this.byOwner.get(owner) ?? [])]

@@ -73,7 +73,7 @@ export function useRecorder() {
     })
   }, [])
 
-  const start = useCallback(async (): Promise<boolean> => {
+  const start = useCallback(async (pcm?: (samples: Float32Array, rate: number) => void): Promise<boolean> => {
     if (parts.current) return true
     setError(null)
     setElapsed(0)
@@ -97,7 +97,22 @@ export function useRecorder() {
     const context = new AudioContext()
     const analyser = context.createAnalyser()
     analyser.fftSize = 512
-    context.createMediaStreamSource(stream).connect(analyser)
+    const source = context.createMediaStreamSource(stream)
+    source.connect(analyser)
+    // This is attached to the same, bounded hold as the MediaRecorder, not a second microphone.
+    if (pcm && context.sampleRate >= 8000 && context.sampleRate <= 48000) {
+      try {
+        const tap = context.createScriptProcessor(1024, 1, 1)
+        const silence = context.createGain()
+        silence.gain.value = 0
+        tap.onaudioprocess = event => pcm(event.inputBuffer.getChannelData(0), context.sampleRate)
+        source.connect(tap)
+        tap.connect(silence).connect(context.destination)
+        void context.resume().catch(() => undefined)
+      } catch {
+        // The normal MediaRecorder and its fallback don't depend on the live tap.
+      }
+    }
     const samples = new Uint8Array(analyser.fftSize)
     const chunks: Blob[] = []
     const started = performance.now()

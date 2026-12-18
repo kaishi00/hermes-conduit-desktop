@@ -1,0 +1,10 @@
+# Live dictation for Talk, it clicks
+
+In **Settings → Browser & this computer → Control from Hermes**, opt in to **Try live dictation while holding** before pressing **Hold to talk**. This setting resets to off when leaving the panel or changing dashboards. It changes only this command-entry microphone, not chat dictation, voice calls, or approved computer actions.
+
+Conduit uses the same active Hermes and default dictation provider as its existing batch path. A compatible host needs a streaming-capable provider and streaming dictation enabled in its profile (`stt.streaming` or `voice.streaming_stt: on`); a proxy needs to support WebSocket upgrades. Conduit asks the saved HTTPS or loopback host for a one-use, transcription-purpose ticket. Provider keys stay on Hermes. The single-use ticket is kept out of the app renderer and never replaced by a reusable dashboard credential. Audio enters the same host during the hold; cancel, losing focus, switching host, or closing the settings releases the microphone and closes the stream. The old recording stays available during the hold. If live cannot start, loses frames, or doesn’t finalize within 1.2 seconds after the recording stops, Conduit uses that full recording as before. Only final text fills the editable draft. Preview, Run, confirmation, and Stop are unchanged.
+
+## Verification
+
+- `pnpm test test/talkDictation.test.ts test/talkCapture.test.ts test/liveOwners.test.ts`: protocol ordering, real PCM framing, simulated provider stalls, capture gaps, fallback, cancellation, and no draft before the final.
+- For end-to-end timing, replay the **same prerecorded 2–4s commands** with a loopback audio device into both settings, on the same host, profile, provider and network. Run 25 paired trials, alternating on/off; separate cold and warm runs. Measure pointer/key release to the completed editable draft, and report p50/p95 and exact command/last-word agreement. Do not count partial text. Repeat with an unavailable provider to measure fallback overhead. The test harnesses use a fake provider; they do not establish an end-to-end speedup.
