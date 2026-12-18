@@ -92,20 +92,36 @@ export function useRecorder() {
       stream.getTracks().forEach(track => track.stop())
       return true
     }
-    const mime = MIME.find(type => MediaRecorder.isTypeSupported(type)) ?? ''
-    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
-    const context = new AudioContext()
-    const analyser = context.createAnalyser()
-    analyser.fftSize = 512
-    const source = context.createMediaStreamSource(stream)
-    source.connect(analyser)
+    let mime: string
+    let recorder: MediaRecorder
+    let context: AudioContext | undefined
+    let analyser: AnalyserNode
+    let source: MediaStreamAudioSourceNode
+    try {
+      mime = MIME.find(type => MediaRecorder.isTypeSupported(type)) ?? ''
+      recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      context = new AudioContext()
+      analyser = context.createAnalyser()
+      analyser.fftSize = 512
+      source = context.createMediaStreamSource(stream)
+      source.connect(analyser)
+    } catch (e) {
+      // The hook doesn't own these resources through parts until setup succeeds.
+      stream.getTracks().forEach(track => track.stop())
+      void context?.close().catch(() => undefined)
+      setError(e instanceof Error ? e.message : String(e))
+      return false
+    }
     // This is attached to the same, bounded hold as the MediaRecorder, not a second microphone.
     if (pcm && context.sampleRate >= 8000 && context.sampleRate <= 48000) {
       try {
         const tap = context.createScriptProcessor(1024, 1, 1)
         const silence = context.createGain()
         silence.gain.value = 0
-        tap.onaudioprocess = event => pcm(event.inputBuffer.getChannelData(0), context.sampleRate)
+        const rate = context.sampleRate
+        tap.onaudioprocess = event => {
+          if (parts.current?.recorder === recorder) pcm(event.inputBuffer.getChannelData(0), rate)
+        }
         source.connect(tap)
         tap.connect(silence).connect(context.destination)
         void context.resume().catch(() => undefined)
@@ -134,6 +150,9 @@ export function useRecorder() {
       if (event.data.size) chunks.push(event.data)
     }
     recorder.onstop = () => {
+      // stop() becomes inactive before its queued event. A cancelled hold
+      // must never release a newer stream or consume its pending result.
+      if (parts.current !== current) return
       const duration = (performance.now() - started) / 1000
       const type = recorder.mimeType || mime || 'audio/webm'
       release()
@@ -143,7 +162,13 @@ export function useRecorder() {
       if (done) done(result)
     }
     parts.current = current
-    recorder.start(1000)
+    try {
+      recorder.start(1000)
+    } catch (e) {
+      release()
+      setError(e instanceof Error ? e.message : String(e))
+      return false
+    }
     setRecording(true)
     return true
   }, [release])
