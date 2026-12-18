@@ -114,6 +114,7 @@ import { pruneWakeModelCopies } from './state/wakeModelCopies'
 import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } from './state/wakeSettings'
 import { forgetChatLists } from './state/savedChatList'
 import { forgetKeptAnswers, setKeptAnswersHost } from './state/keptAnswers'
+import { forgetWritingDrafts } from './state/writingDrafts'
 import { forgetKeptLarge } from './state/keptLarge'
 import { Spinner } from './components/Spinner'
 import { forgetHostCaches } from './state/hostCaches'
@@ -429,6 +430,7 @@ export function App() {
     forgetSummaries(hostList ? hostList.split('\n') : [])
     forgetChatLists(hostList ? hostList.split('\n') : [])
     forgetKeptAnswers(hostList ? hostList.split('\n') : [])
+    forgetWritingDrafts(hostList ? hostList.split('\n') : [])
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
     forgetPets()
@@ -4525,6 +4527,7 @@ function Shell({
                     <LiveTranscript
                       store={transcriptStore}
                       chatId={selected.id || undefined}
+                      writingHost={status.url || undefined}
                       keepsPlace={keepsPlace}
                       loading={loading}
                       error={error}

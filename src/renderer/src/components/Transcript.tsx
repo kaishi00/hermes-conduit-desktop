@@ -57,6 +57,8 @@ import { MediaPlace, PluginToolMedia, ReplyItemKey, toolMediaFor, useMediaChatPa
 import { $toolMediaClaims } from '../plugins/toolMedia'
 import { DirectivePlace } from './PluginDirective'
 import { ReviewChangesWhenOpen } from './ReviewChanges'
+import { writingDraftKey, WRITING_DRAFT_LIMIT } from '../state/writingDrafts'
+import { WritingDraft } from './WritingDraft'
 import { FoldChat, foldChatKey, foldChoice, foldKeys, noteFoldToggle, rememberFold, runFoldKeys, thoughtFoldKeys, useFoldChat } from '../state/foldChoices'
 
 export interface MessageMenuItem {
@@ -827,6 +829,7 @@ export function clock(ms?: number): string {
 }
 
 interface ItemProps {
+  writing?: { host: string; key: string }
   newest?: boolean
   /** Settings > Chat > Show reply speed: this reply's tokens per second, beside its time. */
   speed?: number
@@ -1114,6 +1117,7 @@ function ReplyActions({
  */
 const offered = (a: unknown, b: unknown) => !a === !b
 function sameItemProps(a: ItemProps, b: ItemProps): boolean {
+  if (a.writing?.host !== b.writing?.host || a.writing?.key !== b.writing?.key) return false
   return (
     a.item === b.item &&
     a.author === b.author &&
@@ -1166,10 +1170,12 @@ const Item = memo(function Item({
   repliedTo,
   onReact,
   onBranch,
-  speed
+  speed,
+  writing
 }: ItemProps) {
   // A thought or a tool card opened or closed by hand stays so for the chat (foldChoices).
   const foldChat = useFoldChat()
+  const [writingOpen, setWritingOpen] = useState(false)
   switch (item.kind) {
     case 'user': {
       // A teammate's delivery: a note with its name, what it said one click away.
@@ -1246,6 +1252,16 @@ const Item = memo(function Item({
           <ReplyItemKey.Provider value={item.key}>
             <Reply text={item.text} streaming={item.streaming} boards={boards} />
           </ReplyItemKey.Provider>
+          {writing && writingOpen ? (
+            <WritingDraft
+              key={writing.host + '\u0000' + writing.key}
+              host={writing.host}
+              draftKey={writing.key}
+              original={item.text}
+              onClose={() => setWritingOpen(false)}
+              onRevision={onQuote ? prompt => onQuote(quoteRequest({ text: prompt })) : undefined}
+            />
+          ) : null}
           {onFollowUp && followUps?.length ? <BoardFollowUps next={followUps} onFollowUp={onFollowUp} /> : null}
           <ReactionChips reactions={item.reactions ?? []} author={author} onPick={onReact} />
           {item.streaming ? null : item.text.trim() ? (
@@ -1256,6 +1272,7 @@ const Item = memo(function Item({
               react={onReact ? { reactions: item.reactions ?? [], onPick: onReact } : undefined}
               menu={[
                 ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: withoutBoardLines(item.text), source: item.key } })) }] : []),
+                ...(writing && !writingOpen ? [{ label: t('Open writing draft'), onSelect: () => setWritingOpen(true) }] : []),
                 ...(onBranch ? [{ label: t('Branch'), onSelect: onBranch }] : []),
                 ...(onRetry ? [{ label: t('Retry'), onSelect: onRetry }] : []),
                 ...(pinToggle ? [pinToggle] : []),
@@ -1609,7 +1626,8 @@ export function Transcript({
   onSeekRow,
   keepsPlace,
   replySpeeds,
-  quoteDesk
+  quoteDesk,
+  writingHost
 }: {
   state: TranscriptState
   loading: boolean
@@ -1634,6 +1652,8 @@ export function Transcript({
   sessionId?: string
   /** The chat's own id where one pane draws chat after chat, so each opens at its newest rows. */
   chatId?: string
+  /** The dashboard which owns this transcript; missing on read-only/temporary transcripts. */
+  writingHost?: string
   /** Voice calls saved with this chat, each drawn as a card where it started. */
   calls?: ChatCall[]
   onOpenCall?: (callId: string) => void
@@ -2134,6 +2154,12 @@ export function Transcript({
   const runningTurnKeys = new Set(state.running ? state.items.slice(runningTurnStart(state)).map(i => i.key) : [])
   const renderItem = (item: TranscriptItem) => (
     <Item
+      writing={
+        writingHost && chatId && !loading && !error && item.kind === 'assistant' && item.rowId && !item.streaming && !repliesToTeammates.has(item.key) &&
+        item.text.trim() && item.text.length <= WRITING_DRAFT_LIMIT
+          ? { host: writingHost, key: writingDraftKey(profile, chatId, item.rowId) }
+          : undefined
+      }
       key={drawKey(chatItemKey(item.key))}
       item={item}
       author={author}
