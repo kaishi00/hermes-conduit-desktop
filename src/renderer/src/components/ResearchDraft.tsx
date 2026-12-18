@@ -53,4 +53,3 @@ export function ResearchDraft({ profile, onClose, onStage }: { profile: string; 
     </dialog>
   )
 }
-
