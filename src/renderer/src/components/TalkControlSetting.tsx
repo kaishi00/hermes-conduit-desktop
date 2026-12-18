@@ -70,6 +70,10 @@ export function TalkControlSetting({ host, stops }: { host: string; stops: numbe
       setPreview(null)
       cancelCapture()
     }
+    // A remote Stop advances the generation without firing onStopped.
+    // Cleanup discarded the old ticket, so its finally cannot clear busy.
+    setBusy(false)
+    setPreview(null)
     window.addEventListener('blur', cancelCapture)
     const unsubscribe = window.conduit.pcControl.onStopped(cancelAll)
     const detach = window.conduit.onStatus(status => { if (status.url !== host) cancelAll() })

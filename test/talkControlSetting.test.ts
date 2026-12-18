@@ -24,13 +24,13 @@ beforeEach(async () => {
   talk.mockImplementation(async ({ mode }) => ({
     ok: true, route: 'instant', mode, steps: [{ verdict: 'allow', action: { action: 'scroll' } }], message: 'Scroll down'
   }))
-  ;(window as unknown as { conduit: unknown }).conduit = { pcControl: { talk, onStopped: () => () => undefined } }
+  ;(window as unknown as { conduit: unknown }).conduit = { onStatus: () => () => undefined, pcControl: { talk, onStopped: () => () => undefined } }
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   const path = '../src/renderer/src/components/TalkControlSetting'
   const { TalkControlSetting } = await import(/* @vite-ignore */ path)
-  await act(async () => root.render(createElement('dl', null, createElement(TalkControlSetting, { host: 'https://fixture.invalid' }))))
+  await act(async () => root.render(createElement('dl', null, createElement(TalkControlSetting, { host: 'https://fixture.invalid', stops: 0 }))))
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -39,7 +39,7 @@ afterEach(() => {
 })
 
 it('turns a keyboard hold into an editable draft and runs only after preview and explicit Run', async () => {
-  const input = host.querySelector('input')!
+  const input = host.querySelector<HTMLInputElement>('input[type=text]')!
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
   await act(async () => {
     setter.call(input, 'Safari')
@@ -56,4 +56,61 @@ it('turns a keyboard hold into an editable draft and runs only after preview and
   expect(talk.mock.calls).toEqual([[{ text: 'scroll down', app: 'Safari', mode: 'dry-run' }]])
   await act(async () => { getButton('Run').click() })
   expect(talk.mock.calls[1]).toEqual([{ text: 'scroll down', app: 'Safari', mode: 'live' }])
+})
+
+it.each(['Preview', 'Run'])('recovers after remote Stop during %s and ignores late replies', async action => {
+  const input = host.querySelector<HTMLInputElement>('input[type=text]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Safari')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const mic = getButton('Hold to talk')
+  await act(async () => { mic.dispatchEvent(key('keydown')) })
+  await act(async () => { mic.dispatchEvent(key('keyup')) })
+  if (action === 'Run') await act(async () => { getButton('Preview').click() })
+  let reply!: () => void
+  talk.mockImplementationOnce(() => new Promise(resolve => {
+    reply = () => resolve({ ok: true, route: 'instant', mode: 'dry-run', message: 'late',
+      steps: [{ verdict: 'allow', action: { action: 'scroll' } }] })
+  }))
+  await act(async () => { getButton(action).click() })
+  expect(input.disabled).toBe(true)
+  const path = '../src/renderer/src/components/TalkControlSetting'
+  const { TalkControlSetting } = await import(/* @vite-ignore */ path)
+  await act(async () => root.render(createElement('dl', null,
+    createElement(TalkControlSetting, { host: 'https://fixture.invalid', stops: 1 }))))
+  expect(input.disabled).toBe(false)
+  await act(async () => reply())
+  expect(host.textContent).not.toContain('late')
+  expect(getButton('Run').disabled).toBe(true)
+  await act(async () => { getButton('Preview').click() })
+  expect(getButton('Run').disabled).toBe(false)
+})
+
+it('keeps streamed partials out of the draft and makes final text editable on release', async () => {
+  let emit!: (event: unknown) => void
+  Object.assign(window.conduit, {
+    onLive: (listener: typeof emit) => { emit = listener; return () => undefined },
+    talkSttOpen: async () => ({ ok: true, id: 'sample' }),
+    liveClose: vi.fn(),
+    liveSend: (_id: string, data: unknown) => {
+      if (data === '{"eos":true}') emit({ type: 'message', id: 'sample', data: JSON.stringify({ type: 'final', transcript: 'draft' }) })
+    }
+  })
+  await act(async () => { host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click() })
+  const mic = getButton('Hold to talk')
+  const draft = host.querySelector('textarea')!
+  mocks.start.mockImplementationOnce(async (...args: unknown[]) => {
+    const send = args[0] as (samples: Float32Array, rate: number) => void
+    send(new Float32Array(16000), 16000)
+    return true
+  })
+  await act(async () => { mic.dispatchEvent(key('keydown')) })
+  emit({ type: 'open', id: 'sample' })
+  emit({ type: 'message', id: 'sample', data: JSON.stringify({ type: 'partial', text: 'unfinished' }) })
+  expect(draft.value).toBe('')
+  await act(async () => { mic.dispatchEvent(key('keyup')) })
+  expect(draft.value).toBe('draft')
+  expect(draft.disabled).toBe(false)
+  expect(talk).not.toHaveBeenCalled()
 })
