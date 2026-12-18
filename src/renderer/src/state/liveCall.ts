@@ -260,7 +260,7 @@ When the user says goodbye to you, or asks to end, hang up or close the call, sa
 
 // Answers the voice may repeat name no worker, as the phone's start_job and ask_thread answers (notifier issue 1248)
 // and say nothing went somewhere for the user to hear (desktop issue 2041).
-export const SENT = { status: 'sent', message: "The work has started in the chat. Its reply arrives later on this call; don't guess it." }
+export const SENT = { status: 'sent', message: "It's the chat's next message. Its reply arrives later on this call; don't guess it." }
 export const QUEUED = {
   status: 'sent',
   message: "The chat's last message is still being answered; this request starts once that's done. Its reply arrives later on this call; don't guess it."
