@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { noteApprovalModeSaved } from '../state/approvalMode'
+import { noteBusyModeSaved } from '../state/busyMode'
 import {
   resolveTimeZone,
   fieldValue,
@@ -91,6 +92,8 @@ export function ConfigPage({ title, subtitle, sections, bots, profile: initialPr
       if (generation.current === mine) setConfig(saved)
       // Chats in this profile show YOLO held on while it's off (issue 1061).
       if (key === 'approvals.mode') noteApprovalModeSaved(profile)
+      // Open chat windows and beside panes show the queue dock's Steer and Interrupt by it.
+      if (key === 'display.busy_input_mode') noteBusyModeSaved(profile)
     } catch (e) {
       setSaveError(t('Couldn’t save that change: {error}', { error: message(e) }))
     } finally {

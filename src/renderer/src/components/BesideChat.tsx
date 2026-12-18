@@ -5,6 +5,7 @@ import { t } from '@shared/i18n'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
 import type { ChatDisplay } from '../state/display'
+import { useBusyMode } from '../state/busyMode'
 import { prefillRequest, Transcript } from './Transcript'
 import { ReviewChatContext } from './ReviewChanges'
 import { useReplySpeeds } from '../state/useReplySpeeds'
@@ -110,6 +111,8 @@ export function BesideChatPane({
     cancelQueued,
     editQueued,
     sendQueuedNow,
+    steerQueued,
+    interruptQueued,
     discardLost,
     resendLost,
     applyLiveWork,
@@ -172,6 +175,7 @@ export function BesideChatPane({
   const roster = useBots(connected, host, { withSessions: false })
   const savedOrder = useSavedBotOrder(host)
   const profile = chat.profile ?? 'default'
+  const busyMode = useBusyMode(chat.profile, connected, true)
   // Its own suggested replies and a paused draft's guesses, as a chat window has (hermes-conduit stage 4c).
   const predictions = usePredictions(transcriptStore, connected ? (open.liveId ?? undefined) : undefined)
   const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], savedOrder), '', profile), [roster.bots, savedOrder, profile])
@@ -260,7 +264,16 @@ export function BesideChatPane({
       <ChatQueueDock
         rows={queue}
         chatKey={chat.id}
+        busyMode={transcript.running ? busyMode : undefined}
         onSendNow={sendQueuedNow}
+        onSteer={async row => {
+          const words = await steerQueued(row)
+          if (words) setQuote(prefillRequest(words, author))
+        }}
+        onInterrupt={async row => {
+          const words = await interruptQueued(row)
+          if (words) setQuote(prefillRequest(words, author))
+        }}
         onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile))}
         onCancel={cancelQueued}
         onDiscard={discardLost}

@@ -22,7 +22,8 @@ import {
 import { WAKE_MODEL_PRIVILEGES, registerWake } from './wake'
 import { handleUncaught } from './uncaughtErrors'
 import { EventRouter } from './eventRouting'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import type { SecureContextOptions } from 'node:tls'
 import WebSocket from 'ws'
 import { LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
 import {
@@ -37,12 +38,15 @@ import {
   type OpenChatRequest,
   type RpcOutcome,
   type SignInRequest,
+  type ClientCertificate,
+  type ClientCertificateFile,
+  type ClientCertificateRead,
   type ThemeChoice,
   type AppIconChoice,
   type HotkeyName,
   type PcRequest
 } from '../shared/ipc'
-import { probeHost } from './auth'
+import { normalizeBaseUrl, probeHost } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
@@ -61,7 +65,8 @@ import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptH
 import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
-import { stat, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { checkClientCertificate, presentsCertificate, readClientCertificate } from './clientCertificates'
 import { homedir } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
@@ -983,7 +988,8 @@ async function cloudResult(read: () => Promise<CloudStatus>): Promise<CloudResul
   }
 }
 // Browsers' WebSocket can't set headers; `ws` can, and has the same shape.
-const createSocket = (url: string, headers: Record<string, string>) => new WebSocket(url, { headers }) as unknown as WebSocketLike
+// `tls` presents the host's client certificate, when it has one (clientCertificates.ts).
+const createSocket = (url: string, headers: Record<string, string>, tls: SecureContextOptions = {}) => new WebSocket(url, { headers, ...tls }) as unknown as WebSocketLike
 
 /** Combine Dashboards: the group's other hosts, connected beside the one on screen. */
 const keptHosts: KeptHosts = new KeptHosts({
@@ -1804,10 +1810,37 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.answerRequest, (event, id: string, result: Record<string, unknown>) => connectionOf(event.sender.id)?.answerRequest(id, result) ?? false)
   ipcMain.handle(IPC.dismissRequest, (event, id: string) => connectionOf(event.sender.id)?.dropRequest(id))
-  ipcMain.handle(IPC.probe, (_event, url: string, headers?: Record<string, string>) => {
+  ipcMain.handle(IPC.probe, (_event, url: string, headers?: Record<string, string>, certificate?: ClientCertificate | null, editing?: unknown) => {
     const cleaned = cleanHeaders(headers)
     if (!cleaned.ok) return { ok: false, error: cleaned.error }
-    return probeHost(url, globalThis.fetch.bind(globalThis), cleaned.headers)
+    // Connection Setup's saved certificate, when the window didn't choose another (or take it off),
+    // and only for the same host and port: editHost keeps it on no other, and it is never presented elsewhere.
+    const saved = certificate === undefined && typeof editing === 'string' && sameAddress(url, editing) ? connection.savedCertificate(editing) : undefined
+    const chosen = certificate ? checkClientCertificate(certificate) : saved
+    if (certificate && !chosen) return { ok: false, error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.') }
+    return probeHost(url, globalThis.fetch.bind(globalThis), cleaned.headers, chosen)
+  })
+  ipcMain.handle(IPC.readClientCertificate, async (event, files: unknown, passphrase: unknown): Promise<ClientCertificateRead> => {
+    let chosen: ClientCertificateFile[]
+    if (files === undefined || files === null) {
+      const owner = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.OpenDialogOptions = {
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: t('Client certificate'), extensions: ['p12', 'pfx', 'pem', 'crt', 'cer', 'key'] }]
+      }
+      const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+      if (picked.canceled || !picked.filePaths.length) return null
+      // Certificates are small: anything past 1 MB isn't one.
+      const read = await Promise.all(picked.filePaths.slice(0, 4).map(async path => ({ path, bytes: await readFile(path) })))
+      if (read.some(file => file.bytes.length > 1_000_000)) return { ok: false, reason: 'unreadable', error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'), files: [] }
+      chosen = read.map(file => ({ name: basename(file.path), data: file.bytes.toString('base64') }))
+    } else if (Array.isArray(files) && files.every(f => f && typeof f.name === 'string' && typeof f.data === 'string')) {
+      chosen = (files as ClientCertificateFile[]).slice(0, 4)
+      // The same 1 MB cap as a picked file, in base64.
+      if (chosen.some(file => file.data.length > 1_400_000)) return { ok: false, reason: 'unreadable', error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.'), files: [] }
+    } else return null
+    const result = readClientCertificate(chosen, typeof passphrase === 'string' ? passphrase : undefined)
+    return result.ok ? result : { ...result, files: chosen }
   })
   // Signing in, out and switching are the main window's: a dashboard window stays on its own Hermes.
   const mainOnly = { ok: false, error: t('Only Conduit’s main window can do that.') }
@@ -2306,7 +2339,7 @@ function registerIpc(): void {
       if (!through) throw new Error('Not connected to that Hermes.')
       const minted = mintedSocket(await through.http('POST', path, {}, 20_000))
       if (!minted.ok) return minted
-      const socket = new WebSocket(minted.url, { maxPayload: 16 * 1024 * 1024, headers: minted.headers }) as unknown as WebSocketLike
+      const socket = new WebSocket(minted.url, { maxPayload: 16 * 1024 * 1024, headers: minted.headers, ...through.socketCertificate(minted.url) }) as unknown as WebSocketLike
       return { ok: true, id: keepLive(event.sender, socket), model: minted.model, voice: minted.voice, tokenPlan: minted.tokenPlan === true }
     } catch (error) {
       const code = (error as { code?: unknown }).code
@@ -2622,5 +2655,14 @@ async function captureScreen(win: BrowserWindow | null): Promise<string | null> 
       }
       dockPresence?.release()
     }
+  }
+}
+
+/** Whether a typed address is the saved one's host and port, over HTTPS. */
+function sameAddress(typed: string, saved: string): boolean {
+  try {
+    return presentsCertificate(normalizeBaseUrl(typed), saved)
+  } catch {
+    return false
   }
 }

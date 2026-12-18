@@ -2085,6 +2085,49 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     [queueVerb]
   )
 
+  /**
+   * A queued message's words sent now with `busyMode`, in place of its queue slot: the row leaves the
+   * queue in the chat it waits in, then its words go (without the files it named, which Hermes discarded
+   * with the row, as Resend does). Returns the words when they didn't go, for the composer: the send
+   * failed, or the open chat changed while the row was leaving, so they never land in another chat.
+   */
+  const sendQueuedAs = useCallback(
+    async (row: QueuedPrompt, busyMode: 'steer' | 'interrupt'): Promise<string | null> => {
+      const words = resendWords(row.text)
+      // The dock offers this only for a row with words; one without stays queued rather than vanish.
+      if (!words) return null
+      const sid = liveId.current
+      await cancelQueued(row, sid)
+      if (liveId.current !== sid) return words
+      const sent = await send(words, [], undefined, { busyMode })
+      return sent === false ? words : null
+    },
+    [cancelQueued, send]
+  )
+
+  /**
+   * Steer a queued message into the running reply now, the alternate of the Queue setting. Hermes' own
+   * `prompt.steer_queued` where it offers it; a row it refuses `steer` for (a chat it doesn't call
+   * interactive, or one that named files) leaves the queue instead, and its words go as a steer send.
+   * Returns the words when they didn't go, for the composer.
+   */
+  const steerQueued = useCallback(
+    async (row: QueuedPrompt): Promise<string | null> => {
+      if (row.canSendNow) {
+        await sendQueuedNow(row)
+        return null
+      }
+      return sendQueuedAs(row, 'steer')
+    },
+    [sendQueuedNow, sendQueuedAs]
+  )
+
+  /**
+   * Interrupt the running reply with a queued message now: it leaves the queue and its words go as an
+   * interrupt send. Returns the words when they didn't go, for the composer.
+   */
+  const interruptQueued = useCallback((row: QueuedPrompt) => sendQueuedAs(row, 'interrupt'), [sendQueuedAs])
+
   /** Discard a turn a restart cut off: Hermes settles it as interrupted and the messages behind it go on. */
   const discardLost = useCallback(
     async (row: QueuedPrompt) => {
@@ -2364,6 +2407,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     cancelQueued,
     editQueued,
     sendQueuedNow,
+    steerQueued,
+    interruptQueued,
     discardLost,
     resendLost,
     loadOlder,

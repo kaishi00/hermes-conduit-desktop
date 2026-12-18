@@ -41,6 +41,8 @@ import {
   webSocketUrl
 } from './auth'
 import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeaders } from './proxyHeaders'
+import { certificateFetch, certificateSocketOptions, checkClientCertificate, type ClientCertificate } from './clientCertificates'
+import type { SecureContextOptions } from 'node:tls'
 import { t } from '../shared/i18n'
 import { isDownloadPath, isMissingRoutePage } from './hostFiles'
 import { addressNamesNothing, hostDisplayName } from '../shared/hostNames'
@@ -92,6 +94,8 @@ export interface SavedConnection {
   cookies?: CookieJar
   /** For a proxy in front of the dashboard (Cloudflare Access, Pangolin…); sent over HTTPS only. */
   headers?: ProxyHeaders
+  /** The client certificate a proxy in front of the dashboard asks for (mTLS); presented to its host only, over HTTPS. */
+  certificate?: ClientCertificate
   /** In the combined group: kept connected while another host is open. */
   combined?: boolean
   /** The name the person gave it in Settings. */
@@ -108,6 +112,8 @@ export interface PendingSignOut {
   expiresAt: number
   /** The host's proxy headers (Cloudflare Access and the like): the host is gone from the store by the retry. */
   headers?: ProxyHeaders
+  /** Its client certificate, for the same reason. */
+  certificate?: ClientCertificate
 }
 
 /** How long a failed sign-out is retried; past it the handle's own lifetime has passed. */
@@ -160,7 +166,8 @@ export const STUDIO_HOST_UPLOAD_PATH = /^\/api\/plugins\/conduit_push\/studio\/f
 export const STUDIO_MOVE_UPLOAD_PATH = /^\/api\/plugins\/conduit_push\/studio\/moves\/[0-9a-f]{20}\/file\?/
 export const STUDIO_MOVE_FILE_PATH = /^\/api\/plugins\/conduit_push\/studio\/moves\/out\/[A-Za-z0-9_-]{8,64}\/file\?/
 
-export type SocketFactory = (url: string, headers: Record<string, string>) => WebSocketLike
+/** `tls`: the client certificate the socket presents, when its host has one. */
+export type SocketFactory = (url: string, headers: Record<string, string>, tls?: SecureContextOptions) => WebSocketLike
 
 export interface ConnectionDeps {
   fetch: Fetch
@@ -572,7 +579,12 @@ export class Connection {
       return { ok: false, error: t('That address is already saved as another dashboard, so the connection was not changed. Switch to it, or sign out of it first.'), savedAs: owner }
     }
     const keepHeaders = request.headers === undefined && previous.headers && new URL(url).origin === new URL(from).origin
-    const result = await this.trySignIn({ ...request, url, headers: keepHeaders ? previous.headers : request.headers }, from)
+    // The certificate stays when none is given, at the same host (null takes it off).
+    const keepCertificate = request.certificate === undefined && previous.certificate && sameHost(url, from)
+    const result = await this.trySignIn(
+      { ...request, url, headers: keepHeaders ? previous.headers : request.headers, certificate: keepCertificate ? previous.certificate : request.certificate },
+      from
+    )
     if (!result.ok) {
       // The sign-in tore the open connection down: open the host as it was.
       if (!this.saved || this.saved.url === from) this.open(previous)
@@ -594,7 +606,10 @@ export class Connection {
     if (!cleaned.ok) return { ok: false, error: cleaned.error }
     const insecure = httpsIssue(url, cleaned.headers)
     if (insecure) return { ok: false, error: insecure }
-    const saved: SavedConnection = { url, method: request.method, headers: cleaned.headers }
+    const certificate = checkClientCertificate(request.certificate)
+    if (request.certificate && !certificate) return { ok: false, error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.') }
+    if (certificate && !url.startsWith('https://')) return { ok: false, error: t('A client certificate is only presented over HTTPS. Enter an https:// server address first.') }
+    const saved: SavedConnection = { url, method: request.method, headers: cleaned.headers, ...(certificate ? { certificate } : {}) }
     let browserAttempt: AbortController | null = null
     try {
       if (request.method === 'password') {
@@ -1173,7 +1188,17 @@ export class Connection {
     const headers: Record<string, string> = { ...CONDUIT_HEADERS }
     if ((saved.method === 'password' || saved.method === 'browser') && saved.cookies) headers.Cookie = cookieHeader(saved.cookies)
     if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
-    return this.deps.createSocket(url.toString(), withProxyHeaders(headers, url.toString(), saved.url, saved.headers))
+    return this.deps.createSocket(url.toString(), withProxyHeaders(headers, url.toString(), saved.url, saved.headers), certificateSocketOptions(url.toString(), saved.url, saved.certificate))
+  }
+
+  /** A saved host's client certificate, for Connection Setup's check before it signs in again. */
+  savedCertificate(url: string): ClientCertificate | undefined {
+    return (this.deps.store.get?.(url) ?? (this.saved?.url === url ? this.saved : null))?.certificate
+  }
+
+  /** The client certificate options a socket to `url` presents: the open host's, when `url` is on its host. */
+  socketCertificate(url: string): SecureContextOptions {
+    return this.saved ? certificateSocketOptions(url, this.saved.url, this.saved.certificate) : {}
   }
 
   private identity(): ConnectionStatus {
@@ -1243,7 +1268,7 @@ export class Connection {
       if (generation !== this.generation) return 'Cancelled.'
     }
     const client: JsonRpcGatewayClient = new DeviceGatewayClient({
-      socketFactory: url => this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers)),
+      socketFactory: url => this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers), certificateSocketOptions(url, saved.url, saved.certificate)),
       requestIdPrefix: 'c',
       // Hermes 1.0's client probes a socket that has gone quiet under a waiting request, and closes it
       // on the first unanswered probe unless work is in flight. This process can't see which chats are
@@ -1448,9 +1473,9 @@ export class Connection {
   }
 
   /** The socket address with a fresh credential: a ticket per socket for a password sign-in. */
-  /** The fetch for this host: with its proxy's headers, when it has any. */
+  /** The fetch for this host: with its proxy's headers and its client certificate, when it has them. */
   private fetchFor(saved: SavedConnection): Fetch {
-    return proxyFetch(this.deps.fetch, saved.url, saved.headers)
+    return proxyFetch(certificateFetch(this.deps.fetch, saved.url, saved.certificate), saved.url, saved.headers)
   }
 
   private async socketUrl(saved: SavedConnection, path?: string): Promise<string> {
@@ -1525,7 +1550,8 @@ export class Connection {
           url: saved.url,
           refreshToken: grant.refresh_token,
           expiresAt: Date.now() + PENDING_SIGN_OUT_MS,
-          ...(saved.headers && Object.keys(saved.headers).length ? { headers: saved.headers } : {})
+          ...(saved.headers && Object.keys(saved.headers).length ? { headers: saved.headers } : {}),
+          ...(saved.certificate ? { certificate: saved.certificate } : {})
         }
         this.pendingWrite(() => this.deps.store.savePendingSignOut?.(entry))
       }
@@ -1563,7 +1589,7 @@ export class Connection {
       if (this.retrying.has(key)) continue
       this.retrying.add(key)
       const grant: OidcGrant = { access_token: '', refresh_token: entry.refreshToken, expires_at: 0, provider: 'pending' }
-      const saved: SavedConnection = { url: entry.url, method: 'oidc', oidc: grant, ...(entry.headers ? { headers: entry.headers } : {}) }
+      const saved: SavedConnection = { url: entry.url, method: 'oidc', oidc: grant, ...(entry.headers ? { headers: entry.headers } : {}), ...(entry.certificate ? { certificate: entry.certificate } : {}) }
       void revokeOidc(entry.url, grant, this.fetchFor(saved))
         .then(clear)
         .catch(() => {})
@@ -1761,5 +1787,17 @@ function hermesLabel(url: string): string {
     return new URL(url).host
   } catch {
     return url
+  }
+}
+
+/** Whether two dashboard addresses are on the same host and port (a client certificate is chosen for a host). */
+function sameHost(a: string, b: string): boolean {
+  try {
+    const x = new URL(a)
+    const y = new URL(b)
+    const port = (u: URL) => u.port || (u.protocol === 'http:' ? '80' : '443')
+    return x.hostname.toLowerCase() === y.hostname.toLowerCase() && port(x) === port(y)
+  } catch {
+    return false
   }
 }

@@ -13,6 +13,7 @@ import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus } from '@shared/ipc'
 import { pinDecision } from '../state/chatWindowPin'
 import { useChatDisplay } from '../state/display'
+import { useBusyMode } from '../state/busyMode'
 import { useBots } from '../state/useBots'
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { useChat } from '../state/useChat'
@@ -219,6 +220,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     if (!docked) showBackgroundOf(host, profile ?? 'default')
   }, [docked, host, profile])
   const display = useChatDisplay(profile, connected, true)
+  const busyMode = useBusyMode(profile, connected, true)
   // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
   const roster = useBots(connected, host, { withSessions: false })
   const savedOrder = useSavedBotOrder(host)
@@ -250,6 +252,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     cancelQueued,
     editQueued,
     sendQueuedNow,
+    steerQueued,
+    interruptQueued,
     discardLost,
     resendLost,
     applyLiveWork,
@@ -993,7 +997,16 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         <ChatQueueDock
           rows={queue}
           chatKey={request.id}
+          busyMode={running ? busyMode : undefined}
           onSendNow={sendQueuedNow}
+          onSteer={async row => {
+            const words = await steerQueued(row)
+            if (words) setQuote(prefillRequest(words, botTitle))
+          }}
+          onInterrupt={async row => {
+            const words = await interruptQueued(row)
+            if (words) setQuote(prefillRequest(words, botTitle))
+          }}
           onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
           onCancel={cancelQueued}
           onDiscard={discardLost}

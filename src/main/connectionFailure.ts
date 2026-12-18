@@ -7,8 +7,9 @@
  */
 import { t } from '../shared/i18n'
 import type { TroubleshootingTopic } from '../shared/ipc'
+import { CLIENT_CERTIFICATE_ALERT } from './clientCertificates'
 
-export type ConnectionFailureKind = 'timedOut' | 'hostNotFound' | 'unreachable' | 'localNetworkBlocked' | 'tlsUntrusted' | 'tlsBadDate' | 'tlsHostnameMismatch' | 'tlsFailure'
+export type ConnectionFailureKind = 'timedOut' | 'hostNotFound' | 'unreachable' | 'localNetworkBlocked' | 'tlsUntrusted' | 'tlsBadDate' | 'tlsHostnameMismatch' | 'tlsClientCertificate' | 'tlsFailure'
 
 const UNTRUSTED = new Set([
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
@@ -71,6 +72,8 @@ export function connectionFailureKind(error: unknown, platform: string = process
   if (has('CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID')) return 'tlsBadDate'
   if (has('ERR_TLS_CERT_ALTNAME_INVALID')) return 'tlsHostnameMismatch'
   if (found.some(code => UNTRUSTED.has(code))) return 'tlsUntrusted'
+  // The server's alert that it wants a client certificate, or turned down the one presented (mTLS).
+  if (found.some(code => CLIENT_CERTIFICATE_ALERT.test(code))) return 'tlsClientCertificate'
   if (found.some(code => code.startsWith('ERR_SSL_') || code.startsWith('ERR_TLS_')) || has('EPROTO')) return 'tlsFailure'
   if (names.includes('TimeoutError') || has('ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT')) return 'timedOut'
   if (has('ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME')) return 'hostNotFound'
@@ -98,6 +101,10 @@ export function connectionFailureMessage(kind: ConnectionFailureKind): string {
     case 'tlsHostnameMismatch':
       return t(
         'Conduit reached the server, but its TLS certificate isn’t issued for this address. Connect with a name or IP address the certificate lists, or add this address to the certificate.'
+      )
+    case 'tlsClientCertificate':
+      return t(
+        'The server asks for a client certificate, or didn’t accept the one Conduit presented. Choose the certificate it accepts under Proxy sign-in, then try again.'
       )
     case 'tlsFailure':
       return t('Conduit could not establish a secure connection to the dashboard. The server’s TLS certificate may be misconfigured.')

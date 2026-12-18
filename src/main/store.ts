@@ -12,6 +12,7 @@ import { keepUnreadable, writeFileAtomic } from './atomicWrite'
 import type { ConnectionStore, PendingSignOut, SavedConnection } from './connection'
 import { createHostList } from './hosts'
 import { storedGrant } from './oidc'
+import { storedCertificate } from './clientCertificates'
 
 interface StoredHost {
   url: string
@@ -55,9 +56,10 @@ function readPending(): PendingSignOut[] {
         !!item && typeof item === 'object' && typeof (item as PendingSignOut).url === 'string' &&
         typeof (item as PendingSignOut).refreshToken === 'string' && typeof (item as PendingSignOut).expiresAt === 'number'
       )
-      .map(({ url, refreshToken, expiresAt, headers }) => {
+      .map(({ url, refreshToken, expiresAt, headers, certificate }) => {
         const kept = pendingHeaders(headers)
-        return { url, refreshToken, expiresAt, ...(kept ? { headers: kept } : {}) }
+        const identity = storedCertificate(certificate)
+        return { url, refreshToken, expiresAt, ...(kept ? { headers: kept } : {}), ...(identity ? { certificate: identity } : {}) }
       })
       .slice(-20)
   } catch {
@@ -91,6 +93,8 @@ export function createFileStore(): ConnectionStore {
         // A grant that no longer reads as one is dropped here, so the host asks to sign in again at once.
         saved.oidc = secrets.oidc === undefined ? undefined : storedGrant(secrets.oidc)
         saved.headers = secrets.headers
+        const certificate = storedCertificate(secrets.certificate)
+        if (certificate) saved.certificate = certificate
       } catch {
         // Encrypted by another user or machine: sign in again.
         return null
@@ -103,10 +107,10 @@ export function createFileStore(): ConnectionStore {
 
   const encode = (connection: SavedConnection): StoredHost | null => {
     const stored: StoredHost = { url: connection.url, method: connection.method, username: connection.username, ...(connection.combined ? { combined: true } : {}), ...names(connection) }
-    if (connection.method !== 'open' || connection.headers) {
+    if (connection.method !== 'open' || connection.headers || connection.certificate) {
       // Without the keychain the secrets stay in memory for this launch only.
       if (!safeStorage.isEncryptionAvailable()) return null
-      const secrets = { password: connection.password, token: connection.token, cookies: connection.cookies, headers: connection.headers, oidc: connection.oidc }
+      const secrets = { password: connection.password, token: connection.token, cookies: connection.cookies, headers: connection.headers, oidc: connection.oidc, certificate: connection.certificate }
       stored.secrets = safeStorage.encryptString(JSON.stringify(secrets)).toString('base64')
     }
     return stored

@@ -6,7 +6,7 @@ import { useChat } from '../src/renderer/src/state/useChat'
 import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
-import { busyModeOf, sendIntoRunningTurn } from '../src/renderer/src/state/busyMode'
+import { busyModeOf, sendIntoRunningTurn, useBusyMode, noteBusyModeSaved } from '../src/renderer/src/state/busyMode'
 import { turnControl } from '../src/renderer/src/state/turnControl'
 import { GatewayError } from '../src/renderer/src/gateway'
 import { dashboardProfilePath, noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
@@ -309,6 +309,69 @@ describe('the Webapp names what it acts on', () => {
     expect(sent('prompt.steer_queued')[0]?.params).toEqual({ session_id: 'live-a', admission_id: 'adm-9', profile: 'yelan' })
   })
 
+  it('Steer on a queued message Hermes offers steer for goes as steer_queued', async () => {
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().steerQueued({ admissionId: 'adm-9', inputId: '', text: 'keep it short', status: 'queued', sequence: 1, canSendNow: true, canEdit: true, steering: false })
+    })
+    expect(sent('prompt.steer_queued')[0]?.params).toEqual({ session_id: 'live-a', admission_id: 'adm-9', profile: 'yelan' })
+    expect(sent('session.steer')).toEqual([])
+    expect(sent('prompt.submit')).toEqual([])
+  })
+
+  it('Steer on a queued message Hermes does not offer steer for leaves the queue and steers its words', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().steerQueued({ admissionId: 'adm-9', inputId: '', text: 'keep it short', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    expect(sent('session.steer')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'keep it short', execution_generation: 7 })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'keep it short', steer: true })
+  })
+
+  it('Interrupt on a queued message leaves the queue and turns the running reply to its words', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: 'do this instead', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    expect(sent('session.redirect')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'do this instead', execution_generation: 7 })
+    expect(sent('prompt.submit')).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'do this instead' })
+  })
+
+  it('Interrupt on a queued message that named files sends its words only, as Resend does', async () => {
+    const hook = await runningChat()
+    let left: string | null = 'unset'
+    await act(async () => {
+      left = await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: '@file:/tmp/a.png\n\nLook at this', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(left).toBeNull()
+    expect(sent('session.redirect')[0]?.params).toMatchObject({ text: 'Look at this' })
+  })
+
+  it('Interrupt on a queued message whose send fails hands its words back for the composer', async () => {
+    const hook = await runningChat()
+    answers['session.redirect'] = { ok: false, error: 'the gateway went away', code: 500 }
+    answers['prompt.submit'] = { ok: false, error: 'the gateway went away', code: 500 }
+    let left: string | null = 'unset'
+    await act(async () => {
+      left = await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: 'do this instead', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    expect(left).toBe('do this instead')
+  })
+
+  it('a queued message with no words stays queued: Interrupt sends nothing and cancels nothing', async () => {
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: '@file:/tmp/a.png', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')).toEqual([])
+    expect(sent('session.redirect')).toEqual([])
+  })
+
   it('a Webapp that takes no profile on a queue verb gets it without', async () => {
     answers['prompt.cancel'] = (params: Record<string, unknown>) => (params.profile ? refusal('invalid_params') : { ok: true, result: { status: 'terminal' } })
     const hook = await runningChat('yelan')
@@ -451,5 +514,37 @@ describe('busy mode', () => {
     })
     expect(sent('session.steer').map(c => c.params.text)).toEqual(['one'])
     expect(sent('session.redirect').map(c => c.params.text)).toEqual(['two'])
+  })
+})
+
+describe("the profile's busy mode for a surface (the queue dock's alternate actions)", () => {
+  it("reads again when Settings saves this profile's During a response, and not another's", async () => {
+    busy = 'interrupt'
+    const hook = renderHook((p: { profile?: string; refresh: number }) => useBusyMode(p.profile, true, p.refresh), { profile: 'yelan', refresh: 0 })
+    mounted.push(hook)
+    await settle()
+    expect(hook.result()).toBe('interrupt')
+    busy = 'queue'
+    await act(async () => noteBusyModeSaved('work'))
+    await settle()
+    expect(hook.result()).toBe('interrupt')
+    await act(async () => noteBusyModeSaved('yelan'))
+    await settle()
+    expect(hook.result()).toBe('queue')
+    expect(reads).toEqual(['/api/config?profile=yelan', '/api/config?profile=yelan'])
+  })
+
+  it('reads display.busy_input_mode, an unset mode being Interrupt', async () => {
+    busy = 'queue'
+    const hook = renderHook((p: { profile?: string; refresh: number }) => useBusyMode(p.profile, true, p.refresh), { profile: 'yelan', refresh: 0 })
+    mounted.push(hook)
+    await settle()
+    expect(hook.result()).toBe('queue')
+    expect(reads).toEqual(['/api/config?profile=yelan'])
+    busy = ''
+    await act(async () => hook.rerender({ profile: undefined, refresh: 1 }))
+    await settle()
+    expect(hook.result()).toBe('interrupt')
+    expect(reads).toEqual(['/api/config?profile=yelan', '/api/config'])
   })
 })
