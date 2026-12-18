@@ -157,6 +157,7 @@ describe('call presence', () => {
 describe('a ring during a call here (desktop issue 2040)', () => {
   const ring = ringsFrom({ ok: true, now: 1, rings: [{ id: 'r1', kind: 'done', name: 'Atlas', body: 'Done', session_ids: ['s1'], at: 1 }] }, 'work').rings[0]
   it('is missed while a call is on, whichever profile calls', () => {
+    expect(ring?.id).toBe('r1')
     expect(busyRing(ring, true)).toBe(ring)
   })
   it('rings when no call is on', () => {
