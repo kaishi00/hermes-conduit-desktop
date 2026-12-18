@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { atEnd } from '../state/scrollEnd'
+import { applyCorrections } from '../state/dictationVocabulary'
 
 export interface CallLine {
   id: number
@@ -54,7 +55,8 @@ export function CallLines({ lines }: { lines: readonly CallLine[] }) {
     >
       {lines.map(line => (
         <li key={line.id} className={line.who === 'user' ? 'voice-call-line said' : 'voice-call-line'}>
-          {line.text}
+          {/* What the user said, with their corrections made (issue 4858). */}
+          {line.who === 'user' ? applyCorrections(line.text) : line.text}
         </li>
       ))}
     </ol>

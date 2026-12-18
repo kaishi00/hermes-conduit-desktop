@@ -301,6 +301,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'voice.askFirst', label: t('Ask before sending to Hermes'), page: 'voice', section: liveStyle, fallback: 'voice.mode' },
     { id: 'voice.instructions', label: t('Your instructions'), page: 'voice', section: liveStyle, fallback: 'voice.mode' },
     { id: 'voice.whatSent', label: t('What Conduit sends'), page: 'voice', section: liveStyle, fallback: 'voice.mode' },
+    { id: 'voice.dictationWords', label: t('Dictation'), page: 'voice', terms: [t('Custom words'), t('Corrections'), t('Heard as'), t('Meant')] },
     { id: 'voice.wake', label: t('Wake phrase'), page: 'voice', terms: [t('Listen for a wake phrase'), t('Wake phrases'), t('Start a new conversation')], needs: 'host' },
 
     // Calls from Hermes.

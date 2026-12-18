@@ -277,6 +277,7 @@ import { useWork, useWorkSessions, type BotWork } from './state/useWork'
 import { shownTitle, type WorkItem } from './state/work'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
+import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { answerOnHost, declineOnHost, useRings, type Ring } from './state/rings'
@@ -5754,6 +5755,10 @@ function Settings({
             <dt data-setting="voice.calls">{t('Calls')}</dt>
             <dd>
               <VoiceCallsSettings />
+            </dd>
+            <dt data-setting="voice.dictationWords">{t('Dictation')}</dt>
+            <dd>
+              <DictationWordsSettings host={status.phase === 'open' ? status.url : undefined} />
             </dd>
             {status.url ? (
               <>

@@ -13,6 +13,7 @@ import { JOBS_RULE, JOB_TOOL_SPECS } from './voiceJobs'
 import { CALLBACK_SPEC } from './callbacks'
 import { phoneContextBlock, phoneToolsFirst, type PhoneTool } from './phoneReads'
 import { ASK_FIRST_RULE, ASK_FIRST_TOOL_SPECS, askFirstInstructions, liveAsksFirst } from './askFirst'
+import { vocabularyNote } from './dictationVocabulary'
 
 export const ASK_THREAD = 'ask_thread'
 export const READ_LAST_REPLY = 'read_last_reply'
@@ -227,6 +228,8 @@ export function liveInstructions(options: {
   style?: LiveStyle
   /** Whether the call starts asking first; Settings' choice when left out. */
   asksFirst?: boolean
+  /** The user's own words and corrections (issue 4858); this computer's list when left out. */
+  vocabulary?: string
 }): string {
   const persona = options.persona ?? ''
   const style = options.style ?? liveStyle()
@@ -252,6 +255,7 @@ When the user says goodbye to you, or asks to end, hang up or close the call, sa
     (options.chat ?? '') +
     askFirstInstructions(options.asksFirst ?? liveAsksFirst()) +
     styleInstructions(style) +
+    (options.vocabulary ?? vocabularyNote()) +
     languageRule(options.language)
   )
 }

@@ -19,6 +19,7 @@ import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay,
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
 import { SummaryHost } from '../state/useStepSummaries'
 import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
+import { forgetDictated, learnCorrection, noteDictated, syncVocabularyOnce, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
 import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
@@ -268,6 +269,8 @@ export function Composer({
     area.current?.focus()
   }, [])
   const [notice, setNotice] = useState<string | null>(null)
+  // The words the last sent message typed over its dictation, offered to remember; nothing is kept without a yes (issue 4858).
+  const [correctionOffer, setCorrectionOffer] = useState<DictationCorrection[]>([])
   const [staging, setStaging] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [draggingReference, setDraggingReference] = useState(false)
@@ -307,6 +310,15 @@ export function Composer({
   const host = useContext(SummaryHost)
   const promptCacheShown = usePromptCacheInComposer()
   const storeKey = draftStoreKey(host, draftKey ?? focusKey)
+  // An emptied draft starts its dictation over: what it said before isn't read against the next message.
+  useEffect(() => {
+    if (!text.trim()) forgetDictated(storeKey)
+  }, [text, storeKey])
+  useEffect(() => {
+    if (!correctionOffer.length) return
+    const gone = window.setTimeout(() => setCorrectionOffer([]), 20_000)
+    return () => window.clearTimeout(gone)
+  }, [correctionOffer])
   const shownDraft = useRef<ComposerDraft>({ text: '', attachments: [], quotes: [] })
   shownDraft.current = { text, attachments, references, quotes }
   const shownKey = useRef(storeKey)
@@ -855,6 +867,7 @@ export function Composer({
     const message = appendWorkspacePaths(outgoing, sendingReferences)
     const words = address ? address(message) : message
     const noted = noteSent(sentKey, text)
+    setCorrectionOffer(takeCorrections(sentKey, text))
     const outcome = onSend(replying ? (wrapReply ? wrapReply(quotes[0]!, words.trim()) : quotedMessage(quotes, words.trim())) : words, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
     // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112),
@@ -1022,6 +1035,7 @@ export function Composer({
         return
       }
       await dictationClips.release(clip.id)
+      noteDictated(forKey, words)
       // By its chat, like a failed send: this composer may have closed or been replaced since (desktop#1112).
       composerDrafts.addWords(forKey, words)
       setNotice(null)
@@ -1036,6 +1050,8 @@ export function Composer({
   async function dictate() {
     const recording = await recorder.stop()
     if (!recording) return
+    // A change made on the phone since reaches this computer's fix-ups.
+    syncVocabularyOnce(host)
     const clip: DictationClip = {
       id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       host,
@@ -1510,6 +1526,25 @@ export function Composer({
           </div>
         ) : null}
         {notice ? <div className="composer-notice">{notice}</div> : null}
+        {correctionOffer.length ? (
+          <div className="composer-notice dictation-clip" role="status">
+            <span>
+              <strong>{t('Remember for dictation?')}</strong> {correctionOffer.map(pair => `${pair.heard} → ${pair.written}`).join(', ')}
+            </span>
+            <button
+              className="secondary"
+              onClick={() => {
+                for (const pair of correctionOffer) void learnCorrection(pair, host || null)
+                setCorrectionOffer([])
+              }}
+            >
+              {t('Remember')}
+            </button>
+            <button className="staged-remove" aria-label={t('Not now')} title={t('Not now')} onClick={() => setCorrectionOffer([])}>
+              <Icon name="close" />
+            </button>
+          </div>
+        ) : null}
         <PluginComposerSlot slot="top" />
         <label className="sr-only" htmlFor={fieldId}>
           {t('Message')}

@@ -10,6 +10,7 @@ import { gateway } from '../gateway'
 import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
+import { applyCorrections } from './dictationVocabulary'
 
 /** The file name a voice message gets, as the phone names it, so the chat shows it as one. */
 export const VOICE_FILE_PREFIX = 'voice-message-'
@@ -88,7 +89,8 @@ export async function transcribe(base64: string, mime: string, profile?: string,
   )
   if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''
-  return words.trim()
+  // The person's corrections, whatever the words are for (issue 4858).
+  return applyCorrections(words.trim())
 }
 
 /** A reply as Hermes' speech says it: the words, without Markdown's marks, code, tags or links' addresses; a page said to be one. */
