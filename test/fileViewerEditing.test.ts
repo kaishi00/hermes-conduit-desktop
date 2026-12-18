@@ -127,6 +127,30 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(document.body.textContent).toContain('first line, corrected')
   })
 
+  it('indents two spaces on a bare Tab and leaves Shift+Tab to the window, as the Markdown editor does (desktop#2098)', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    const editor = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    editor.setSelectionRange(0, 0)
+    let tabCanceled = false
+    act(() => {
+      tabCanceled = !editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    await settle()
+    expect(tabCanceled).toBe(true)
+    expect((document.body.querySelector('.ws-editor') as HTMLTextAreaElement).value).toBe('  first line')
+
+    const shifted = document.body.querySelector('.ws-editor') as HTMLTextAreaElement
+    let shiftCanceled = true
+    act(() => {
+      shiftCanceled = !shifted.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    await settle()
+    expect(shiftCanceled).toBe(false)
+    expect((document.body.querySelector('.ws-editor') as HTMLTextAreaElement).value).toBe('  first line')
+  })
+
   it('asks before replacing a file that changed on the host meanwhile, then saves over it', async () => {
     const { button } = await mount({ path: '/r/notes.txt' })
     state.saveCode = 409

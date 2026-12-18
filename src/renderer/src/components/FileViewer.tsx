@@ -11,6 +11,7 @@ import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
 import { openPageInBrowser } from '../state/saveMedia'
+import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
 import { OverWindow } from './OverWindow'
 
 /** How the viewer shows a file, by its name: a page, a copy (picture, sound, video, PDF) or its text. */
@@ -258,14 +259,13 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
               e.preventDefault()
               void save()
-            } else if (e.key === 'Tab') {
+            } else if (isIndentTab(e)) {
               // The Folder editor's Tab: two spaces where the caret is, as code is indented.
               e.preventDefault()
               const el = e.currentTarget
-              const { selectionStart, selectionEnd } = el
-              const typed = draftRef.current ?? ''
-              setDraft(`${typed.slice(0, selectionStart)}  ${typed.slice(selectionEnd)}`)
-              requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+              const next = insertTwoSpaces(draftRef.current ?? '', el.selectionStart, el.selectionEnd)
+              setDraft(next.draft)
+              requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret))
             }
           }}
         />

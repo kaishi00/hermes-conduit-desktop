@@ -32,8 +32,9 @@ export function formatDocument(text: string, start: number, end: number, format:
     const at = after < 0 ? text.length : after
     const prefix = at === 0 ? '' : '\n\n'
     const table = '| Column 1 | Column 2 |\n| --- | --- |\n|  |  |'
-    // A blank line already after the selection stays the table's only one.
-    const value = prefix + table + (at < text.length && text[at + 1] !== '\n' ? '\n' : '')
+    // A blank line already after the selection stays the table's only one (LF or CRLF).
+    const blank = text[at + 1] === '\n' || (text[at + 1] === '\r' && text[at + 2] === '\n')
+    const value = prefix + table + (at < text.length && !blank ? '\n' : '')
     return replace(at, at, value, prefix.length + 2, prefix.length + 10)
   }
   const from = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1

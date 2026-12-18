@@ -36,6 +36,7 @@ import { saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { usePageDialogs } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { NO_TABS, closeTab, closeTabsUnder, renameTabs, showTab, updateTab, type FolderTabs } from '../state/folderTabs'
+import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
 
 interface Props {
   /** The chat's working folder: the tree never goes above it. */
@@ -674,13 +675,12 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault()
                 void save()
-              } else if (e.key === 'Tab') {
+              } else if (isIndentTab(e)) {
                 e.preventDefault()
                 const el = e.currentTarget
-                const { selectionStart, selectionEnd } = el
-                const next = `${open.draft!.slice(0, selectionStart)}  ${open.draft!.slice(selectionEnd)}`
-                setTab(open.entry.path, current => ({ ...current, draft: next }))
-                requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+                const next = insertTwoSpaces(open.draft!, el.selectionStart, el.selectionEnd)
+                setTab(open.entry.path, current => ({ ...current, draft: next.draft }))
+                requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret))
               }
             }}
           />

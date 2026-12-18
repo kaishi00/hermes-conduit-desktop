@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { formatDocument, type DocumentFormat } from '../state/documentFormat'
+import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
 import { Markdown } from './Markdown'
 
 /** Live formatting and a safe preview; the original Markdown remains the source of truth. */
@@ -63,13 +64,13 @@ export function DocumentEditor({
           autoFocus
           onChange={e => onChange(e.currentTarget.value)}
           onKeyDown={e => {
-            if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
+            if (isIndentTab(e)) {
               // Two spaces, as the Folder's plain editor indents (a nested list item).
               e.preventDefault()
               const el = e.currentTarget
-              const at = el.selectionStart
-              selection.current = { start: at + 2, end: at + 2 }
-              onChange(draft.slice(0, at) + '  ' + draft.slice(el.selectionEnd))
+              const next = insertTwoSpaces(draft, el.selectionStart, el.selectionEnd)
+              selection.current = { start: next.caret, end: next.caret }
+              onChange(next.draft)
               return
             }
             if (!(e.metaKey || e.ctrlKey) || e.altKey || e.nativeEvent.isComposing) return

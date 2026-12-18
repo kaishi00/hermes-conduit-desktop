@@ -53,3 +53,8 @@ it('keeps the one blank line already after the selection when it adds a table (d
   const edit = formatDocument('line1\n\nline2', 0, 5, 'table')
   expect(edit.text).toBe('line1\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\nline2')
 })
+
+it('keeps the one blank line already after the selection in a CRLF file (desktop#2098)', () => {
+  const edit = formatDocument('line1\r\n\r\nline2', 0, 5, 'table')
+  expect(edit.text).toBe('line1\r\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\r\nline2')
+})
