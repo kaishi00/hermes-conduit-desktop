@@ -708,9 +708,13 @@ export interface ConduitApi {
   /** A pet window's page measured its pet and bubble (null: no pet to show). */
   sizePetWindow?(size: { width: number; height: number } | null): void
   /** A pet window's page drags it: the pointer's point on screen. */
-  dragPetWindow?(phase: 'start' | 'move' | 'end', point: { x: number; y: number }): void
-  /** A click (ask), a double click (show or hide Conduit), Needs you or the menu on a popped-out pet. */
-  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone'): void
+  dragPetWindow?(phase: 'start' | 'move' | 'end' | 'cancel', point: { x: number; y: number }): void
+  /** A click (ask), a double click (show or hide Conduit), Needs you, its reply's chat (open) or the menu on a popped-out pet. */
+  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open'): void
+  /** A pet window's page asks its pet to stand still (bubble open, pointer on it, less motion asked for), or lets it stroll. */
+  holdPetWindow?(still: boolean): void
+  /** A pet window's page hears which way its pet walks along the screen's bottom (0: it stands). */
+  onPetWindowWalk?(listener: (dir: -1 | 0 | 1) => void): () => void
   /** Sizes the quick ask window: true for a reply, false for the field alone, or the px the field and its staged files need. */
   setQuickAskExpanded(expanded: boolean | number): void
   /** Puts text on the system clipboard (a message's Copy). */
@@ -970,6 +974,8 @@ export const IPC = {
   petWindowSize: 'conduit:pet-window-size',
   petWindowDrag: 'conduit:pet-window-drag',
   petWindowAct: 'conduit:pet-window-act',
+  petWindowHold: 'conduit:pet-window-hold',
+  petWindowWalk: 'conduit:pet-window-walk',
   hotkey: 'conduit:hotkey',
   setHotkey: 'conduit:set-hotkey',
   hotkeyRecording: 'conduit:hotkey-recording',
@@ -1128,6 +1134,9 @@ export type LiveSocketEvent =
   | { id: string; type: 'binary'; data: Uint8Array }
   | { id: string; type: 'close'; code: number; reason: string }
   | { id: string; type: 'error'; message: string }
+
+/** Hermes' live speech to text, which every dictation streams to while it records (liveDictation.ts). */
+export const TRANSCRIBE_SOCKET_PATH = '/api/audio/transcribe-stream'
 
 /** The token routes whose minted socket the main process opens (Gemini Live's). */
 export const LIVE_TOKEN_PATHS = ['/api/plugins/conduit_push/gemini-live/token', '/api/plugins/conduit_push/qwen-live/token']

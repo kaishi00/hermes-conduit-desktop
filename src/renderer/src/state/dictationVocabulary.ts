@@ -378,43 +378,53 @@ const errorCode = (error: unknown): number | undefined => {
  * reached: only the first says it isn't shared.
  */
 async function readHost(host: string, http: DashboardHttp): Promise<'shared' | 'missing' | 'failed'> {
-  const start = edits
+  const start = editsTouching(host)
   let answer: unknown
   try {
     answer = await http('GET', VOCABULARY_PATH)
   } catch (error) {
     if (errorCode(error) !== 404) return 'failed'
     setHost(SHARED_KEY, host, false)
+    // Edits made here from now on go to this computer's own list, merged in again when the route comes back.
+    setHost(MERGED_KEY, host, false)
     window.dispatchEvent(new Event(VOCABULARY_EVENT))
     return 'missing'
   }
   const read = parseVocabulary(answer)
   if (!read) return 'missing'
+  let acknowledged: Vocabulary = read
   let list: Vocabulary = read
   const wasShared = isShared(host)
+  let mergeFailed = false
   // An edit made here while the merge was on its way is merged in too, before the list counts as shared.
   for (let round = 0; ; round++) {
-    const before = edits
+    const before = editsTouching(host)
     const additions: Vocabulary[] = []
     if (!hostsIn(MERGED_KEY).has(host)) additions.push(readKey(STORE_KEY))
-    if (wasShared && hostsIn(PENDING_KEY).has(host)) additions.push(readKey(hostKey(host)))
-    const fromHost: Vocabulary = list
-    const merged: Vocabulary = additions.reduce(mergedVocabulary, fromHost)
-    if (JSON.stringify(merged) !== JSON.stringify(fromHost)) {
+    if (hostsIn(PENDING_KEY).has(host)) additions.push(readKey(hostKey(host)))
+    // Each round merges into the list the Hermes last answered with, never a merge it refused, so a newer edit here
+    // wins over it.
+    const merged: Vocabulary = additions.reduce(mergedVocabulary, acknowledged)
+    list = merged
+    mergeFailed = false
+    if (JSON.stringify(merged) !== JSON.stringify(acknowledged)) {
       try {
-        list = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
+        acknowledged = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
+        list = acknowledged
       } catch {
-        return 'failed'
+        // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time. An
+        // edit made while it was on its way merges in below, as after a merge that was taken.
+        mergeFailed = true
       }
     }
-    if (edits === before) break
+    if (editsTouching(host) === before) break
     if (round >= 2) return 'failed'
   }
   setHost(MERGED_KEY, host, true)
-  setHost(PENDING_KEY, host, false)
+  setHost(PENDING_KEY, host, mergeFailed)
   setHost(SHARED_KEY, host, true)
   // An edit to this copy since the read has its own write on the way, whose answer is kept instead.
-  if (!wasShared || edits === start) keepVocabulary(list, hostKey(host))
+  if (!wasShared || editsTouching(host) === start) keepVocabulary(list, hostKey(host))
   else window.dispatchEvent(new Event(VOCABULARY_EVENT))
   return 'shared'
 }
@@ -460,7 +470,19 @@ export function showVocabularyHost(host: string | null | undefined): void {
 
 /** Every window follows its own dashboard (main.tsx), whichever page it draws. */
 export function followVocabularyHost(): void {
-  const show = (status: { phase?: string; url?: string } | null | undefined) => showVocabularyHost(status?.phase === 'open' ? status.url : null)
+  // A window reconnecting still belongs to its Hermes: its copy here is used meanwhile, and read again once it's
+  // back, so a change made elsewhere (or a route an update brought back) arrives before Settings sends the list.
+  let open = false
+  const show = (status: { phase?: string; url?: string } | null | undefined) => {
+    const host = status?.url || null
+    const reopened = !open && status?.phase === 'open'
+    open = status?.phase === 'open'
+    showVocabularyHost(host)
+    if (host && reopened) {
+      readThisSession.delete(host)
+      void syncVocabularyOnce(host).then(() => window.dispatchEvent(new Event(VOCABULARY_EVENT)))
+    }
+  }
   window.conduit.onStatus(show)
   void window.conduit.status().then(show, () => undefined)
 }
@@ -472,43 +494,56 @@ export async function vocabularyReady(host: string | null | undefined = shownHos
   clearTimeout(timer)
 }
 
-/** Edits made here, counted: a reply sent before the newest edit doesn't replace it (that edit's own write follows). */
-let edits = 0
+/**
+ * Edits made here, counted per list (a Hermes' copy, or this computer's own under ''): a reply sent before the newest
+ * edit to its list doesn't replace it (that edit's own write follows). An edit to another Hermes' copy doesn't count.
+ */
+const edits = new Map<string, number>()
+const editCount = (host: string | null | undefined) => edits.get(host || '') ?? 0
+const noteEdit = (host: string | null | undefined) => edits.set(host && isShared(host) ? host : '', editCount(host && isShared(host) ? host : '') + 1)
+/** A read of `host` merges its copy and this computer's own list, so an edit to either counts. */
+const editsTouching = (host: string) => editCount(host) + editCount('')
 /** Writes go one at a time, in the order they were made. */
 let writes: Promise<unknown> = Promise.resolve()
 
-function send(host: string, write: () => Promise<unknown>): Promise<Vocabulary | null> {
-  const edit = edits
-  const sent = writes.then(write).then(
-    answer => {
+/**
+ * `whole`: the write sends the whole list (Settings), so once taken nothing waits. A correction sends its pair alone:
+ * after a change that wasn't taken, its answer lacks that change, so the copy here is kept and still waits.
+ */
+function send(host: string, write: () => Promise<unknown>, whole: boolean): Promise<Vocabulary | null> {
+  const edit = editCount(host)
+  const sent = writes.then(() => {
+    const waiting = !whole && hostsIn(PENDING_KEY).has(host)
+    return write().then(answer => {
       const saved = parseVocabulary(answer)
-      return saved && edit === edits ? keepVocabulary(saved, hostKey(host)) : null
-    },
-    () => {
-      // The Hermes didn't take it: its next read merges this copy in.
-      setHost(PENDING_KEY, host, true)
-      return null
-    }
-  )
+      if (!saved || waiting || edit !== editCount(host)) return null
+      setHost(PENDING_KEY, host, false)
+      return keepVocabulary(saved, hostKey(host))
+    })
+  }).catch(() => {
+    // The Hermes didn't take it: its next read merges this copy in.
+    setHost(PENDING_KEY, host, true)
+    return null
+  })
   writes = sent
   return sent
 }
 
 /** Settings' lists, here at once and on `host`'s Hermes when it keeps them. */
 export async function saveVocabulary(vocabulary: Vocabulary, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<Vocabulary> {
-  edits++
+  noteEdit(host)
   const kept = keepVocabulary(vocabulary, keyFor(host))
   if (!host || !isShared(host)) return kept
-  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept))) ?? readVocabulary(host)
+  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept), true)) ?? readVocabulary(host)
 }
 
 /** A correction the person said yes to. On the Hermes it's added to whatever its list holds by then. */
 export async function learnCorrection(pair: DictationCorrection, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<void> {
   const clean = cleanCorrection(pair)
   if (!clean) return
-  edits++
+  noteEdit(host)
   const now = readVocabulary(host)
   keepVocabulary({ ...now, corrections: [...now.corrections, clean] }, keyFor(host))
   if (!host || !isShared(host)) return
-  await send(host, () => http('POST', LEARN_PATH, clean))
+  await send(host, () => http('POST', LEARN_PATH, clean), false)
 }

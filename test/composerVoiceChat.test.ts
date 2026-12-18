@@ -9,6 +9,9 @@ import { composerDrafts, draftStoreKey } from '../src/renderer/src/state/compose
 // A voice message goes to the chat Send was clicked in (Darren Mitchell's report, 2026-12-10): it was handed to the
 // composer's chat only once Hermes had transcribed it, by when another chat could be shown in the same composer.
 const recording = { blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), mime: 'audio/webm', duration: 3 }
+// Hermes' live words for the next recording (liveDictation.ts), or none: the upload's then.
+let liveNext: Promise<string | null> | undefined
+let uploads = 0
 vi.mock('../src/renderer/src/state/useRecorder', () => ({
   useRecorder: () => ({
     recording: true,
@@ -16,7 +19,7 @@ vi.mock('../src/renderer/src/state/useRecorder', () => ({
     onLevel: () => () => undefined,
     error: null,
     start: async () => undefined,
-    stop: async () => recording,
+    stop: async () => ({ ...recording, live: liveNext }),
     cancel: () => undefined,
     clearError: () => undefined
   })
@@ -24,7 +27,10 @@ vi.mock('../src/renderer/src/state/useRecorder', () => ({
 let hear: (words: string) => void = () => undefined
 vi.mock('../src/renderer/src/state/voice', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voice')>()),
-  transcribe: () => new Promise<string>(resolve => (hear = resolve))
+  transcribe: () => {
+    uploads++
+    return new Promise<string>(resolve => (hear = resolve))
+  }
 }))
 
 // A limit a test lowers to see a recording over it; null keeps the real one.
@@ -42,6 +48,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   limitBytes = null
+  liveNext = undefined
+  uploads = 0
   act(() => roots.forEach(root => root.unmount()))
   roots = []
   document.body.innerHTML = ''
@@ -249,5 +257,59 @@ describe('a voice message sent', () => {
     await settle()
     expect(sendB).not.toHaveBeenCalled()
     expect(sendA).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('live words', () => {
+  it('a voice message takes the words Hermes heard live, with no upload', async () => {
+    liveNext = Promise.resolve('heard live')
+    await sendVoiceIn('chat-live', () => undefined)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    expect(recalled('chat-live')).toBe('heard live')
+    expect(uploads).toBe(0)
+  })
+
+  it('with no live words, the voice message sends the recording up', async () => {
+    liveNext = Promise.resolve(null)
+    await sendVoiceIn('chat-up', () => undefined)
+    expect(uploads).toBe(1)
+    hear('uploaded words')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
+    expect(recalled('chat-up')).toBe('uploaded words')
+  })
+
+  it('Dictate types the live words into its chat’s draft, with no upload', async () => {
+    liveNext = Promise.resolve('typed live')
+    const path = '../src/renderer/src/components/Composer'
+    const { Composer } = (await import(/* @vite-ignore */ path)) as { Composer: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    roots.push(root)
+    act(() =>
+      root.render(
+        createElement(Composer as never, {
+          placeholder: 'Message',
+          running: false,
+          disabled: false,
+          onSend: () => undefined,
+          onStop: () => undefined,
+          focusKey: 'chat-dictate',
+          canAttach: true,
+          voice: {}
+        } as never)
+      )
+    )
+    await settle()
+    act(() => {
+      ;[...host.querySelectorAll('button')].find(button => button.textContent === 'Dictate')!.click()
+    })
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await settle()
+    expect(uploads).toBe(0)
+    expect(host.querySelector('textarea')!.value).toContain('typed live')
   })
 })

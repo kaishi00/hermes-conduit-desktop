@@ -1652,6 +1652,10 @@ describe('a dashboard signed in through the sign-in window', () => {
     await h.connection.openSocket('/api/plugins/conduit_push/live', { a: '1' })
     expect(h.sockets[1]!.url).toBe('wss://hermes.example.com/api/plugins/conduit_push/live?ticket=tk&a=1')
     expect(h.sockets[1]!.headers.Cookie).toBe('_proxy=renewed; hermes_session=s')
+    // Live dictation's socket, Hermes' own, opens the same way (liveDictation.ts); other core routes don't.
+    await h.connection.openSocket('/api/audio/transcribe-stream', { profile: 'furina' })
+    expect(h.sockets[2]!.url).toBe('wss://hermes.example.com/api/audio/transcribe-stream?ticket=tk&profile=furina')
+    await expect(h.connection.openSocket('/api/ws')).rejects.toThrow('Only plugin sockets can be opened.')
     await h.connection.http('GET', '/api/x')
     expect(h.seen.at(-1)!.headers.has('x-hermes-session-token')).toBe(false)
   })

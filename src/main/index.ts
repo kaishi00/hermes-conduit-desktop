@@ -299,7 +299,7 @@ const petWindows = new PetWindows({
   },
   mainWindow: () => mainWindow,
   tell: action => {
-    if (action.what === 'needs') showWindow()
+    if (action.what === 'needs' || action.what === 'open') showWindow()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.petAction, action)
   },
   ask: profile => quickAsk.toggle(contents => aimQuickAsk(contents, null), profile),
@@ -308,7 +308,15 @@ const petWindows = new PetWindows({
     if (window && !window.isDestroyed() && window.isVisible() && !window.isMinimized() && window.isFocused()) window.hide()
     else showWindow()
   },
-  placesPath: petPlacesPath()
+  placesPath: petPlacesPath(),
+  stroll: {
+    now: () => Date.now(),
+    random: Math.random,
+    later: (run, ms) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    }
+  }
 })
 /**
  * The global shortcuts picked in Settings: Quick Ask's; the Live call's,
@@ -1679,11 +1687,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.petWindowReady, event => petWindows.stateFor(event.sender))
   ipcMain.on(IPC.petWindowSize, (event, size: unknown) => petWindows.size(event.sender, sizeOf(size)))
   ipcMain.on(IPC.petWindowDrag, (event, phase: unknown, point: unknown) => {
-    if ((phase === 'start' || phase === 'move' || phase === 'end') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
+    if ((phase === 'start' || phase === 'move' || phase === 'end' || phase === 'cancel') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
   })
   ipcMain.on(IPC.petWindowAct, (event, what: unknown) => {
-    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone') petWindows.act(event.sender, what)
+    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone' || what === 'open') petWindows.act(event.sender, what)
   })
+  ipcMain.on(IPC.petWindowHold, (event, still: unknown) => petWindows.hold(event.sender, still === true))
   ipcMain.handle(IPC.quickAskAim, event => (event.sender === quickAsk.contents() ? quickAsk.takeAim() : null))
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {

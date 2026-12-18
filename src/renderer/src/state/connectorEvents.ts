@@ -52,6 +52,7 @@ export interface EventLogEntry {
 export interface EventRules {
   /** Whether this Hermes' gateway can fire the rules (its admission hook). */
   supported: boolean
+  supportsPreview: boolean
   rules: EventRule[]
   log: EventLogEntry[]
   sources: string[]
@@ -135,6 +136,7 @@ export function parseEventRules(json: unknown): EventRules | null {
   const sources = strings(o.sources)
   return {
     supported: o.supported === true,
+    supportsPreview: o.supports_preview === true,
     rules: o.rules.map(parseRule).filter((r): r is EventRule => r !== null),
     log,
     sources: sources.length ? sources : OFFERED_SOURCES,
@@ -208,6 +210,31 @@ export const saveEventRule = async (http: Http, bot: string, rule: EventRule) =>
   )
 export const removeEventRule = async (http: Http, bot: string, id: string) =>
   answer(await http('DELETE', dashboardProfilePath(`${EVENT_ROUTES}/${encodeURIComponent(id)}`, bot)))
+
+export interface EventSample {
+  sender?: string
+  place?: string
+  headline?: string
+  text?: string
+  route?: string
+  event_type?: string
+  action?: string
+}
+
+export type PreviewOutcome = 'match' | 'no_match' | 'shadowed' | 'off'
+
+export async function previewEventRule(http: Http, bot: string, rule: EventRule, sample: EventSample): Promise<PreviewOutcome> {
+  const payload = await http('POST', dashboardProfilePath(EVENT_ROUTES + '/preview', bot), {
+    rule: ruleFields(rule),
+    rule_id: rule.id || null,
+    sample
+  })
+  const outcome = payload && typeof payload === 'object' ? (payload as { outcome?: unknown; ok?: boolean }) : null
+  if (outcome?.ok === true && (outcome.outcome === 'match' || outcome.outcome === 'no_match'
+    || outcome.outcome === 'shadowed' || outcome.outcome === 'off')) return outcome.outcome
+  throw new Error('malformed event rule preview')
+}
+
 
 /** An event a rule brought to the Bot Chat, as the plugin writes it (event_routes.NOTICE_HEADER and WAKE_HEADER). */
 export interface ConnectorEvent {

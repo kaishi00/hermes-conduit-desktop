@@ -106,6 +106,7 @@ import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as u
 import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
+import { $petReplies, petLines, usePetReplies } from './state/petReplies'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
@@ -340,8 +341,9 @@ import { $contributions, pluginNavItems, routeFor } from './plugins/contribution
 import { $chatsOnScreen, paneOfTab, paneTab, pluginPanes } from './plugins/panes'
 import { PluginPanePanel } from './components/PluginPanePanel'
 import { StudioPanel, useStudioBeside } from './components/StudioPanel'
-import { refreshPlugins, unloadAllPlugins } from './plugins/manager'
-import { hostState, setActionRunner, setNavigator, useValue } from './plugins/sdk'
+import { setActionRunner, setNavigator, useValue } from './plugins/sdk'
+import { useWindowPlugins } from './state/windowPlugins'
+import { useHostChatState } from './state/pluginHostState'
 import { acceleratorComboName, commandFor } from './plugins/commands'
 import { refreshKeptTheme } from './plugins/themes'
 import { $pluginSettingsRequest, openPluginSettings, pluginSettingsPages, pluginSettingsTarget, takePluginSettingsRequest } from './plugins/settingsPages'
@@ -649,12 +651,7 @@ function Shell({
     })
     return () => setNavigator(() => {})
   }, [])
-  useEffect(() => {
-    hostState.connectionId.set(status.url ?? '')
-    hostState.gateway.set(connected ? 'open' : 'closed')
-    if (connected && status.url) void refreshPlugins(status.url)
-  }, [connected, status.url])
-  useEffect(() => () => unloadAllPlugins(), [])
+  useWindowPlugins(status.phase, status.url)
   // A question still up when this page goes (a dashboard switch, sign-out, lock) goes with it (issue 1646).
   useDialogsEndWithPage()
   const selectRailSection = useCallback((target: RailSection) => {
@@ -940,6 +937,9 @@ function Shell({
   runShortcut.current = action => {
     // Menu accelerators and keyboard shortcuts must not focus or mutate a hidden chat.
     if (editorActive) return
+    // The Mac menu consumes these keys before the renderer sees keydown.
+    const terminal = document.activeElement?.closest('.bench-code .bench-drawer')
+    if (terminal && !terminal.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
     if (action === 'new-chat') newChat()
     else if (action === 'new-window') {
       // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.
@@ -1021,6 +1021,8 @@ function Shell({
       }
     }
     const onKey = (event: KeyboardEvent) => {
+      // Keep readline and tmux Ctrl chords inside Code. Its shortcuts use Cmd or Ctrl+Shift.
+      if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.target instanceof Element && event.target.closest('.bench-code .bench-terminal')) return
       const action = shortcutFor(event, false)
       if (!action) return
       // A terminal keeps Ctrl+B (readline, tmux's prefix) and Ctrl+K (readline's kill to the end): the key goes to the shell there.
@@ -1243,22 +1245,18 @@ function Shell({
   // What Hermes Desktop plugins read of the chat on screen (plugins/sdk's host.state).
   const pluginProfile = selected.profile ?? chatProfile ?? 'default'
   const pluginStoredId = chat.storedId ?? selected.id
-  const pluginModel = chat.model ?? null
-  useEffect(() => {
-    const live = chat.liveId ?? null
-    hostState.profile.set(chatProfile ?? 'default')
-    hostState.activeSessionId.set(live)
-    hostState.focusedSessionId.set(live)
-    hostState.focusedStoredSessionId.set(pluginStoredId ?? null)
-    hostState.focusedSessionProfile.set(pluginStoredId ? pluginProfile : null)
-    hostState.focusedSessionOwner.set(pluginStoredId ? { connectionId: status.url ?? '', profile: pluginProfile } : null)
-    hostState.cwd.set(cwd ?? null)
-    hostState.model.set(pluginModel)
-    hostState.busy.set(running)
-    hostState.busyBySession.set(live && running ? { [live]: true } : {})
-    hostState.awaitingResponse.set(awaitingFirstReply)
-    hostState.focusedUsage.set(chat.usage ?? null)
-  }, [chat.liveId, chatProfile, pluginStoredId, pluginProfile, status.url, cwd, pluginModel, running, awaitingFirstReply, chat.usage])
+  useHostChatState({
+    profile: chatProfile ?? 'default',
+    focusedProfile: pluginProfile,
+    connectionId: status.url ?? '',
+    liveId: chat.liveId ?? null,
+    storedId: pluginStoredId ?? null,
+    cwd: cwd ?? null,
+    model: chat.model ?? null,
+    running,
+    awaitingFirstReply,
+    usage: chat.usage ?? null
+  })
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
     cwd,
@@ -3022,7 +3020,14 @@ function Shell({
   // Every bot answering in some chat, the open one's at once (Eric, 2026-11-26: not only the chat open).
   const answeringNames = useMemo(() => botNames.slice(0, 24), [botNames])
   // ...with the step each is on there, from the plugin (the open chat's own comes live below).
-  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle)
+  // Pets popped out on the desktop show their bots' work, lines and replies while the window is hidden too.
+  const petsOut = usePetStore($petsOut)
+  const petsShown = usePetStore($petsShown)
+  const petsSayReplies = usePetStore($petReplies)
+  const petsOutHere = petsShown && petsOut.length > 0
+  // Their replies, read from their bots' own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
+  const petReplies = usePetReplies(gateway.rpc, gateway.http, petsOutOn(petsOut, roster.bots), petsSayReplies && petsShown && connected)
+  const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere })
   const runningProfiles = useMemo(() => {
     const names = new Set<string>(answering.keys())
     if (running && selected.profile) names.add(selected.profile)
@@ -3210,13 +3215,12 @@ function Shell({
   )
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   // Pets popped out of the window (pets stage 2): each one's window hears its bot's name, work and waits, as they change.
-  const petsOut = usePetStore($petsOut)
-  const petsShown = usePetStore($petsShown)
   const shownPetBot = selected.profile ?? chatProfile ?? 'default'
   // What the on-screen bot and the popped-out ones say through their pets (the plugin's conduit_pet_say). The pets out
   // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
   const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
-  const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
+  const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected, false, petsOutHere)
+  const petSaidOut = useMemo(() => petLines(petSaid, petReplies), [petSaid, petReplies])
   // A docked far chat's bot's line, read from its own dashboard for the pet over it.
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
@@ -3230,9 +3234,9 @@ function Shell({
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
-        said: petSaid
+        said: petSaidOut
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaidOut]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -3252,6 +3256,11 @@ function Shell({
       window.conduit.onPetAction?.(action => {
         if (action.what === 'dock') dockPet(action.profile, action.at)
         else if (action.what === 'needs') setSection('needs')
+        else if (action.what === 'open') {
+          // A pet's reply line: the chat the reply is in.
+          setSection('chats')
+          setSelected({ id: action.chat, profile: action.profile })
+        }
       }),
     []
   )
@@ -5778,7 +5787,7 @@ function Settings({
             </dd>
             <dt data-setting="voice.dictationWords">{t('Dictation')}</dt>
             <dd>
-              <DictationWordsSettings host={status.phase === 'open' ? status.url : undefined} />
+              <DictationWordsSettings host={status.url || undefined} />
             </dd>
             {status.url ? (
               <>

@@ -88,6 +88,9 @@ import { useRevealRow } from '../state/revealRow'
 import { PANEL_COLUMN, clampWidth, readWidth, shownWindowPanelWidth, writeWidth } from '../state/columnWidths'
 import { screenKey } from '@shared/screenWindows'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
+import { useWindowPlugins } from '../state/windowPlugins'
+import { useHostChatState } from '../state/pluginHostState'
+import { awaitingResponse } from '../state/transcript'
 import { useChatFolder } from './ChatFolder'
 import { useQuoteDesk } from '../state/quoteDesk'
 import { useSeesBotChat } from '../state/botsUnread'
@@ -199,6 +202,8 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
   }, [status, request.docked])
   // A chat in a window of its own reports its sends, and asks whether its plugin takes marks, on its dashboard (turnSurface.ts).
   useTurnSurfaceHost(status?.phase, status?.url)
+  // Its replies draw a plugin's transcript directives (GenUI's ::blocks layout), so this window loads the dashboard's plugins too (issue 2076).
+  useWindowPlugins(status?.phase, status?.url)
   if (!status?.url) return <div className="chat-window-page" />
   return (
     <SummaryHost.Provider value={status.url}>
@@ -273,6 +278,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // The transcript is drawn by LiveTranscript, so a streaming reply runs that, not this window, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
+  // Hermes Desktop's `awaitingResponse`: true from a send until the turn's first reply payload.
+  const awaitingFirstReply = useTranscriptValue(transcriptStore, awaitingResponse)
   // The ring's dot: the chat's provider's plan limits (hermes-conduit issue 3847).
   const planLimits = usePlanLimits(profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const plan = useTranscriptValue(transcriptStore, state => state.plan)
@@ -364,6 +371,19 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
 
   // The chat's id on its dashboard: a new chat's once Hermes has stored it.
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)
+  // What Hermes Desktop plugins read of the chat on screen (plugins/sdk's host.state): this window's chat, as the main window writes its own.
+  useHostChatState({
+    profile: profile ?? 'default',
+    focusedProfile: profile ?? 'default',
+    connectionId: host,
+    liveId: chat.liveId ?? null,
+    storedId: chatId,
+    cwd: chat.cwd ?? null,
+    model: chat.model ?? null,
+    running,
+    awaitingFirstReply,
+    usage: chat.usage ?? null
+  })
   // The side panel, as the main window's (Eric, 2026-11-20, option C, softer): the bot's Work, In This Chat and the
   // chat's Files, where the chat has them, one open at a time.
   // It opens on the tab its bot was left on, here or in the main window, and a pick here is the bot's (Eric, 2026-12-05);
@@ -1011,6 +1031,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
         />
         <Composer
+          pluginSessions={[chat.liveId ?? '', storedId ?? '']}
+          pluginPrimary
           compressing={compressing}
           browserPage={chatBrowser.viewing}
           sendNow={sendNow}

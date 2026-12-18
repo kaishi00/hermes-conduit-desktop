@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { connectorEvent, eventByline, isWebhookSource, newRule, parseEventRules, parseRule, routeTitle, ruleFields, ruleName, sourceName, typedList, webLink } from '../src/renderer/src/state/connectorEvents'
+import { connectorEvent, eventByline, isWebhookSource, newRule, parseEventRules, parseRule, previewEventRule, routeTitle, ruleFields, ruleName, sourceName, typedList, webLink } from '../src/renderer/src/state/connectorEvents'
 import { fromHistory } from '../src/renderer/src/state/transcript'
 
 // As notifier event_routes.note_text writes them.
@@ -111,4 +111,23 @@ it('a platform typed as Webhook saves the webhook fields it shows', () => {
   const rule = { ...newRule(' Webhook '), routes: ['linear'], senders: ['amy'] }
   expect(ruleFields(rule)).toMatchObject({ routes: ['linear'] })
   expect('senders' in ruleFields(rule)).toBe(false)
+})
+
+
+it('only exposes preview when the selected notifier reports it', () => {
+  expect(parseEventRules({ rules: [] })?.supportsPreview).toBe(false)
+  expect(parseEventRules({ rules: [], supports_preview: true })?.supportsPreview).toBe(true)
+})
+
+it('sends exactly one scoped dry-run request and validates its answer', async () => {
+  const calls: unknown[][] = []
+  const rule = { ...newRule('slack'), id: 'er_test', words: ['launch'] }
+  const sample = { place: '#launch', text: 'The checklist is ready' }
+  expect(await previewEventRule(async (...args) => {
+    calls.push(args)
+    return { ok: true, outcome: 'shadowed' }
+  }, 'Research & Planning', rule, sample)).toBe('shadowed')
+  expect(calls).toEqual([['POST', '/api/plugins/conduit_push/event-routes/preview?profile=Research%20%26%20Planning',
+    { rule: ruleFields(rule), sample, rule_id: 'er_test' }]])
+  await expect(previewEventRule(async () => ({ outcome: 'match' }), 'default', rule, sample)).rejects.toThrow('malformed')
 })

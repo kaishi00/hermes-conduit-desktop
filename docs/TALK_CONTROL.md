@@ -16,9 +16,14 @@ and wait for the driver. Under **Talk, it clicks**:
 5. For longer requests, paste the transcript into your intended Hermes chat.
    The panel does not send a chat message on its own.
 
-Conduit sends the clip to the connected Hermes dashboard's existing dictation
-endpoint. The dashboard's configured speech provider determines whether it is
-processed locally or remotely. The panel does not keep the recording. The mic
+While you hold, Conduit streams the audio to the connected Hermes dashboard's
+live speech to text (`/api/audio/transcribe-stream`), as every dictation in
+Conduit does, and keeps the clip. When the live words don't come (no live
+provider, `stt.streaming` off, a dropped socket), the clip goes to the
+dashboard's dictation endpoint on release, as before. Only the final words
+fill the editable draft. The dashboard's configured speech provider
+determines whether it is processed locally or remotely. The panel does not
+keep the recording. The mic
 is not used in the background; cancelling, leaving the panel, or reaching the
 20-second recording limit drops the hold. This is not a global hotkey, a live
 screen broadcast, or automatic execution of partial transcripts.

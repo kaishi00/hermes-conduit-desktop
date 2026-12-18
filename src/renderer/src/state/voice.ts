@@ -96,6 +96,17 @@ export async function transcribe(base64: string, mime: string, profile?: string,
   return applyCorrections(words.trim())
 }
 
+/**
+ * What Hermes heard in a recording: its live words when it streamed and they came (corrected as an upload's are),
+ * else the whole recording uploaded, as the phone's Hermes dictation falls back.
+ */
+export async function heardWords(live: Promise<string | null> | undefined, upload: () => Promise<string>): Promise<string> {
+  const words = live ? await live.catch(() => null) : null
+  if (!words) return upload()
+  await vocabularyReady()
+  return applyCorrections(words.trim())
+}
+
 /** A reply as Hermes' speech says it: the words, without Markdown's marks, code, tags or links' addresses; a page said to be one. */
 export function spokenText(markdown: string): string {
   return withPagesSaid(withSpokenCards(markdown), t('(There’s a page here.)'))

@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cancelFrontDialog } from '../src/renderer/src/state/dialogs'
 import { settle } from './hookHarness'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 
@@ -1549,6 +1550,97 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     await settle()
     expect(saves[1]?.expected_mtime).toBe(200)
     act(() => root.unmount())
+  })
+
+  it('formats and previews Markdown as a draft before explicitly saving and reopening', async () => {
+    let text = '# Planning\n\nA budget.'
+    let mtime = 100
+    const saves: unknown[] = []
+    const { host, root } = await draw([{ ...row('/r/plan.md', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'plan.md', path: '/r/plan.md', mtime }] }
+      if (path.includes('/workspace/save')) {
+        saves.push(body)
+        text = (body as { content: string }).content
+        mtime += 10
+        return { ok: true, entry: { mtime } }
+      }
+      if (path.includes('read-text')) return { text }
+      return undefined
+    })
+    try {
+      await openRow(host, 'plan.md')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+      const begin = editor.value.indexOf('budget')
+      editor.setSelectionRange(begin, begin + 6)
+      const bold = [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === 'Bold')!
+      act(() => bold.click())
+      expect(host.querySelector('.document-editor-preview strong')?.textContent).toBe('budget')
+      expect(saves).toHaveLength(0)
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves).toEqual([{ root: '/r', path: '/r/plan.md', content: '# Planning\n\nA **budget**.', expected_mtime: 100 }])
+      act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click())
+      await openRow(host, 'plan.md')
+      expect(host.querySelector('.ws-markdown strong')?.textContent).toBe('budget')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('keeps a stale Markdown edit without overwriting the file when Replace is declined', async () => {
+    const saves: unknown[] = []
+    const { host, root } = await draw([{ ...row('/r/plan.md', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'plan.md', path: '/r/plan.md', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: 'budget' }
+      if (path.includes('/workspace/save')) {
+        saves.push(body)
+        throw Object.assign(new Error('File changed'), { code: 409 })
+      }
+      return undefined
+    })
+    try {
+      await openRow(host, 'plan.md')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+      editor.setSelectionRange(0, 6)
+      const format = (key: string) => act(() => {
+        editor.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true }))
+      })
+      format('b')
+      format('i')
+      expect(editor.value).toBe('***budget***')
+      expect(saves).toEqual([])
+      format('s')
+      await settle()
+      act(() => { expect(cancelFrontDialog()).toBe(true) })
+      await settle()
+      expect(saves).toEqual([{ root: '/r', path: '/r/plan.md', content: '***budget***', expected_mtime: 100 }])
+      expect(host.querySelector<HTMLTextAreaElement>('.document-editor textarea')?.value).toBe('***budget***')
+      expect(button(host, 'Save')!.disabled).toBe(false)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('does not send a Markdown save if its original version cannot be verified', async () => {
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return { entries: [] }
+      return path.includes('read-text') ? { text: '# Notes' } : undefined
+    })
+    try {
+      await openRow(host, 'notes.md')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      expect(button(host, 'Save')).toBeUndefined()
+      expect(host.querySelector('.document-editor')).toBeNull()
+      expect(http.mock.calls.some(c => String(c[1]).includes('/workspace/save'))).toBe(false)
+      expect(host.textContent).toContain("This file couldn't be opened for editing.")
+    } finally {
+      act(() => root.unmount())
+    }
   })
 
   it('offers no Edit on a file the user sent or one only partly read', async () => {

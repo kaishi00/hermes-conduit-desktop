@@ -70,6 +70,23 @@ describe("a far pet's lines", () => {
     h.unmount()
   })
 
+  it("doesn't show a line kept from an earlier visit before this visit's first answer", async () => {
+    saying['https://a.test'] = { id: 'a1', text: 'From A' }
+    hang['https://b.test'] = true
+    const h = hook({ host: 'https://a.test' })
+    await settle()
+    expect(h.result().get('furina')?.text).toBe('From A')
+    // Over to B, whose read hangs, then back to A, whose read now hangs too (its line may have run out meanwhile).
+    h.rerender({ host: 'https://b.test' })
+    await settle()
+    hang['https://a.test'] = true
+    rendered = []
+    h.rerender({ host: 'https://a.test' })
+    await settle()
+    expect(rendered.map(r => r.text)).not.toContain('From A')
+    h.unmount()
+  })
+
   it('shows nothing while inactive', async () => {
     saying['https://a.test'] = { id: 'a1', text: 'From A' }
     const h = hook({ host: 'https://a.test' })

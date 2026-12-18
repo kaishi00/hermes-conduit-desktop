@@ -7,6 +7,8 @@ import { SummaryHost } from '../state/useStepSummaries'
 import {
   newRule,
   readEventRules,
+  previewEventRule,
+  ruleFields,
   removeEventRule,
   isWebhookSource,
   routeSubtitle,
@@ -18,6 +20,8 @@ import {
   WEBHOOK,
   type EventRule,
   type EventRules,
+  type EventSample,
+  type PreviewOutcome,
   type Http,
   type Outcome,
   type WebhookRoute
@@ -43,6 +47,11 @@ const OUTCOME_TITLES: Record<Outcome, () => string> = {
 export function BotEvents({ bot, botName, host }: { bot: string; botName: string; host?: string }) {
   const contextHost = useContext(SummaryHost)
   const pageHost = host ?? (contextHost || undefined)
+  // Keep drafts, samples and pending requests scoped to the dashboard that loaded them.
+  return <HostEvents key={JSON.stringify([pageHost, bot])} bot={bot} botName={botName} pageHost={pageHost} />
+}
+
+function HostEvents({ bot, botName, pageHost }: { bot: string; botName: string; pageHost?: string }) {
   const http: Http = useMemo(() => {
     const send = pageHost ? shownHostHttp(pageHost) : gateway.http
     return (method, path, body) => send(method, path, body)
@@ -51,7 +60,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [editing, setEditing] = useState<EventRule | null>(null)
-  // Another bot opened in the editor: an older read is dropped.
+  // Drop an older read if a newer refresh started.
   const generation = useRef(0)
   const loaded = useRef(false)
 
@@ -74,12 +83,8 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
   }
 
   useEffect(() => {
-    setRules(null)
-    loaded.current = false
-    setMissing(false)
-    setEditing(null)
     void load()
-  }, [bot])
+  }, [])
 
   if (missing) return null
   return (
@@ -127,6 +132,7 @@ export function BotEvents({ bot, botName, host }: { bot: string; botName: string
               sources={rules.sources}
               webhookRoutes={rules.webhookRoutes}
               botName={botName}
+              onPreview={rules.supportsPreview ? (rule, sample) => previewEventRule(http, bot, rule, sample) : undefined}
               onCancel={() => setEditing(null)}
               onSave={async rule => {
                 const saved = await saveEventRule(http, bot, rule)
@@ -188,6 +194,7 @@ function RuleEditor({
   botName,
   onCancel,
   onSave,
+  onPreview,
   onRemove
 }: {
   rule: EventRule
@@ -196,6 +203,7 @@ function RuleEditor({
   botName: string
   onCancel: () => void
   onSave: (rule: EventRule) => Promise<void>
+  onPreview?: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>
   onRemove?: () => Promise<void>
 }) {
   const [rule, setRule] = useState(start)
@@ -239,6 +247,14 @@ function RuleEditor({
   }
 
   const source = sourceName(rule.source)
+  const draft = {
+    ...rule,
+    source: rule.source.trim().toLowerCase(),
+    senders: typedList(senders),
+    chats: typedList(chats),
+    words: typedList(words),
+    events: typedList(events)
+  }
   return (
     <div className="bot-hold bot-event-editor">
       {failed ? <p className="error-text">{t('Couldn’t save that rule. Try again.')}</p> : null}
@@ -336,6 +352,7 @@ function RuleEditor({
         <input type="checkbox" role="switch" checked={rule.enabled} disabled={busy} onChange={e => change({ enabled: e.target.checked })} />
         {t('On')}
       </label>
+      {onPreview && draft.source ? <EventRulePreview key={previewPaneKey(draft.source)} rule={draft} test={onPreview} disabled={busy} /> : null}
       <div className="bot-hold-head">
         {onRemove ? (
           <button className="secondary" disabled={busy} onClick={() => void remove()}>
@@ -349,22 +366,86 @@ function RuleEditor({
         <button
           className="primary"
           disabled={busy || !rule.source.trim()}
-          onClick={() =>
-            void run(() =>
-              onSave({
-                ...rule,
-                source: rule.source.trim().toLowerCase(),
-                senders: typedList(senders),
-                chats: typedList(chats),
-                words: typedList(words),
-                events: typedList(events)
-              })
-            )
-          }
+          onClick={() => void run(() => onSave(draft))}
         >
           {t('Save')}
         </button>
       </div>
     </div>
+  )
+}
+
+/** The Test Rule pane keeps its sample while the platform is edited (typed
+ * letter by letter under Other, or picked again), and starts over only when the
+ * sample's fields change shape: a webhook's route and event, or a sender and place. */
+export function previewPaneKey(source: string): string {
+  return isWebhookSource(source) ? 'webhook' : 'chat'
+}
+
+/** The sample as it's sent: each field trimmed, as the rule's own typed lists are,
+ * and a blank one left out, so the matcher never reads spaces as a value. */
+export function sentSample(sample: EventSample): EventSample {
+  return Object.fromEntries(Object.entries(sample)
+    .map(([field, value]) => [field, (value ?? '').trim()])
+    .filter(([, value]) => value)) as EventSample
+}
+
+const PREVIEW_LABELS: Record<PreviewOutcome | 'failed', () => string> = {
+  match: () => t('This rule matches.'),
+  no_match: () => t('This rule does not match.'),
+  shadowed: () => t('An earlier rule matches first.'),
+  off: () => t('This rule is off.'),
+  failed: () => t('Couldn’t test the rule.')
+}
+
+export function EventRulePreview({ rule, test, disabled }: {
+  rule: EventRule
+  test: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>
+  disabled: boolean
+}) {
+  const [sample, setSample] = useState<EventSample>({})
+  const [testing, setTesting] = useState(false)
+  const [answer, setAnswer] = useState<{ key: string; outcome: PreviewOutcome | 'failed' } | null>(null)
+  const sent = sentSample(sample)
+  const key = JSON.stringify([rule.id, ruleFields(rule), sent])
+  const field = (key: keyof EventSample, label: string) => (
+    <input type="text" autoComplete="off" aria-label={label} placeholder={label}
+      disabled={disabled || testing} value={sample[key] ?? ''} maxLength={200}
+      onChange={e => setSample(current => ({ ...current, [key]: e.target.value }))} />
+  )
+  const run = async () => {
+    if (testing || disabled) return
+    setTesting(true)
+    setAnswer(null)
+    try {
+      setAnswer({ key, outcome: await test(rule, sent) })
+    } catch {
+      setAnswer({ key, outcome: 'failed' })
+    } finally {
+      setTesting(false)
+    }
+  }
+  return (
+    <details className="bot-hold bot-event-editor">
+      <summary>{t('Test Rule')}</summary>
+      <p className="meta">{t('Use a sample. No event is sent and no rule is saved.')}</p>
+      {isWebhookSource(rule.source) ? <>
+        {field('route', t('Webhook or MCP Event'))}
+        {field('event_type', t('Event types'))}
+        {field('action', t('Event action'))}
+      </> : <>
+        {field('sender', t('Senders'))}
+        {field('place', t('Chats or channels'))}
+      </>}
+      {field('headline', t('Sample headline'))}
+      <textarea aria-label={t('Sample message')} placeholder={t('Sample message')} autoComplete="off"
+        disabled={disabled || testing} value={sample.text ?? ''} maxLength={1_500}
+        onChange={e => setSample(current => ({ ...current, text: e.target.value }))} />
+      <div className="bot-hold-head">
+        <button className="secondary" disabled={disabled || testing || !Object.keys(sent).length}
+          onClick={() => void run()}>{testing ? t('Loading…') : t('Run Test')}</button>
+        <span role="status">{answer?.key === key ? PREVIEW_LABELS[answer.outcome]() : ''}</span>
+      </div>
+    </details>
   )
 }

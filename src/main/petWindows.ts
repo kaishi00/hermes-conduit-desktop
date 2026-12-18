@@ -4,7 +4,11 @@
  * over every other app, where it was dropped. It's dragged by its page (the
  * pointer's screen point, sent here), dropped back over the main window to go
  * back in, and sized by its page as its bubble opens, the pet standing still.
- * Where each one stands is kept for the next launch.
+ * Where each one stands is kept for the next launch. One on the floor of its
+ * screen strolls along it (shared/petStroll.ts) while its page lets it: not
+ * while its bubble is open, the pointer is on it or the system asks for less
+ * motion. Dropped anywhere else it stays put, until its menu's Wander Along
+ * the Bottom sends it down again.
  */
 import { app, BrowserWindow, Menu, screen } from 'electron'
 import { readFileSync } from 'node:fs'
@@ -22,6 +26,7 @@ import {
   type PetOutAction,
   type Rect
 } from '../shared/petWindows'
+import { onFloor, restUntil, STROLL, strollStep, walkTarget, type Rng } from '../shared/petStroll'
 import { writeFileAtomic } from './atomicWrite'
 import { confineNavigation } from './navigation'
 
@@ -41,6 +46,14 @@ interface Shown {
   visible: boolean
   /** Where it was dropped, for its first bounds. */
   at?: { x: number; y: number }
+  /** It strolls along the floor (else it stays where it was put). */
+  wanders: boolean
+  /** Its page asks it to stand still: its bubble is open, the pointer is on it, or less motion is asked for. */
+  still: boolean
+  /** Resting until then, or walking to that x. */
+  stroll: { rest: number } | { to: number }
+  /** Which way its page was last told it walks. */
+  dir: -1 | 0 | 1
 }
 
 export interface PetWindowsDeps {
@@ -56,13 +69,22 @@ export interface PetWindowsDeps {
   toggleApp(): void
   /** Where the pets stood, kept between launches; tests leave it out. */
   placesPath?: string
+  /** The pets on the floor stroll; tests that don't look at it leave it out. */
+  stroll?: { now(): number; random: Rng; later(run: () => void, ms: number): () => void }
 }
 
-type Places = Record<string, { x: number; y: number }>
+/** Where each pet stood; `still`: it was put there, off the floor, so it doesn't stroll. */
+type Places = Record<string, { x: number; y: number; still?: true }>
 
 export class PetWindows {
   private shown = new Map<string, Shown>()
   private places: Places
+  /** The stroll's next tick, while any pet strolls. */
+  private ticking: (() => void) | null = null
+  private lastTick = 0
+  /** Whether the main window's page was last left to be slowed while hidden. */
+  private throttled = true
+  private throttledOn: BrowserWindow | null = null
 
   constructor(private deps: PetWindowsDeps) {
     this.places = readPlaces(deps.placesPath)
@@ -70,6 +92,15 @@ export class PetWindows {
 
   /** The pets out now, as the main window's page says: new ones open, gone ones close, the rest hear what changed. */
   set(list: readonly PetOut[]): void {
+    // The main window's page keeps telling the pets out their bots' work while it's hidden: its timers aren't slowed
+    // to a minute's then, as a hidden page's are, while any pet is out.
+    const main = this.deps.mainWindow()
+    const throttled = list.length === 0
+    if (main && !main.isDestroyed() && (this.throttled !== throttled || this.throttledOn !== main)) {
+      this.throttled = throttled
+      this.throttledOn = main
+      main.webContents.setBackgroundThrottling(throttled)
+    }
     const wanted = new Map(list.map(pet => [petOutKey(pet.profile), pet]))
     for (const [key, shown] of this.shown) {
       if (wanted.has(key)) continue
@@ -97,7 +128,10 @@ export class PetWindows {
 
   /** A pet window's page: what its pet's bot is doing now. */
   stateFor(contents: Electron.WebContents): PetOut | null {
-    return this.of(contents)?.state ?? null
+    const shown = this.of(contents)
+    // A page (re)loaded starts standing: it hears which way its pet walks at the next tick.
+    if (shown) shown.dir = 0
+    return shown?.state ?? null
   }
 
   /** A pet window's page measured its pet (and bubble): the window takes that size, the pet standing still; null: it has no pet to show. */
@@ -110,6 +144,7 @@ export class PetWindows {
       // pet anchors where the pet stood instead of jumping back to its saved place.
       window.hide()
       shown.visible = false
+      this.rest(shown)
       return
     }
     const wanted = { width: Math.min(MOST.width, Math.max(24, size.width)), height: Math.min(MOST.height, Math.max(24, size.height)) }
@@ -122,19 +157,27 @@ export class PetWindows {
       shown.visible = true
       window.showInactive()
     }
+    this.strollOn()
   }
 
   /** The pet's page drags it: `point` is the pointer on screen. */
-  drag(contents: Electron.WebContents, phase: 'start' | 'move' | 'end', point: { x: number; y: number }): void {
+  /** `cancel`: a click, or a press the system took: it's let go where it stands, nothing else changes. */
+  drag(contents: Electron.WebContents, phase: 'start' | 'move' | 'end' | 'cancel', point: { x: number; y: number }): void {
     const shown = this.of(contents)
     if (!shown || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return
     const window = shown.window
     if (phase === 'start') {
       shown.drag = { from: window.getBounds(), pointer: point }
+      this.rest(shown)
       return
     }
     const drag = shown.drag
     if (!drag) return
+    if (phase === 'cancel') {
+      shown.drag = undefined
+      this.strollOn()
+      return
+    }
     const moved = { ...drag.from, x: Math.round(drag.from.x + point.x - drag.pointer.x), y: Math.round(drag.from.y + point.y - drag.pointer.y) }
     if (phase === 'move') {
       window.setBounds(moved)
@@ -147,14 +190,32 @@ export class PetWindows {
       this.deps.tell({ profile: shown.state.profile, what: 'dock', at: { x: point.x - content.x, y: point.y - content.y } })
       return
     }
-    const kept = keptOn(moved, screen.getDisplayMatching(moved).workArea)
-    if (kept.x === drag.from.x && kept.y === drag.from.y) return
-    window.setBounds(kept)
-    this.keep(petOutKey(shown.state.profile), kept)
+    const area = screen.getDisplayMatching(moved).workArea
+    const kept = keptOn(moved, area)
+    // Let go on the floor it strolls there; anywhere else it stays where it was put.
+    shown.wanders = onFloor(kept, area)
+    this.rest(shown)
+    if (kept.x !== drag.from.x || kept.y !== drag.from.y) window.setBounds(kept)
+    this.keep(petOutKey(shown.state.profile), kept, !shown.wanders)
+    this.strollOn()
+  }
+
+  /** Its page asks it to stand still (bubble open, pointer on it, less motion asked for), or lets it stroll again. */
+  hold(contents: Electron.WebContents, still: boolean): void {
+    const shown = this.of(contents)
+    if (!shown || shown.still === still) return
+    shown.still = still
+    if (still) this.rest(shown)
+    else this.strollOn()
+  }
+
+  /** Whether this bot's pet strolls (tests). */
+  wandering(profile: string): boolean {
+    return this.shown.get(petOutKey(profile))?.wanders ?? false
   }
 
   /** A click, a double click or the menu on a pet. */
-  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone'): void {
+  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open'): void {
     const shown = this.of(contents)
     if (!shown) return
     const { profile, botTitle } = shown.state
@@ -163,11 +224,20 @@ export class PetWindows {
     else if (what === 'ask') this.deps.ask(profile)
     else if (what === 'toggle-app') this.deps.toggleApp()
     else if (what === 'needs') this.deps.tell({ profile, what: 'needs' })
-    else {
+    else if (what === 'open') {
+      const chat = shown.state.said?.chat
+      if (chat && typeof chat.id === 'string' && chat.id && typeof chat.profile === 'string') this.deps.tell({ profile: chat.profile, what: 'open', chat: chat.id })
+    } else {
       Menu.buildFromTemplate([
         { label: t('Ask {bot}…', { bot: botTitle }), click: () => this.deps.ask(profile) },
         { label: t('Show Conduit'), click: () => this.deps.toggleApp() },
         { type: 'separator' },
+        {
+          label: t('Wander Along the Bottom'),
+          type: 'checkbox',
+          checked: shown.wanders,
+          click: () => this.wander(shown, !shown.wanders)
+        },
         { label: t('Back in the Window'), click: () => this.deps.tell({ profile, what: 'dock' }) }
       ]).popup({ window: shown.window })
     }
@@ -176,6 +246,78 @@ export class PetWindows {
   destroy(): void {
     for (const shown of this.shown.values()) if (!shown.window.isDestroyed()) shown.window.destroy()
     this.shown.clear()
+    this.ticking?.()
+    this.ticking = null
+  }
+
+  /** Sends it strolling, down to the floor first, or keeps it where it stands. */
+  private wander(shown: Shown, on: boolean): void {
+    shown.wanders = on
+    this.rest(shown, true)
+    if (!shown.window.isDestroyed()) this.keep(petOutKey(shown.state.profile), shown.window.getBounds(), !on)
+    this.strollOn()
+  }
+
+  /** It stops and rests (`soon`: a short one, so a pet just sent strolling falls and sets off). */
+  private rest(shown: Shown, soon = false): void {
+    const stroll = this.deps.stroll
+    const now = stroll?.now() ?? 0
+    shown.stroll = { rest: soon ? now : restUntil(now, stroll?.random ?? Math.random) }
+    this.face(shown, 0)
+  }
+
+  /** Tells its page which way it walks, when that changes. */
+  private face(shown: Shown, dir: -1 | 0 | 1): void {
+    if (shown.dir === dir || shown.window.isDestroyed()) return
+    shown.dir = dir
+    shown.window.webContents.send(IPC.petWindowWalk, dir)
+  }
+
+  private strolls(shown: Shown): boolean {
+    return shown.wanders && !shown.still && shown.visible && shown.sized && !shown.drag && !shown.window.isDestroyed()
+  }
+
+  /** Starts the stroll's ticks, if any pet strolls and they aren't running. */
+  private strollOn(): void {
+    const stroll = this.deps.stroll
+    if (!stroll || this.ticking) return
+    if (![...this.shown.values()].some(shown => this.strolls(shown))) return
+    this.lastTick = stroll.now()
+    this.ticking = stroll.later(() => this.tick(), STROLL.tickMs)
+  }
+
+  /** One tick: each strolling pet falls, sets off, walks or rests; the next comes soon while any moves. */
+  private tick(): void {
+    this.ticking = null
+    const stroll = this.deps.stroll
+    if (!stroll) return
+    const now = stroll.now()
+    const ms = Math.min(250, Math.max(1, now - this.lastTick))
+    this.lastTick = now
+    let moving = false
+    let any = false
+    for (const shown of this.shown.values()) {
+      if (!this.strolls(shown)) continue
+      any = true
+      const bounds = shown.window.getBounds()
+      const area = screen.getDisplayMatching(bounds).workArea
+      if ('rest' in shown.stroll && now >= shown.stroll.rest && bounds.y + bounds.height >= area.y + area.height) {
+        const to = walkTarget(bounds.x, bounds.width, area, stroll.random)
+        shown.stroll = to === null ? { rest: restUntil(now, stroll.random) } : { to }
+      }
+      const move = strollStep(bounds, 'to' in shown.stroll ? shown.stroll.to : null, area, ms)
+      if (move.x !== bounds.x || move.y !== bounds.y) {
+        shown.window.setBounds({ ...bounds, x: move.x, y: move.y })
+        moving = true
+      }
+      this.face(shown, move.dir)
+      if (move.arrived) {
+        shown.stroll = { rest: restUntil(now, stroll.random) }
+        this.keep(petOutKey(shown.state.profile), { ...bounds, x: move.x, y: move.y }, false)
+      }
+      if ('to' in shown.stroll) moving = true
+    }
+    if (any) this.ticking = stroll.later(() => this.tick(), moving ? STROLL.tickMs : STROLL.restTickMs)
   }
 
   private of(contents: Electron.WebContents): Shown | null {
@@ -189,7 +331,7 @@ export class PetWindows {
       const at = shown.at
       shown.at = undefined
       const bounds = droppedBounds(at, size, screen.getDisplayNearestPoint(at).workArea)
-      this.keep(petOutKey(shown.state.profile), bounds)
+      this.keep(petOutKey(shown.state.profile), bounds, !shown.wanders)
       return bounds
     }
     const kept = this.places[petOutKey(shown.state.profile)]
@@ -235,12 +377,14 @@ export class PetWindows {
       if (shown?.window !== window) return
       this.shown.delete(key)
     })
-    this.shown.set(key, { window, state: pet, sized: false, visible: false, at: pet.at })
+    // Just popped out, it strolls; back from the last launch it does what it did then.
+    const wanders = pet.at !== undefined || !this.places[key]?.still
+    this.shown.set(key, { window, state: pet, sized: false, visible: false, at: pet.at, wanders, still: false, stroll: { rest: this.deps.stroll?.now() ?? 0 }, dir: 0 })
     this.deps.load(window, petWindowHash(pet.profile))
   }
 
-  private keep(key: string, bounds: Rect): void {
-    this.places = { ...this.places, [key]: { x: bounds.x, y: bounds.y } }
+  private keep(key: string, bounds: Rect, still = !!this.places[key]?.still): void {
+    this.places = { ...this.places, [key]: still ? { x: bounds.x, y: bounds.y, still: true } : { x: bounds.x, y: bounds.y } }
     const path = this.deps.placesPath
     if (!path) return
     try {
@@ -261,7 +405,7 @@ function readPlaces(path: string | undefined): Places {
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
       const place = value as { x?: unknown; y?: unknown } | null
       if (place && typeof place.x === 'number' && typeof place.y === 'number' && Number.isFinite(place.x) && Number.isFinite(place.y)) {
-        places[key] = { x: Math.round(place.x), y: Math.round(place.y) }
+        places[key] = { x: Math.round(place.x), y: Math.round(place.y), ...((place as { still?: unknown }).still === true ? { still: true as const } : {}) }
       }
     }
     return places

@@ -5,7 +5,7 @@
  * the keychain isn't available the sign-in lasts for this launch only.
  */
 import { app, safeStorage } from 'electron'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeFileAtomic } from './atomicWrite'
 import type { CloudState, CloudStorage } from './hermesCloud'
@@ -31,11 +31,20 @@ export function createCloudFileStorage(): CloudStorage {
     },
     save(state) {
       memory = state
-      if (!safeStorage.isEncryptionAvailable()) return
       try {
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('no keychain')
         writeFileAtomic(path(), JSON.stringify({ secret: safeStorage.encryptString(JSON.stringify(state)).toString('base64') }), 0o600)
       } catch {
-        // A full disk: the sign-in lasts for this launch.
+        // Not written (a full disk, a keychain that went away): the sign-in
+        // lasts for this launch. A sign-out (no tokens) must outlive it, so
+        // the kept sign-in goes instead (phone issue 4848).
+        if (!state.tokens) {
+          try {
+            rmSync(path(), { force: true })
+          } catch {
+            // Nothing more to do: the next launch reads what's left.
+          }
+        }
       }
     }
   }

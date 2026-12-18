@@ -226,6 +226,123 @@ describe('dictation words and corrections (issue 4858)', () => {
     expect(list.words).toEqual(['Conduit', 'Phone', 'Offline'])
   })
 
+  it('merges what waited here when the route comes back after going away', async () => {
+    let list = { words: ['Conduit'], corrections: [] as DictationCorrection[] }
+    let answer: 'ok' | 'down' | 'gone' = 'ok'
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (answer === 'down') throw Object.assign(new Error('unreachable'), { code: 503 })
+      if (answer === 'gone') throw Object.assign(new Error('Not found'), { code: 404 })
+      if (method === 'PUT') list = body as never
+      return { vocabulary: list }
+    }) as never
+    await syncVocabulary('r', http)
+    answer = 'down'
+    await saveVocabulary({ words: ['Conduit', 'Offline'], corrections: [] }, 'r', http)
+    // An older plugin for a while: edits go to this computer's own list.
+    answer = 'gone'
+    expect(await syncVocabulary('r', http)).toBe(false)
+    await saveVocabulary({ words: ['Meanwhile'], corrections: [] }, 'r', http)
+    expect(readVocabulary(null).words).toEqual(['Meanwhile'])
+    answer = 'ok'
+    expect(await syncVocabulary('r', http)).toBe(true)
+    expect(list.words).toEqual(['Conduit', 'Meanwhile', 'Offline'])
+    expect(readVocabulary('r').words).toEqual(['Conduit', 'Meanwhile', 'Offline'])
+  })
+
+  it('keeps a read’s answer when only another Hermes’ list was edited meanwhile', async () => {
+    const lists: Record<string, { words: string[]; corrections: DictationCorrection[] }> = {
+      a: { words: ['Alpha'], corrections: [] },
+      b: { words: ['Beta'], corrections: [] }
+    }
+    let release = () => {}
+    const held = new Promise<void>(resolve => (release = resolve))
+    const httpFor = (host: string, hold = false) =>
+      (async (method: string, _path: string, body?: unknown) => {
+        if (method === 'PUT') lists[host] = body as never
+        if (hold && method === 'GET') await held
+        return { vocabulary: lists[host] }
+      }) as never
+    await syncVocabulary('a', httpFor('a'))
+    await syncVocabulary('b', httpFor('b'))
+    lists.b = { words: ['Beta', 'Phone'], corrections: [] }
+    const reading = syncVocabulary('b', httpFor('b', true))
+    await saveVocabulary({ words: ['Alpha', 'Apple'], corrections: [] }, 'a', httpFor('a'))
+    release()
+    expect(await reading).toBe(true)
+    expect(readVocabulary('b').words).toEqual(['Beta', 'Phone'])
+  })
+
+  it('keeps a change its Hermes didn’t take through a correction it did', async () => {
+    let list = { words: ['Conduit'], corrections: [] as DictationCorrection[] }
+    let failing = false
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (failing) throw Object.assign(new Error('unreachable'), { code: 503 })
+      if (method === 'PUT') list = body as never
+      if (method === 'POST') list = { ...list, corrections: [...list.corrections, body as DictationCorrection] }
+      return { vocabulary: list }
+    }) as never
+    await syncVocabulary('k', http)
+    failing = true
+    await saveVocabulary({ words: ['Conduit', 'Offline'], corrections: [] }, 'k', http)
+    failing = false
+    await learnCorrection(pair('milan', 'Milim'), 'k', http)
+    expect(readVocabulary('k').words).toEqual(['Conduit', 'Offline'])
+    expect(await syncVocabulary('k', http)).toBe(true)
+    expect(list.words).toEqual(['Conduit', 'Offline'])
+  })
+
+  it('shares a list it read when its merge isn’t taken, sending it next time', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: ['Offline'], corrections: [] }))
+    let list = { words: ['Alpha'], corrections: [] as DictationCorrection[] }
+    let failPut = true
+    const http = (async (method: string, _path: string, body?: unknown) => {
+      if (method === 'PUT') {
+        if (failPut) throw Object.assign(new Error('unreachable'), { code: 503 })
+        list = body as never
+      }
+      return { vocabulary: list }
+    }) as never
+    expect(await syncVocabulary('m', http)).toBe(true)
+    expect(isShared('m')).toBe(true)
+    expect(readVocabulary('m').words).toEqual(['Alpha', 'Offline'])
+    expect(list.words).toEqual(['Alpha'])
+    failPut = false
+    expect(await syncVocabulary('m', http)).toBe(true)
+    expect(list.words).toEqual(['Alpha', 'Offline'])
+  })
+
+  it('keeps an edit made while a merge that fails is on its way', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: ['Offline'], corrections: [] }))
+    const list = { words: ['Alpha'], corrections: [] as DictationCorrection[] }
+    let edit: Promise<unknown> | null = null
+    const http = (async (method: string) => {
+      if (method === 'PUT') {
+        edit ??= saveVocabulary({ words: ['Offline', 'Meanwhile'], corrections: [] }, 'w', http)
+        throw Object.assign(new Error('unreachable'), { code: 503 })
+      }
+      return { vocabulary: list }
+    }) as never
+    expect(await syncVocabulary('w', http)).toBe(true)
+    await edit
+    expect(readVocabulary('w').words).toEqual(['Alpha', 'Offline', 'Meanwhile'])
+  })
+
+  it('keeps a correction rewritten while a merge that fails is on its way', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: [], corrections: [pair('zee', 'Zed A')] }))
+    const list = { words: ['Alpha'], corrections: [] as DictationCorrection[] }
+    let edit: Promise<unknown> | null = null
+    const http = (async (method: string) => {
+      if (method === 'PUT') {
+        edit ??= saveVocabulary({ words: [], corrections: [pair('zee', 'Zed B')] }, 'z', http)
+        throw Object.assign(new Error('unreachable'), { code: 503 })
+      }
+      return { vocabulary: list }
+    }) as never
+    expect(await syncVocabulary('z', http)).toBe(true)
+    await edit
+    expect(readVocabulary('z').corrections).toEqual([pair('zee', 'Zed B')])
+  })
+
   it('asks a Hermes without the route once a session', async () => {
     let asked = 0
     const http = (async () => {

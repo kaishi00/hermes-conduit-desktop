@@ -31,6 +31,8 @@ const SILENT = {
 
 /** Keeps a drag on its list's axis. */
 export const onlyVertical: Modifier = ({ transform }) => ({ ...transform, x: 0 })
+/** Keeps a drag on a row's axis (a tab strip). */
+export const onlyHorizontal: Modifier = ({ transform }) => ({ ...transform, y: 0 })
 
 /** The pointer sensor every drag area uses: 5 px of movement starts a drag. */
 export function useDragSensors() {

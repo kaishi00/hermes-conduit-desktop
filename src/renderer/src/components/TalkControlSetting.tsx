@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { canRunTalkPreview } from '../state/talkPreview'
 import { createTalkCapture } from '../state/talkCapture'
 import { useRecorder } from '../state/useRecorder'
-import { blobToBase64, transcribe } from '../state/voice'
+import { blobToBase64, heardWords, transcribe } from '../state/voice'
 
 /** Freefall-inspired hold/release, built on Conduit's own dictation and driver.
  * Speech is a draft only: even a perfect transcript is never an approval. */
@@ -17,11 +17,15 @@ export function TalkControlSetting({ host }: { host: string }) {
   const [preview, setPreview] = useState<{ command: string; app: string } | null>(null)
   const active = useRef<symbol | null>(null)
   const [capture] = useState(() => createTalkCapture({
-    start, stop, cancel,
+    // The hold streams to Hermes as it's said (stephenlthorn, desktop#2065); the recording goes up when its words don't come.
+    start: () => start({ live: { host } }),
+    stop, cancel,
     async transcribe(clip, signal) {
-      const data = await blobToBase64(clip.blob)
-      if (signal.aborted) return ''
-      return transcribe(data, clip.mime, undefined, signal)
+      return heardWords(clip.live, async () => {
+        const data = await blobToBase64(clip.blob)
+        if (signal.aborted) return ''
+        return transcribe(data, clip.mime, undefined, signal)
+      })
     },
     onPhase: setPhase,
     onWords(words) {

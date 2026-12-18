@@ -1761,7 +1761,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       const reload = reloadAsked(name, arg)
       if (reload) {
         try {
-          if (reload.verb === 'mcp') output(await reloadMcp(gateway.rpc, sid, profile, sessionAuthority, reload.arg))
+          if (reload.verb === 'mcp') output(await reloadMcp(gateway.rpc, sid, reload.arg))
           else {
             output(await reloadSkills(gateway.rpc, sid, profile))
             // New skill commands show in the suggestions.

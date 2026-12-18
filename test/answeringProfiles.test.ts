@@ -126,9 +126,38 @@ describe('bots answering in any chat, and what they are doing there', () => {
     act(() => root.unmount())
   })
 
+  it('reads on while hidden when asked, and keeps a bot answering through a read that fails', async () => {
+    vi.useFakeTimers()
+    rpc.mockImplementation(() => Promise.resolve({ sessions: [{ id: 'rt-f', session_key: 'stored-f', status: 'working', source: 'tui' }] }))
+    http.mockResolvedValue({ ok: true, steps: {} })
+    const { useAnsweringBots } = await import('../src/renderer/src/state/liveStatus')
+    const { stepTitle } = await import('../src/renderer/src/state/liveDoing')
+    let seen: ReadonlyMap<string, string | null> = new Map()
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    function Probe() {
+      seen = useAnsweringBots(true, ['furina'], 0, stepTitle, { hiddenToo: true })
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(createElement(Probe)))
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve()
+    })
+    expect([...seen.keys()]).toEqual(['furina'])
+    // A read that fails says nothing: the bot is still answering.
+    rpc.mockImplementationOnce(() => Promise.reject(new Error('gateway restarting')))
+    await act(async () => {
+      vi.advanceTimersByTime(4_000)
+      for (let i = 0; i < 4; i++) await Promise.resolve()
+    })
+    expect([...seen.keys()]).toEqual(['furina'])
+    act(() => root.unmount())
+    Reflect.deleteProperty(document, 'hidden')
+  })
+
   it('feeds them into the running set the Bots list and rail faces draw, with their steps (App.tsx)', () => {
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
-    expect(app).toMatch(/const answering = useAnsweringBots\(connected, answeringNames, turnsDone, stepTitle\)/)
+    expect(app).toMatch(/const answering = useAnsweringBots\(connected, answeringNames, turnsDone, stepTitle, \{ hiddenToo: petsOutHere \}\)/)
     expect(app).toMatch(/const names = new Set<string>\(answering\.keys\(\)\)/)
   })
 })

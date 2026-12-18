@@ -34,6 +34,7 @@ import {
 import { PetSprite } from './PetSprite'
 import { PetHatch } from './PetHatch'
 import { $petsRoam, letPetsRoam } from '../state/petRoam'
+import { $petReplies, letPetsSayReplies } from '../state/petReplies'
 
 /**
  * A bot's pet, picked from Hermes' petdex gallery: the bot's own, kept in its
@@ -351,6 +352,7 @@ export function PetsSetting({ bot, host }: { bot: { name: string; title: string 
   const pictures = useStore($petsAsPictures)
   const size = useStore($petSize)
   const roams = useStore($petsRoam)
+  const saysReplies = useStore($petReplies)
   const bubble = useStore($petBubble)
   const profile = bot?.name ?? 'default'
   const title = bot?.title ?? 'Hermes'
@@ -403,6 +405,12 @@ export function PetsSetting({ bot, host }: { bot: { name: string; title: string 
         <label className="toggle" data-setting="appearance.petsRoam">
           <input type="checkbox" role="switch" checked={roams} onChange={e => letPetsRoam(e.target.checked)} />
           {t('Let the pet wander the window while its bot rests')}
+        </label>
+      ) : null}
+      {shown ? (
+        <label className="toggle" data-setting="appearance.petsReplies">
+          <input type="checkbox" role="switch" checked={saysReplies} onChange={e => letPetsSayReplies(e.target.checked)} />
+          {t('Show replies in the bubble of a pet out on the desktop')}
         </label>
       ) : null}
       <p className="pet-for">{t("{bot}’s pet", { bot: title })}</p>

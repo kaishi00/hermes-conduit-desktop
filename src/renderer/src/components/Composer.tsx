@@ -13,7 +13,7 @@ import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, joinedWithPaste, pastePreview, restagePaste, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
 import { stageFile } from '../state/picture'
 import { useRecorder } from '../state/useRecorder'
-import { blobToBase64, durationLabel, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
+import { blobToBase64, durationLabel, heardWords, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
 import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, suggestionKey, type DraftGuesses, type SuggestionItem } from '../state/predictive'
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
@@ -171,6 +171,9 @@ interface Props {
 /** A quote's hover text: whose words, all of them, and the comment under them. */
 const quoteTitle = (quote: ReplyReference) =>
   [t('Replying to {name}', { name: quote.author }), quote.text, quote.comment?.trim() ? `${t('Comment')}: ${quote.comment.trim()}` : ''].filter(Boolean).join('\n\n')
+
+/** The newest of a recording's live words, as much as the strip has room for. */
+export const liveTail = (words: string, room = 120) => (words.length > room ? `…${words.slice(-room).trimStart()}` : words)
 
 /** Hermes dictations whose words haven't reached a draft, kept on this computer (the phone's DictationClipStore). */
 export const dictationClips = new ClipInbox(typeof indexedDB === 'undefined' ? memoryClipStore() : indexedClipStore())
@@ -932,7 +935,7 @@ export function Composer({
     return true
   }
 
-  // `host.composer` reaches this box while it shows the main window's chat or the one beside it (plugins/composerBus.ts).
+  // `host.composer` reaches this box while it shows the main window's chat, the chat beside it or a chat window's (plugins/composerBus.ts).
   const busSessions = pluginSessions?.filter(Boolean).join('\n')
   // The ids live with the send, so an address and the chat it sends from never come from different renders.
   const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions })
@@ -1008,6 +1011,12 @@ export function Composer({
 
   // Kept recordings for this host and profile, offered above the composer with Retry and Delete.
   const clipProfile = voice?.profile ?? ''
+  /** Hermes' words so far while a recording streams to it, shown in the strip (liveDictation.ts). */
+  const [liveWords, setLiveWords] = useState('')
+  const startRecording = () => {
+    setLiveWords('')
+    return recorder.start({ live: { host, profile: voice?.profile, onPartial: setLiveWords } })
+  }
   useEffect(() => void dictationClips.load(), [])
   useSyncExternalStore(
     listener => dictationClips.subscribe(listener),
@@ -1030,12 +1039,13 @@ export function Composer({
    * screen when it started, even if another chat opened meanwhile; a
    * recording Hermes heard nothing in goes when short and stays when long.
    */
-  async function deliver(clip: DictationClip, retries: boolean) {
+  async function deliver(clip: DictationClip, retries: boolean, live?: Promise<string | null>) {
     const forKey = storeKey
     busyWith(clip.id, true)
     try {
       const upload = () => transcribe(clip.base64, clip.mime, clip.profile || undefined)
-      const words = retries ? await withRetries(upload, sleep) : await upload()
+      // Its live words when it streamed, else the upload (with retries for a fresh dictation).
+      const words = await heardWords(live, () => (retries ? withRetries(upload, sleep) : upload()))
       const cancelled = retries && waitingOn.current !== clip.id
       if (!words) {
         if (!keepsAfter(words, clip.duration)) await dictationClips.release(clip.id)
@@ -1071,7 +1081,7 @@ export function Composer({
     waitingOn.current = clip.id
     try {
       await dictationClips.keep(clip)
-      await deliver(clip, true)
+      await deliver(clip, true, recording.live)
     } finally {
       if (waitingOn.current === clip.id) {
         waitingOn.current = null
@@ -1120,7 +1130,7 @@ export function Composer({
         return
       }
       // Words help every model; without them the file still goes, as the phone sends it.
-      const words = transcribe(base64, recording.mime, voice?.profile)
+      const words = heardWords(recording.live, () => transcribe(base64, recording.mime, voice?.profile))
         .catch(() => '')
         .then(heard => heard.trim())
       wordsOut = true
@@ -1235,7 +1245,7 @@ export function Composer({
     if (!voice || disabled) return
     setNotice(null)
     recorder.clearError()
-    void recorder.start()
+    void startRecording()
     area.current?.focus()
   }
   useEffect(() => {
@@ -1563,6 +1573,7 @@ export function Composer({
                   <Spinner />
                   {t('Transcribing')}
                 </span>
+                {liveWords ? <span className="voice-live">{liveTail(liveWords)}</span> : null}
                 {waitingOn.current ? (
                   <button
                     className="secondary"
@@ -1583,6 +1594,7 @@ export function Composer({
                 <span className="voice-meter" role="img" aria-label={t('Microphone input level')}>
                   <span ref={meter} />
                 </span>
+                {liveWords ? <span className="voice-live">{liveTail(liveWords)}</span> : null}
                 <button className="secondary" onClick={recorder.cancel}>
                   {t('Cancel')}
                 </button>
@@ -1693,7 +1705,7 @@ export function Composer({
               onClick={() => {
                 setNotice(null)
                 recorder.clearError()
-                void recorder.start()
+                void startRecording()
               }}
             >
               <Icon name="mic" />

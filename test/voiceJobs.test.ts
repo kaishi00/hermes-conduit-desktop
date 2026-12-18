@@ -10,6 +10,8 @@ import {
   CHANGE_SAY,
   STARTED_SAY,
   jobTitle,
+  JOB_TOOL_SPECS,
+  LIST_JOBS,
   listResult,
   mergeLedger,
   replyAfter,
@@ -123,6 +125,15 @@ describe('background jobs from a call', () => {
     expect(jobTitle('x'.repeat(80))).toHaveLength(60)
     expect(completionPrompt('t', 'y'.repeat(7000))).toMatch(/\n\[…\]$/)
     expect(listResult([])).toEqual({ summary: 'No background jobs are running.' })
+  })
+
+  it("points list_jobs to Hermes for the bot's workstreams, and names a workstream call's limit", () => {
+    // Notifier issue 1717: the Bot Chat's workstreams are changed through Hermes, except from a call kept with
+    // one workstream's chat, whose ask_thread reaches that workstream only (hermes-conduit #4925's review).
+    const description = JOB_TOOL_SPECS.find((spec) => spec.name === LIST_JOBS)?.description ?? ''
+    expect(description).toContain('pass the user\'s words to Hermes with ask_thread')
+    expect(description).toContain("On a call kept with one workstream's chat, ask_thread goes to that workstream only")
+    expect(description).toContain('changed or stopped from the bot\'s Bot Chat or another chat')
   })
 })
 

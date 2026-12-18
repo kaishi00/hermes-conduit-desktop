@@ -60,25 +60,18 @@ async function reloadCall(rpc: Rpc, params: Record<string, unknown>): Promise<Re
  * Reloads the chat's MCP servers, and says what happened. Bare, Hermes may
  * only ask first (`confirm_required`); `now` and the other words go ahead,
  * `always` also turning the question off where Hermes keeps that setting
- * (`hermes dashboard`, and the session authority once Hermes keeps the key
- * there, v1.0.4's canary; older authorities refuse `always` as
- * `invalid_params`, so it goes again without it). `hermes dashboard`'s
- * contract has no `profile` for `reload.mcp` and refuses it (Hermes 0.23.5),
- * while its reload reaches every profile's chats, so the profile goes only
- * to the listener, which takes the session's.
+ * (`hermes dashboard`, and the session authority since Hermes 1.0.4; older
+ * authorities refuse `always` as `invalid_params`, so it goes again without
+ * it). Neither `hermes dashboard`'s contract (Hermes 0.23.5, issue 987) nor
+ * the session authority's (Hermes 1.0.4 to 1.0.7, hermes-conduit issue 4894)
+ * has `profile` for `reload.mcp`, and both refuse it, so none is sent: Hermes
+ * reloads the profile of the chat `session_id` names.
  */
-export async function reloadMcp(
-  rpc: Rpc,
-  sessionId: string,
-  profile: string | undefined,
-  authority: boolean,
-  arg: string
-): Promise<string> {
+export async function reloadMcp(rpc: Rpc, sessionId: string, arg: string): Promise<string> {
   const word = arg.trim().toLowerCase()
   const params: Record<string, unknown> = { session_id: sessionId }
   if (CONFIRM_WORDS.has(word)) params.confirm = true
   if (word === 'always') params.always = true
-  if (profile && authority) params.profile = profile
   const result = await reloadCall(rpc, params)
   const message = typeof result?.message === 'string' ? result.message.trim() : ''
   if (result?.status !== 'confirm_required') {

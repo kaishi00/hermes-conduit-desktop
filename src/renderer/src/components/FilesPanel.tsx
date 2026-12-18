@@ -29,6 +29,7 @@ import {
 } from '../state/workspace'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { DocumentEditor } from './DocumentEditor'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -649,6 +650,16 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               {t('This file changed on your Hermes host after you started editing. Saving asks before replacing it.')}
             </p>
           ) : null}
+          {viewerKind(open.entry.name) === 'markdown' ? (
+            // A Markdown file gets the artifact editor's formatting and preview (desktop#2066).
+            <DocumentEditor
+              key={open.entry.path}
+              name={open.entry.name}
+              draft={open.draft}
+              onChange={draft => setTab(open.entry.path, current => ({ ...current, draft }))}
+              onSave={open.saving ? undefined : () => void save()}
+            />
+          ) : (
           <textarea
             className="ws-editor"
             aria-label={open.entry.name}
@@ -673,6 +684,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               }
             }}
           />
+          )}
         </>
       ) : open.preview ? (
         open.preview.binary ? (

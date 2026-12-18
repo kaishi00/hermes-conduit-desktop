@@ -171,13 +171,16 @@ export function useAnsweringBots(
   active: boolean,
   profiles: readonly string[],
   nudge: unknown,
-  title: (step: LiveStep) => string | null
+  title: (step: LiveStep) => string | null,
+  /** `hiddenToo`: read on while the window is hidden (a pet out on the desktop shows its bot's work then). */
+  also: { hiddenToo?: boolean } = {}
 ): ReadonlyMap<string, string | null> {
   const [bots, setBots] = useState<ReadonlyMap<string, string | null>>(() => new Map())
   const profileKey = profiles.join('\n')
   const step = useRef(0)
   const titleRef = useRef(title)
   titleRef.current = title
+  const hiddenToo = !!also.hiddenToo
   useEffect(() => {
     step.current = 0
   }, [nudge])
@@ -190,8 +193,10 @@ export function useAnsweringBots(
     let timer: number | undefined
     // A legacy dashboard answers every profile with the same unscoped rows: one read is enough (#647).
     let legacy = false
+    // The last read's answer, so a registry that didn't answer this time keeps its bot as it was.
+    let last: ReadonlyMap<string, string | null> = new Map()
     const read = async () => {
-      if (!document.hidden) {
+      if (!document.hidden || hiddenToo) {
         const all = registriesToRead(profileKey.split('\n'), legacy)
         const answers = await Promise.all(
           all.map(name => gateway.rpc('session.active_list', name !== 'default' ? { profile: name } : {}).then(r => r, () => null))
@@ -209,6 +214,11 @@ export function useAnsweringBots(
           const found = stepOf(steps[i], ids)
           next.set(name, found ? titleRef.current(found) : null)
         })
+        // A registry that didn't answer this time says nothing about its bot: one answering before still is.
+        all.forEach((name, i) => {
+          if (answers[i] === null && last.has(name) && !next.has(name)) next.set(name, last.get(name) ?? null)
+        })
+        last = next
         setBots(current => (sameSteps(current, next) ? current : next))
         step.current = nextStep(step.current, next.size > 0)
       }
@@ -219,7 +229,7 @@ export function useAnsweringBots(
       live = false
       window.clearTimeout(timer)
     }
-  }, [active, profileKey, nudge])
+  }, [active, profileKey, nudge, hiddenToo])
   return bots
 }
 

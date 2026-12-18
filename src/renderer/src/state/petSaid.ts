@@ -3,7 +3,7 @@
  * shows in its pet's bubble, the floating pet's and a popped-out one's, while the host still has it and for no longer
  * than the bot asked.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { gateway, GatewayError, keptGateway } from '../gateway'
@@ -59,13 +59,27 @@ const unsupported = new Set<string>()
  * read through its kept connection) are saying through their pets now, by petOutKey: read every PET_SAID_MS while
  * `active` and the window shows.
  */
-export function usePetSaid(host: string, profiles: readonly string[], active: boolean, far = false): ReadonlyMap<string, PetSaid> {
+export function usePetSaid(
+  host: string,
+  profiles: readonly string[],
+  active: boolean,
+  far = false,
+  /** Read on while the window is hidden: a pet out on the desktop still shows its bot's lines then. */
+  hiddenToo = false
+): ReadonlyMap<string, PetSaid> {
   // Each dashboard's lines are its own, even for a bot of the same name: lines read on another are never returned.
   const [said, setSaid] = useState<{ on: string; lines: ReadonlyMap<string, PetSaid> }>(() => ({ on: host, lines: new Map() }))
   const key = petSaidAsks(profiles)
     .map(([k, name]) => `${k}\t${name}`)
     .join('\n')
+  // The dashboard the last read began on: a read that begins on another starts from no lines, so one kept from an
+  // earlier visit (maybe run out since) isn't shown again before this visit's first answer.
+  const readOn = useRef(host)
   useEffect(() => {
+    if (readOn.current !== host) {
+      readOn.current = host
+      setSaid({ on: host, lines: NO_LINES })
+    }
     const setLines = (next: ReadonlyMap<string, PetSaid>) =>
       setSaid(current => (current.on === host && sameLines(current.lines, next) ? current : { on: host, lines: next }))
     if (!active || !key || unsupported.has(host)) {
@@ -81,7 +95,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
     const read = async () => {
       if (reading) return
       reading = true
-      if (!document.hidden && !unsupported.has(host)) {
+      if ((!document.hidden || hiddenToo) && !unsupported.has(host)) {
         const asked = key.split('\n').map(row => row.split('\t') as [string, string])
         const names = asked.map(([k]) => k)
         const answers = await Promise.all(
@@ -131,7 +145,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [active, key, host, far])
+  }, [active, key, host, far, hiddenToo])
   return said.on === host ? said.lines : NO_LINES
 }
 

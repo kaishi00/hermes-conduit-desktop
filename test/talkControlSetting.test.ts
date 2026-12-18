@@ -10,7 +10,11 @@ const mocks = vi.hoisted(() => ({
   transcribe: vi.fn(async () => 'scroll down')
 }))
 vi.mock('../src/renderer/src/state/useRecorder', () => ({ useRecorder: () => mocks }))
-vi.mock('../src/renderer/src/state/voice', () => ({ blobToBase64: () => 'test', transcribe: mocks.transcribe }))
+vi.mock('../src/renderer/src/state/voice', () => ({
+  blobToBase64: () => 'test',
+  transcribe: mocks.transcribe,
+  heardWords: async (live: Promise<string | null> | undefined, upload: () => Promise<string>) => (await live) || upload()
+}))
 
 let host: HTMLElement
 let root: Root
@@ -48,6 +52,8 @@ it('turns a keyboard hold into an editable draft and runs only after preview and
   const mic = getButton('Hold to talk')
   await act(async () => { mic.dispatchEvent(key('keydown')) })
   expect(mic.textContent).toBe('Release to transcribe')
+  // The hold streams to this Hermes as it's said (desktop#2065).
+  expect(mocks.start).toHaveBeenCalledWith({ live: { host: 'https://fixture.invalid' } })
   await act(async () => { mic.dispatchEvent(key('keyup')) })
   expect(host.querySelector('textarea')!.value).toBe('scroll down')
   expect(talk).not.toHaveBeenCalled()

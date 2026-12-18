@@ -191,6 +191,49 @@ describe('a file open in the Folder shows what the host has now', () => {
     act(() => root.unmount())
   })
 
+  it('a Markdown file edits with the formatting bar and a live preview, as an artifact does (desktop#2066)', async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    const row = [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.md')) as HTMLButtonElement
+    act(() => row.click())
+    await settle()
+    act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === 'Edit') as HTMLButtonElement).click())
+    await settle()
+    const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+    expect(editor.value).toBe('version 1')
+    editor.setSelectionRange(0, 7)
+    const bold = [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === 'Bold')!
+    act(() => bold.click())
+    await settle()
+    expect(host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!.value).toBe('**version** 1')
+    expect(host.querySelector('.document-editor-preview strong')?.textContent).toBe('version')
+
+    // A line already in a list stays as it is, and so does the selection.
+    const field = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+    const list = [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === 'Bulleted list')!
+    act(() => list.click())
+    await settle()
+    field.setSelectionRange(field.value.length, field.value.length)
+    act(() => list.click())
+    expect(field.value).toBe('- **version** 1')
+    expect([field.selectionStart, field.selectionEnd]).toEqual([field.value.length, field.value.length])
+
+    // Tab indents by two spaces rather than leaving the editor.
+    field.setSelectionRange(0, 0)
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    })
+    await settle()
+    expect(host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!.value).toBe('  - **version** 1')
+    expect(host.querySelector('.document-editor textarea')!.getAttribute('spellcheck')).toBe('false')
+    act(() => root.unmount())
+  })
+
   it('a Markdown file shows formatted, with Show Source beside Download (issue 1043)', async () => {
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }

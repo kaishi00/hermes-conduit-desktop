@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { useRecorder } from '../state/useRecorder'
 import { stopReading } from '../state/readAloud'
-import { blobToBase64, speak, spokenText, transcribe } from '../state/voice'
+import { blobToBase64, heardWords, speak, spokenText, transcribe } from '../state/voice'
+import { SummaryHost } from '../state/useStepSummaries'
 import { MAX_TURN_S, callStep, type CallPhase } from '../state/call'
 import { CallLevelBars } from './CallLevelBars'
 import { speechOutput } from '../state/speechOutput'
@@ -44,6 +45,7 @@ interface Props {
  */
 export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastFailure, onStop, onEnd, modeMenu, pictureControls, brief = null }: Props) {
   const recorder = useRecorder()
+  const host = useContext(SummaryHost)
   const [phase, setPhase] = useState<CallPhase>('starting')
   const [muted, setMuted] = useState(false)
   const mutedNow = useRef(false)
@@ -69,7 +71,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     if (ended.current) return
     voice.current = { heard: false, loudAt: 0, quietSince: performance.now() }
     setPhase('listening')
-    if (!(await recorder.start())) return setPhase('failed')
+    // Each turn streams to Hermes as it's said, its words shown as they come; the recording goes up when they don't.
+    if (!(await recorder.start({ live: { host, profile, onPartial: words => !ended.current && setHeard(words) } }))) return setPhase('failed')
     // Let go before the microphone opened: that's the whole turn.
     if (holdToTalk && !holding.current && !ended.current) void finishTurn()
   }
@@ -144,7 +147,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     if (ended.current) return
     if (!recording) return next()
     try {
-      const words = await transcribe(await blobToBase64(recording.blob), recording.mime, profile)
+      const words = await heardWords(recording.live, async () => transcribe(await blobToBase64(recording.blob), recording.mime, profile))
       if (ended.current) return
       // Quiet audio, or Hermes heard nothing: listen again, or wait (push to talk, Continuous Conversation off).
       if (!words) return next()

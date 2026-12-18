@@ -31,6 +31,7 @@ import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, p
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, isConfiguration, isEnvironmentFile } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
+import { DocumentEditor } from './DocumentEditor'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
@@ -1271,23 +1272,35 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ) : null}
         </>
       ) : viewer.draft !== undefined ? (
-        <textarea
-          className="ws-editor"
-          aria-label={viewer.item.name}
-          value={viewer.draft}
-          spellCheck={false}
-          autoFocus
-          onChange={e => {
-            const draft = e.target.value
-            setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
-          }}
-          onKeyDown={e => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-              e.preventDefault()
-              if (!viewer.saving) void saveEdit(viewer)
-            }
-          }}
-        />
+        isMarkdown(viewer.item) && !isConfiguration(viewer.item.path ?? viewer.item.name) ? (
+          <DocumentEditor
+            key={viewer.item.id}
+            name={viewer.item.name}
+            draft={viewer.draft}
+            onChange={draft => {
+              setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
+            }}
+            onSave={viewer.saving ? undefined : () => void saveEdit(viewer)}
+          />
+        ) : (
+          <textarea
+            className="ws-editor"
+            aria-label={viewer.item.name}
+            value={viewer.draft}
+            spellCheck={false}
+            autoFocus
+            onChange={e => {
+              const draft = e.target.value
+              setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
+            }}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault()
+                if (!viewer.saving) void saveEdit(viewer)
+              }
+            }}
+          />
+        )
       ) : viewer.text !== undefined && isConfiguration(viewer.item.path ?? viewer.item.name) && !viewer.revealed ? (
         // A configuration file's text stays hidden until asked for, as on the phone: it can hold keys.
         <p className="meta artifact-viewer-note">

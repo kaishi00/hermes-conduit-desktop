@@ -202,6 +202,137 @@ describe('Hermes Cloud', () => {
     expect(state()?.tokens).toBeUndefined()
     expect(cloud.signedIn).toBe(false)
   })
+
+  it('waits out a 429 on the portal refresh and keeps the wait for the refresh and the exchange (phone issue 4849)', async () => {
+    const { storage, state } = memoryStorage(signedIn({ expires_at: 1 }, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    const { fetchImpl, sent } = portal(entry =>
+      entry.body?.grant_type === 'refresh_token' ? json({ error: 'slow_down' }, 429, { 'Retry-After': '30' }) : undefined
+    )
+    const cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy', retryIn: 30 })
+    // A wait keeps the sign-in.
+    expect(state()?.tokens?.refresh_token).toBe('portal-refresh')
+    const before = sent.length
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    await expect(cloud.status()).rejects.toMatchObject({ kind: 'busy' })
+    expect(sent.length).toBe(before)
+  })
+
+  it('keeps no wait for a 429 that lands after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    let limited = true
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange') || !limited) return undefined
+      limited = false
+      cloud.signOut()
+      return json({ error: 'slow_down' }, 429, { 'Retry-After': '30' })
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+    // Signed in again: its exchange goes out at once.
+    storage.save(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).resolves.toMatchObject({ cloud_agent: 'agent-1' })
+  })
+
+  it('cancels an exchange the portal refuses after a sign-out, never access lost (phone #4885 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return json({ error: 'invalid_target' }, 403)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
+  it('cancels a grant the portal gives after a sign-out (phone #4890 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      cloud.signOut()
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'failed' })
+  })
+
+  it('never lets a shorter Retry-After cut a wait already asked for (phone #4890 review)', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    const waits = ['30', '5']
+    const { fetchImpl } = portal(entry => {
+      if (!entry.body?.grant_type?.includes('token-exchange')) return undefined
+      return json({ error: 'slow_down' }, 429, { 'Retry-After': waits.shift() ?? '5' })
+    })
+    const cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    const results = await Promise.allSettled([cloud.agentGrant('agent-1', AGENT_URL), cloud.agentGrant('agent-1', AGENT_URL)])
+    const seconds = results.map(result => (result.status === 'rejected' ? (result.reason as { retryIn?: number }).retryIn : undefined))
+    expect(seconds.every(wait => wait !== undefined && wait >= 29)).toBe(true)
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+  })
+
+  it('holds the retry after a renewed token when another request took a wait meanwhile', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: Date.now() } }))
+    let cloud!: HermesCloud
+    let exchanges = 0
+    const { fetchImpl } = portal(entry => {
+      if (entry.body?.grant_type?.includes('token-exchange')) {
+        exchanges += 1
+        return json({ error: 'invalid_grant' }, 400)
+      }
+      if (entry.body?.grant_type === 'refresh_token') {
+        // Another dashboard's exchange takes a wait while this token renews.
+        ;(cloud as unknown as { exchangeNotBefore: number }).exchangeNotBefore = Date.now() + 30_000
+        return json({ access_token: 'portal-access-2', refresh_token: 'portal-refresh-2', expires_in: 3600 })
+      }
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    expect(exchanges).toBe(1)
+  })
+
+  it('holds an exchange whose list was read while another request took a wait', async () => {
+    const { storage } = memoryStorage(signedIn({}, { [AGENT_URL]: { agent: 'agent-1', at: 0 } }))
+    let cloud!: HermesCloud
+    let other = true
+    const { fetchImpl, sent } = portal(entry => {
+      if (entry.path === '/api/agents' && other) {
+        other = false
+        // Another dashboard's exchange takes a wait while this list is out.
+        ;(cloud as unknown as { exchangeNotBefore: number }).exchangeNotBefore = Date.now() + 30_000
+      }
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    await expect(cloud.agentGrant('agent-1', AGENT_URL)).rejects.toMatchObject({ kind: 'busy' })
+    expect(sent.some(s => s.body?.grant_type?.includes('token-exchange'))).toBe(false)
+  })
+
+  it('shows nothing for a list that fails after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn())
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.path !== '/api/agents') return undefined
+      cloud.signOut()
+      return json({ error: 'busy' }, 503)
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    expect(await cloud.status()).toEqual({ signedIn: false })
+  })
+
+  it('shows no list that answers after a sign-out (phone issue 4850)', async () => {
+    const { storage } = memoryStorage(signedIn())
+    let cloud!: HermesCloud
+    const { fetchImpl } = portal(entry => {
+      if (entry.path === '/api/agents') cloud.signOut()
+      return undefined
+    })
+    cloud = new HermesCloud({ fetch: fetchImpl, storage, portal: PORTAL })
+    expect(await cloud.status()).toEqual({ signedIn: false })
+  })
 })
 
 describe('a Hermes Cloud agent as a dashboard', () => {
