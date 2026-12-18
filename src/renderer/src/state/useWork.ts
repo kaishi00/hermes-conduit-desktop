@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { WORK, botDoing, parseWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
-import { everyWhileVisible } from './visibility'
+import { everyWhileVisible, readOnChanges } from './visibility'
 
 /**
  * A bot's work, read when its profile opens and again as turns end, and
@@ -38,16 +38,14 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
     setError(null)
     if (!connected) return
     void load()
-    let timer: ReturnType<typeof setTimeout> | null = null
+    // Coalesced, and slower while the window is in the background (issue 2102).
+    const changes = readOnChanges(() => void load(), 800)
     const off = window.conduit.onEvent(event => {
-      if (event.type === 'message.complete' || event.type === 'sessions.changed' || event.type === 'approval.request') {
-        if (timer) clearTimeout(timer)
-        timer = setTimeout(() => void load(), 800)
-      }
+      if (event.type === 'message.complete' || event.type === 'sessions.changed' || event.type === 'approval.request') changes.changed()
     })
     return () => {
       off()
-      if (timer) clearTimeout(timer)
+      changes.stop()
     }
   }, [bot, connected, load])
 
@@ -201,17 +199,16 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
       }
     }
     void read(true)
-    let timer: ReturnType<typeof setTimeout> | null = null
+    // Every bot's work is read on a change: coalesced, and slower while the window is in the background (issue 2102).
+    const changes = readOnChanges(() => void read(true), 3000)
     const off = window.conduit.onEvent(event => {
-      if (event.type !== 'sessions.changed' && event.type !== 'message.complete') return
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => void read(true), 3000)
+      if (event.type === 'sessions.changed' || event.type === 'message.complete') changes.changed()
     })
     return () => {
       live = false
       off()
       poll?.()
-      if (timer) clearTimeout(timer)
+      changes.stop()
     }
   }, [key, connected])
   return state
