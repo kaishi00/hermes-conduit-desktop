@@ -77,14 +77,15 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** What Hermes heard: "" for silence, which isn't an error. */
-export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal): Promise<string> {
+export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal, pinnedHost?: string): Promise<string> {
   const dataUrl = `data:${mime};base64,${base64}`
   const answer = await gateway.http<{ transcript?: unknown; text?: unknown; error?: unknown }>(
     'POST',
     withProfile('/api/audio/transcribe', profile),
     { data_url: dataUrl, mime_type: mime },
     transcriptionTimeout(dataUrl.length),
-    signal
+    signal,
+    pinnedHost
   )
   if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''

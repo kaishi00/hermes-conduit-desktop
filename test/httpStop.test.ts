@@ -46,6 +46,17 @@ describe('an http call the window can stop', () => {
     expect(await call).toBe('take the next exit')
   })
 
+  it('keeps a fallback upload pinned to the captured dashboard and still cancels by request ticket', async () => {
+    const stop = new AbortController()
+    const original = 'https://before.example.test'
+    const call = gateway.http('POST', '/api/audio/transcribe', {}, 180_000, stop.signal, original)
+    expect(asked[0]).toMatchObject({ path: '/api/audio/transcribe', host: original })
+    stop.abort()
+    expect(stopped).toEqual([asked[0]!.ticket])
+    answer?.('')
+    await call
+  })
+
   it('sends no ticket for a caller that cannot stop it', async () => {
     const call = gateway.http('GET', '/api/whatever')
     await Promise.resolve()

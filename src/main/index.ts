@@ -2245,7 +2245,7 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
-  const talkSockets = new Map<string, ReturnType<typeof setTimeout>>()
+  const talkSockets = new Map<string, { timer: ReturnType<typeof setTimeout>; host: string }>()
   const pendingTalk = new Map<number, symbol>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
   const binaryFrame = (data: unknown): Uint8Array =>
@@ -2261,7 +2261,7 @@ function registerIpc(): void {
   const forgetLive = (id: string) => {
     liveSockets.delete(id)
     liveStalls.delete(id)
-    clearTimeout(talkSockets.get(id))
+    clearTimeout(talkSockets.get(id)?.timer)
     talkSockets.delete(id)
     liveOwners.remove(id)
   }
@@ -2338,7 +2338,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.talkSttOpen, async (event, host: unknown) => {
     const owner = event.sender.id
-    if (!fromMain(event) || typeof host !== 'string' || !pcControlState().on
+    if (!fromMain(event) || typeof host !== 'string' || shownHost !== host || !pcControlState().on
       || pendingTalk.has(owner) || Array.from(talkSockets.keys()).some(id => liveOwners.owns(owner, id))) return { ok: false }
     const attempt = Symbol()
     const startStops = pcControlState().stops
@@ -2350,12 +2350,12 @@ function registerIpc(): void {
       const socket = await through.openTalkDictation(host)
       const now = pcControlState()
       if (event.sender.isDestroyed() || pendingTalk.get(owner) !== attempt
-        || connectionOf(owner) !== through || !now.on || now.stops !== startStops) {
+        || connectionOf(owner) !== through || shownHost !== host || !now.on || now.stops !== startStops) {
         endSocket(socket, PAGE_CLOSED)
         return { ok: false }
       }
       const id = keepLive(event.sender, socket)
-      talkSockets.set(id, setTimeout(() => liveStalls.get(id)?.(), 23_000))
+      talkSockets.set(id, { timer: setTimeout(() => liveStalls.get(id)?.(), 23_000), host })
       return { ok: true, id }
     } catch {
       return { ok: false }
@@ -2391,8 +2391,8 @@ function registerIpc(): void {
     const socket = typeof id === 'string' && liveOwners.owns(event.sender.id, id) ? liveSockets.get(id) : undefined
     if (!socket || socket.readyState !== 1) return
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) return
-    if (talkSockets.has(id as string) &&
-      (typeof data === 'string' ? data.length > 40 : data.byteLength > 8192)) {
+    const talk = talkSockets.get(id as string)
+    if (talk && (shownHost !== talk.host || (typeof data === 'string' ? data.length > 40 : data.byteLength > 8192))) {
       liveStalls.get(id as string)?.()
       return
     }

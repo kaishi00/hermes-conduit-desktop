@@ -52,7 +52,7 @@ export function TalkControlSetting({ host }: { host: string }) {
       if (typeof words === 'string') return words
       const data = await blobToBase64(clip.blob)
       if (signal.aborted) return ''
-      return transcribe(data, clip.mime, undefined, signal)
+      return transcribe(data, clip.mime, undefined, signal, host)
     },
     onPhase: setPhase,
     onWords(words) {
@@ -71,13 +71,15 @@ export function TalkControlSetting({ host }: { host: string }) {
     }
     window.addEventListener('blur', cancelCapture)
     const unsubscribe = window.conduit.pcControl.onStopped(cancelAll)
+    const detach = window.conduit.onStatus(status => { if (status.url !== host) cancelAll() })
     return () => {
       active.current = null
       window.removeEventListener('blur', cancelCapture)
       unsubscribe()
+      detach()
       cancelCapture()
     }
-  }, [capture])
+  }, [capture, host])
 
   function begin() {
     if (!host || busy || phase !== 'idle') return
