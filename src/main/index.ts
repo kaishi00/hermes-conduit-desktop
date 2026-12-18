@@ -1427,8 +1427,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.deviceReports, () => deviceReports())
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.handle(IPC.loginItem, () => loginItemState())
+  let priorGuideStop: number | undefined
   initPcControl({
-    notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
+    notify: state => {
+      if (!state.on || (priorGuideStop !== undefined && priorGuideStop !== state.stops)) stopLocalGuidance()
+      priorGuideStop = state.stops
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.pcControlChanged, state)
+    },
     stopped: () => {
       stopLocalGuidance()
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
