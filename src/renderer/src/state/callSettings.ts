@@ -105,6 +105,16 @@ export const TEST_CALL_SESSION = 'conduit-test-call'
 
 export const isTestRing = (sessionIds: readonly string[]) => sessionIds.includes(TEST_CALL_SESSION)
 
+/**
+ * The line a test ring that arrives while a call is running here says instead of ringing over the call: Settings
+ * already said it rang this computer, so the ring is confirmed rather than dropped without a word (desktop issue
+ * 2057). Null for any other ring, or when no call is running (it rings normally then).
+ */
+export const heldTestRingLine = (
+  ring: { sessionIds: readonly string[]; name?: string } | null | undefined,
+  inCall: boolean
+): string | null => (ring && inCall && isTestRing(ring.sessionIds) ? testCallSpokenLine(ring.name || 'Hermes') : null)
+
 export type TestCallOutcome = 'rang' | 'not_rung' | 'muted' | 'apple_refused' | 'refused' | 'blocked' | 'relay_failed' | 'computer' | 'nowhere'
 const OUTCOMES: readonly TestCallOutcome[] = ['rang', 'not_rung', 'muted', 'apple_refused', 'refused', 'blocked', 'relay_failed', 'computer', 'nowhere']
 

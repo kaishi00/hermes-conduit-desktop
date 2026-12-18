@@ -57,6 +57,7 @@ import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../s
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { CallGap, gapNote, playDropCue } from '../state/callGap'
+import { applyCorrections } from '../state/dictationVocabulary'
 
 interface Props {
   profile?: string
@@ -250,7 +251,9 @@ export function GrokLiveCall({
   const callId = useRef(resume?.callId ?? newCallId())
   const resumed = useRef(resume)
   const saved = useRef(false)
-  const keep = (role: CallTurn['role'], text: string) => text.trim() && record.current.push({ role, text: text.trim(), at: Date.now() / 1000 })
+  // What the user said is saved with their corrections made (issue 4858).
+  const keep = (role: CallTurn['role'], text: string) =>
+    text.trim() && record.current.push({ role, text: role === 'user' ? applyCorrections(text.trim()) : text.trim(), at: Date.now() / 1000 })
   const save = () => {
     if (saved.current) return
     saved.current = true

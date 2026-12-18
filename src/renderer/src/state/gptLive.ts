@@ -16,6 +16,7 @@ import { DELEGATED_JOBS_RULE, DELEGATED_JOB_FOLLOW_UPS, STARTED_SAY } from './vo
 import { CALL_ME_RULE } from './callbacks'
 import { namingFiles } from './media'
 import { phoneContextBlock } from './phoneReads'
+import { vocabularyNote } from './dictationVocabulary'
 
 export type Billing = 'subscription' | 'api'
 export type Dialect = 'frameless' | 'ga'
@@ -500,14 +501,15 @@ export function briefing(
   style: LiveStyle = liveStyle(),
   asksFirst = liveAsksFirst(),
   phoneNow = '',
-  phoneRules = ''
+  phoneRules = '',
+  vocabulary = vocabularyNote()
 ): string {
   let personaText = persona.replace(/<\/hermes_persona>/gi, '</ hermes_persona>')
   let memoryText = memory.replace(/<\/hermes_memory>/gi, '</ hermes_memory>')
   // The waiting questions go whole, as the rules do: only the persona and memory are cut.
   // The style and the user's instructions go whole too, after the call's blocks and before the language rule.
   const head = rules(answerLengthRule(style.answerLength))
-  const tail = asked + askFirstInstructions(asksFirst) + styleInstructions(style) + languageRule(language)
+  const tail = asked + askFirstInstructions(asksFirst) + styleInstructions(style) + vocabulary + languageRule(language)
   // The phone's read rules and where the user is go whole, before the memory that may be cut.
   const assembled = () => head + personaBlock(personaText) + phoneRules + phoneContextBlock(phoneNow) + memoryBlock(memoryText) + tail
   let text = assembled()
