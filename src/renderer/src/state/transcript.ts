@@ -538,7 +538,10 @@ export interface TranscriptState {
   otherStarts?: string[]
   /** The held sends brought back lately, by admission: a later read that names one doesn't draw it twice. */
   released?: string[]
-  /** The admission the running turn's `message.start` named, which a batch's later messages run with (joinBatched). */
+  /**
+   * The admission the running turn's `message.start` named, which a batch's later messages run with (joinBatched).
+   * It and `startedItems` stay past the turn's end: Hermes never names an admission twice, so a later push can't match.
+   */
   turnAdmission?: string
   /** The bubble each of those came back as, by admission: a later message Hermes ran in the same turn joins it (joinBatched). */
   startedItems?: { admission: string; key: string }[]
@@ -1532,9 +1535,11 @@ export function joinBatched(state: TranscriptState, rows: QueuedPrompt[]): Trans
       next = { ...next, ...rest, items: next.items.map((item, i) => (i === at ? joined : item)) }
       continue
     }
-    // On its own, below the turn's last message of the user's, above its replies.
-    const below = next.items.findLastIndex((item, i) => item.kind === 'user' && i >= (next.turnFrom ?? 0)) + 1
-    if (below <= 0) {
+    // On its own, below the turn's last message of the user's, above its replies: at the turn's first row when it
+    // has none of the user's yet, even if its reply began before this push came.
+    const turnFrom = next.turnFrom
+    const below = Math.max(next.items.findLastIndex((item, i) => item.kind === 'user' && i >= (turnFrom ?? 0)) + 1, turnFrom ?? 0)
+    if (turnFrom === undefined) {
       next = releaseHeld(next, row.admissionId)
       continue
     }

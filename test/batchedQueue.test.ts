@@ -65,6 +65,14 @@ describe("a batched turn's messages (Hermes 1.0.7)", () => {
     expect(state.items.at(-1)).toMatchObject({ kind: 'assistant', text: 'Both done.' })
   })
 
+  it('puts ours at the turn’s start when its reply began before the push, and the reply stays whole', () => {
+    let state = applyEvent(twoHeld(), { type: 'message.start', admission_id: 'adm-auto' })
+    state = applyEvent(state, { type: 'message.delta', payload: { text: 'On ' } })
+    state = joinBatched(state, rows(row('adm-auto', 1, 'started', 7, { automation: true }), row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
+    state = applyEvent(state, { type: 'message.delta', payload: { text: 'it.' } })
+    expect(state.items.slice(-3).map(i => [i.kind, 'text' in i ? i.text : ''])).toEqual([['user', 'First'], ['user', 'Second'], ['assistant', 'On it.']])
+  })
+
   it('puts a later message below the first, above a reply that already began', () => {
     let state = applyEvent(twoHeld(), { type: 'message.start', admission_id: 'adm-auto' })
     state = joinBatched(state, rows(row('adm-auto', 1, 'started', 7, { automation: true }), row('adm-1', 2, 'started', 7)))

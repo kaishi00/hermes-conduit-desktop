@@ -148,12 +148,26 @@ describe('correcting a running job', () => {
     expect(sent.message).toMatch(/at once/)
     expect(sent.message).toContain(CHANGE_SAY)
     expect(sent.message).not.toContain('Hermes')
+    expect(sent.message).not.toMatch(/tell the user in a few words/i)
     expect(corrected).toEqual([['s1', '(voice) make it three', 'work']])
     emit({ type: 'message.complete', session_id: 's1', payload: { text: 'Booked.' } })
     expect((await jobs.followUp('job-1', 'and a high chair')).status).toBe('not_sent')
     const queued = setup(false, 'queued')
     await queued.jobs.start('x')
-    expect((await queued.jobs.followUp('job-1', 'y')).message).toMatch(/right after the step/)
+    const later = await queued.jobs.followUp('job-1', 'y')
+    expect(later.message).toMatch(/right after the step/)
+    expect(later.message).toContain(CHANGE_SAY)
+    expect(later.message).not.toContain('Hermes')
+    expect(later.message).not.toMatch(/tell the user in a few words/i)
+  })
+
+  it('shares the acknowledgement rule and keeps each verb', () => {
+    expect(STARTED_SAY).toBe(
+      'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re on it ("I\'m checking."), never that it was sent, passed on or is on its way.'
+    )
+    expect(CHANGE_SAY).toBe(
+      'If you already acknowledged it, say nothing more now. If you didn\'t, say in a few words, in the first person, that you\'re changing it, never that it was sent, passed on or is on its way.'
+    )
   })
 })
 

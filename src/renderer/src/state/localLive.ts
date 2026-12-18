@@ -324,19 +324,6 @@ export function heldFrom(text: string): number {
   return held
 }
 
-// MARK: Plain yes or no
-
-const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|allow it|approve|approved|please do|sounds good|go for it)\b[\s.!,]*(please)?[\s.!]*$/i
-const NO = /^(no|nope|nah|don't|do not|deny|denied|stop|cancel|don't do it|not now)\b[\s.!,]*(thanks|thank you)?[\s.!]*$/i
-
-/** "once" for a plain yes, "deny" for a plain no, null for anything else. */
-export function plainDecision(words: string): 'once' | 'deny' | null {
-  const text = words.trim().replace(/^(um+|uh+|well|hmm+)[,\s]+/i, '')
-  if (YES.test(text)) return 'once'
-  if (NO.test(text)) return 'deny'
-  return null
-}
-
 // MARK: Lines the call says itself (the speech server speaks them)
 
 export const BUSY_LINE = () => t('Hermes is still busy in this chat. Try again in a moment.')

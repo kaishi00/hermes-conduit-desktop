@@ -11,7 +11,6 @@ import {
   heldFrom,
   localStatus,
   modelAddress,
-  plainDecision,
   readinessCheck,
   serverFlags,
   sessionUpdate,
@@ -23,6 +22,7 @@ import {
   turnDone,
   turnFrame
 } from '../src/renderer/src/state/localLive'
+import { plainDecision } from '../src/renderer/src/state/liveRequests'
 
 const say = (parts: string[]) => {
   const s = new SpokenSplitter()

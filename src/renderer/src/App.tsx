@@ -124,7 +124,8 @@ import { useKeptBeside } from './state/useKeptBeside'
 import { useFollowUps, usePredictions } from './state/usePredictions'
 import { SummaryHost } from './state/useStepSummaries'
 import { PRESENTATION_PROMPT } from '@shared/livePresentation'
-import { chatDraft, claimedDraftKey, composerDrafts } from './state/composerDrafts'
+import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './state/composerDrafts'
+import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import type { Bot } from './state/bots'
@@ -278,11 +279,12 @@ import { useWork, useWorkSessions, type BotWork } from './state/useWork'
 import { shownTitle, type WorkItem } from './state/work'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
+import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { answerOnHost, ringMissedWhileBusy, declineOnHost, useRings, type Ring } from './state/rings'
 import { ringBrief } from './state/callBrief'
-import { isTestRing, testCallSpokenLine } from './state/callSettings'
+import { heldTestRingLine, isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
 import { VoiceLink, VoiceModeSettings } from './components/VoiceModeSettings'
 import { readAloud, readsRepliesAloud, setReadsRepliesAloud } from './state/readAloud'
@@ -3390,6 +3392,9 @@ function Shell({
   }
  // A new chat's draft is its tab's own, so two new chats in tabs keep their words apart (ids come once they're sent).
   const newChatTabDraft = !selected.botChat && tabs.active ? `new\u0000${tabs.active}` : null
+  // The composer's draft key, for the queue dock's unsent words to come back to this chat's own draft (queueReturn.ts).
+  const composerDraft = chatDraft(selected.profile, selected.id ?? newChatTabDraft)
+  const composerDraftKey = draftStoreKey(status.url ?? '', composerDraft)
   const tabsSpanBots = new Set(tabs.tabs.map(tab => (tab.chat.profile ?? 'default').toLowerCase())).size > 1
 
   /** The chats this window opened, by live id: a request's card outside its chat, and a notification's click. */
@@ -3915,22 +3920,25 @@ function Shell({
       }),
     []
   )
+  // Settings' Try a test call confirms itself: said aloud, or shown when this computer has no voice to say it with.
+  // A test ring held back by a call here is shown only, never spoken over the call (desktop issue 2057).
+  const confirmTestRing = (call: Ring, line: string, spoken: boolean) => {
+    const show = () => {
+      // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
+      if (typeof Notification !== 'undefined') {
+        const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
+        new Notification(t('Try a test call'), sounded.options)
+        if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
+      }
+    }
+    if (spoken && computerCanSpeak()) void speakOnComputer(line).done.catch(show)
+    else show()
+  }
   const answerRing = (call: Ring) => {
     rings.dismiss(call.id)
     // Settings' Try a test call: no chat to open, nothing for Hermes to hear. It says calls ring here.
     if (isTestRing(call.sessionIds)) {
-      // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
-      const line = testCallSpokenLine(call.name || 'Hermes')
-      const show = () => {
-        // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
-        if (typeof Notification !== 'undefined') {
-          const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
-          new Notification(t('Try a test call'), sounded.options)
-          if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
-        }
-      }
-      if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
-      else show()
+      confirmTestRing(call, testCallSpokenLine(call.name || 'Hermes'), true)
       return
     }
     window.conduit.window.show()
@@ -3952,7 +3960,16 @@ function Shell({
   const inCall = calling || dockedCalling || windowCalling
   const missedRing = ringMissedWhileBusy(ring, inCall)
   const missBusyRing = useRef<(call: Ring) => void>(() => undefined)
-  missBusyRing.current = call => declineRing(call, true)
+  missBusyRing.current = call => {
+    // Settings' Try a test call is confirmed, not dropped without a word, when a call here held its ring back (issue 2057).
+    const line = heldTestRingLine(call, inCall)
+    if (line) {
+      rings.dismiss(call.id)
+      // Shown by notification only, and a ring the user never took: it follows the Notifications setting as every
+      // other unsolicited notification does (desktop issue 2057 review).
+      if (notificationsEnabled()) confirmTestRing(call, line, false)
+    } else declineRing(call, true)
+  }
   useEffect(() => {
     if (missedRing) missBusyRing.current(missedRing)
   }, [missedRing?.id])
@@ -4682,21 +4699,12 @@ function Shell({
                 chatKey={selected.id ?? 'new'}
                 busyMode={running ? busyMode : undefined}
                 onSendNow={sendQueuedNow}
-                onSteer={async row => {
-                  const words = await steerQueued(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
-                onInterrupt={async row => {
-                  const words = await interruptQueued(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
+                onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+                onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
                 onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
                 onCancel={cancelQueued}
                 onDiscard={discardLost}
-                onResend={async row => {
-                  const words = await resendLost(row)
-                  if (words) setQuote(prefillRequest(words, botTitle))
-                }}
+                onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
               />
               <Composer
                 stageFiles={petFiles}
@@ -4739,7 +4747,7 @@ function Shell({
                 onSuggestion={text => void onSend(text, [])}
                 onStop={() => void stop()}
                 focusKey={selected.id ?? 'new'}
-                draftKey={chatDraft(selected.profile, selected.id ?? newChatTabDraft)}
+                draftKey={composerDraft}
                 draftClaim={draftClaimKey}
                 canAttach
                 canReferenceWorkspace
@@ -5767,6 +5775,10 @@ function Settings({
             <dt data-setting="voice.calls">{t('Calls')}</dt>
             <dd>
               <VoiceCallsSettings />
+            </dd>
+            <dt data-setting="voice.dictationWords">{t('Dictation')}</dt>
+            <dd>
+              <DictationWordsSettings host={status.phase === 'open' ? status.url : undefined} />
             </dd>
             {status.url ? (
               <>

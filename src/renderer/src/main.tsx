@@ -27,6 +27,7 @@ import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
 import { installTooltips } from './state/tooltips'
 import { followChatWidth } from './state/chatWidth'
+import { followVocabularyHost } from './state/dictationVocabulary'
 import { keepStorageBackedUp } from './state/storageBackup'
 import { windowButtons } from './state/windowButtons'
 import { PetWindow } from './components/PetWindow'
@@ -96,6 +97,9 @@ window.conduit.setRailSections?.(pinnedSections(readRailLayout()))
 // Every page draws the chat at the width Settings › Chat width keeps, and follows a change another window makes:
 // the main window, a chat in its own window, a docked room or Pulse.
 followChatWidth()
+
+// Every page uses its own dashboard's dictation words and corrections (issue 4858).
+followVocabularyHost()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
