@@ -191,7 +191,7 @@ describe('combined dashboards in the main process', () => {
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', soul: 'y' })).rejects.toThrow(/Only reads/)
     await expect(h.kept.rpc('https://b.example', 'profiles.configure', { name: 'x', ui_meta: { other: {} } })).rejects.toThrow(/Only reads/)
     // Its bots' pictures are a read, and so are its list of group chats and its models (a scheduled job's there).
-    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check'])
+    expect(KEPT_RPC_METHODS).toEqual(['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list'])
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toThrow(/Not connected/)
     // One not connected now says the request never left, as the dashboard showing does (desktop#744 review).
     await expect(h.kept.rpc('https://d.example', 'profiles.list')).rejects.toMatchObject({ data: { reason: 'not_connected' } })

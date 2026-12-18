@@ -25,7 +25,7 @@ import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, Pe
  */
 export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
-export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check']
+export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info', 'setup.runtime_check', 'session.active_list']
 /**
  * The changes a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
  * else in that call, so a category filed or renamed on the combined Bots grid reaches another

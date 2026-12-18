@@ -55,3 +55,21 @@ describe('In messages', () => {
     expect(contentRows(hits, [], [row('a')], [row('a')]).map(r => r.row.id)).toEqual(['a'])
   })
 })
+
+describe("In messages on another combined dashboard", () => {
+  it("matches a far hit against its own host's rows only, and opens one it doesn't list as that host's row", () => {
+    const far = (id: string, host: string) => ({ ...row(id), host })
+    const hits = [
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }, { session_id: 'n', snippet: 'gpu', title: 'New' }] }, 'gpu', 'default', 'https://mac.example')!,
+      ...hitsFrom({ results: [{ session_id: 'a', snippet: 'gpu' }] }, 'gpu', 'default')!
+    ]
+    expect(hits.map(h => h.host ?? '')).toEqual(['https://mac.example', 'https://mac.example', ''])
+    // This dashboard's own `a` listed doesn't hide Mac's `a`; Mac's own listed `a` does.
+    const rows = contentRows(hits, [row('a')], [row('a'), far('a', 'https://mac.example')])
+    expect(rows.map(r => [r.row.id, (r.row as { host?: string }).host ?? '', r.known])).toEqual([
+      ['a', 'https://mac.example', true],
+      ['n', 'https://mac.example', false]
+    ])
+    expect(contentRows(hits, [far('a', 'https://mac.example')], [], [row('x')]).map(r => r.row.id)).toEqual(['n'])
+  })
+})

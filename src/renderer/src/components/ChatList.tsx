@@ -19,7 +19,7 @@ import { PluginRowSlot } from './PluginSlots'
 import { UpdatingCapsule } from './UpdatingCapsule'
 import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
-import { contentRows, useContentSearch } from '../state/contentSearch'
+import { contentRows, useContentSearch, type SearchTarget } from '../state/contentSearch'
 import type { PageRow } from '../state/livePages'
 import { LivePageFull, foundPageDetail, useFoundPages, type PageSearch } from './LivePages'
 import { arrangePinned, edgeScrollStep, moved, usePinnedOrder } from '../state/pinnedOrder'
@@ -131,8 +131,10 @@ interface Props {
   runningIds: ReadonlySet<string>
   /** Chats Hermes waits on the user in (an approval or a question): Needs approval on the row. */
   waitingIds?: ReadonlySet<string>
-  /** Another combined host's chats waiting on the user, by `host\nid`: a folded heading counts them too. */
+  /** Another combined host's chats waiting on the user, by `host\nid`: a folded heading counts them too, and the row says Needs approval. */
   otherWaitingKeys?: ReadonlySet<string>
+  /** Another combined host's chats running a turn, by `host\nid`, read through its kept connection: the row says Running. */
+  otherRunningKeys?: ReadonlySet<string>
   runningStatus?: string
   onSelect: (row: ChatRow) => void
   /** A new chat, in `profile` when New Chat under All asked which one. */
@@ -235,7 +237,7 @@ const NO_ROWS: OtherChatRow[] = []
 const OTHER_HOST_ROWS = 5
 const isOther = (row: ChatRow): row is OtherChatRow => typeof (row as Partial<OtherChatRow>).host === 'string'
 const rowKey = (row: ChatRow) => (isOther(row) ? `${row.host}\n${row.id}` : row.id)
-const searchHttp = (path: string) => gateway.http('GET', path)
+const searchHttp = (target: SearchTarget, path: string) => (target.far ? keptGateway(target.host).http('GET', path) : gateway.http('GET', path))
 const prefsHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
 const otherPrefsHttp = (host: string, method: 'GET' | 'PUT', path: string, body?: unknown) => keptGateway(host).http(method, path, body)
 
@@ -263,6 +265,7 @@ export function ChatList({
   runningIds,
   waitingIds = NONE,
   otherWaitingKeys = NONE,
+  otherRunningKeys = NONE,
   runningStatus,
   onSelect,
   onNewChat,
@@ -602,7 +605,7 @@ export function ChatList({
   // Another dashboard's face lists that profile's chats alone, which its own list heads (issue 3899 review).
   const categorizes = !grouped && !otherProfile && !!filedCategories && Object.keys(filedCategories.chats).length > 0 && !query.trim() && !looksUp
   const categoryOpenId = categorizes ? selectedId : null
-  const { sections, listed, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
+  const { sections, listed, listedOthers, allowed, pinnedSection, nesting, hidesEverything } = useMemo(() => {
     const q = searchFold(query.trim())
     const inProfile = inShown
     // Filter › Dashboards without this one leaves only the others' chats (issue 3899).
@@ -698,6 +701,7 @@ export function ChatList({
     return {
       sections: nestedOut,
       listed: filtered,
+      listedOthers: others,
       allowed: active.length ? sourced : undefined,
       pinnedSection: pinned,
       nesting,
@@ -753,21 +757,36 @@ export function ChatList({
     return out
   }
   const [dragging, setDragging] = useState<string | null>(null)
-  // In messages: Hermes' full-text search, on the profile shown or every profile the list holds.
-  // Another dashboard's face searches none of this one's (its chats aren't searchable from here).
-  const searchProfiles = useMemo(
-    () =>
-      otherProfile
-        ? []
-        : profile
-        ? [profile]
-        : [...new Set((rows ?? []).filter(r => shownInAll(r.profile, botNames, allLeftOut)).map(r => r.profile || 'default'))].sort().slice(0, MAX_SEARCH_PROFILES),
-    [rows, profile, otherProfile, botNames, allLeftOut]
-  )
-  const content = useContentSearch(query, rows ? searchProfiles : [], searchScope, searchHttp)
+  // In messages: Hermes' full-text search, on the profile shown or every profile the list holds. Another
+  // combined dashboard's are searched through its kept connection, as the phone's are (#3280): its face's
+  // profile alone, or in All every profile its listed chats come from, while All lists them.
+  const searchTargets = useMemo<SearchTarget[]>(() => {
+    if (otherProfile) return [{ host: otherProfile.host, profile: otherProfile.name, far: true }]
+    const own: SearchTarget[] = !rows
+      ? []
+      : (profile
+          ? [profile]
+          : [...new Set(rows.filter(r => shownInAll(r.profile, botNames, allLeftOut)).map(r => r.profile || 'default'))].sort().slice(0, MAX_SEARCH_PROFILES)
+        ).map(name => ({ host: searchScope, profile: name }))
+    if (profile) return own
+    const far = new Map<string, Set<string>>()
+    for (const row of listedOthers) {
+      const names = far.get(row.host) ?? new Set<string>()
+      names.add((row.profile || 'default').toLowerCase())
+      far.set(row.host, names)
+    }
+    const others = [...far].flatMap(([host, names]) => [...names].sort().slice(0, MAX_SEARCH_PROFILES).map(name => ({ host, profile: name, far: true })))
+    return [...own, ...others]
+  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, listedOthers])
+  const content = useContentSearch(query, searchTargets, searchHttp)
   const contentMatches = useMemo(
-    () => (content.hits.length ? contentRows(content.hits, listed, rows ?? [], allowed).filter(m => !profile || sameProfile(m.row, profile)) : []),
-    [content.hits, listed, rows, allowed, profile]
+    () =>
+      content.hits.length
+        ? contentRows(content.hits, [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed).filter(m =>
+            isOther(m.row) ? !otherProfile || (m.row.host === otherProfile.host && sameProfile(m.row, otherProfile.name)) : !otherProfile && (!profile || sameProfile(m.row, profile))
+          )
+        : [],
+    [content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
   const tiles = useMemo<MixedTile[]>(
@@ -1263,6 +1282,8 @@ export function ChatList({
                     face={otherFace}
                     today={today}
                     selected={row.id === selectedId}
+                    waits={otherWaitingKeys.has(rowKey(row))}
+                    running={otherRunningKeys.has(rowKey(row))}
                     windowed={!!windowIds?.includes(row.id)}
                     hasMenu={hasMenu}
                     hasMore={hasPinActions}
@@ -1341,7 +1362,9 @@ export function ChatList({
             {contentMatches.map(match => {
               // A chat the list holds keeps its row's actions (desktop#1254), as the phone's match keeps its row actions:
               // the right-click menu at the click, the ⋯ button, and Rename's editor in place, since the match is its only row on screen.
-              const acts = hasActions && match.known
+              // Another dashboard's match opens there in place, as its row does, with its badge.
+              const far = isOther(match.row) ? match.row : null
+              const acts = hasActions && match.known && !far
               const renamingThis = acts && renaming?.id === match.row.id
               return (
               <div
@@ -1373,12 +1396,15 @@ export function ChatList({
                 <button
                   className="row"
                   aria-current={match.row.id === selectedId ? 'true' : undefined}
-                  onClick={e => (onOpenInTab && opensInTab(e) ? onOpenInTab(match.row) : onSelect(match.row))}
-                  onAuxClick={e => (onOpenInTab && opensInTab(e) ? onOpenInTab(match.row) : undefined)}
-                  onMouseDown={e => (onOpenInTab && e.button === 1 ? e.preventDefault() : undefined)}
+                  onClick={e => (far ? onOpenOther?.(far) : onOpenInTab && opensInTab(e) ? onOpenInTab(match.row) : onSelect(match.row))}
+                  onAuxClick={e => (!far && onOpenInTab && opensInTab(e) ? onOpenInTab(match.row) : undefined)}
+                  onMouseDown={e => (!far && onOpenInTab && e.button === 1 ? e.preventDefault() : undefined)}
                 >
                   <span className="row-top">
-                    <span className="row-title">{match.row.title || t('Untitled conversation')}</span>
+                    <span className="row-title">
+                      {far && badgeFor?.(far.host) ? <HostBadgeMark badge={badgeFor(far.host)!} /> : null}
+                      {match.row.title || t('Untitled conversation')}
+                    </span>
                     <span className="meta row-time">{timeLabel(match.row.activeAt, today)}</span>
                   </span>
                   <span className="meta content-snippet">
@@ -2070,6 +2096,8 @@ function OtherChatRowItem({
   face,
   today,
   selected,
+  waits = false,
+  running = false,
   windowed,
   hasMenu,
   hasMore,
@@ -2083,6 +2111,10 @@ function OtherChatRowItem({
   face: Bot | null
   today: number
   selected: boolean
+  /** Waits on the user there (its plugin's list): Needs approval, as this dashboard's rows say it. */
+  waits?: boolean
+  /** Runs a turn there now (its registry): Running. */
+  running?: boolean
   windowed: boolean
   hasMenu: boolean
   hasMore: boolean
@@ -2127,7 +2159,11 @@ function OtherChatRowItem({
           </span>
           <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
         </span>
-        {row.preview || (!face && row.profile && row.profile !== 'default') ? (
+        {waits ? (
+          <span className="running waiting">{t('Needs approval')}</span>
+        ) : running ? (
+          <span className="running">{t('Running')}</span>
+        ) : row.preview || (!face && row.profile && row.profile !== 'default') ? (
           <span className="meta">
             {!face && row.profile && row.profile !== 'default' ? `${row.profile} · ` : ''}
             {row.preview ?? ''}

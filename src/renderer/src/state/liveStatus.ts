@@ -222,3 +222,67 @@ export function useAnsweringBots(
   }, [active, profileKey, nudge])
   return bots
 }
+
+/** One combined dashboard kept beside this one, and the profiles its listed chats come from. */
+export interface KeptLiveTarget {
+  host: string
+  profiles: readonly string[]
+}
+
+/** Profiles one kept dashboard's registry is read for at most, one request each. */
+export const MAX_KEPT_LIVE_PROFILES = 8
+
+/**
+ * Running on another combined dashboard's rows, read through its kept
+ * connection (`session.active_list`), as the phone's far rows show it
+ * (#3280): the chats there running a turn, by `host\nid` (their runtime and
+ * stored ids), at this list's pace, while `active`. A host that doesn't
+ * answer shows none.
+ */
+export function useKeptLiveStatus(active: boolean, targets: readonly KeptLiveTarget[], nudge: unknown): ReadonlySet<string> {
+  const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const targetKey = targets
+    .map(target => `${target.host}\t${target.profiles.slice(0, MAX_KEPT_LIVE_PROFILES).join('\t')}`)
+    .sort()
+    .join('\n')
+  const step = useRef(0)
+  useEffect(() => {
+    step.current = 0
+  }, [nudge])
+  useEffect(() => {
+    if (!active || !targetKey) {
+      setKeys(current => (current.size ? new Set() : current))
+      return
+    }
+    let live = true
+    let timer: number | undefined
+    const asked = targetKey.split('\n').flatMap(line => {
+      const [host, ...names] = line.split('\t')
+      return names.map(name => ({ host, name }))
+    })
+    const read = async () => {
+      if (!document.hidden) {
+        const answers = await Promise.all(
+          asked.map(({ host, name }) =>
+            window.conduit.keptRpc(host, 'session.active_list', name && name !== 'default' ? { profile: name } : {}).then(
+              outcome => ({ host, states: outcome.ok ? liveStates(outcome.result) : new Map<string, LiveState>() }),
+              () => ({ host, states: new Map<string, LiveState>() })
+            )
+          )
+        )
+        if (!live) return
+        const next = new Set<string>()
+        for (const { host, states } of answers) for (const [id, state] of states) if (state === 'working') next.add(`${host}\n${id}`)
+        setKeys(current => (current.size === next.size && [...next].every(k => current.has(k)) ? current : next))
+        step.current = nextStep(step.current, next.size > 0)
+      }
+      timer = window.setTimeout(() => void read(), POLL_STEPS_MS[step.current])
+    }
+    void read()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [active, targetKey, nudge])
+  return keys
+}

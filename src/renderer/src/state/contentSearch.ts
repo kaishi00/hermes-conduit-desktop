@@ -5,7 +5,10 @@
  * messages hold the words, so a chat that only talked about something is
  * found too. Hermes marks the matched words `>>>like this<<<`. No row says
  * which message matched, so a match opens its chat. A Hermes without the
- * route (404, 405, 410) isn't asked again on that host.
+ * route (404, 405, 410) isn't asked again on that host. Another combined
+ * dashboard's chats are searched too, through its kept connection, as the
+ * phone's In messages searches them (#3280): each match names its host and
+ * opens there in place, as its row does.
  */
 import { useEffect, useState } from 'react'
 import { searchQuery } from './chatFinder'
@@ -33,6 +36,15 @@ export interface ContentHit {
   archived: boolean
   /** The profile it was found in. */
   profile: string
+  /** Another combined dashboard's, read through its kept connection; none for this one's. */
+  host?: string
+}
+
+/** One profile In messages asks: this dashboard's (`far` false) or another combined one's. */
+export interface SearchTarget {
+  host: string
+  profile: string
+  far?: boolean
 }
 
 export interface ContentRow {
@@ -143,7 +155,7 @@ const seconds = (v: unknown) => {
 }
 
 /** The response's chats in Hermes' order, each once, the first twenty; null when it isn't a search answer. */
-export function hitsFrom(response: unknown, query: string, profile: string): ContentHit[] | null {
+export function hitsFrom(response: unknown, query: string, profile: string, host?: string): ContentHit[] | null {
   const rows = ((response ?? {}) as Raw).results
   if (!Array.isArray(rows)) return null
   const seen = new Set<string>()
@@ -162,39 +174,48 @@ export function hitsFrom(response: unknown, query: string, profile: string): Con
           snippet: parseSnippet(str(row.snippet), query),
           lastActive: seconds(row.last_active) ?? seconds(row.session_started) ?? seconds(row.started_at),
           archived: row.archived === true,
-          profile
+          profile,
+          ...(host ? { host } : {})
         }
       ]
     })
     .slice(0, RESULT_LIMIT)
 }
 
-const scoped = (profile: string | undefined, id: string) => `${(profile || 'default').toLowerCase()}\u001f${id}`
+const scoped = (profile: string | undefined, id: string, host?: string) => `${host ?? ''}\u001f${(profile || 'default').toLowerCase()}\u001f${id}`
+const rowScoped = (row: ChatRow) => {
+  const host = (row as ChatRow & { host?: unknown }).host
+  return scoped(row.profile, row.id, typeof host === 'string' ? host : undefined)
+}
 
 /**
  * The matches the list doesn't already show: a hit for a chat among
  * `listed` (the title and preview matches on screen) is left out, as is an
  * archived one. `known` is every chat Conduit has listed, for the title and
  * the row it opens; `allowed`, while a filter is on, keeps only its chats.
+ * Another dashboard's hit is matched against its own host's rows only, and
+ * one the list doesn't hold opens as that host's row; `allowed` (this
+ * dashboard's filters) leaves it alone.
  */
 export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRow[], allowed?: ChatRow[]): ContentRow[] {
-  const listedIds = new Set(listed.map(r => scoped(r.profile, r.id)))
-  const knownById = new Map(known.map(r => [scoped(r.profile, r.id), r]))
-  const allowedIds = allowed ? new Set(allowed.map(r => scoped(r.profile, r.id))) : null
+  const listedIds = new Set(listed.map(rowScoped))
+  const knownById = new Map(known.map(r => [rowScoped(r), r]))
+  const allowedIds = allowed ? new Set(allowed.map(rowScoped)) : null
   const shown = new Set<string>()
   return hits.flatMap((hit): ContentRow[] => {
-    const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])].map(id => scoped(hit.profile, id))
+    const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])].map(id => scoped(hit.profile, id, hit.host))
     if (ids.some(id => listedIds.has(id)) || hit.archived) return []
-    if (allowedIds && !ids.some(id => allowedIds.has(id))) return []
+    if (allowedIds && !hit.host && !ids.some(id => allowedIds.has(id))) return []
     const knownRow = ids.map(id => knownById.get(id)).find(Boolean)
     const row: ChatRow = knownRow ?? {
       id: hit.sessionId,
       title: hit.title,
       profile: hit.profile === 'default' ? undefined : hit.profile,
       pinned: false,
-      activeAt: hit.lastActive ? hit.lastActive * 1000 : undefined
+      activeAt: hit.lastActive ? hit.lastActive * 1000 : undefined,
+      ...(hit.host ? { host: hit.host } : {})
     }
-    const key = scoped(row.profile, row.id)
+    const key = rowScoped(row)
     if (shown.has(key)) return []
     shown.add(key)
     return [{ key, row, known: !!knownRow, snippet: hit.snippet }]
@@ -204,17 +225,26 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
 /** Hosts whose Hermes has no search route: not asked again while Conduit runs. */
 const unsupportedHosts = new Set<string>()
 
+const targetKey = (target: SearchTarget) => `${target.far ? '1' : '0'}\u001f${target.host}\u001f${target.profile}`
+const targetFrom = (key: string): SearchTarget => {
+  const [far, host, profile] = key.split('\u001f')
+  return { far: far === '1', host, profile }
+}
+
 /**
  * Follows the search field: debounced, the profiles searched one request
- * each (the one shown first), only the latest query's answer kept. Other
- * failures keep the list's own matches and say nothing.
+ * each (the one shown first), this dashboard's and any other combined
+ * dashboard's in `targets`, only the latest query's answer kept. A host
+ * without the route isn't asked again; other failures keep the list's own
+ * matches and say nothing.
  */
-export function useContentSearch(raw: string, profiles: string[], host: string, http: (path: string) => Promise<unknown>) {
+export function useContentSearch(raw: string, targets: SearchTarget[], http: (target: SearchTarget, path: string) => Promise<unknown>) {
   const [state, setState] = useState<{ hits: ContentHit[]; searching: boolean }>({ hits: [], searching: false })
   const query = searchableQuery(raw)
-  const profileKey = profiles.join('\n')
+  const key = targets.map(targetKey).join('\n')
   useEffect(() => {
-    if (!query || !profileKey || unsupportedHosts.has(host)) {
+    const asked = key ? key.split('\n').map(targetFrom).filter(target => !unsupportedHosts.has(target.host)) : []
+    if (!query || !asked.length) {
       setState({ hits: [], searching: false })
       return
     }
@@ -222,11 +252,11 @@ export function useContentSearch(raw: string, profiles: string[], host: string, 
     setState({ hits: [], searching: true })
     const timer = setTimeout(async () => {
       const results = await Promise.all(
-        profileKey.split('\n').map(profile =>
-          http(contentSearchPath(query, profile)).then(
-            response => hitsFrom(response, query, profile) ?? [],
+        asked.map(target =>
+          http(target, contentSearchPath(query, target.profile)).then(
+            response => hitsFrom(response, query, target.profile, target.far ? target.host : undefined) ?? [],
             (e: { code?: number }) => {
-              if (isUnsupported(e?.code)) unsupportedHosts.add(host)
+              if (isUnsupported(e?.code)) unsupportedHosts.add(target.host)
               return [] as ContentHit[]
             }
           )
@@ -238,6 +268,6 @@ export function useContentSearch(raw: string, profiles: string[], host: string, 
       live = false
       clearTimeout(timer)
     }
-  }, [query, profileKey, host, http])
+  }, [query, key, http])
   return state
 }

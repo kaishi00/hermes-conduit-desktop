@@ -295,7 +295,7 @@ import { folderStart, newChatProjects, projectFor } from './state/projectFolders
 import { ProjectForm } from './components/NewProjectForm'
 import { useChatFolder } from './components/ChatFolder'
 import { CHAT_MOVED_KEY } from './state/projects'
-import { useAnsweringBots, useLiveStatus } from './state/liveStatus'
+import { useAnsweringBots, useKeptLiveStatus, useLiveStatus, type KeptLiveTarget } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
@@ -3255,6 +3255,20 @@ function Shell({
     return more.length ? [...base, ...more] : base
   }, [chatProfile, profiles, tabProfiles])
   const liveStatus = useLiveStatus(connected && section === 'chats' && !projectsOpen, liveProfiles, `${turnsDone}\t${list.rows?.length ?? 0}`)
+  // Running on the other combined dashboards' rows the list shows (#3280, as the phone's far rows): each one's
+  // registry through its kept connection, for the profiles its listed chats come from, or its face's alone.
+  const keptLiveTargets = useMemo<KeptLiveTarget[]>(() => {
+    if (otherProfile) return [{ host: otherProfile.host, profiles: [otherProfile.name] }]
+    if (chatProfile) return []
+    const byHost = new Map<string, Set<string>>()
+    for (const row of otherChats) {
+      const names = byHost.get(row.host) ?? new Set<string>()
+      names.add((row.profile ?? 'default').toLowerCase())
+      byHost.set(row.host, names)
+    }
+    return [...byHost].map(([host, names]) => ({ host, profiles: [...names].sort() }))
+  }, [otherProfile, chatProfile, otherChats])
+  const otherRunningKeys = useKeptLiveStatus(connected && section === 'chats' && !projectsOpen, keptLiveTargets, `${turnsDone}\t${otherChats.length}`)
   const runningIds = useMemo(() => {
     const ids = new Set<string>()
     for (const [id, state] of liveStatus) if (state === 'working') ids.add(id)
@@ -4307,6 +4321,7 @@ function Shell({
                   runningIds={runningIds}
                   waitingIds={waitingIds}
                   otherWaitingKeys={otherWaitingKeys}
+                  otherRunningKeys={otherRunningKeys}
                   runningStatus={runningStatus}
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}
