@@ -46,7 +46,7 @@ import {
   type HotkeyName,
   type PcRequest
 } from '../shared/ipc'
-import { probeHost } from './auth'
+import { normalizeBaseUrl, probeHost } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
@@ -66,7 +66,7 @@ import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { readFile, stat, writeFile } from 'node:fs/promises'
-import { checkClientCertificate, readClientCertificate } from './clientCertificates'
+import { checkClientCertificate, presentsCertificate, readClientCertificate } from './clientCertificates'
 import { homedir } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
@@ -1793,8 +1793,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.probe, (_event, url: string, headers?: Record<string, string>, certificate?: ClientCertificate | null, editing?: unknown) => {
     const cleaned = cleanHeaders(headers)
     if (!cleaned.ok) return { ok: false, error: cleaned.error }
-    // Connection Setup's saved certificate, when the window didn't choose another (or take it off).
-    const saved = certificate === undefined && typeof editing === 'string' ? connection.savedCertificate(editing) : undefined
+    // Connection Setup's saved certificate, when the window didn't choose another (or take it off),
+    // and only for the same host and port: editHost keeps it on no other, and it is never presented elsewhere.
+    const saved = certificate === undefined && typeof editing === 'string' && sameAddress(url, editing) ? connection.savedCertificate(editing) : undefined
     const chosen = certificate ? checkClientCertificate(certificate) : saved
     if (certificate && !chosen) return { ok: false, error: t('Conduit couldn’t read this certificate. Choose a .p12 or .pfx file, or a PEM certificate and its key.') }
     return probeHost(url, globalThis.fetch.bind(globalThis), cleaned.headers, chosen)
@@ -2630,5 +2631,14 @@ async function captureScreen(win: BrowserWindow | null): Promise<string | null> 
       }
       dockPresence?.release()
     }
+  }
+}
+
+/** Whether a typed address is the saved one's host and port, over HTTPS. */
+function sameAddress(typed: string, saved: string): boolean {
+  try {
+    return presentsCertificate(normalizeBaseUrl(typed), saved)
+  } catch {
+    return false
   }
 }

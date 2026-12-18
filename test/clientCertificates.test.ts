@@ -13,6 +13,7 @@ import {
   checkClientCertificate,
   presentsCertificate,
   readClientCertificate,
+  secureOptions,
   storedCertificate,
   type ClientCertificate
 } from '../src/main/clientCertificates'
@@ -123,6 +124,14 @@ describe.skipIf(!hasOpenssl)('client certificates (mTLS)', () => {
         expect(read).toMatchObject({ ok: true, certificate: { subject: 'Eric’s laptop' } })
         if (read.ok) expect(read.certificate.pfx).toBeUndefined()
       }
+    })
+
+    it('keeps the empty password a file opens with, so presenting it works too', () => {
+      const read = readClientCertificate([{ name: 'open.p12', data: certs.openP12 }])
+      if (!read.ok) throw new Error(read.error)
+      const again = checkClientCertificate(read.certificate)
+      expect(again).toBeTruthy()
+      for (const certificate of [read.certificate, again!]) expect(() => tls.createSecureContext(secureOptions(certificate))).not.toThrow()
     })
 
     it('puts the leaf first when the CA comes before it', () => {

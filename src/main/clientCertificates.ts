@@ -30,7 +30,8 @@ const PEM_KEY = /-----BEGIN (?:RSA |EC |ENCRYPTED )?PRIVATE KEY-----[\s\S]+?----
 
 /** The TLS options that present `certificate`. */
 export function secureOptions(certificate: ClientCertificate): tls.SecureContextOptions {
-  const passphrase = certificate.passphrase || undefined
+  // An empty password stays: a file that opens only with '' doesn't open without one.
+  const passphrase = certificate.passphrase ?? undefined
   if (certificate.pfx) return { pfx: Buffer.from(certificate.pfx, 'base64'), passphrase }
   return { cert: certificate.cert, key: certificate.key, passphrase }
 }
@@ -103,7 +104,7 @@ export function readClientCertificate(files: ClientCertificateFile[], passphrase
       if (empty.ok) return { ok: true, certificate: { pfx, passphrase: '', ...summary(empty) } }
     }
     if (!read.ok) return failure(read.reason === 'mismatch' ? 'unreadable' : read.reason, secret !== undefined)
-    return { ok: true, certificate: { pfx, ...(secret ? { passphrase: secret } : {}), ...summary(read) } }
+    return { ok: true, certificate: { pfx, ...(secret !== undefined ? { passphrase: secret } : {}), ...summary(read) } }
   }
   const all = texts.join('\n')
   const certs = all.match(PEM_CERT) ?? []
@@ -116,7 +117,7 @@ export function readClientCertificate(files: ClientCertificateFile[], passphrase
   const cert = leafFirst(certs, key, secret).join('\n') + '\n'
   const read = describe({ cert, key, passphrase: secret })
   if (!read.ok) return failure(read.reason, secret !== undefined)
-  return { ok: true, certificate: { cert, key: key + '\n', ...(secret ? { passphrase: secret } : {}), ...summary(read) } }
+  return { ok: true, certificate: { cert, key: key + '\n', ...(secret !== undefined ? { passphrase: secret } : {}), ...summary(read) } }
 }
 
 const summary = (read: { subject: string; issuer: string; expires: string; fingerprint: string }) => ({
