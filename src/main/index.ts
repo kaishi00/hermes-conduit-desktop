@@ -24,6 +24,7 @@ import { handleUncaught } from './uncaughtErrors'
 import { EventRouter } from './eventRouting'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
+import { startLocalGuidance, stopLocalGuidance } from './localGuidanceOverlay'
 import WebSocket from 'ws'
 import { LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
 import {
@@ -1429,6 +1430,7 @@ function registerIpc(): void {
   initPcControl({
     notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
     stopped: () => {
+      stopLocalGuidance()
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
     },
     // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
@@ -1446,6 +1448,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pcControlTalk, (event, request: unknown) =>
     fromMain(event) && mainWindow ? runTalkClick(request && typeof request === 'object' ? (request as Record<string, unknown>) : {}, mainWindow) : refused
   )
+  ipcMain.handle(IPC.guidanceStart, (event, app: unknown, label: unknown) => fromMain(event) && !!mainWindow &&
+    startLocalGuidance(mainWindow, app, label, () => {
+      const state = pcControlState()
+      return state.on && !state.active
+    },
+      text => { if (!event.sender.isDestroyed()) event.sender.send(IPC.guidanceStatus, text) }))
+  ipcMain.on(IPC.guidanceStop, event => { if (fromMain(event)) stopLocalGuidance() })
   ipcMain.handle(IPC.pcControlAsk, (event, request: PcRequest) => (fromMain(event) ? askPc(request) : 'denied'))
   ipcMain.on(IPC.pcControlCloseAsk, (event, session: unknown) => {
     if (fromMain(event) && typeof session === 'string') closePcAsk(session)

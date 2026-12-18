@@ -437,6 +437,10 @@ export interface ConduitApi {
      * (or, in dry-run, is only planned); anything else comes back with route 'hermes' and a prompt.
      */
     talk(request: { text: string; mode?: 'dry-run' | 'live'; app?: string }): Promise<Record<string, unknown>>
+    /** Mac-only local accessibility guidance. Displays a marker; never posts input. */
+    guide(app: string, label: string): Promise<boolean>
+    stopGuide(): void
+    onGuideStatus(listener: (value: { text: string; active: boolean }) => void): () => void
     /** Stop was pressed elsewhere (the phone): the bar goes, and no plugin needs telling. */
     stoppedElsewhere(): void
     /** Stop, from Settings or the control bar. */
@@ -1093,6 +1097,9 @@ export const IPC = {
   pcControlInstall: 'conduit:pc-control-install',
   pcControlDelete: 'conduit:pc-control-delete',
   pcControlRun: 'conduit:pc-control-run',
+  guidanceStart: 'conduit:guidance-start',
+  guidanceStop: 'conduit:guidance-stop',
+  guidanceStatus: 'conduit:guidance-status',
   pcControlTalk: 'conduit:pc-control-talk',
   pcControlAsk: 'conduit:pc-control-ask',
   pcControlCloseAsk: 'conduit:pc-control-close-ask',

@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
 import type { PcControlState } from '@shared/ipc'
 import { pcAllowed } from '@shared/pcControl'
+import { LocalGuidanceSetting } from './LocalGuidanceSetting'
 import { TalkControlSetting } from './TalkControlSetting'
 
 /**
@@ -94,6 +95,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
           </>
         )}
         {state.on && state.driver === 'ready' && <TalkControlSetting key={host} host={host} />}
+        {state.on && state.driver === 'ready' && state.platform === 'mac' && <LocalGuidanceSetting key={host} />}
       </dl>
     </section>
   )
