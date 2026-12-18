@@ -8,7 +8,7 @@ import { blobToBase64, transcribe } from '../state/voice'
 
 /** Freefall-inspired hold/release, built on Conduit's own dictation and driver.
  * Speech is a draft only: even a perfect transcript is never an approval. */
-export function TalkControlSetting({ host }: { host: string }) {
+export function TalkControlSetting({ host, stops }: { host: string; stops: number }) {
   const { start, stop, cancel } = useRecorder()
   const [phase, setPhase] = useState<'idle' | 'opening' | 'listening' | 'transcribing'>('idle')
   const [command, setCommand] = useState('')
@@ -38,9 +38,10 @@ export function TalkControlSetting({ host }: { host: string }) {
     },
     async stop() {
       // Freeze live input on release, not when MediaRecorder finishes encoding.
+      const previous = relay.current
       utterance.current = null
       const clip = await stop()
-      if (!clip) cancelRelay()
+      if (!clip && relay.current === previous && !utterance.current) cancelRelay()
       return clip
     },
     cancel() { cancelRelay(); cancel() },
@@ -79,7 +80,7 @@ export function TalkControlSetting({ host }: { host: string }) {
       detach()
       cancelCapture()
     }
-  }, [capture, host])
+  }, [capture, host, stops])
 
   function begin() {
     if (!host || busy || phase !== 'idle') return

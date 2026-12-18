@@ -93,7 +93,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
             </dd>
           </>
         )}
-        {state.on && state.driver === 'ready' && <TalkControlSetting key={host} host={host} />}
+        {state.on && state.driver === 'ready' && <TalkControlSetting key={host} host={host} stops={state.stops} />}
       </dl>
     </section>
   )

@@ -1427,8 +1427,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.handle(IPC.loginItem, () => loginItemState())
   let stopTalkSockets = () => {}
+  let lastTalkStop: number | undefined
   initPcControl({
-    notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
+    notify: state => {
+      if (!state.on || (lastTalkStop !== undefined && lastTalkStop !== state.stops)) stopTalkSockets()
+      lastTalkStop = state.stops
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.pcControlChanged, state)
+    },
     stopped: () => {
       stopTalkSockets()
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
