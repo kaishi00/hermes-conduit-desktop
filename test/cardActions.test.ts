@@ -4,7 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { boardFrom, type Card } from '../src/renderer/src/state/boards'
 
 const gatewayHttp = vi.fn()
-vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http: (...args: unknown[]) => gatewayHttp(...args) } }))
+const keptHttp = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: { http: (...args: unknown[]) => gatewayHttp(...args) },
+  // Pinned to the host the chat is on, as main pins it.
+  shownHostHttp:
+    (host: string) =>
+    (...args: unknown[]) =>
+      gatewayHttp(host, ...args),
+  keptGateway: (host: string) => ({ http: (...args: unknown[]) => keptHttp(host, ...args) })
+}))
 
 const cardActions = await import('../src/renderer/src/state/cardActions')
 const { CardChatContext, fieldValues, numberText, numbersFit, plainMessage, sendTap, tapMessage } = cardActions
@@ -34,13 +43,14 @@ const booking: Card = {
 
 function chat(over: Partial<CardChat> = {}): CardChat {
   const value: CardChat = {
-    chat: 'default\u001Fs1',
+    chat: 'https://a\u001Fdefault\u001Fs1',
+    host: 'https://a',
     profile: 'default',
     sessionIds: ['s1', 's2', 's3', 's4', 's5'],
     canSend: true,
     taps: true,
     drops: true,
-    send: vi.fn(),
+    send: vi.fn(async () => true),
     latest: () => ({ chat: value.chat, canSend: value.canSend }),
     ...over
   }
@@ -54,7 +64,10 @@ async function draw(card: Card, context: CardChat | null): Promise<string> {
   return renderToStaticMarkup(createElement(CardChatContext.Provider, { value: context }, createElement(BoardView as never, { board })))
 }
 
-afterEach(() => gatewayHttp.mockReset())
+afterEach(() => {
+  gatewayHttp.mockReset()
+  keptHttp.mockReset()
+})
 
 describe("a composed card's fields, sends and taps on desktop", () => {
   it('draws each field with its starting value, and Send and the tap only in a chat that can send', async () => {
@@ -115,7 +128,8 @@ describe("a composed card's fields, sends and taps on desktop", () => {
     const context = chat({ profile: 'work' })
     await sendTap(context, booking, 'book', { guests: '2' }, 'Book it · Table')
     expect(gatewayHttp).toHaveBeenCalledTimes(1)
-    const [method, path, body] = gatewayHttp.mock.calls[0]!
+    const [host, method, path, body] = gatewayHttp.mock.calls[0]!
+    expect(host).toBe('https://a')
     expect(method).toBe('POST')
     expect(path).toBe('/api/plugins/conduit_push/boards/taps?profile=work')
     expect(body).toEqual({ card: booking, action: 'book', values: { guests: '2' }, sessions: ['s1', 's2', 's3', 's4'] })
@@ -128,15 +142,41 @@ describe("a composed card's fields, sends and taps on desktop", () => {
     // A draft was typed while the tap was on its way.
     context.latest = () => ({ chat: context.chat, canSend: false })
     await expect(sendTap(context, booking, 'book', {}, 'Book it')).rejects.toThrow()
-    expect(gatewayHttp.mock.calls[1]!.slice(0, 2)).toEqual(['DELETE', '/api/plugins/conduit_push/boards/taps?profile=default&id=tap2'])
+    expect(gatewayHttp.mock.calls[1]!.slice(0, 3)).toEqual(['https://a', 'DELETE', '/api/plugins/conduit_push/boards/taps?profile=default&id=tap2'])
     expect(context.send).not.toHaveBeenCalled()
     // Another chat opened meanwhile, on a plugin that can't forget a tap: nothing is sent and nothing dropped.
     gatewayHttp.mockReset()
     gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap3' })
     const moved = chat({ drops: false })
-    moved.latest = () => ({ chat: 'default\u001Fother', canSend: true })
+    moved.latest = () => ({ chat: 'https://a\u001Fdefault\u001Fother', canSend: true })
     await expect(sendTap(moved, booking, 'book', {}, 'Book it')).rejects.toThrow()
     expect(gatewayHttp).toHaveBeenCalledTimes(1)
     expect(moved.send).not.toHaveBeenCalled()
+  })
+
+  it('forgets the tap when its message is refused, through the kept connection once another dashboard is shown', async () => {
+    // The shown dashboard switched while the tap was on its way: main refuses the pinned DELETE.
+    gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap4' }).mockRejectedValueOnce(new Error('another dashboard is shown'))
+    keptHttp.mockResolvedValueOnce({ ok: true })
+    const context = chat({ send: vi.fn(async () => false) })
+    const error = await sendTap(context, booking, 'book', {}, 'Book it').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(cardActions.TapNotSent)
+    expect((error as InstanceType<typeof cardActions.TapNotSent>).reached).toBe(true)
+    expect(keptHttp).toHaveBeenCalledWith('https://a', 'DELETE', '/api/plugins/conduit_push/boards/taps?profile=default&id=tap4')
+    // A tap that never reached the host says so, and nothing is sent.
+    gatewayHttp.mockReset()
+    gatewayHttp.mockRejectedValueOnce(new Error('offline'))
+    const offline = chat()
+    const unreached = await sendTap(offline, booking, 'book', {}, 'Book it').catch((e: unknown) => e)
+    expect((unreached as InstanceType<typeof cardActions.TapNotSent>).reached).toBe(false)
+    expect(offline.send).not.toHaveBeenCalled()
+  })
+
+  it('forgets a dashboard’s kept field values when it is signed out', () => {
+    cardActions.keepFieldValues(booking, 'https://a\u001Fdefault\u001Fs1', { note: 'Window' })
+    cardActions.keepFieldValues(booking, 'https://b\u001Fdefault\u001Fs1', { note: 'Door' })
+    cardActions.forgetCardState(['https://b'])
+    expect(cardActions.keptFieldValues(booking, 'https://a\u001Fdefault\u001Fs1')).toBeNull()
+    expect(cardActions.keptFieldValues(booking, 'https://b\u001Fdefault\u001Fs1')).toEqual({ note: 'Door' })
   })
 })

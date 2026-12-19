@@ -31,7 +31,7 @@ import { openElsewhereMessage, owner } from '../state/chatTakeover'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
 import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
-import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
+import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED, sendDidNotGo } from '../state/slash'
 import { cleanTitle } from '../state/text'
 import { notificationsEnabled, placedNotification, requestNotification, showSpec, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
 import { readMuted } from '../state/chatMute'
@@ -812,10 +812,10 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
   // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
   const [drafting, setDrafting] = useState(false)
   const cardTaps = useCardTapCapabilities(connected, status.url)
-  const cardSend = useCallback((text: string) => void onSend(text), [onSend])
+  const cardSend = useCallback(async (text: string) => !sendDidNotGo(await onSend(text)), [onSend])
   const cardChat = useCardChat(
     reviewChatIds.length
-      ? { profile: profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
+      ? { host: status.url ?? '', profile: profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
       : null
   )
   // A new bot's hello in the Bot Chat New Bot opened for it on another dashboard (its one Bot Chat, or a fresh one): sent once, as the phone's is.

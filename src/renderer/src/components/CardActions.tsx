@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { drawnButton, text, type Card } from '../state/boards'
 import {
@@ -14,6 +14,7 @@ import {
   tapMessage,
   tapState,
   useTapStates,
+  TapNotSent,
   type Field
 } from '../state/cardActions'
 import { usePageDialogs } from '../state/dialogs'
@@ -28,7 +29,13 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
   const context = useContext(CardChatContext)
   const dialogs = usePageDialogs()
   const [copied, setCopied] = useState<number | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'unreached' | 'unsent' | null>(null)
+  // Copied says so for a moment, so a later click still tells the user something.
+  useEffect(() => {
+    if (copied === null) return
+    const timer = window.setTimeout(() => setCopied(null), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
   useTapStates()
   const shown = buttons.filter(
     button =>
@@ -51,16 +58,16 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
     // Asked first, the chat may have turned busy or a draft been typed meanwhile: checked again.
     const now = context?.latest()
     if (!context || !now || now.chat !== context.chat || !now.canSend) return
-    if (button.action === 'send') return context.send(text(button.target))
+    if (button.action === 'send') return void context.send(text(button.target))
     if (!numbersFit(card, values) || stateOf(button)) return
     const key = tapKey(card, text(button.id), context.chat)
     setTapState(key, 'sending')
-    setFailed(false)
+    setFailed(null)
     sendTap(context, card, text(button.id), fieldValues(card, values), tapMessage(text(button.label), card.title)).then(
       () => setTapState(key, 'sent'),
-      () => {
+      error => {
         setTapState(key, null)
-        setFailed(true)
+        setFailed(error instanceof TapNotSent && error.reached ? 'unsent' : 'unreached')
       }
     )
   }
@@ -90,7 +97,11 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
           )
         })}
       </div>
-      {failed ? <div className="meta bad">{t("The tap didn't reach Hermes. Try again.")}</div> : null}
+      {failed ? (
+        <div className="meta bad">
+          {failed === 'unsent' ? t("The tap's message didn't go, so Hermes didn't hear it. Try again.") : t("The tap didn't reach Hermes. Try again.")}
+        </div>
+      ) : null}
     </>
   )
 }

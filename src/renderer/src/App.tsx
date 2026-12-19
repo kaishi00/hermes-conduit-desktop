@@ -84,7 +84,7 @@ import { SharedBrowserPanel } from './components/SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { ReviewChatContext } from './components/ReviewChanges'
-import { CardChatContext, useCardChat, useCardTapCapabilities } from './state/cardActions'
+import { CardChatContext, forgetCardState, useCardChat, useCardTapCapabilities } from './state/cardActions'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
@@ -162,7 +162,7 @@ import { turnDecision } from './state/quietTurns'
 import { askerLine } from './state/presented'
 import type { StagedAttachment } from './state/attachments'
 import type { QuoteRequest } from './state/quote'
-import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED } from './state/slash'
+import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED, sendDidNotGo } from './state/slash'
 import { UsagePage } from './components/UsagePage'
 import { ModelsPage } from './components/ModelsPage'
 import { HostActions, confirmGatewayRestart } from './components/HostActions'
@@ -436,6 +436,7 @@ export function App() {
     forgetKeptAnswers(hostList ? hostList.split('\n') : [])
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
+    forgetCardState(hostList ? hostList.split('\n') : [])
     forgetPets()
   }, [hostList])
   // Another dashboard shown: the pets on screen are its bots', not the last one's.
@@ -2587,10 +2588,10 @@ function Shell({
   sendRef.current = onSend
   // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
   const cardTaps = useCardTapCapabilities(connected, status.url)
-  const cardSend = useCallback((text: string) => void onSend(text), [onSend])
+  const cardSend = useCallback(async (text: string) => !sendDidNotGo(await onSend(text)), [onSend])
   const cardChat = useCardChat(
     reviewChatIds.length
-      ? { profile: selected.profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
+      ? { host: status.url ?? '', profile: selected.profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
       : null
   )
   // The bots a chat can tag, in their order: every shown bot but the chat's own.

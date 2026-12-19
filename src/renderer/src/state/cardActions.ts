@@ -13,9 +13,9 @@
  * later message that starts with its label hears it.
  */
 import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { gateway } from '../gateway'
+import { gateway, keptGateway, shownHostHttp } from '../gateway'
 import { list, text, type Card } from './boards'
-import { STATUS_PATH, askAgainMs, askPluginStatus } from './plugin'
+import { STATUS_PATH, askAgainMs, askPluginStatus, onPluginStatusRead } from './plugin'
 
 export const TAPS_PATH = '/api/plugins/conduit_push/boards/taps'
 /** POST /boards/taps (plugin 0.112+). */
@@ -31,8 +31,10 @@ export const TAP_HOLD_MS = 120_000
 
 /** The open chat as its cards know it. */
 export interface CardChat {
-  /** The chat's profile and its ids, as one string: a card's taps and field values are the chat's own. */
+  /** The chat's dashboard, profile and ids, as one string: a card's taps and field values are the chat's own. */
   chat: string
+  /** The dashboard the chat is on: a tap posts there and only there. */
+  host: string
   profile: string
   /** The ids Hermes knows the chat by, which hear the tap (the host keeps up to four). */
   sessionIds: string[]
@@ -42,9 +44,9 @@ export interface CardChat {
   taps: boolean
   /** The plugin forgets a tap whose message didn't go (`card-tap-drop`). */
   drops: boolean
-  /** Sends a message as the user's own, as a board's follow-up does. */
-  send: (text: string) => void
-  /** The chat as it is now, read when a tap's answer lands. */
+  /** Sends a message as the user's own, as a board's follow-up does: false when it didn't go. */
+  send: (text: string) => Promise<boolean>
+  /** The chat as it is now, read when a tap's answer lands; null once the chat's window page is gone. */
   latest: () => { chat: string; canSend: boolean } | null
 }
 
@@ -53,9 +55,18 @@ export const CardChatContext = createContext<CardChat | null>(null)
 
 /** The open chat's CardChat, its `latest` reading the newest values given. */
 export function useCardChat(given: Omit<CardChat, 'chat' | 'latest'> | null): CardChat | null {
-  const chat = given ? `${given.profile}\u001F${given.sessionIds.join('\u001F')}` : ''
+  const chat = given ? [given.host, given.profile, ...given.sessionIds].join('\u001F') : ''
   const now = useRef<{ chat: string; canSend: boolean } | null>(null)
-  now.current = given ? { chat, canSend: given.canSend } : null
+  const gone = useRef(false)
+  now.current = given && !gone.current ? { chat, canSend: given.canSend } : null
+  // A dashboard switch unmounts the page: a tap landing after it finds no chat to send from.
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      now.current = null
+    }
+  }, [])
   const latest = useMemo(() => () => now.current, [])
   return useMemo(
     () => (given ? { ...given, chat, latest } : null),
@@ -81,9 +92,14 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
       })
     }
     read(0)
+    // A plugin updated on the host says so the next time anything reads its status.
+    const stop = onPluginStatusRead(status =>
+      setServed({ host, taps: status.capabilities.includes(TAPS_CAPABILITY), drops: status.capabilities.includes(TAP_DROP_CAPABILITY) })
+    )
     return () => {
       live = false
       window.clearTimeout(timer)
+      stop()
     }
   }, [connected, host])
   return served && served.host === host ? { taps: served.taps, drops: served.drops } : { taps: false, drops: false }
@@ -172,6 +188,14 @@ export function keepFieldValues(card: Card, chat: string | null, values: Record<
   keptFields = [...keptFields.filter(entry => !(entry.card === key && entry.chat === chat)), { card: key, chat, values }].slice(-MAX_KEPT_CARDS)
 }
 
+/** A dashboard signed out or removed takes its chats' kept field values and taps with it. */
+export function forgetCardState(hosts: readonly string[]) {
+  const kept = (chat: string) => hosts.includes(chat.split('\u001F')[0]!)
+  keptFields = keptFields.filter(entry => kept(entry.chat))
+  taps = Object.fromEntries(Object.entries(taps).filter(([key]) => kept(key.split('\u0000')[0]!)))
+  tapListeners.forEach(listener => listener())
+}
+
 export type TapState = 'sending' | 'sent'
 let taps: Record<string, { state: TapState; at: number }> = {}
 const tapListeners = new Set<() => void>()
@@ -213,19 +237,34 @@ export function useTapStates(): number {
 const withProfile = (path: string, profile: string, more: Record<string, string> = {}) =>
   `${path}?${new URLSearchParams({ profile, ...more }).toString()}`
 
+/** Why a tap's message didn't go: the tap never reached the host, or it did but its message couldn't go after it. */
+export class TapNotSent extends Error {
+  constructor(readonly reached: boolean) {
+    super(reached ? 'The tap reached Hermes, but its message could not go.' : 'The tap did not reach Hermes.')
+  }
+}
+
 /**
- * Posts a tap and sends the user's message about it, or, when the message can't go any more, forgets the tap on the
- * host and throws.
+ * Posts a tap to the chat's own dashboard (refused once another is shown) and sends the user's message about it.
+ * When the message can't go any more (the chat changed, a draft was typed, the dashboard switched, the send failed),
+ * the tap is forgotten on the host where it can be, so no later message hears it, and this throws.
  */
 export async function sendTap(context: CardChat, card: Card, button: string, values: Record<string, string>, message: string): Promise<void> {
   const body = { card, action: button, values, sessions: context.sessionIds.slice(0, 4) }
-  const answer = (await gateway.http('POST', withProfile(TAPS_PATH, context.profile), body)) as { id?: unknown } | null
-  const now = context.latest()
-  if (!now || now.chat !== context.chat || !now.canSend) {
-    if (context.drops && typeof answer?.id === 'string') {
-      await gateway.http('DELETE', withProfile(TAPS_PATH, context.profile, { id: answer.id })).catch(() => undefined)
-    }
-    throw new Error('The chat changed before the message could go.')
+  const post = shownHostHttp(context.host)
+  let answer: { id?: unknown } | null
+  try {
+    answer = (await post('POST', withProfile(TAPS_PATH, context.profile), body)) as { id?: unknown } | null
+  } catch {
+    throw new TapNotSent(false)
   }
-  context.send(message)
+  const now = context.latest()
+  const sent = !!now && now.chat === context.chat && now.canSend && (await context.send(message).catch(() => false))
+  if (sent) return
+  if (context.drops && typeof answer?.id === 'string') {
+    const path = withProfile(TAPS_PATH, context.profile, { id: answer.id })
+    // The dashboard the tap went to, shown or (after a switch) through its kept connection.
+    await post('DELETE', path).catch(() => keptGateway(context.host).http('DELETE', path)).catch(() => undefined)
+  }
+  throw new TapNotSent(true)
 }

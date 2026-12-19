@@ -120,7 +120,7 @@ interface Props {
   onSuggestion?: (text: string) => void
   /** Asks about the draft once typing pauses (Predictive's While I pause). */
   onDraftPause?: (draft: string) => Promise<DraftGuesses | null>
-  /** Told whether the draft has words, so Hermes doesn't follow up while you write. */
+  /** Told whether the draft has words or anything staged, so Hermes doesn't follow up while you write and a card can't send. */
   onDrafting?: (drafting: boolean) => void
   /** The model chip's click: the Model panel. Without it the chip only shows the model. */
   onModel?: () => void
@@ -754,7 +754,8 @@ export function Composer({
   const trayShownAt = useRef(0)
   const askedDraft = useRef<string | null>(null)
   const latestText = useRef(text)
-  const drafting = !!text.trim()
+  // Words, or a file, reference or quote staged: a card's send or a follow-up would go in the draft's place and take them along.
+  const drafting = !!text.trim() || attachments.length > 0 || references.length > 0 || quotes.length > 0
   useEffect(() => onDrafting?.(drafting), [drafting, onDrafting])
   latestText.current = text
   useEffect(() => {
