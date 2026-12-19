@@ -12564,6 +12564,49 @@ div.agent-tool {
   gap: 10px;
   flex: none;
 }
+/* A project's Pinned section (ProjectPins.tsx): its notes, files and links above the lanes; a file dragged over it lights it. */
+.project-pins {
+  border-radius: 10px;
+  margin-bottom: 6px;
+}
+.project-pins.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+.project-pins-head {
+  cursor: default;
+}
+.project-pins-head .round.small {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.project-pin .row-title svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  opacity: 0.7;
+}
+.project-pin .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-pins-empty {
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+.project-pin-editor label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  color: var(--text-2);
+}
+.project-pin-editor textarea {
+  resize: vertical;
+  font: inherit;
+}
 .project-lane {
   display: flex;
   align-items: center;
