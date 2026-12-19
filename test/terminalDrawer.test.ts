@@ -6,6 +6,13 @@ import { settle } from './hookHarness'
 
 const focus = vi.fn()
 const http = vi.fn()
+type MockTerminal = {
+  buffer: { active: { type: 'normal' | 'alternate' } }
+  scrollPages: ReturnType<typeof vi.fn>
+}
+let terminals: MockTerminal[] = []
+const sent = vi.fn()
+let liveListeners: Set<(event: {type: 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
@@ -15,14 +22,19 @@ vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     cols = 80
     rows = 24
+    buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
+    scrollPages = vi.fn()
+    send: ((data: string) => void) | undefined
+    input(data: string) { this.send?.(data) }
     loadAddon() {}
-    open() {}
+    open() { terminals.push(this) }
     write() {}
     hasSelection() { return false }
     focus() { focus() }
     dispose() {}
-    onData() {
-      return { dispose() {} }
+    onData(send: (data: string) => void) {
+      this.send = send
+      return { dispose: () => { this.send = undefined } }
     }
     onResize() {
       return { dispose() {} }
@@ -36,6 +48,9 @@ let closed: string[] = []
 beforeEach(() => {
   focus.mockClear()
   http.mockReset()
+  sent.mockReset()
+  terminals = []
+  liveListeners = new Set()
   opened = []
   closed = []
   ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
@@ -49,8 +64,11 @@ beforeEach(() => {
       return { ok: true, id: `socket-${opened.length}` }
     },
     liveClose: (id: string) => closed.push(id),
-    liveSend: () => {},
-    onLive: () => () => {}
+    liveSend: sent,
+    onLive: (listener: (typeof liveListeners extends Set<infer Item> ? Item : never)) => {
+      liveListeners.add(listener)
+      return () => liveListeners.delete(listener)
+    }
   }
 })
 
@@ -146,6 +164,38 @@ describe('Code and the Workbench share the terminal drawer', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('pages only the picked terminal and never sends a key for normal scrollback', async () => {
+    http.mockResolvedValue(list('first', 'second'))
+    const { host, root } = await mount(true)
+    expect(terminals).toHaveLength(2)
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    page('up')
+    page('down')
+    expect(terminals[0]!.scrollPages).not.toHaveBeenCalled()
+    expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
+    expect(sent).not.toHaveBeenCalled()
+
+    terminals[0]!.buffer.active.type = 'alternate'
+    act(() => host.querySelector<HTMLButtonElement>('[role="tab"][title="first"]')!.click())
+    page('up')
+    page('down')
+    expect(terminals[0]!.scrollPages).not.toHaveBeenCalled()
+    expect(sent.mock.calls.map(([id, frame]) => [id, JSON.parse(frame).data])).toEqual([
+      ['socket-1', '\x1b[5~'], ['socket-1', '\x1b[6~']
+    ])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'close', id: 'socket-1', code: 4401})
+    })
+    page('up')
+    page('down')
+    expect(sent).not.toHaveBeenCalled()
+    expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
+    act(() => root.unmount())
   })
 
   it('shows the host refusal without a start button or a connection', async () => {

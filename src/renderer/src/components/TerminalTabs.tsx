@@ -107,6 +107,18 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     setMiss(!findTerminalMatch(terminal, query, backwards))
     input.current?.focus()
   }
+  function scroll(by: -1 | 1) {
+    const terminal = clients.get(active)
+    if (!terminal) return
+    if (terminal.buffer.active.type === 'normal') {
+      // Read local scrollback without sending keys to the shell.
+      terminal.scrollPages(by)
+    } else if (!current.exited) {
+      // A fullscreen program owns its viewport. An explicit click is
+      // equivalent to pressing Page Up/Down in this pane, not a shell command.
+      terminal.input(by === -1 ? '\x1b[5~' : '\x1b[6~', true)
+    }
+  }
   function copy() {
     const selection = clients.get(active)?.getSelection()
     if (selection) {
@@ -254,6 +266,8 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 10h16"/></svg>
         </button>
         {split && <button className="terminal-action" aria-label={zoomTitle} title={zoomTitle} onClick={zoom}><Icon name={zoomed ? 'collapse' : 'maximize'} /></button>}
+        <button className="terminal-action" aria-label={t('Scroll up')} title={t('Scroll up')} onClick={() => scroll(-1)}><Icon name="chevronUp" /></button>
+        <button className="terminal-action" aria-label={t('Scroll down')} title={t('Scroll down')} onClick={() => scroll(1)}><Icon name="chevronDown" /></button>
         <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={search}><Icon name="search" /></button>
         <button className="terminal-action" title={t('Terminal actions')} aria-label={t('Terminal actions')} aria-expanded={!!menu} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()
