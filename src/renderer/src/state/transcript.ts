@@ -961,7 +961,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     case 'reasoning.delta': {
       const text = str(payload.text)
       if (!text) return state
-      return { ...state, items: appendStreaming(state.items, 'thinking', text) }
+      return { ...state, running: true, items: appendStreaming(state.items, 'thinking', text) }
     }
     case 'message.interim': {
       const text = silenceShown(str(payload.text) ?? '')
@@ -1006,7 +1006,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         at: Date.now(),
         ...(onUserComputer(payload.args) ? { onUser: true as const } : {})
       }
-      return { ...state, items: [...seal(state.items), item] }
+      return { ...state, running: true, items: [...seal(state.items), item] }
     }
     case 'tool.complete': {
       const toolId = str(payload.tool_id)

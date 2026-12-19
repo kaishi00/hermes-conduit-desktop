@@ -104,14 +104,35 @@ export function useBusyMode(profile: string | undefined, connected: boolean, ref
 }
 
 /**
- * A message into the chat's running turn on the Webapp, by its busy mode:
- * `steer` when the reply took it in, `redirect` when the reply turned to it,
- * `stopped` when the words were a stop phrase that ended the chat's voice chat,
- * null when it should go as an ordinary send (Queue, no turn running any
- * more, or a refusal, which Hermes gives before the words reach the turn).
- * `mode` is a one-message override of the profile's setting, as a typed
- * `/queue <message>` or `/steer <message>` sends it (slash.ts): it is taken
- * as it is, without reading the profile.
+ * Refusals where `session.redirect` could not take the message into the running turn, so Interrupt falls
+ * back to `session.interrupt` + `prompt.submit` (matching the phone's `isUnsupportedRedirect` plus the
+ * session authority's undelivered-correction refusals).
+ */
+const REDIRECT_FALLBACK_REASONS = new Set(['execution_not_ready', 'unsupported_control', 'stale_generation', 'invalid_params'])
+
+function isRedirectFallbackError(error: unknown): boolean {
+  if (!(error instanceof GatewayError)) return false
+  if (typeof error.reason === 'string' && REDIRECT_FALLBACK_REASONS.has(error.reason)) return true
+  if (error.code === -32601 || error.code === 4010) return true
+  const message = error.message.toLowerCase()
+  return message.includes('unknown method') && message.includes('session.redirect')
+}
+
+export type RunningTurnOutcome = 'steer' | 'redirect' | 'stopped' | 'interrupted' | 'idle' | null
+
+/**
+ * A message into the chat's running turn, by its busy mode:
+ * - `steer`: the reply took it in (no `prompt.submit`);
+ * - `redirect`: the reply turned to it (no `prompt.submit`);
+ * - `stopped`: the words were a stop phrase that ended the chat's voice chat (no `prompt.submit`);
+ * - `interrupted`: Interrupt could not redirect in place (build window before the agent exists, between
+ *   LLM requests, or an agent/worker without redirect), so it stopped the running turn (`session.interrupt`)
+ *   and the caller should submit the words as the next turn (not held behind the stopped one);
+ * - `idle`: Hermes confirmed no turn is running any more, so the caller should submit as a fresh turn;
+ * - `null`: Queue (or a steer that couldn't be delivered, which never escalates to a hard interrupt),
+ *   so the caller falls through to an ordinary send.
+ * `mode` is a one-message override of the profile's setting, as a typed `/queue <message>` or
+ * `/steer <message>` (or the queue dock's Steer/Interrupt) sends it: taken as it is, without reading the profile.
  */
 export async function sendIntoRunningTurn(
   rpc: Rpc,
@@ -119,23 +140,43 @@ export async function sendIntoRunningTurn(
   sessionId: string,
   text: string,
   profile?: string,
-  mode?: BusyMode
-): Promise<'steer' | 'redirect' | 'stopped' | null> {
+  mode?: BusyMode,
+  authority = true
+): Promise<RunningTurnOutcome> {
   const taken = mode ?? (await profileBusyMode(read, profile))
   if (taken === 'queue') return null
+  const interruptRunning = async (): Promise<'interrupted' | 'idle' | null> => {
+    try {
+      const stopped = await turnControl<{ status?: unknown } | null>(rpc, 'session.interrupt', sessionId, {
+        profile,
+        authority
+      })
+      if (!stopped || stopped.status === 'not_interrupted') return 'idle'
+      return 'interrupted'
+    } catch (e) {
+      if (e instanceof GatewayError && e.reason) return null
+      throw e
+    }
+  }
   try {
     const answer = await turnControl<{ status?: unknown; voice_stopped?: unknown } | null>(rpc, taken === 'steer' ? 'session.steer' : 'session.redirect', sessionId, {
       profile,
       text,
-      authority: true
+      authority
     })
+    // No turn runs on Hermes any more: send as a fresh turn without holding it behind an ended turn.
+    if (answer === null) return 'idle'
     // A bare stop phrase ended the chat's Local Live voice chat: taken, and never sent as a prompt.
-    if (answer?.voice_stopped === true) return 'stopped'
-    // A turn whose agent is still starting takes the words as queued: it reads them once it's up.
-    const status = answer?.status
-    if (status !== 'queued' && status !== 'redirected') return null
-    return taken === 'steer' ? 'steer' : 'redirect'
+    if (answer.voice_stopped === true) return 'stopped'
+    // A turn whose agent is still starting takes a steer as queued: it reads it once it's up.
+    const status = answer.status
+    if (status === 'queued' || status === 'redirected') return taken === 'steer' ? 'steer' : 'redirect'
+    // Interrupt: Hermes rejected the in-place redirect (e.g. build window with no agent yet, or between LLM
+    // requests). Stop the running turn if it is still running so prompt.submit runs next instead of queueing.
+    if (taken === 'interrupt') return await interruptRunning()
+    return null
   } catch (e) {
+    if (taken === 'interrupt' && isRedirectFallbackError(e)) return await interruptRunning()
     if (e instanceof GatewayError && e.reason) return null
     throw e
   }
