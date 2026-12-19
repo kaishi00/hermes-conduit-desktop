@@ -9,6 +9,10 @@ const TERMINALS_RETRY_MS = 10_000
 
 const http = vi.fn()
 const write = vi.fn()
+const pages = vi.fn()
+const shellInput = vi.fn()
+type MockTerminal = { buffer: { active: { type: 'normal' | 'alternate' } }; options: { fontSize: number } }
+let terminals: MockTerminal[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: vi.fn() },
   shownHostHttp: (host: string) => (...args: unknown[]) => http(host, ...args)
@@ -19,8 +23,11 @@ vi.mock('@xterm/xterm', () => ({
     cols = 80
     rows = 24
     options = { fontSize: 12.5 }
+    buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
+    scrollPages(by: number) { pages(by) }
+    input(data: string, force?: boolean) { shellInput(data, force) }
     loadAddon() {}
-    open() {}
+    open() { terminals.push(this) }
     write(data: unknown) { write(data) }
     focus() {}
     dispose() {}
@@ -40,6 +47,9 @@ const notify = (event: unknown) => connected.forEach(fn => fn(event))
 beforeEach(() => {
   http.mockReset()
   write.mockClear()
+  pages.mockReset()
+  shellInput.mockReset()
+  terminals = []
   open.mockReset().mockImplementation(async () => ({ ok: true, id: 'socket-' + open.mock.calls.length }))
   close.mockReset()
   connected.clear()
@@ -163,6 +173,42 @@ describe('Code terminal handoff', () => {
     act(() => second.root.unmount())
   })
 
+  it('pages, zooms and searches the resumed terminal from its own controls and menu shortcuts', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    expect(terminals).toHaveLength(1)
+    const button = (label: string) => div.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    act(() => button('Scroll up').click())
+    act(() => button('Scroll down').click())
+    expect(pages.mock.calls).toEqual([[-1], [1]])
+    expect(shellInput).not.toHaveBeenCalled()
+
+    terminals[0]!.buffer.active.type = 'alternate'
+    act(() => button('Scroll up').click())
+    expect(shellInput.mock.calls).toEqual([['\x1b[5~', true]])
+    expect(pages.mock.calls).toEqual([[-1], [1]])
+
+    act(() => button('Zoom In').click())
+    expect(terminals[0]!.options.fontSize).toBe(13.5)
+    const pane = div.querySelector('.code-resume-terminal')!
+    act(() => { expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'text-normal', cancelable: true }))).toBe(false) })
+    expect(terminals[0]!.options.fontSize).toBe(12.5)
+
+    act(() => { expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'search', cancelable: true }))).toBe(false) })
+    const input = div.querySelector<HTMLInputElement>('input[type=search]')!
+    expect(input).not.toBeNull()
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(div.querySelector('input[type=search]')).toBeNull()
+    act(() => button('Search').click())
+    expect(div.querySelector('input[type=search]')).not.toBeNull()
+    act(() => button('Close').click())
+    expect(div.querySelector('input[type=search]')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('refuses a stale selection that vanished, ended, or changed folders, never substituting another shell', async () => {
     http.mockResolvedValueOnce(list(row('chosen'))).mockResolvedValueOnce(list(row('chosen', '/different'), row('other')))
     const { div, root, render } = await mount()
@@ -232,8 +278,14 @@ describe('Code terminal handoff', () => {
       const { div, root, render } = await mount()
       await render()
       expect(div.textContent).toContain('Couldn’t read the terminals: timed out')
-      http.mockResolvedValue(list(row('chosen')))
+      const retried = deferred<ReturnType<typeof list>>()
+      http.mockReturnValueOnce(retried.promise)
       act(() => vi.advanceTimersByTime(TERMINALS_RETRY_MS))
+      await settle()
+      // A retry keeps the notice until the answer lands instead of flashing Loading.
+      expect(div.textContent).toContain('Couldn’t read the terminals: timed out')
+      expect(div.textContent).not.toContain('Loading')
+      await act(async () => retried.resolve(list(row('chosen'))))
       await settle()
       expect(div.textContent).toContain('chosen')
       expect(div.textContent).not.toContain('timed out')

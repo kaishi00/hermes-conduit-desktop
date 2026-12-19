@@ -44,6 +44,11 @@ folder Code to start one on purpose. To take over from another device,
 leave its terminal view before typing here. Device-local tab ordering
 and unsent input do not follow the shell.
 
+The resume terminal has folder Code's **Scroll up** and **Scroll down**,
+**Search** and text-size controls (and the same ⌘F / ⌘+/⌘− shortcuts).
+Tabs, splits, **Rename** and **End terminal** stay in folder Code: a
+resumed view attaches one shell and never ends it.
+
 ## Keyboard controls
 
 | Action | Mac | Windows and Linux |

@@ -1,13 +1,15 @@
-import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
-import { findTerminalMatch } from '../state/terminalSearch'
 import { reorder, type Axis } from '../state/terminalPanes'
 import { SortableList, onlyHorizontal, reorderedIds, useSortableItem } from './Sortable'
 import type { TerminalRow } from '../state/terminals'
 import { PaneAway } from './KeptPane'
 import '../styles/terminalTabs.css'
+import { TerminalScrollButtons } from './TerminalScrollButtons'
+import { TerminalSearchForm } from './TerminalSearchForm'
+import { TerminalZoomControls } from './TerminalZoomControls'
 import { Icon } from './icons'
 
 type Props = {
@@ -45,12 +47,9 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   const [anchor, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const menu = anchor?.id === active ? anchor : null
   const [name, setName] = useState('')
-  const [query, setQuery] = useState('')
-  const [miss, setMiss] = useState(false)
   const [copied, setCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const strip = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
   const ids = rows.map(row => row.id)
   const index = ids.indexOf(active)
   const current = rows[index]!
@@ -99,30 +98,6 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   function search() {
     dismiss()
     setPanel('search')
-    setMiss(false)
-  }
-  function find(backwards: boolean) {
-    const terminal = clients.get(active)
-    if (!terminal || !query) return
-    setMiss(!findTerminalMatch(terminal, query, backwards))
-    input.current?.focus()
-  }
-  function preserveTerminalMouseFocus(event: MouseEvent<HTMLButtonElement>) {
-    // A primary press should not blur the terminal the user is reading.
-    // Keep the normal focus behavior for keyboard and toolbar navigation.
-    if (event.button === 0 && clients.get(active)?.element?.contains(document.activeElement)) event.preventDefault()
-  }
-  function scroll(by: -1 | 1) {
-    const terminal = clients.get(active)
-    if (!terminal) return
-    if (terminal.buffer.active.type === 'normal') {
-      // Read local scrollback without sending keys to the shell.
-      terminal.scrollPages(by)
-    } else if (!current.exited) {
-      // A fullscreen program owns its viewport. An explicit click is
-      // equivalent to pressing Page Up/Down in this pane, not a shell command.
-      terminal.input(by === -1 ? '\x1b[5~' : '\x1b[6~', true)
-    }
   }
   function copy() {
     const selection = clients.get(active)?.getSelection()
@@ -271,8 +246,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 10h16"/></svg>
         </button>
         {split && <button className="terminal-action" aria-label={zoomTitle} title={zoomTitle} onClick={zoom}><Icon name={zoomed ? 'collapse' : 'maximize'} /></button>}
-        <button className="terminal-action" aria-label={t('Scroll up')} title={t('Scroll up')} onMouseDown={preserveTerminalMouseFocus} onClick={() => scroll(-1)}><Icon name="chevronUp" /></button>
-        <button className="terminal-action" aria-label={t('Scroll down')} title={t('Scroll down')} onMouseDown={preserveTerminalMouseFocus} onClick={() => scroll(1)}><Icon name="chevronDown" /></button>
+        <TerminalScrollButtons clients={clients} active={active} exited={current.exited} />
         <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={search}><Icon name="search" /></button>
         <button className="terminal-action" title={t('Terminal actions')} aria-label={t('Terminal actions')} aria-expanded={!!menu} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()
@@ -300,23 +274,11 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       {item(t('Move to Bottom'), () => clients.get(active)?.scrollToBottom())}
       {item(t('Select All'), () => clients.get(active)?.selectAll())}
       {item(t('Copy'), copy, !clients.get(active)?.hasSelection())}
-      <div className="terminal-tools">
-        <button className="terminal-action" title={t('Zoom Out')} aria-label={t('Zoom Out')} onClick={() => resize(font - 1)}>−</button>
-        <button className="terminal-action" title={t('Reset')} aria-label={t('Reset')} onClick={() => resize(12.5)}>{font}px</button>
-        <button className="terminal-action" title={t('Zoom In')} aria-label={t('Zoom In')} onClick={() => resize(font + 1)}>+</button>
-      </div>
+      <TerminalZoomControls font={font} onChange={resize} />
       <hr />
       {item(t('Close Tab'), () => requestClose(current), busy)}
     </div>}
-    {panel === 'search' && <form className="terminal-inline" onSubmit={e => { e.preventDefault(); find(false) }}>
-      <input ref={input} onFocus={e => e.target.select()} type="search" aria-label={t('Search')} placeholder={t('Search')} autoFocus value={query}
-        onChange={e => { setQuery(e.target.value); setMiss(false) }}
-        onKeyDown={e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); find(true) } }} />
-      {miss && <span role="status">{t('No matches')}</span>}
-      <button className="terminal-action" type="button" aria-label={t('Previous match')} title={t('Previous match')} onClick={() => find(true)}><Icon name="chevronUp" /></button>
-      <button className="terminal-action" aria-label={t('Next match')} title={t('Next match')}><Icon name="chevronDown" /></button>
-      <button className="terminal-action" type="button" aria-label={t('Close')} onClick={end}>×</button>
-    </form>}
+    {panel === 'search' && <TerminalSearchForm terminal={clients.get(active)} onClose={end} />}
     {panel === 'close' && <div className="terminal-inline" role="alertdialog" aria-label={t('End terminal')}>
       <span>{t('End “{name}”? This stops the shell and its running processes on the host.', { name: current.title })}</span>
       <button className="terminal-action" autoFocus onClick={end}>{t('Cancel')}</button>

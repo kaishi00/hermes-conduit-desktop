@@ -75,6 +75,7 @@ import {
 import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID } from '@shared/chatWindows'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
+import { terminalMenuRoute } from './state/terminalMenu'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
 import { CodeTerminalResume } from './components/CodeTerminalResume'
@@ -610,8 +611,6 @@ export function App() {
 type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'code' | 'settings' | 'plugin'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
-/** Menu actions a terminal's tab bar takes itself (TerminalTabs' `terminal-menu` event). */
-const TERMINAL_MENU_ACTIONS = new Set<string>(['search', 'text-bigger', 'text-smaller', 'text-normal'])
 
 /** Switches with something carried over (state/keptHosts' …AfterSwitch); a switch that didn't happen drops it. */
 function switchCarrying(url: string): void {
@@ -988,11 +987,9 @@ function Shell({
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
     // The Mac menu consumes these keys before the renderer sees keydown.
-    const terminal = document.activeElement?.closest('.bench-code .bench-drawer, .code-resume-terminal')
-    if (terminal && !terminal.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
-    // The resume screen mounts TerminalView without a tab bar: it keeps the terminal's search and text-size
-    // keys rather than letting them open chat search or scale the app.
-    if (terminal?.matches('.code-resume-terminal') && TERMINAL_MENU_ACTIONS.has(action)) return
+    const { target, consumed } = terminalMenuRoute(document.activeElement, action)
+    if (target && !target.dispatchEvent(new CustomEvent('terminal-menu', { detail: action, cancelable: true }))) return
+    if (consumed) return
     if (action === 'new-chat') newChat()
     else if (action === 'new-window') {
       // The main window's list of saved Hermes, each with its window button; a dashboard window asks the main window.

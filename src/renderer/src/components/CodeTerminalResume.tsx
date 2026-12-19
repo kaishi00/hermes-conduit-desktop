@@ -4,7 +4,12 @@ import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
 import { parseList, resumeListPath, type TerminalRow } from '../state/terminals'
 import { TERMINALS_RETRY_MS, TerminalView } from './TerminalDrawer'
+import { TerminalScrollButtons } from './TerminalScrollButtons'
+import { TerminalSearchForm } from './TerminalSearchForm'
+import { TerminalZoomControls } from './TerminalZoomControls'
 import { Icon } from './icons'
+
+const clampFont = (value: number) => Math.max(9, Math.min(32, value))
 
 type ResumeScreen =
   | { kind: 'loading' }
@@ -27,7 +32,10 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
   const [clients] = useState(() => new Map<string, Terminal>())
   const [retrying, setRetrying] = useState(false)
+  const [font, setFont] = useState(12.5)
+  const [searching, setSearching] = useState(false)
   const request = useRef(0)
+  const pane = useRef<HTMLDivElement>(null)
   // Read on mount over a connection, and again after a reconnect while a list or
   // notice was on screen; a resumed terminal keeps its own Reconnect instead.
   const reread = useRef(true)
@@ -36,10 +44,10 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const http = useMemo(() => shownHostHttp(host), [host])
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
-  const read = useCallback(async (resume?: TerminalRow) => {
+  const read = useCallback(async (resume?: TerminalRow, keep = false) => {
     const revision = ++request.current
     setRetrying(false)
-    setScreen({ kind: 'loading' })
+    setScreen(current => keep && (current.kind === 'notice' || current.kind === 'list') ? current : { kind: 'loading' })
     try {
       const result = parseList(await http('GET', resumeListPath(profile), undefined, 8000))
       if (revision !== request.current) return
@@ -77,19 +85,41 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     }
     if (!reread.current) return
     reread.current = false
-    void read()
+    void read(undefined, true)
   }, [connected, read])
   useEffect(() => {
     if (!retrying || !connected) return
-    const timer = window.setInterval(() => void read(), TERMINALS_RETRY_MS)
+    // A retry reads quietly: a notice or list on screen stays until the answer lands.
+    const timer = window.setInterval(() => void read(undefined, true), TERMINALS_RETRY_MS)
     return () => window.clearInterval(timer)
   }, [retrying, connected, read])
   const terminal = screen.kind === 'terminal' ? screen : null
+  const terminalID = terminal?.row.id ?? null
+  useEffect(() => { setSearching(false) }, [terminalID])
+  // The resume screen draws TerminalView without TerminalTabs, so it takes the
+  // terminal's own menu actions here: search, and text size, on its terminal.
+  useEffect(() => {
+    const node = pane.current
+    if (!node || !terminalID) return
+    const action = (event: Event) => {
+      const key = (event as CustomEvent<string>).detail
+      if (key === 'search') setSearching(true)
+      else if (key === 'text-bigger') setFont(value => clampFont(value + 1))
+      else if (key === 'text-smaller') setFont(value => clampFont(value - 1))
+      else if (key === 'text-normal') setFont(12.5)
+      else return
+      event.preventDefault()
+    }
+    node.addEventListener('terminal-menu', action)
+    return () => node.removeEventListener('terminal-menu', action)
+  }, [terminalID])
+  const mod = window.conduit.platform === 'darwin' ? '⌘' : 'Ctrl+Shift+'
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 
   return (
-    <main className="bench code-resume-page" aria-label={t('Resume terminal')}>
+    <main className="bench code-resume-page" aria-label={t('Resume terminal')}
+      onKeyDown={event => { if (event.key === 'Escape' && searching) { event.preventDefault(); setSearching(false) } }}>
       <div className="bench-head">
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>
@@ -119,11 +149,20 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
             <Icon name="terminal" />
             <strong className="bench-title" title={terminal.row.root}>{terminal.row.title} · {terminal.row.root}</strong>
             <span className="spacer" />
-            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
+            {searching ? (
+              <TerminalSearchForm terminal={clients.get(terminal.row.id)} onClose={() => setSearching(false)} />
+            ) : (
+              <>
+                <TerminalScrollButtons clients={clients} active={terminal.row.id} exited={terminal.row.exited || terminal.status === 'ended'} />
+                <TerminalZoomControls font={font} onChange={value => setFont(clampFont(value))} />
+                <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={() => setSearching(true)}><Icon name="search" /></button>
+                {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
+              </>
+            )}
           </div>
           {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
-          <div className="bench-drawer code-resume-terminal">
-            <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={12.5}
+          <div className="bench-drawer code-resume-terminal" ref={pane}>
+            <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={font}
               onFocus={() => {}} onDisconnected={() => terminalStatus('disconnected')} onEnded={() => terminalStatus('ended')}
               onGone={() => setScreen({ kind: 'notice', text: t('That terminal is no longer running.') })} />
           </div>
