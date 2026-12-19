@@ -81,3 +81,77 @@ describe("a batched turn's messages (Hermes 1.0.7)", () => {
     expect(state.items.slice(-3).map(i => i.kind)).toEqual(['user', 'user', 'assistant'])
   })
 })
+
+describe("a batched turn's messages that came late (hermes-conduit 4884)", () => {
+  /** A reply running, three messages of ours sent into it; the first's receipt hasn't come yet. */
+  function firstUnconfirmed(): TranscriptState {
+    let state = applyEvent(emptyTranscript, { type: 'message.start', admission_id: 'adm-0' })
+    state = applyEvent(state, { type: 'message.delta', payload: { text: 'Working on it.' } })
+    state = addPendingUser(state, 'First', [], 'k1')
+    state = addPendingUser(state, 'Second', [], 'k2')
+    state = holdSent(state, 'k2', 'adm-2')
+    state = applyEvent(state, { type: 'message.complete', payload: { text: 'Working on it.' } })
+    return state
+  }
+
+  it('keeps a message whose receipt came after its turn started in the chat, as that turn’s', () => {
+    let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
+    state = holdSent(state, 'k1', 'adm-1')
+    // Before the fix the late receipt took the bubble out of the chat, held for a start that had already come.
+    expect(state.held?.map(h => h.admission)).toEqual(['adm-2'])
+    expect(users(state)).toEqual(['First'])
+    expect(state.startedItems?.at(-1)).toEqual({ admission: 'adm-1', key: 'k1' })
+  })
+
+  it('joins a later message into the first when the first’s receipt came after the push', () => {
+    let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
+    // No receipt maps the first's bubble yet: the second comes back on its own.
+    expect(users(state)).toEqual(['First', 'Second'])
+    state = holdSent(state, 'k1', 'adm-1')
+    expect(users(state)).toEqual(['First\n\nSecond'])
+    expect(state.held).toEqual([])
+    state = applyEvent(state, { type: 'message.delta', payload: { text: 'Both done.' } })
+    expect(state.items.slice(-2).map(i => i.kind)).toEqual(['user', 'assistant'])
+  })
+
+  it('leaves an automated later message on its own when the first’s receipt comes late', () => {
+    let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7, { automation: true })))
+    state = holdSent(state, 'k1', 'adm-1')
+    expect(users(state)).toEqual(['First', 'Second'])
+  })
+
+  it('joins a later message whose receipt came late in Hermes’ run order, not after one joined before it', () => {
+    let state = applyEvent(emptyTranscript, { type: 'message.start', admission_id: 'adm-0' })
+    state = addPendingUser(state, 'First', [], 'k1')
+    state = holdSent(state, 'k1', 'adm-1')
+    state = addPendingUser(state, 'Second', [], 'k2')
+    state = addPendingUser(state, 'Third', [], 'k3')
+    state = holdSent(state, 'k3', 'adm-3')
+    state = applyEvent(state, { type: 'message.complete', payload: {} })
+    state = applyEvent(state, { type: 'message.start', admission_id: 'adm-1' })
+    const batch = rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7), row('adm-3', 4, 'started', 7))
+    state = joinBatched(state, batch)
+    // The second, unconfirmed, still shows where it was sent.
+    expect(users(state)).toEqual(['Second', 'First\n\nThird'])
+    // Its receipt comes now, and a later push lists it.
+    state = joinBatched(holdSent(state, 'k2', 'adm-2'), batch)
+    expect(users(state)).toEqual(['First\n\nSecond\n\nThird'])
+    expect(state.held).toEqual([])
+  })
+
+  it('puts a later message on its own above one Hermes ran after it, when an earlier push brought that one', () => {
+    let state = applyEvent(emptyTranscript, { type: 'message.start', admission_id: 'adm-0' })
+    state = addPendingUser(state, 'First', [], 'k1')
+    state = holdSent(state, 'k1', 'adm-1')
+    state = addPendingUser(state, 'Second', [], 'k2')
+    state = holdSent(state, 'k2', 'adm-2')
+    state = applyEvent(state, { type: 'message.complete', payload: {} })
+    state = applyEvent(state, { type: 'message.start', admission_id: 'adm-auto' })
+    state = joinBatched(state, rows(row('adm-auto', 1, 'started', 7, { automation: true }), row('adm-2', 3, 'started', 7)))
+    expect(users(state)).toEqual(['Second'])
+    state = joinBatched(state, rows(row('adm-auto', 1, 'started', 7, { automation: true }), row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
+    expect(users(state)).toEqual(['First', 'Second'])
+  })
+})
