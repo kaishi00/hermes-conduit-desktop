@@ -15,7 +15,7 @@ import {
   permissionsNote, usageLine, type GuestInviteMade, type GuestMode, type GuestsClient, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
-import { inSelectMenu } from './Select'
+import { inSelectMenu, Select } from './Select'
 import { SwitchRow } from './ModelSheet'
 
 export interface OwnBot { id: string; name: string }
@@ -371,11 +371,11 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
             </div>
           ))}
           {addable.length && !guest ? (
-            <select className="input-ask-field" value="" aria-label={t('Add another bot')}
-              onChange={(e) => { const add = addable.find((b) => b.id === e.target.value); if (add) setShared((all) => [...all, add]) }}>
+            <Select className="input-ask-field" value="" aria-label={t('Add another bot')}
+              onChange={(picked) => { const add = addable.find((b) => b.id === picked); if (add) setShared((all) => [...all, add]) }}>
               <option value="">{t('Add another bot')}</option>
               {addable.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
-            </select>
+            </Select>
           ) : null}
           {error ? <p className="error-text">{error}</p> : null}
           <div className="link-actions">

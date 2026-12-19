@@ -6,7 +6,7 @@ import { gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { groupRouterSlot, hasOwnModel, type HelperSlot } from '../state/helperModels'
 import { openModelsSettings } from '../state/modelsLink'
-import { inSelectMenu } from './Select'
+import { inSelectMenu, Select } from './Select'
 
 const AUXILIARY = '/api/model/auxiliary'
 
@@ -127,13 +127,13 @@ function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[
         ))}
       </ul>
       {toAdd.length ? (
-        <select
+        <Select
           className="input-ask-field"
           aria-label={t('Add Bot')}
           value=""
           disabled={busy}
-          onChange={e => {
-            const bot = toAdd.find(b => b.name === e.target.value)
+          onChange={picked => {
+            const bot = toAdd.find(b => b.name === picked)
             if (bot) void change({ add: bot })
           }}
         >
@@ -143,7 +143,7 @@ function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[
               {bot.title}
             </option>
           ))}
-        </select>
+        </Select>
       ) : null}
       {busy ? <p className="meta" role="status">{t('Saving…')}</p> : null}
       {error ? <p className="ask-error">{error}</p> : null}

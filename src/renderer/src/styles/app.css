@@ -8669,6 +8669,11 @@ a.file-link:hover {
   resize: vertical;
 }
 
+.conduit-select.pset-note {
+  height: auto;
+  resize: none;
+}
+
 .pset-actions {
   display: flex;
   justify-content: flex-end;
@@ -13127,6 +13132,11 @@ div.agent-tool {
   outline: none;
 }
 
+.conduit-select.input-ask-field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The card Hermes waits on while the model connects something. */
 .connection-card.settled {
   opacity: 0.85;
@@ -13235,6 +13245,10 @@ a.ask-btn[aria-disabled='true'] {
   box-sizing: border-box;
   resize: vertical;
   font: inherit;
+}
+
+.room-settings .conduit-select.input-ask-field {
+  resize: none;
 }
 
 .room-modes {

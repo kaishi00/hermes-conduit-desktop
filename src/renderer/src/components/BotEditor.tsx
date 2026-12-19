@@ -39,6 +39,7 @@ import { BotHolds } from './BotHolds'
 import { StarterFaceArt } from './StarterFaceArt'
 import { Icon } from './icons'
 import { ModelChooser } from './ModelChooser'
+import { Select } from './Select'
 import { useModelCatalog } from '../state/modelCatalog'
 import { REASONING_LEVELS } from '../state/models'
 import { readProfileReasoning, saveProfileReasoning } from '../state/profileReasoning'
@@ -474,15 +475,16 @@ export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved }:
             if (current && !names.some(n => sameCategory(n, current))) names.push(current)
             const value = names.find(n => sameCategory(n, current)) ?? ''
             return (
-              <select
+              <Select
                 className="pset-note"
                 value={value}
                 aria-label={t('Category')}
-                onChange={async e => {
-                  const picked = e.target.value
+                onChange={picked => {
                   if (picked !== '\u0001new') return update({ category: picked })
-                  const name = cleanName(await askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40, signal: leaving.current?.signal }))
-                  if (name) update({ category: name })
+                  void askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40, signal: leaving.current?.signal }).then(raw => {
+                    const name = cleanName(raw)
+                    if (name) update({ category: name })
+                  })
                 }}
               >
                 <option value="">{t('None')}</option>
@@ -492,7 +494,7 @@ export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved }:
                   </option>
                 ))}
                 <option value={'\u0001new'}>{t('New Category…')}</option>
-              </select>
+              </Select>
             )
           })()}
           <p className="meta">{t('The Bots list shows the bot under this heading.')}</p>
