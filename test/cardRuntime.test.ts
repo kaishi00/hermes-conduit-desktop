@@ -207,4 +207,20 @@ describe("a card's saves (CardStateSaver)", () => {
     await settle()
     expect(h.saved).toEqual(['b', 'b'])
   })
+
+  it('sends a failed save again with the next change', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = host([false])
+      const saver = new CardStateSaver(h.post, 'a', 10)
+      saver.want('b', 'b')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(h.saved).toEqual(['b'])
+      saver.want('c', 'c')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(h.saved).toEqual(['b', 'c'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -146,6 +146,18 @@ describe("an interactive card's program", () => {
     expect(http.mock.calls.filter(call => call[1] === 'POST')).toEqual([])
   })
 
+  it('saves nothing for a card when the host answers with no states', async () => {
+    http.mockImplementation(async (_host: string, method: string) => (method === 'GET' ? null : { states: {} }))
+    const hook = renderHook(() => useCardProgram(counter, chat), undefined)
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('0')
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    hook.unmount()
+    expect(http.mock.calls.filter(call => call[1] === 'POST')).toEqual([])
+  })
+
   it('saves nothing when the state goes back to what was kept before the save was due', async () => {
     const hook = renderHook(() => useCardProgram(counter, chat), undefined)
     await settle()
