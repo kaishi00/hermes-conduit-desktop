@@ -1,8 +1,11 @@
-import { memo, useState } from 'react'
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { dialable, drawnButton, drawnImage, list, mailtoLink, number, people, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person } from '../state/boards'
+import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { CardButtons, CardField } from './CardActions'
+import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
+import { runsCode, useCardProgram } from '../state/cardRuntime'
 import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
@@ -61,58 +64,185 @@ function CardView({ card, titled }: { card: Card; titled: boolean }) {
   return (
     <section className={`shown-card kind-${card.type}`}>
       {titled && card.title ? <h4>{card.title}</h4> : null}
-      <CardBody card={card} />
-      <CardButtons buttons={list(card.actions)} />
+      {card.type === 'composed' ? (
+        <Composed card={card} />
+      ) : (
+        <>
+          <CardBody card={card} />
+          <CardButtons card={card} buttons={list(card.actions)} />
+        </>
+      )}
       <CardSource card={card} />
     </section>
-  )
-}
-
-/**
- * A card's buttons this app answers, after the phone's: Open opens the link,
- * Copy puts its text on the clipboard. A tap or a send isn't drawn here
- * (`drawnCard` shows such a composed card's Markdown instead).
- */
-function CardButtons({ buttons }: { buttons: Record<string, unknown>[] }) {
-  const [copied, setCopied] = useState<number | null>(null)
-  const shown = buttons.filter(drawnButton)
-  if (!shown.length) return null
-  return (
-    <div className="shown-person-actions shown-card-actions">
-      {shown.map((button, index) => (
-        <button
-          key={index}
-          className={button.style === 'primary' ? 'primary' : undefined}
-          onClick={() => {
-            const target = text(button.target)
-            if (button.action === 'open') window.open(target, '_blank', 'noopener')
-            else void navigator.clipboard.writeText(target).then(() => setCopied(index), () => undefined)
-          }}
-        >
-          {copied === index ? t('Copied') : text(button.label)}
-        </button>
-      ))}
-    </div>
   )
 }
 
 const TONES: Record<string, string> = { good: 'good', bad: 'bad', warning: 'warning', accent: 'accent' }
 const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
 
-/** A composed card, after the phone's: its sections of elements, each section's buttons under them. */
+/**
+ * A composed card, after the phone's: its sections of elements, each section's buttons under them, and the card's
+ * own buttons at its foot. The fields' values are kept for the chat while the window is open, so a board's tab
+ * switched back to keeps what was typed (a changed card starts over).
+ */
 function Composed({ card }: { card: Card }) {
+  return runsCode(card) ? <ComposedWithCode card={card} /> : <ComposedPlain card={card} />
+}
+
+/** A composed card with no code: its fields keep what the user put in them for the chat, while the window is open. */
+function ComposedPlain({ card }: { card: Card }) {
+  const chat = useContext(CardChatContext)?.chat ?? null
+  const [values, setValues] = useState<Record<string, string>>(() => keptFieldValues(card, chat) ?? {})
+  // Another chat's card in this place starts from that chat's values.
+  const [shownFor, setShownFor] = useState(chat)
+  if (shownFor !== chat) {
+    setShownFor(chat)
+    setValues(keptFieldValues(card, chat) ?? {})
+  }
+  useEffect(() => keepFieldValues(card, chat, values), [card, chat, values])
+  const set = (_path: string, id: string, value: string) => setValues(current => ({ ...current, [id]: value }))
+  return <ComposedLayout card={card} values={values} set={set} />
+}
+
+/**
+ * A composed card with state or code: drawn as its code answers (state/cardRuntime.ts). A field shows what the
+ * user put in it until the code has answered that change; a run button calls the code. Stopped code leaves the card
+ * as it came, its run buttons off, and says so.
+ */
+function ComposedWithCode({ card }: { card: Card }) {
+  const context = useContext(CardChatContext)
+  const program = useCardProgram(card, context)
+  const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
+  const count = useRef(0)
+  // A new card starts its code again, so what was typed into the old one goes with it.
+  const [typedFor, setTypedFor] = useState(card)
+  if (typedFor !== card) {
+    setTypedFor(card)
+    setTyped({})
+  }
+  const shown = program.drawn ?? card
+  const values = Object.fromEntries(Object.entries(typed).map(([id, entry]) => [id, entry.value]))
+  const set = (path: string, id: string, value: string) => {
+    const at = ++count.current
+    setTyped(current => ({ ...current, [id]: { value, at } }))
+    // Once the code answered the newest change to the field, the field shows what the code drew.
+    void program.change(path, value).then(() =>
+      setTyped(current => {
+        if (current[id]?.at !== at) return current
+        const { [id]: _answered, ...rest } = current
+        return rest
+      })
+    )
+  }
+  const run = program.stopped || !program.drawn ? undefined : (path: string) => void program.run(path)
   return (
-    <div className="shown-composed">
-      {list(card.sections).map((section, index) => {
-        const items = list(section.items)
-        return (
-          <div key={index} className={section.layout === 'row' ? 'shown-composed-row' : 'shown-composed-section'}>
-            {items.filter(item => item.kind !== 'button').map((item, at) => <ComposedElement key={at} element={item} />)}
-            <CardButtons buttons={items.filter(item => item.kind === 'button')} />
-          </div>
-        )
-      })}
+    <>
+      <ComposedLayout card={shown} values={values} set={set} run={run} />
+      {program.stopped ? <div className="meta">{t("This card's code stopped, so it shows as it came.")}</div> : null}
+    </>
+  )
+}
+
+/** A composed card's sections, nested as they ask, and its actions. */
+function ComposedLayout({
+  card,
+  values,
+  set,
+  run
+}: {
+  card: Card
+  values: Record<string, string>
+  set: (path: string, id: string, value: string) => void
+  run?: (path: string) => void
+}) {
+  return (
+    <>
+      <div className="shown-composed">
+        {sectionTree(card).map((node, index) => (
+          <ComposedSection key={index} card={card} node={node} values={values} set={set} run={run} />
+        ))}
+      </div>
+      <CardButtons card={card} buttons={list(card.actions)} values={values} onRun={run && (index => run(`actions.${index}`))} />
+    </>
+  )
+}
+
+const SECTION_CLASS: Record<string, string> = { row: 'shown-composed-row', grid: 'shown-composed-grid', tabs: 'shown-composed-tabs' }
+
+/** One section: its own elements and buttons, then the sections inside it, laid out as it asks. */
+function ComposedSection({
+  card,
+  node,
+  values,
+  set,
+  run
+}: {
+  card: Card
+  node: SectionNode
+  values: Record<string, string>
+  set: (path: string, id: string, value: string) => void
+  run?: (path: string) => void
+}) {
+  const { section, index: place, inside } = node
+  const layout = text(section.layout)
+  const items = list(section.items)
+  const path = (at: number) => `sections.${place}.items.${at}`
+  const own = items.flatMap((item, at) =>
+    item.kind === 'button'
+      ? []
+      : [
+          item.kind === 'field' ? (
+            <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(path(at), text(item.id), value)} />
+          ) : (
+            <ComposedElement key={at} element={item} />
+          )
+        ]
+  )
+  const sectionButtons = items.flatMap((item, at) => (item.kind === 'button' ? [{ item, at }] : []))
+  const buttons = (
+    <CardButtons
+      card={card}
+      buttons={sectionButtons.map(entry => entry.item)}
+      values={values}
+      onRun={run && (index => run(path(sectionButtons[index]!.at)))}
+    />
+  )
+  const nested = (child: SectionNode, index: number) => <ComposedSection key={`in-${index}`} card={card} node={child} values={values} set={set} run={run} />
+  if (layout === 'tabs') {
+    return (
+      <div className="shown-composed-section">
+        {own}
+        {buttons}
+        <ComposedTabs inside={inside} render={nested} />
+      </div>
+    )
+  }
+  const columns = typeof section.columns === 'number' ? Math.min(4, Math.max(2, Math.round(section.columns))) : 2
+  return (
+    <div className={SECTION_CLASS[layout] ?? 'shown-composed-section'} style={layout === 'grid' ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
+      {own}
+      {buttons}
+      {inside.map(nested)}
     </div>
+  )
+}
+
+/** A tabs section's sections, one at a time under its label (or its number, when it has none). */
+function ComposedTabs({ inside, render }: { inside: SectionNode[]; render: (child: SectionNode, index: number) => ReactNode }) {
+  const [shown, setShown] = useState(0)
+  if (!inside.length) return null
+  const at = Math.min(shown, inside.length - 1)
+  return (
+    <>
+      <div className="shown-composed-tab-bar" role="tablist">
+        {inside.map((child, index) => (
+          <button key={index} type="button" role="tab" aria-selected={index === at} className={index === at ? 'chip on' : 'chip'} onClick={() => setShown(index)}>
+            {text(child.section.label) || String(index + 1)}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">{render(inside[at]!, at)}</div>
+    </>
   )
 }
 
@@ -155,8 +285,6 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
 
 function CardBody({ card }: { card: Card }) {
   switch (card.type) {
-    case 'composed':
-      return <Composed card={card} />
     case 'chart':
       return <ChartCard card={card} />
     case 'weather':

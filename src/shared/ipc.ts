@@ -13,6 +13,7 @@ import type { StorageBackup } from './storageBackup'
 import type { DraftChange, StoredDraftEntry } from './composerDrafts'
 import type { BackgroundPick } from './backgroundRules'
 import type { PetOut, PetOutAction } from './petWindows'
+import type { GuestApi } from './guestTypes'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -569,6 +570,8 @@ export interface ConduitApi {
   /** A read over a kept host's socket (its bots: `profiles.list`; whether a bot reaches a model), or New Bot made there and a bot's look (keptRpcWritable). */
   keptRpc<T = unknown>(url: string, method: string, params?: Record<string, unknown>): Promise<RpcOutcome<T>>
   /** Pairing from the phone: the QR code's link, then events as the phone answers. */
+  /** Guest access: this computer as a guest of other people's Hermes (guestService.ts). */
+  guest: GuestApi
   pairStart(): Promise<{ ok: true; link: string; expires: number } | { ok: false; error: string }>
   pairConfirm(): Promise<void>
   pairCancel(): Promise<void>
@@ -995,6 +998,25 @@ export const IPC = {
   editHost: 'conduit:edit-host',
   signOut: 'conduit:sign-out',
   switchHost: 'conduit:switch-host',
+  guestAvailable: 'conduit:guest-available',
+  guestOwners: 'conduit:guest-owners',
+  guestReadInvite: 'conduit:guest-read-invite',
+  guestJoin: 'conduit:guest-join',
+  guestTurns: 'conduit:guest-turns',
+  guestBots: 'conduit:guest-bots',
+  guestChats: 'conduit:guest-chats',
+  guestPage: 'conduit:guest-page',
+  guestSend: 'conduit:guest-send',
+  guestStop: 'conduit:guest-stop',
+  guestAnswer: 'conduit:guest-answer',
+  guestSync: 'conduit:guest-sync',
+  guestLeave: 'conduit:guest-leave',
+  guestTakeInvite: 'conduit:guest-take-invite',
+  guestTakeRevoked: 'conduit:guest-take-revoked',
+  guestTurn: 'conduit:guest-turn',
+  guestRevoked: 'conduit:guest-revoked',
+  guestOwnersChanged: 'conduit:guest-owners-changed',
+  guestInvite: 'conduit:guest-invite',
   pairStart: 'conduit:pair-start',
   pairConfirm: 'conduit:pair-confirm',
   pairCancel: 'conduit:pair-cancel',

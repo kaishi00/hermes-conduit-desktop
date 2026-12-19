@@ -98,7 +98,9 @@ describe('the look a drawn page is told, after the phone', () => {
       // an end tag that breaks out leaves the SVG too, so the script after it is raw text (phone issue 4973)
       '<p><svg width="16"><path d="M0 0"/></p><script>var s = "<head>";</script>',
       '<svg><g></br><script>var s = "<head>";</script>',
-      '<div><svg><g></div><script>var s = "<head>";</script>'
+      '<div><svg><g></div><script>var s = "<head>";</script>',
+      // an end tag that closes nothing is ignored: the SVG stays open and its CDATA is text
+      '<svg></span><![CDATA[x > <head>]]></svg>'
     ]) {
       expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
     }

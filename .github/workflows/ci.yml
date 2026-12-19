@@ -33,6 +33,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # An interactive card's code runs in the plugin's cards/runtime.js; src/shared/cards/runtime.js is its copy.
+      - name: Card runtime matches the plugin's
+        run: node scripts/check-card-runtime.mjs
       - run: pnpm test
       - run: pnpm build
       # Studio's engine for a Hermes host (src/host): one file the plugin carries, started under the oldest Node it allows

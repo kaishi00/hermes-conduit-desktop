@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PET_REPLY_CHARS, PET_REPLY_MS, petLines, replyLine, replyRowsPath, stoppedAnswering } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_CHARS, PET_REPLY_MS, isWorkstream, petLines, replyLine, replyRowsPath, stoppedAnswering } from '../src/renderer/src/state/petReplies'
 
 describe('a bot’s reply in its desktop pet’s bubble', () => {
   it('says the first words of the turn’s reply, from its chat’s newest rows', () => {
@@ -52,10 +52,26 @@ describe('a bot’s reply in its desktop pet’s bubble', () => {
     const idle = { sessions: [{ id: 'rt', status: 'idle', source: 'tui' }] }
     const legacy = { sessions: [{ id: 'rt', status: 'idle' }] }
     const first = stoppedAnswering(new Map(), [['furina', working], ['nahida', idle]])
-    expect([...first.now]).toEqual([['furina', ['rt', 'st']]])
+    expect([...first.now]).toEqual([['furina', [['rt', 'st']]]])
     expect(first.stopped).toEqual([])
     expect(stoppedAnswering(first.now, [['furina', null]]).stopped).toEqual([])
     expect(stoppedAnswering(first.now, [['furina', legacy]]).stopped).toEqual([])
     expect(stoppedAnswering(first.now, [['furina', idle]]).stopped).toEqual([['furina', ['rt', 'st']]])
+  })
+
+  it('tells a chat’s turn ended while the bot’s other chats still answer', () => {
+    const row = (id: string, key: string) => ({ id, session_key: key, status: 'working', source: 'desktop' })
+    const both = { sessions: [row('rt-chat', 'bot-chat'), row('rt-work', 'workstream')] }
+    const first = stoppedAnswering(new Map(), [['yae', both]])
+    const next = stoppedAnswering(first.now, [['yae', { sessions: [row('rt-work', 'workstream')] }]])
+    expect(next.stopped).toEqual([['yae', ['rt-chat', 'bot-chat']]])
+    expect([...next.now]).toEqual([['yae', [['rt-work', 'workstream']]]])
+  })
+
+  it('leaves a workstream’s end unsaid', async () => {
+    const http = async () => ({ workstream_sessions: ['workstream'] })
+    expect(await isWorkstream(http, 'yae', ['rt-work', 'workstream'])).toBe(true)
+    expect(await isWorkstream(http, 'yae', ['rt-chat', 'bot-chat'])).toBe(false)
+    expect(await isWorkstream(async () => Promise.reject(new Error('down')), 'yae', ['workstream'])).toBe(false)
   })
 })

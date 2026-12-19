@@ -144,6 +144,15 @@ function drawnSettings(): IndexedSetting[] {
   return [
     // Settings home: the profile card.
     { id: 'main.profile', label: t('Profile'), page: 'main', terms: [t('Edit profile')] },
+    // Multiplayer: guests this Hermes shares bots with, and the owners sharing with this computer.
+    {
+      id: 'multiplayer.guests',
+      label: t('Guests'),
+      page: 'multiplayer',
+      terms: [t('Share with a guest'), t('Can run commands and schedule jobs'), t('Daily limit'), t('Always allowed'), t('Revoke')],
+      needs: 'links'
+    },
+    { id: 'multiplayer.sharedWithYou', label: t('Shared with you'), page: 'multiplayer', terms: [t('Open shared bots'), t('Join as guest')], needs: 'links' },
     // Chat: how chats look here, on this computer.
     { id: 'chat.textSize', label: t('Chat text size'), page: 'chat' },
     { id: 'chat.width', label: t('Chat width'), page: 'chat', terms: [t('Auto'), t('Comfortable'), t('Wide'), t('Full width')] },
@@ -319,6 +328,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },
     { id: 'chat.stepSummaries', label: t('Describe finished steps'), page: 'chat', section: t('Step summaries') },
     { id: 'chat.replySpeed', label: t('Show reply speed'), page: 'chat', section: t('Reply speed'), terms: [t('Show reply speed in the composer')] },
+    { id: 'chat.replyProvider', label: t('Show provider'), page: 'chat', section: t('Reply speed'), terms: ['OpenRouter', t('When OpenRouter or another service that routes requests picks the provider, names the one that answered each reply, after its speed. Needs a Conduit plugin update; replies from before it show none.')] },
     { id: 'chat.cronReportsOpen', label: t('Open reports in full'), page: 'chat', section: t('Scheduled job reports') },
     { id: 'chat.promptCache', label: t('Show prompt cache in the composer'), page: 'chat', section: t('Prompt cache'), terms: [t('Cache live'), t('Cache cold')] },
     { id: 'chat.suggest', label: t('Suggest replies'), page: 'chat', section: t('Predictive') },

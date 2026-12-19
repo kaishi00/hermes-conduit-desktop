@@ -31,7 +31,7 @@ import { openElsewhereMessage, owner } from '../state/chatTakeover'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
 import { orderedBots, useSavedBotOrder } from '../state/botOrder'
 import { clearExpired } from '../state/expiredQuestions'
-import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED } from '../state/slash'
+import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED, sendDidNotGo } from '../state/slash'
 import { cleanTitle } from '../state/text'
 import { notificationsEnabled, placedNotification, requestNotification, showSpec, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
 import { readMuted } from '../state/chatMute'
@@ -76,6 +76,7 @@ import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
 import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { ReviewChatContext } from './ReviewChanges'
+import { CardChatContext, useCardChat, useCardTapCapabilities } from '../state/cardActions'
 import { WorkLinks, type WorkLinkActions } from './WorkLinkCard'
 import { openWorkLink } from '../state/workLinks'
 import { readChatAhead } from '../state/readAhead'
@@ -808,6 +809,15 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
     [botChat, docked, command, commands, notice, send, roster.bots, profile, botTitle, chat.liveId]
   )
   sendRef.current = onSend
+  // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
+  const [drafting, setDrafting] = useState(false)
+  const cardTaps = useCardTapCapabilities(connected, status.url)
+  const cardSend = useCallback(async (text: string) => !sendDidNotGo(await onSend(text)), [onSend])
+  const cardChat = useCardChat(
+    reviewChatIds.length
+      ? { host: status.url ?? '', profile: profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
+      : null
+  )
   // A new bot's hello in the Bot Chat New Bot opened for it on another dashboard (its one Bot Chat, or a fresh one): sent once, as the phone's is.
   const askedOnOpen = useRef(false)
   useEffect(() => {
@@ -937,6 +947,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
         <FileLinks.Provider value={fileLinks}>
           <ReviewChatContext.Provider value={reviewChat}>
+          <CardChatContext.Provider value={cardChat}>
           <WorkLinks.Provider value={workLinkActions}>
             <ConnectionActionsContext.Provider value={connectionActions}>
               <LiveTranscript
@@ -963,6 +974,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
               />
             </ConnectionActionsContext.Provider>
           </WorkLinks.Provider>
+          </CardChatContext.Provider>
           </ReviewChatContext.Provider>
         </FileLinks.Provider>
         {contextOpen ? (
@@ -1067,6 +1079,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
           replies={predictions.replies}
           onDraftPause={predictions.askDraft}
           onSuggestion={text => void onSend(text, [])}
+          onDrafting={setDrafting}
           onStop={() => void stop()}
           focusKey={request.id}
           draftKey={composerDraft}

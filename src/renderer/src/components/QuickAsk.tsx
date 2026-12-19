@@ -1,7 +1,7 @@
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { glyphs, shortcutFor } from '../state/shortcuts'
 import { pressRecord } from '../state/recordKey'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConnectionStatus } from '@shared/ipc'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
@@ -11,6 +11,7 @@ import { useRequests } from '../state/useNeedsYou'
 import { Composer } from './Composer'
 import { Transcript, prefillRequest } from './Transcript'
 import { ReviewChatContext } from './ReviewChanges'
+import { CardChatContext, useCardChat, useCardTapCapabilities } from '../state/cardActions'
 import { t } from '@shared/i18n'
 import type { QuoteRequest } from '../state/quote'
 import { looksLikeSlashCommand } from '../state/slash'
@@ -105,6 +106,15 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const reviewChatKey = reviewChatIds.join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const reviewChat = useMemo(() => ({ profile: place.profile || 'default', sessionIds: reviewChatIds }), [place.profile, reviewChatKey])
+  // A card's send and tap buttons (hermes-conduit issue 1946): from this question, while Hermes is free and the field empty.
+  const [drafting, setDrafting] = useState(false)
+  const cardTaps = useCardTapCapabilities(connected, host)
+  const cardSend = useCallback(async (text: string) => (await send(text, [])) !== false, [send])
+  const cardChat = useCardChat(
+    reviewChatIds.length
+      ? { host, profile: place.profile || 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !transcript.running && !drafting, ...cardTaps, send: cardSend }
+      : null
+  )
   const [shown, setShown] = useState(0)
   const running = useRef(false)
   /** The bot and project menu is open: Esc closes it alone, not the window. */
@@ -323,11 +333,14 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
       </div>
       {started ? (
         <ReviewChatContext.Provider value={reviewChat}>
-          <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} />
+          <CardChatContext.Provider value={cardChat}>
+            <Transcript state={transcript} loading={loading} error={error} requests={openRequests} onQuote={setQuote} quoteDesk={quoteDesk} />
+          </CardChatContext.Provider>
         </ReviewChatContext.Provider>
       ) : null}
       <Composer
         placeholder={t('Ask Hermes anything…')}
+        onDrafting={setDrafting}
         running={transcript.running}
         disabled={!connected}
         model={chat.model}

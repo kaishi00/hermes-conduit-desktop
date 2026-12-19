@@ -1,0 +1,261 @@
+import { describe, expect, it, vi } from 'vitest'
+import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
+import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
+import { guestInbox } from '../src/main/roomEnvelope'
+import type { OpenedEnvelope } from '../src/main/roomEnvelope'
+import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
+
+const until = async (check: () => boolean, ms = 2000) => {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+function access(over: Partial<GuestAccess> = {}): GuestAccess {
+  return {
+    ownerInbox: OWNER.inbox, ownerName: 'Eric', mailbox: 'https://rooms.milim.dev', ownerSign: OWNER.sign_public, ownerSeal: OWNER.seal_public,
+    keys: vectorKeys('guest'), deviceId: 'dev_mei_mac', laneToken: 'lane-token-0123456789', pendingJoin: null,
+    sendToken: 'send-token-abcdefghijklmnop', guestId: 'g_mei', guestName: 'Mei', bots: [{ id: 'furina', name: 'Furina' }], cursor: 0,
+    openTurns: [], ...over,
+  }
+}
+
+const ok = (o: OpenedEnvelope, data: Record<string, unknown>): [string, Record<string, unknown>][] => [['guest.reply', { req: o.body.req, ok: true, data }]]
+
+function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown>][] = () => [], openTurns: GuestOpenTurn[] = [], over: Partial<GuestAccess> = {},
+  onTurn?: GuestSessionOptions['onTurn']) {
+  const clock = new TestClock()
+  const a = access({ openTurns, ...over })
+  const store = new GuestAccessStore(memoryVault())
+  store.save(a)
+  const mailbox = new FakeOwnerMailbox(clock, a.keys)
+  mailbox.respond = respond
+  const revoked: string[] = []
+  const session = new GuestSession(a, store, mailbox, { now: () => clock.now(), requestWait: 0.05, onTurn, onRevoked: (x) => revoked.push(x.ownerInbox) })
+  return { clock, store, mailbox, session, revoked }
+}
+
+const open = (over: Partial<GuestOpenTurn> = {}): GuestOpenTurn =>
+  ({ turn: 't_open', chat: 'c_1', bot: 'furina', text: 'Hi', lastContiguous: -1, sentAt: START - 10, retryOf: null, ...over })
+
+describe('guest session', () => {
+  it('requests match answers by req', async () => {
+    const { session, mailbox } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [{ id: 'furina', name: 'Furina' }] }) : [])
+    session.start()
+    try {
+      expect(await session.bots()).toEqual([{ id: 'furina', name: 'Furina' }])
+      expect(mailbox.sent[0].idempotencyKey).toBe(`q.${mailbox.sent[0].opened!.body.req}`)
+      expect(mailbox.sent[0].opened!.link).toBe('dev_mei_mac')
+    } finally { session.stop() }
+  })
+
+  it("refreshing bots keeps the owner's current bots for the next launch", async () => {
+    const { session, store } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [{ id: 'nahida', name: 'Nahida' }] }) : [])
+    session.start()
+    try {
+      expect(await session.refreshBots()).toBe(true)
+      expect(session.access.bots).toEqual([{ id: 'nahida', name: 'Nahida' }])
+      expect(store.access(session.access.ownerInbox)?.bots).toEqual([{ id: 'nahida', name: 'Nahida' }])
+      expect(await session.refreshBots()).toBe(false)
+    } finally { session.stop() }
+  })
+
+  it('a resent request keeps its req and takes one answer', async () => {
+    let asked = 0
+    const { session, mailbox } = fixture((o) => (asked++ === 0 ? [] : ok(o, { bots: [] })))
+    session.start()
+    try {
+      expect(await session.bots()).toEqual([])
+      expect(mailbox.sent).toHaveLength(2)
+      expect(mailbox.sent[0].opened!.body.req).toBe(mailbox.sent[1].opened!.body.req)
+    } finally { session.stop() }
+  })
+
+  it('a late accept names the new chat its send stopped waiting for', async () => {
+    const { session, mailbox } = fixture()
+    session.start()
+    try {
+      const sent = await session.send('new', 'furina', 'Hi')
+      expect(sent.chat).toBe('new')
+      const send = mailbox.sent.findLast((s) => s.opened!.kind === 'guest.send')!.opened!
+      mailbox.deliver('guest.reply', { req: send.body.req, ok: true, data: { turn: sent.turn, chat: 'c_9' } }, send.link)
+      await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.chat).toBe('c_9'))
+    } finally { session.stop() }
+  })
+
+  it('a late refusal fails its turn with the refusal', async () => {
+    const { session, mailbox } = fixture()
+    session.start()
+    try {
+      const sent = await session.send('new', 'furina', 'Hi')
+      const send = mailbox.sent.findLast((s) => s.opened!.kind === 'guest.send')!.opened!
+      mailbox.deliver('guest.reply', { req: send.body.req, ok: false, code: 'cap_reached' }, send.link)
+      await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.snapshot.state)
+        .toMatchObject({ kind: 'failed', code: 'cap_reached' }))
+    } finally { session.stop() }
+  })
+
+  it('no answer twice is unreachable', async () => {
+    const { session } = fixture()
+    session.start()
+    try {
+      await expect(session.bots()).rejects.toMatchObject({ code: 'unreachable' })
+    } finally { session.stop() }
+  })
+
+  it('refusal codes surface', async () => {
+    const { session } = fixture((o) => [['guest.reply', { req: o.body.req, ok: false, code: 'cap_reached' }]])
+    session.start()
+    try {
+      await expect(session.chats('furina')).rejects.toMatchObject({ code: 'cap_reached' })
+    } finally { session.stop() }
+  })
+
+  it('reader acks after handling and saves cursor', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.deliver('guest.stream', { turn: 't_x', n: 0, items: [{ t: 'delta', text: 'Hi' }] }, 'dev_mei_mac')
+    session.start()
+    try {
+      await until(() => store.access(OWNER.inbox)!.cursor === 1)
+      expect(mailbox.acks).toContain(1)
+      expect(session.snapshot('t_x')!.text).toBe('Hi')
+    } finally { session.stop() }
+  })
+
+  it('an envelope that does not open is acked and dropped', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.deliver('guest.stream', { turn: 't_x', n: 0, items: [{ t: 'delta', text: 'Hi' }] }, 'dev_mei_mac', 'not-the-lane')
+    session.start()
+    try {
+      await until(() => mailbox.acks.includes(1))
+      expect(session.snapshot('t_x')).toBeNull()
+      expect(store.access(OWNER.inbox)!.cursor).toBe(1)
+    } finally { session.stop() }
+  })
+
+  it('revoked wipes only that owner', async () => {
+    const { session, mailbox, store, revoked } = fixture()
+    const other = access({ ownerInbox: 'B'.repeat(43), ownerName: 'Ana' })
+    store.save(other)
+    session.handle(mailbox.sealedForGuest('guest.revoked', {}, 'dev_mei_mac', 1))
+    expect(session.revoked).toBe(true)
+    expect(store.access(OWNER.inbox)).toBeNull()
+    expect(store.access(other.ownerInbox)).not.toBeNull()
+    expect(revoked).toEqual([OWNER.inbox])
+  })
+
+  it('resumes an open turn with a sync after relaunch', async () => {
+    const { session, mailbox } = fixture(() => [], [open({ lastContiguous: 3 })])
+    session.start()
+    try {
+      await until(() => mailbox.kinds.length > 0)
+      expect(mailbox.kinds).toEqual(['guest.sync'])
+      expect(mailbox.sent[0].opened!.body).toMatchObject({ turn: 't_open', after: -1 })
+    } finally { session.stop() }
+  })
+
+  it('a sync refused as unknown sends the same turn once', async () => {
+    const { session, mailbox } = fixture((o) => o.kind === 'guest.sync' ? [['guest.reply', { req: o.body.req, ok: false, code: 'unknown' }]] : [], [open()])
+    session.start()
+    try {
+      await until(() => mailbox.kinds.includes('guest.send'))
+      const resent = mailbox.sent.find((s) => s.opened?.kind === 'guest.send')!.opened!.body
+      expect(resent).toMatchObject({ turn: 't_open', text: 'Hi', chat: 'c_1', bot: 'furina' })
+      session.sync('t_open', -1)
+      await until(() => session.snapshot('t_open')?.state.kind === 'failed')
+      expect(session.snapshot('t_open')!.state).toEqual({ kind: 'failed', code: 'not_sent', tools: null })
+      expect(mailbox.kinds.filter((k) => k === 'guest.send')).toHaveLength(1)
+    } finally { session.stop() }
+  })
+
+  it('a send is accepted with its chat and closes on done', async () => {
+    const turns: string[] = []
+    const { session, store } = fixture((o) => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_new_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]]
+      : [])
+    session.start()
+    try {
+      const sent = await session.send('new', 'furina', 'Hi Furina')
+      expect(sent.chat).toBe('c_new_1')
+      turns.push(sent.turn)
+      await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      expect(session.snapshot(sent.turn)!.text).toBe('Hello')
+      await until(() => store.access(OWNER.inbox)!.openTurns.length === 0)
+    } finally { session.stop() }
+  })
+
+  it('a sent turn is told to every window at once, with its words, chat and bot', async () => {
+    const events: { chat: string; text: string; bot: string; gone: boolean }[] = []
+    const { session } = fixture((o) => o.kind === 'guest.send' ? ok(o, { turn: o.body.turn, chat: 'c_1' }) : [], [], {},
+      (_o, _s, meta) => events.push({ chat: meta.chat, text: meta.text, bot: meta.bot, gone: meta.gone }))
+    session.start()
+    try {
+      const sending = session.send('c_1', 'furina', 'Hi Furina')
+      // Before the owner's accept: the message already shows.
+      expect(events[0]).toEqual({ chat: 'c_1', text: 'Hi Furina', bot: 'furina', gone: false })
+      await sending
+    } finally { session.stop() }
+  })
+
+  it('a refused send tells windows the turn is gone', async () => {
+    const events: { turn: string; gone: boolean }[] = []
+    const { session } = fixture((o) => o.kind === 'guest.send' ? [['guest.reply', { req: o.body.req, ok: false, code: 'busy' }]] : [], [], {},
+      (_o, snap, meta) => events.push({ turn: snap.turn, gone: meta.gone }))
+    session.start()
+    try {
+      await expect(session.send('c_1', 'furina', 'Hi')).rejects.toMatchObject({ code: 'busy' })
+      expect(events.at(-1)).toMatchObject({ gone: true })
+      expect(session.turnRows()).toEqual([])
+    } finally { session.stop() }
+  })
+
+  it('a turn open from before a relaunch keeps its words for the windows', () => {
+    const { session } = fixture(() => [], [open({ text: 'Still there?' })])
+    expect(session.turnRows()).toEqual([expect.objectContaining({ chat: 'c_1', text: 'Still there?', bot: 'furina', sentAt: START - 10, retryOf: null })])
+  })
+
+  it('leave removes the record even with no answer', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.advancesOnEmptyPoll = true
+    session.start()
+    await session.leave()
+    expect(mailbox.kinds).toEqual(['guest.leave'])
+    expect(store.access(OWNER.inbox)).toBeNull()
+  })
+
+  it('slash text is refused locally', async () => {
+    const { session, mailbox } = fixture()
+    await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })
+    await expect(session.send('c_1', 'furina', 'x'.repeat(32_001))).rejects.toMatchObject({ code: 'too_large' })
+    expect(mailbox.sent).toEqual([])
+  })
+
+  it('suspend pauses the poll and resume reads on', async () => {
+    const { session, mailbox, store } = fixture()
+    session.start()
+    session.pause()
+    mailbox.deliver('guest.stream', { turn: 't_x', n: 0, items: [{ t: 'delta', text: 'Hi' }] }, 'dev_mei_mac')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(session.snapshot('t_x')).toBeNull()
+    session.resume()
+    try {
+      await until(() => session.snapshot('t_x')?.text === 'Hi')
+      expect(store.access(OWNER.inbox)!.cursor).toBe(1)
+    } finally { session.stop() }
+  })
+
+  it('a stopped session never saves its record back', () => {
+    const { session, mailbox, store } = fixture(() => [], [open()])
+    session.start()
+    session.stop()
+    store.remove(OWNER.inbox)
+    session.handle(mailbox.sealedForGuest('guest.done', { turn: 't_open', n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }, 'dev_mei_mac', 5))
+    expect(store.access(OWNER.inbox)).toBeNull()
+  })
+
+  it('the guest inbox is the guest key’s', () => {
+    expect(guestInbox(vectorKeys('guest'))).toBe('j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA')
+  })
+})

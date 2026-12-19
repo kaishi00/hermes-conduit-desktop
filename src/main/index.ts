@@ -25,7 +25,7 @@ import { EventRouter } from './eventRouting'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
 import WebSocket from 'ws'
-import { LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
+import { isGuestUrl, LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
 import {
   DEFAULT_RAIL_SECTIONS,
   IPC,
@@ -50,6 +50,7 @@ import {
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
+import { CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
 import { browserKey } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
@@ -62,16 +63,20 @@ import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
-import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
+import { KeptHosts, keptRpcWritable, keptTapDropWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
 import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { Pairing } from './pairing'
+import { GuestAccessStore } from './guestAccess'
+import { GuestMailbox } from './guestMailbox'
+import { GuestService, outcome } from './guestService'
+import { fileGuestVault } from './guestVault'
 import { PhoneSignIn } from './phoneSignIn'
 import { createFileStore } from './store'
 import { createCloudFileStorage } from './cloudStore'
@@ -211,11 +216,24 @@ function reveal(window: BrowserWindow): void {
   } else window.show()
 }
 
+const launchLink = linkUrlFromArgs(process.argv)
 /** A Conduit link opened from another app (a Link invite, a new chat) that the window hasn't taken yet. */
-let pendingLinkUrl: string | null = linkUrlFromArgs(process.argv)
+let pendingLinkUrl: string | null = launchLink && !isGuestUrl(launchLink) ? launchLink : null
+/** A guest invite opened from another app that no window has taken yet: it opens Join as guest, signed in or not. */
+let pendingGuestInvite: string | null = launchLink && isGuestUrl(launchLink) ? launchLink : null
 
 /** Shows the window and hands it the link: now if it's loaded, else when it asks. */
 function openLinkUrl(url: string): void {
+  if (isGuestUrl(url)) {
+    pendingGuestInvite = url
+    showWindow()
+    const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
+    if (target && !target.isDestroyed() && !target.webContents.isLoading()) {
+      pendingGuestInvite = null
+      target.webContents.send(IPC.guestInvite, url)
+    }
+    return
+  }
   pendingLinkUrl = url
   showWindow()
   const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
@@ -1087,6 +1105,16 @@ function noteHermesName(url: string, name: string): void {
   if (hostStore.setHermesName?.(url, name)) connection.hostsChanged()
 }
 
+/** This computer as a guest of other people's Hermes: one reader per owner, keys kept here (guestService.ts). */
+const guests = new GuestService({
+  store: new GuestAccessStore(fileGuestVault),
+  mailboxFor: url => new GuestMailbox(url),
+  deviceName: () => hostname(),
+  onTurn: event => send(IPC.guestTurn, event),
+  onRevoked: notice => send(IPC.guestRevoked, notice),
+  onOwners: () => send(IPC.guestOwnersChanged, null),
+})
+
 const pairing = new Pairing({
   fetch: globalThis.fetch.bind(globalThis),
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
@@ -1871,6 +1899,28 @@ function registerIpc(): void {
   ipcMain.handle(IPC.signOut, event => (dashboardPages.has(event.sender.id) ? undefined : connection.signOut()))
   // Asked for from the main window's dashboard menu only.
   ipcMain.handle(IPC.openDashboardWindow, (event, url: unknown) => fromMain(event) && typeof url === 'string' && openDashboardWindow(url))
+  ipcMain.handle(IPC.guestAvailable, () => guests.available)
+  ipcMain.handle(IPC.guestOwners, () => guests.owners())
+  ipcMain.handle(IPC.guestReadInvite, (_event, text: string) => guests.readInvite(String(text ?? '')))
+  ipcMain.handle(IPC.guestJoin, (_event, text: string) => outcome(() => guests.join(String(text ?? ''))))
+  ipcMain.handle(IPC.guestTurns, (_event, owner: string) => guests.turns(owner))
+  ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
+  ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
+  ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
+    outcome(() => guests.page(owner, chat, typeof before === 'number' ? before : undefined)))
+  ipcMain.handle(IPC.guestSend, (_event, owner: string, chat: string, bot: string | null, text: string, retryOf: string | null) =>
+    outcome(() => guests.send(owner, chat, bot, String(text ?? ''), retryOf)))
+  ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
+  ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
+    outcome(() => guests.answer(owner, turn, prompt, choice)))
+  ipcMain.handle(IPC.guestSync, (_event, owner: string, turn: string, after: number) => outcome(() => guests.sync(owner, turn, after)))
+  ipcMain.handle(IPC.guestLeave, (_event, owner: string) => outcome(() => guests.leave(owner)))
+  ipcMain.handle(IPC.guestTakeInvite, () => {
+    const invite = pendingGuestInvite
+    pendingGuestInvite = null
+    return invite
+  })
+  ipcMain.handle(IPC.guestTakeRevoked, () => guests.takeRevoked())
   ipcMain.handle(IPC.pairStart, () => pairing.start())
   ipcMain.handle(IPC.pairConfirm, () => pairing.confirm())
   ipcMain.handle(IPC.pairCancel, () => pairing.cancel())
@@ -2199,7 +2249,9 @@ function registerIpc(): void {
     if (typeof url !== 'string' || typeof path !== 'string' || !path.startsWith('/api/')) return { ok: false, error: 'Only dashboard API paths can be read.' }
     if (method !== undefined && typeof method !== 'string') return { ok: false, error: 'Bad request.' }
     // Only the main window's Tasks changes another dashboard; a docked chat or a chat window only reads.
-    if (method !== undefined && method !== 'GET' && event.sender !== mainWindow?.webContents) return { ok: false, error: 'Only reads can go to another dashboard.' }
+    // A card tap's drop goes from any window (keptTapDropWritable).
+    if (method !== undefined && method !== 'GET' && event.sender !== mainWindow?.webContents && !keptTapDropWritable(method, path))
+      return { ok: false, error: 'Only reads can go to another dashboard.' }
     try {
       // A longer wait only for what asks for it (New Bot turning its plugin on there), never past ten minutes.
       const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined
@@ -2432,6 +2484,7 @@ if (!app.requestSingleInstanceLock()) {
     const link = linkUrl(url)
     if (!link) return
     if (app.isReady()) openLinkUrl(link)
+    else if (isGuestUrl(link)) pendingGuestInvite = link
     else pendingLinkUrl = link
   })
   // Conduit opens conduit://link/ invites and conduit://new chats; a run from source names its script too.
@@ -2453,10 +2506,11 @@ if (!app.requestSingleInstanceLock()) {
     saveWindowPlaces()
     quickAsk.destroy()
     petWindows.destroy()
+    guests.stopAll()
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())
   app.setAppUserModelId('dev.conduit.desktop')
-  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES)
+  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES, CARD_SCHEME_PRIVILEGES)
   // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).
   applyGraphicsChoice()
   watchGraphics(() => send(IPC.graphicsChanged, null))
@@ -2464,6 +2518,7 @@ if (!app.requestSingleInstanceLock()) {
   trustSystemRoots()
   void app.whenReady().then(() => {
     servePages()
+    serveCardRuntime()
     serveViewedFiles()
     // The workbench's host pages go to the Hermes their tab was opened on: the one on screen, or a window's own.
     serveHostPages(key => hostPageDashboard(key))
@@ -2499,6 +2554,10 @@ if (!app.requestSingleInstanceLock()) {
       tray.setUpdate(state.phase === 'ready' ? (state.version ?? null) : null)
     })
     void openSavedHosts()
+    // Every owner this computer is a guest of reads on; the long polls rest while the computer sleeps.
+    guests.start()
+    powerMonitor.on('suspend', () => guests.pause())
+    powerMonitor.on('resume', () => guests.resume())
     // The Dock icon brings the hidden window back.
     app.on('activate', () => showWindow())
   })

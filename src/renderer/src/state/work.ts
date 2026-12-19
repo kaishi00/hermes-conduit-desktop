@@ -87,14 +87,14 @@ export interface WorkSnapshot {
 
 /** An open question the bot asked, as the plugin's question_card draws it (notifier 0.189.0). */
 export interface WorkQuestion {
-  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline or answer. */
+  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline, answer, words or dismiss. */
   id: string
   refs: string[]
   /** The titles of the workstreams it's about, joined. */
   title: string
   text: string
   at: number
-  /** Approve and Decline, or one button per choice; none when it's answered in its chat in words. */
+  /** Approve and Decline, or one button per choice; words when its card takes the user's own answer (plugin 0.306.0+). */
   actions: ('approve' | 'decline' | 'answer' | 'words' | 'dismiss')[]
   choices: string[]
   recommended: string
@@ -106,7 +106,7 @@ export interface WorkQuestion {
 
 /** How the user answers a question: the route's action and its body. */
 /** Dismiss takes a question off the list with no answer (plugin 0.195.0+, hermes-conduit issue 3105). */
-/** Words: the user's own answer past its choices or its yes or no (plugin 0.305.0+, hermes-conduit issue 4965). */
+/** Words: the user's own answer past its choices or its yes or no (plugin 0.306.0+, hermes-conduit issue 4965). */
 export type QuestionAnswer =
   | { kind: 'approve' }
   | { kind: 'decline' }
@@ -214,7 +214,11 @@ export function parseQuestions(list: unknown): WorkQuestion[] {
   return out
 }
 
-/** Answered in its chat in words: a kept clarify question with no choices offers its card no buttons. */
+/**
+ * A kept clarify question with no choices: it offers its card no buttons, so
+ * its answer is words, on the card when the plugin lists "words" (0.306.0+),
+ * otherwise in its chat.
+ */
 export const answersInWords = (question: WorkQuestion) =>
   question.actions.includes('answer') && question.choices.length === 0
 
@@ -233,7 +237,7 @@ export function questionButtons(question: WorkQuestion): { answer: QuestionAnswe
 /**
  * Whether an open question takes the user's own words on its card, past its
  * choices or its yes or no, like the "Other" of Hermes' clarify: the plugin
- * lists "words" among its actions (0.305.0+, hermes-conduit issue 4965).
+ * lists "words" among its actions (0.306.0+, hermes-conduit issue 4965).
  */
 export function canAnswerInOwnWords(question: WorkQuestion): boolean {
   return question.actions.includes('words')

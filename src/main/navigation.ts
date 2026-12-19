@@ -6,6 +6,7 @@
  */
 import { shell, type WebContents } from 'electron'
 import { frameStays, navigatesToBrowser, opensExternally } from './linkPolicy'
+import { isCardFrameUrl } from './cardRuntime'
 import { isPageUrl } from './pages'
 import { viewerFrame } from '../shared/viewFileRules'
 
@@ -34,9 +35,10 @@ export function confineNavigation(contents: WebContents): void {
     if (opensExternally(url, isMac)) openLink(contents, url)
     return { action: 'deny' }
   })
-  // A page Hermes drew stays in its frame, as does a file the viewer shows (and a PDF's viewer): a link it follows opens in the browser.
+  // A page Hermes drew stays in its frame, as does a file the viewer shows (and a PDF's viewer) and the card runtime's
+  // hidden frame: a link it follows opens in the browser.
   contents.on('will-frame-navigate', event => {
-    if (frameStays(event.isMainFrame, isPageUrl(event.url) || viewerFrame(event.url))) return
+    if (frameStays(event.isMainFrame, isPageUrl(event.url) || viewerFrame(event.url) || isCardFrameUrl(event.url))) return
     event.preventDefault()
     if (navigatesToBrowser(event.url)) openLink(contents, event.url)
   })

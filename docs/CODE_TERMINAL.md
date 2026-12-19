@@ -15,6 +15,11 @@ there, type `claude` to start it.
   dashboard, profile and folder. Split layouts last while this drawer stays
   mounted. Right-click a tab and choose **Move to its own tab**
   to take a pane out of a split without ending its shell.
+- **Read earlier output.** Scroll with the trackpad or mouse over the
+  terminal, or use the **Scroll up** and **Scroll down** buttons to move a
+  page at a time. In a fullscreen terminal program the buttons send Page Up
+  and Page Down to that program instead; the program owns its own history.
+  In Claude Code, use `/tui default` if you prefer normal terminal scrollback.
 - **Find output.** Choose **Search** in the active terminal. Enter moves to
   the next match and Shift+Enter to the previous one. Search ignores case
   and wraps through the text still in the terminal’s buffer. Choose **Move

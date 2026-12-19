@@ -421,13 +421,20 @@ export class Executor {
       if (!origin) return fail('Capture again first: this computer has no place for that window.', 'stale')
       box = { x: origin.x + point[0] * scale - POINT_SPOT / 2, y: origin.y + point[1] * scale - POINT_SPOT / 2, width: POINT_SPOT, height: POINT_SPOT }
     }
-    if (!target.screen && target.bounds) {
-      const now = windowsOf(await this.client.callTool('list_windows', { pid: target.pid, on_screen_only: true })).find(w => w.windowId === target.windowId)
-      const was = target.bounds
-      if (!now?.bounds || now.bounds.x !== was.x || now.bounds.y !== was.y || now.bounds.width !== was.width || now.bounds.height !== was.height)
-        return fail(`${target.app}'s window moved or closed since the capture. Capture again.`, 'stale')
-    }
+    if (await this.moved(target))
+      return fail(`${target.app}'s window moved or closed since the capture. Capture again.`, 'stale')
     return { box, what }
+  }
+
+  /**
+   * Whether the target window is no longer where the capture found it (or closed): the capture's
+   * frames and the outline drawn from them no longer describe what is on the screen.
+   */
+  private async moved(target: Target): Promise<boolean> {
+    if (target.screen || !target.bounds) return false
+    const now = windowsOf(await this.client.callTool('list_windows', { pid: target.pid, on_screen_only: true })).find(w => w.windowId === target.windowId)
+    const was = target.bounds
+    return !now?.bounds || now.bounds.x !== was.x || now.bounds.y !== was.y || now.bounds.width !== was.width || now.bounds.height !== was.height
   }
 
   /** Show me where: the outline on the element or coordinate, nothing pressed. */
@@ -450,7 +457,12 @@ export class Executor {
     const row = typeof a.element === 'number' ? target.frames?.get(a.element) : undefined
     const what = 'ok' in placed ? (row?.label ? `“${row.label}”` : (row?.role ?? '')) : placed.what
     const answer = await confirmClick('ok' in placed ? null : placed.box, what, target.app)
-    if (answer === 'yes') return null
+    if (answer === 'yes') {
+      // The ask can stay up for up to 100 s: the window must still be where the outline was drawn,
+      // or the click would land on what the user didn't approve.
+      if (await this.moved(target)) return fail(`${target.app}'s window moved or closed while asking. Capture again.`, 'stale')
+      return null
+    }
     return answer === 'stopped' ? fail('Stopped.', 'stopped') : fail('The user didn’t confirm the click, so nothing was clicked.', 'declined')
   }
 

@@ -22,9 +22,11 @@ const TREE = '- Window "Mail"\n  - [0] Document "Text editor"\n  - [1] Button "S
 class Fake implements DriverClient {
   calls: { name: string; args: Record<string, unknown> }[] = []
   bounds: Box = BOUNDS
+  gone = false
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     this.calls.push({ name, args })
-    if (name === 'list_windows') return { structuredContent: { windows: [{ app_name: 'Mail', title: 'Inbox', pid: 3, window_id: 30, z_index: 5, bounds: this.bounds }] } }
+    if (name === 'list_windows')
+      return { structuredContent: { windows: this.gone ? [] : [{ app_name: 'Mail', title: 'Inbox', pid: 3, window_id: 30, z_index: 5, bounds: this.bounds }] } }
     if (name === 'get_window_state')
       return { structuredContent: { snapshot_id: 's1', tree_markdown: TREE, elements: ELEMENTS, window_bounds: BOUNDS, screenshot_width: 400, screenshot_height: 300 } }
     return { content: [{ type: 'text', text: `${name} ok` }] }
@@ -105,6 +107,51 @@ describe('Show me where', () => {
     // No place to outline is still asked, by name.
     await run.run('chat', { action: 'click', args: { element: 2, confirm: true } }, confirm)
     expect(asked.at(-1)).toEqual({ box: null, what: '“Spool”', app: 'Mail' })
+  })
+
+  it('refuses a Click whose window moved or closed while the ask was up, for every click verb', async () => {
+    const { fake, run } = await setup()
+    const clicks = () => fake.calls.filter(c => ['click', 'double_click'].includes(c.name))
+
+    for (const action of ['click', 'double_click', 'right_click', 'middle_click']) {
+      fake.bounds = BOUNDS
+      const before = clicks().length
+      const confirm = async () => {
+        fake.bounds = { ...BOUNDS, x: 140 }
+        return 'yes' as const
+      }
+      const answer = await run.run('chat', { action, args: { element: 1, confirm: true } }, confirm)
+      expect(answer).toMatchObject({ ok: false, code: 'stale' })
+      expect(answer.message).toContain('while asking')
+      expect(clicks().length).toBe(before)
+    }
+
+    // A coordinate confirm is held to the same re-validation after the answer.
+    fake.bounds = BOUNDS
+    let clicksBefore = clicks().length
+    const confirmPoint = async () => {
+      fake.bounds = { ...BOUNDS, y: 90 }
+      return 'yes' as const
+    }
+    expect(await run.run('chat', { action: 'click', args: { coordinate: [200, 100], confirm: true } }, confirmPoint)).toMatchObject({ ok: false, code: 'stale' })
+    expect(clicks().length).toBe(clicksBefore)
+
+    // A window that closed while the card was up is refused too.
+    fake.bounds = BOUNDS
+    clicksBefore = clicks().length
+    const confirmGone = async () => {
+      fake.gone = true
+      return 'yes' as const
+    }
+    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } }, confirmGone)).toMatchObject({ ok: false, code: 'stale' })
+    expect(clicks().length).toBe(clicksBefore)
+
+    // Control: the window stays put, so the answered click goes through.
+    fake.bounds = BOUNDS
+    fake.gone = false
+    const reply = async () => 'yes' as const
+    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } }, reply)).toMatchObject({ ok: true })
+    expect(fake.calls.at(-1)).toEqual({ name: 'click', args: { element_token: 's1:1', button: 'left' } })
   })
 
   it('never clicks a confirm with no way to ask', async () => {

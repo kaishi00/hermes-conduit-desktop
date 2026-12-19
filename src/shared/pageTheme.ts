@@ -104,13 +104,17 @@ const FOREIGN = new Set(['svg', 'math'])
 const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
 /**
  * HTML tags that end SVG or MathML content where they stand (the parser's breakout tags). A start tag
- * always does; of end tags the parser breaks out at `</p>` and `</br>`, and the others close an HTML
- * element holding the SVG, which this scan doesn't keep, so it takes them as that element's close too
- * (phone issue 4973).
+ * always does. Of end tags, `</p>`, `</br>` and `</body>` always do; another does only when it closes an
+ * HTML element of its name open outside the SVG, and the parser ignores one that closes nothing, so the
+ * SVG stays open (phone issue 4973).
  */
 const BREAKOUT = new Set(
   'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
 )
+/** Breakout end tags the parser takes out of SVG whatever is open. */
+const ALWAYS_OPEN = new Set(['p', 'br', 'body'])
+/** Breakout elements that never stay open. */
+const VOID = new Set(['br', 'embed', 'hr', 'img', 'meta'])
 const SPACE = /[\t\n\f\r ]/
 
 /** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
@@ -149,6 +153,8 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     nested.set(name, (nested.get(name) ?? 0) + 1)
   }
   const inForeign = () => nesting.length > 0 && nesting[nesting.length - 1].space !== 'html'
+  // how many HTML elements of each breakout name are open outside SVG and MathML
+  const openHTML = new Map<string, number>()
   let at = 0
   while (at < count) {
     at = html.indexOf('<', at)
@@ -186,11 +192,18 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (tagged === null) break
     const { end, selfClosing } = tagged
     if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
-    // a breakout tag ends the SVG or MathML it stands in, an end tag too (<p><svg>…</p> leaves it at </p>)
-    if (BREAKOUT.has(name) && inForeign()) pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
+    // a breakout tag ends the SVG or MathML it stands in, an end tag that closes an open HTML element too
+    // (<p><svg>…</p> leaves it at </p>, <svg></span> stays in it)
+    if (BREAKOUT.has(name) && inForeign() && (!closing || ALWAYS_OPEN.has(name) || (openHTML.get(name) ?? 0) > 0)) {
+      pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
+    }
     // the element's own space decides raw text; its content's goes on the stack
     const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
     const foreign = space !== 'html'
+    if (!foreign && BREAKOUT.has(name) && !VOID.has(name)) {
+      if (closing) openHTML.set(name, Math.max(0, (openHTML.get(name) ?? 0) - 1))
+      else if (!selfClosing) openHTML.set(name, (openHTML.get(name) ?? 0) + 1)
+    }
     if (closing) {
       if ((nested.get(name) ?? 0) > 0) pop(nesting.map(entry => entry.name).lastIndexOf(name))
     } else if (!selfClosing) {
