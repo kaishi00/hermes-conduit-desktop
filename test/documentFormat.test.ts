@@ -95,3 +95,24 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
   expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
 })
+
+it('leaves the text alone where a run of the same mark or a mixed run already touches the selection (desktop#2096)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  // The run between the two phrases only closes the first and opens the second: it is not a pair around
+  // the selection, so Bold wraps `x` between them instead of merging all three into one phrase.
+  expect(at('**a**x**z**', 'x', 'bold')).toBe('**a****x****z**')
+  // The selection sits inside a phrase holding another mark: wrapping would nest a second mark.
+  expect(at('**hello *world***', 'world', 'bold')).toBe('**hello *world***')
+  // A run that closes one phrase and opens the next is neither a clean opener nor a clean closer.
+  expect(at('*a**b**c*', 'b', 'italic')).toBe('*a**b**c*')
+  expect(at('*a**b**c*', 'b', 'bold')).toBe('*a**b**c*')
+  // Still toggles and wraps where the runs are clean.
+  expect(at('**a**b', 'b', 'bold')).toBe('**a****b**')
+  expect(at('a*b*c', 'b', 'italic')).toBe('abc')
+  expect(at('a**b**c', 'b', 'bold')).toBe('abc')
+})
