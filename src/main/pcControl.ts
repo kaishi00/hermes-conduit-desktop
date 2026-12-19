@@ -307,14 +307,21 @@ const CONFIRM_MS = 100_000
  * which other actions wait for.
  */
 const confirming = new Map<AbortController, { asked: Promise<unknown>; allowKey: string }>()
+/** Running actions whose click is waiting for another's ask to end: they aren't on the screen meanwhile. */
+let waitingToConfirm = 0
 
 /**
  * Show me where's ask before a click the bot was told to confirm: the target outlined, and beside it
  * Click or Don't Click, Don't Click focused; Esc, closing it, Stop and no answer in time are a no.
  */
 export async function confirmClick(request: PcRequest, box: Box | null, what: string, app: string, stopsAtStart: number): Promise<'yes' | 'no' | 'stopped'> {
-  // One click's ask at a time.
-  while (confirming.size) await Promise.allSettled([...confirming.values()].map(open => open.asked))
+  // One click's ask at a time. Waiting here doesn't count as running, or two chats' asks would each wait for the other.
+  waitingToConfirm++
+  try {
+    while (confirming.size) await Promise.allSettled([...confirming.values()].map(open => open.asked))
+  } finally {
+    waitingToConfirm--
+  }
   if (stops !== stopsAtStart) return 'stopped'
   const close = new AbortController()
   let shown: () => void = () => undefined
@@ -323,7 +330,7 @@ export async function confirmClick(request: PcRequest, box: Box | null, what: st
   // Held from here, so no other action starts; and shown once those already running (this one aside) end,
   // so none of them captures the card or clicks on it (Linux can't keep it out of a capture).
   confirming.set(close, entry)
-  while (running > 1 && !close.signal.aborted && stops === stopsAtStart) await new Promise(resolve => setTimeout(resolve, 50))
+  while (running - waitingToConfirm > 1 && !close.signal.aborted && stops === stopsAtStart) await new Promise(resolve => setTimeout(resolve, 50))
   if (close.signal.aborted || stops !== stopsAtStart) {
     confirming.delete(close)
     shown()

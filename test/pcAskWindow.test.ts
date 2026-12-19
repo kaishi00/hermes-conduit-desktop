@@ -390,6 +390,32 @@ describe('a click’s ask (Show me where)', () => {
     drive.runs[0].done()
     await run
   })
+
+  it('takes two chats’ clicks one after the other, neither waiting on the other forever', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const one = runPcRequest(request('c5', { needs_ok: false, bot: 'Nahida', action: 'click' }))
+    const two = runPcRequest(request('c6', { needs_ok: false, bot: 'Furina', action: 'click' }))
+    await tick()
+    const before = windows.length
+    // Both ask at once: the second waits for the first's card, and the first doesn't wait for the second.
+    const first = drive.runs[0].confirm!(null, '“Send”', 'Mail')
+    const second = drive.runs[1].confirm!(null, '“Delete”', 'Mail')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(windows.length).toBe(before + 1)
+    expect(decodeURIComponent(windows.at(-1)!.url)).toContain('Nahida')
+    windows.at(-1)!.navigate('conduit-ask://allow')
+    await expect(first).resolves.toBe('yes')
+    drive.runs[0].done()
+    await one
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(decodeURIComponent(windows.at(-1)!.url)).toContain('Furina')
+    windows.at(-1)!.navigate('conduit-ask://deny')
+    await expect(second).resolves.toBe('no')
+    drive.runs[1].done()
+    await two
+  })
 })
 
 describe('the control bar', () => {
