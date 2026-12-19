@@ -106,8 +106,27 @@ describe('composed cards on desktop', () => {
     expect(html).toMatch(/<input type="range" aria-label="Guests" min="1" max="9" step="1" value="4"/)
     // The stepper starts at its min, and can't go below it.
     expect(html).toMatch(/role="group" aria-label="Hours"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0<\/span>/)
-    expect(html).toContain('role="radio" aria-checked="true" class="chip on">M</button>')
-    expect(html).toContain('role="radio" aria-checked="false" class="chip">S</button>')
+    expect(html).toContain('aria-pressed="true" class="chip on">M</button>')
+    expect(html).toContain('aria-pressed="false" class="chip">S</button>')
+  })
+
+  it('steps by values the step allows, to the very ends of its range, and never shows a value that isn’t a number', async () => {
+    const card = {
+      type: 'composed',
+      sections: [
+        {
+          items: [
+            { kind: 'field', id: 'a', label: 'Tenths', input: 'stepper', min: 0.1, max: 0.3, step: 0.2 },
+            { kind: 'field', id: 'b', label: 'Odd', input: 'stepper', min: 2, value: '4x' }
+          ]
+        }
+      ]
+    }
+    const html = await draw(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined))
+    // 0.1 + 0.2 is 0.3, inside max: Increase is on.
+    expect(html).toMatch(/aria-label="Tenths"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0.1<\/span><button type="button" class="chip" aria-label="Increase">/)
+    expect(html).toMatch(/aria-label="Odd"><button[^>]*>−<\/button><span aria-live="polite">2<\/span>/)
+    expect(html).not.toContain('NaN')
   })
 
   it('nests sections inside earlier ones, as grids and as tabs showing one at a time', async () => {

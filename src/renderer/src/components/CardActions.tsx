@@ -8,6 +8,7 @@ import {
   numberRange,
   numberText,
   numbersFit,
+  startingValue,
   plainMessage,
   sendTap,
   setTapState,
@@ -145,33 +146,37 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
       }
       case 'slider': {
         const { min, max, step } = numberBounds(field, 100)
+        const shown = String(numberOr(value, field))
         return (
           <span className="shown-field-slider">
-            <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={e => onChange(e.target.value)} />
-            <span className="meta">{value}</span>
+            <input type="range" aria-label={name} min={min} max={max} step={step} value={shown} onChange={e => onChange(e.target.value)} />
+            <span className="meta">{shown}</span>
           </span>
         )
       }
       case 'stepper': {
         const { min, max, step } = numberBounds(field)
-        const number = Number(value)
+        const number = numberOr(value, field)
+        const less = stepped(number, -step, step)
+        const more = stepped(number, step, step)
         return (
           <span className="shown-field-stepper" role="group" aria-label={name}>
-            <button type="button" className="chip" aria-label={t('Decrease')} disabled={number - step < min} onClick={() => onChange(stepped(number, -step, step))}>
+            <button type="button" className="chip" aria-label={t('Decrease')} disabled={Number(less) < min} onClick={() => onChange(less)}>
               −
             </button>
-            <span aria-live="polite">{value}</span>
-            <button type="button" className="chip" aria-label={t('Increase')} disabled={number + step > max} onClick={() => onChange(stepped(number, step, step))}>
+            <span aria-live="polite">{String(number)}</span>
+            <button type="button" className="chip" aria-label={t('Increase')} disabled={Number(more) > max} onClick={() => onChange(more)}>
               +
             </button>
           </span>
         )
       }
       case 'segmented':
+        // Buttons that say which is chosen: each is its own tab stop, as a row of buttons is.
         return (
-          <span className="shown-field-segmented" role="radiogroup" aria-label={name}>
+          <span className="shown-field-segmented" role="group" aria-label={name}>
             {optionsOf(field).map(option => (
-              <button key={option} type="button" role="radio" aria-checked={option === value} className={option === value ? 'chip on' : 'chip'} onClick={() => onChange(option)}>
+              <button key={option} type="button" aria-pressed={option === value} className={option === value ? 'chip on' : 'chip'} onClick={() => onChange(option)}>
                 {option}
               </button>
             ))}
@@ -246,9 +251,17 @@ function numberBounds(field: Field, max = Infinity) {
   return { min: typeof field.min === 'number' ? field.min : max === Infinity ? -Infinity : 0, max: typeof field.max === 'number' ? field.max : max, step }
 }
 
-/** A stepper's next value, written with no more decimals than its step has, so 0.1 + 0.2 reads 0.3. */
+/** A value as a number, or where the field starts with none (its min, or 0) when it isn't one, so it never sticks. */
+function numberOr(value: string, field: Field): number {
+  const number = Number(value.trim() === '' ? NaN : value)
+  return Number.isFinite(number) ? number : Number(startingValue({ ...field, value: undefined }))
+}
+
+/** A stepper's next value, written with no more decimals than its step has, so 0.1 + 0.2 reads 0.3 (and 1e-7 counts 7). */
 function stepped(number: number, by: number, step: number): string {
-  const places = (String(step).split('.')[1] ?? '').length
+  const written = String(step)
+  const exponent = written.match(/e-(\d+)$/)
+  const places = Math.min(20, exponent ? Number(exponent[1]) + (written.split('e')[0]!.split('.')[1] ?? '').length : (written.split('.')[1] ?? '').length)
   return String(Number((number + by).toFixed(places)))
 }
 
