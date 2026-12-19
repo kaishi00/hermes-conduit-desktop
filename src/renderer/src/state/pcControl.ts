@@ -20,6 +20,8 @@ import { hasBareBots, pcAllowed } from '../../../shared/pcControl'
 export const PC_CAPABILITY = 'pc-control'
 const BASE = '/api/plugins/conduit_push/pc'
 export const PC_WAIT_S = 25
+/** What this computer tells the plugin it can do beyond the first actions: Show me where's point and a click's confirm. */
+export const PC_CAN = 'point'
 const RETRY_MS = 5_000
 
 const withQuery = (path: string, profile: string, query: Record<string, string> = {}) => {
@@ -263,7 +265,7 @@ export function usePcControl(
           let gen = (await window.conduit.pcControl.state().catch(() => null))?.stops
           const body = await http(
             'GET',
-            pcPath('/next', profile, { computer: state.id, name: state.shownName, platform: state.platform, wait: String(PC_WAIT_S) }),
+            pcPath('/next', profile, { computer: state.id, name: state.shownName, platform: state.platform, wait: String(PC_WAIT_S), can: PC_CAN }),
             undefined,
             (PC_WAIT_S + 10) * 1000
           )
