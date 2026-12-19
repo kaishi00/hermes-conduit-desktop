@@ -167,7 +167,7 @@ export function drawnCard(card: Card): boolean {
   )
     return false
   // A run button calls the card's code; with none it could never work, so the card keeps its Markdown.
-  if (!('code' in card) && [...actions, ...items].some(runButton)) return false
+  if (!(typeof card.code === 'string' && card.code.trim()) && [...actions, ...items].some(runButton)) return false
   // Never blank: something on the card must show, or its Markdown, which had the words, stays.
   // A send of a command or a tap labeled as one is dropped, as on the phone, so it doesn't count.
   return actions.some(button => drawnButton(button) || runButton(button) || speaks(button)) || items.some(shows)

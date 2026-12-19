@@ -74,12 +74,12 @@ class CardWorker {
     const run = async () => {
       const ready = await message
       if (this.stopped) throw new Stopped()
-      // The time counts from the ask, so a frame that never loads stops the card too.
-      let late = false
-      const started = window.setTimeout(() => (late = true), ms)
-      const target = await Promise.race([runtimeWindow(), new Promise<null>(resolve => window.setTimeout(() => resolve(null), ms))])
-      window.clearTimeout(started)
-      if (!target || late || this.stopped) {
+      // The time counts once the message is ready (a load's saved state read has its own limit), so a frame that
+      // never loads stops the card too.
+      let waited = 0
+      const target = await Promise.race([runtimeWindow(), new Promise<null>(resolve => (waited = window.setTimeout(() => resolve(null), ms)))])
+      window.clearTimeout(waited)
+      if (!target || this.stopped) {
         this.stop()
         throw new Stopped()
       }
