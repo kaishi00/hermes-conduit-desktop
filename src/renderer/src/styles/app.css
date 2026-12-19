@@ -8146,6 +8146,30 @@ a.file-link:hover {
   user-select: none;
 }
 
+/* A site's own icon is drawn in its own ink on nothing: GitHub's octocat in near-black (#171515),
+ * PyPI's cube in near-white. Bare on the window, one of those inks all but vanishes on the ground it
+ * matches — the octocat on the dark window, the cube on the light one. A halo drawn from the icon's
+ * own alpha, in the ground's opposite ink, keeps either ink legible without touching the icon's
+ * colours or its size: on the dark window a crisp 1 px light outline, enough to lift a black glyph,
+ * and on the light one a softer dark halo, which lifts a white glyph without inking the black ones. */
+@media (prefers-color-scheme: dark) {
+  .link-favicon {
+    filter: drop-shadow(1px 0 0 rgba(255, 255, 255, 0.9)) drop-shadow(-1px 0 0 rgba(255, 255, 255, 0.9)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.9))
+      drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.9));
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  .link-favicon {
+    filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 2px rgba(0, 0, 0, 0.35));
+  }
+}
+
+/* Your own message's bubble is gold in both themes, where either ink of icon reads: no halo there. */
+.md-bubble .link-favicon {
+  filter: none;
+}
+
 /* Boards: the cards conduit_show showed */
 .shown {
   display: flex;

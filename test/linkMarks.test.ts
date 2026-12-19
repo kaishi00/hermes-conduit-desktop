@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -216,5 +218,30 @@ describe('a link that names a file on the host', () => {
     expect(host.textContent).toContain('the scan')
     expect(host.textContent).toContain('the other')
     expect(host.textContent).toContain('decorated')
+  })
+})
+
+describe('a site’s icon on the dark window', () => {
+  const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const inMedia = (scheme: 'dark' | 'light') =>
+    new RegExp(`@media \\(prefers-color-scheme: ${scheme}\\) \\{\\s*\\.link-favicon \\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+
+  it('gets a light halo on the dark window, so an icon drawn in its own near-black (GitHub’s octocat) reads, while a near-white one stays as it is', () => {
+    const dark = inMedia('dark')
+    expect(dark).toMatch(/filter: drop-shadow\(1px 0 0 rgba\(255, 255, 255, 0\.9\)\)/)
+    expect(dark).toMatch(/drop-shadow\(0 -1px 0 rgba\(255, 255, 255, 0\.9\)\)/)
+    // No chip, no size change: the icon keeps its 14 px and the text's line stays put.
+    expect(dark).not.toMatch(/background:|width:|height:|padding:|border-radius:/)
+  })
+
+  it('gets a dark halo on the light window, so an icon drawn in near-white (PyPI’s cube) reads too', () => {
+    const light = inMedia('light')
+    expect(light).toMatch(/filter: drop-shadow\(0 0 0\.5px rgba\(0, 0, 0, 0\.7\)\)/)
+    expect(light).toMatch(/drop-shadow\(0 0 2px rgba\(0, 0, 0, 0\.35\)\)/)
+  })
+
+  it('keeps its bare self in your own message’s gold bubble, where either ink reads', () => {
+    expect(css).toMatch(/\.md-bubble \.link-favicon \{\s*filter: none;\s*\}/)
+    expect(css).toMatch(/\.link-favicon \{[^}]*width: 14px;[^}]*height: 14px;[^}]*vertical-align: -2px;/)
   })
 })
