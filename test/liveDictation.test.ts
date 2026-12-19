@@ -105,6 +105,17 @@ describe('live dictation over transcribe-stream', () => {
     await expect(words).resolves.toBeNull()
   })
 
+  it('its error finds room after 64 other sockets each buffered words first (desktop#2101)', async () => {
+    const { bridge, live, answer, emit } = rig()
+    for (let i = 0; i < 64; i++) emit({ id: `other-${i}`, type: 'message', data: '{}' })
+    emit({ id: opened.id, type: 'error', message: 'boom' })
+    answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    await expect(live.end()).resolves.toBeNull()
+    expect(bridge.liveClose).toHaveBeenCalledOnce()
+  })
+
   it('sends PCM16, little-endian', () => {
     expect(Array.from(pcm16(new Float32Array([0.25, -1, 1])))).toEqual([0, 32, 0, 128, 255, 127])
   })
