@@ -225,7 +225,7 @@ const fenceIn = (line: string) => {
   const base = markers && markers < prefix.length ? markers + 1 : markers
   const body = line.slice(prefix.length)
   const fence = FENCE.exec(body)
-  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, base, item: /[-+*\d]/.test(prefix) } : null
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, tab: prefix.slice(markers).includes('\t'), base, item: /[-+*\d]/.test(prefix) } : null
 }
 /** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
 function fenceOpened(line: string): Fence | null {
@@ -235,10 +235,10 @@ function fenceOpened(line: string): Fence | null {
 /** Whether a line closes the fence: the same character, at least as many, and nothing after, in the
  *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code, and
  *  indented at most three spaces in that container, whatever the opener's own indent, so a `    ~~~` in the
- *  block is too. */
+ *  block is too. A tab in that indent reaches column 4, so a closer indented with one stays code. */
 function fenceClosed(line: string, open: Fence): boolean {
   const close = fenceIn(line)
-  return !!close && !close.item && close.quotes === open.quotes && close.indent <= open.base + 3 && close.fence[0] === open.fence[0] &&
+  return !!close && !close.item && close.quotes === open.quotes && !close.tab && close.indent <= open.base + 3 && close.fence[0] === open.fence[0] &&
     close.fence.length >= open.fence.length && !close.rest.trim()
 }
 
@@ -249,7 +249,7 @@ const QUOTE = /^ {0,3}>/
 /** A line without its blockquote markers, so a heading or a list item in a quote reads as one, and without
  *  its list markers too (`bare`), so a heading in a list item does. */
 const unquote = (line: string) => line.replace(/^(?: {0,3}>[ \t]?)*/, '')
-const bare = (line: string) => line.replace(/^(?: {0,3}(?:>|[-+*]|\d{1,9}[.)])(?=[ \t])[ \t]?)*/, '')
+const bare = (line: string) => line.replace(/^(?: {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))[ \t]?)*/, '')
 /** Whether a paragraph ends between two lines, so a code span can't run across them: a blank line, a
  *  heading on either, or a list item, blockquote or fence starting the second, in a quote or not. A plain
  *  line after a quote or a list item is a lazy continuation of it, so the paragraph goes on. */
