@@ -302,16 +302,33 @@ function cardWindow(page: string, at: { x: number; y: number }, answer: (value: 
 
 /** How long a click's ask waits for the user before it's a no (the plugin waits two minutes). */
 const CONFIRM_MS = 100_000
-/** The click asks open now, which Stop takes away, and their answers, which other actions wait for. */
-const confirming = new Map<AbortController, Promise<unknown>>()
+/**
+ * The click asks open or about to open, which Stop (or unticking their bot) takes away, and their answers,
+ * which other actions wait for.
+ */
+const confirming = new Map<AbortController, { asked: Promise<unknown>; allowKey: string }>()
 
 /**
  * Show me where's ask before a click the bot was told to confirm: the target outlined, and beside it
  * Click or Don't Click, Don't Click focused; Esc, closing it, Stop and no answer in time are a no.
  */
-export function confirmClick(request: PcRequest, box: Box | null, what: string, app: string, stopsAtStart: number): Promise<'yes' | 'no' | 'stopped'> {
-  if (stops !== stopsAtStart) return Promise.resolve('stopped')
+export async function confirmClick(request: PcRequest, box: Box | null, what: string, app: string, stopsAtStart: number): Promise<'yes' | 'no' | 'stopped'> {
+  // One click's ask at a time.
+  while (confirming.size) await Promise.allSettled([...confirming.values()].map(open => open.asked))
+  if (stops !== stopsAtStart) return 'stopped'
   const close = new AbortController()
+  let shown: () => void = () => undefined
+  const ready = new Promise<void>(resolve => (shown = resolve))
+  const entry = { asked: ready as Promise<unknown>, allowKey: pcAllowKey(request.host, request.profile) }
+  // Held from here, so no other action starts; and shown once those already running (this one aside) end,
+  // so none of them captures the card or clicks on it (Linux can't keep it out of a capture).
+  confirming.set(close, entry)
+  while (running > 1 && !close.signal.aborted && stops === stopsAtStart) await new Promise(resolve => setTimeout(resolve, 50))
+  if (close.signal.aborted || stops !== stopsAtStart) {
+    confirming.delete(close)
+    shown()
+    return 'stopped'
+  }
   const unoutline = outlineWhileAsking(box)
   const asked = new Promise<'yes' | 'no' | 'stopped'>(resolve => {
     let win: BrowserWindow | null = null
@@ -330,8 +347,9 @@ export function confirmClick(request: PcRequest, box: Box | null, what: string, 
   }).finally(() => {
     confirming.delete(close)
     unoutline()
+    shown()
   })
-  confirming.set(close, asked)
+  entry.asked = asked
   return asked
 }
 
@@ -384,6 +402,7 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /** Takes away the asks of bots that may no longer ask (all of them once it's off or stopped). */
 function closeAsks(keep: (allowKey: string) => boolean = () => false) {
   for (const entry of asking.values()) if (!keep(entry.allowKey)) entry.close.abort()
+  for (const [close, entry] of confirming) if (!keep(entry.allowKey)) close.abort()
 }
 
 /** The phone answered a chat's ask first: its dialog goes. */
@@ -404,7 +423,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   // No action runs while an ask is up: the ask is out of the bot's screenshots, so a
   // click meant for what it saw could land on Allow (desktop#721 review).
   // Nor while a click's ask is up: on Linux it can't be kept out of a capture, and another chat's click could land on it.
-  while (asking.size || confirming.size) await Promise.allSettled([...[...asking.values()].map(open => open.shown), ...confirming.values()])
+  while (asking.size || confirming.size) await Promise.allSettled([...[...asking.values()].map(open => open.shown), ...[...confirming.values()].map(open => open.asked)])
   // Stop pressed while it waited: it doesn't run after it.
   if (stops !== stopsAtStart) return { ok: false, code: 'stopped' }
   const settings = pcControlSettings()
@@ -428,13 +447,14 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     // Show me where: the outline, and a click's ask naming this request's bot.
     executor.outline = screenOutline
-    executor.confirmClick = (box, what, app) => confirmClick(request, box, what, app, stopsAtStart)
     // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
     const key = pcAllowKey(request.host, request.profile)
     const before = controlUsed.get(key)
     const stamped = Date.now()
     controlUsed.set(key, stamped)
-    const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
+    const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} }, (box, what, app) =>
+      confirmClick(request, box, what, app, stopsAtStart)
+    )
     // Refused without acting on the screen (no capture yet, a stale element, an action this computer lacks): not
     // counted, unless another action for this bot marked it meanwhile.
     if (!result.ok && LOCAL_REFUSALS.has(String(result.code)) && controlUsed.get(key) === stamped) {
@@ -540,7 +560,6 @@ export function stopControl(tell = true) {
   talkInFlight?.abort()
   // Show me where's outline goes, and a click's ask is a no.
   screenOutline.clear()
-  for (const close of confirming.keys()) close.abort()
   // Stop takes away the asks too: a no, as the phone's answer closing one is.
   closeAsks()
   active = null

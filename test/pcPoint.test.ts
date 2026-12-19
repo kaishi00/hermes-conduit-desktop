@@ -90,24 +90,24 @@ describe('Show me where', () => {
     const { fake, run } = await setup()
     const asked: unknown[] = []
     let reply: 'yes' | 'no' | 'stopped' = 'no'
-    run.confirmClick = async (box, what, app) => {
+    const confirm = async (box: Box | null, what: string, app: string) => {
       asked.push({ box, what, app })
       return reply
     }
-    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } })).toMatchObject({ ok: false, code: 'declined' })
+    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } }, confirm)).toMatchObject({ ok: false, code: 'declined' })
     expect(asked).toEqual([{ box: { x: 820, y: 60, width: 60, height: 24 }, what: '“Send”', app: 'Mail' }])
     expect(fake.calls.some(c => c.name === 'click')).toBe(false)
     reply = 'stopped'
-    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } })).toMatchObject({ ok: false, code: 'stopped' })
+    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } }, confirm)).toMatchObject({ ok: false, code: 'stopped' })
     reply = 'yes'
-    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } })).toMatchObject({ ok: true })
+    expect(await run.run('chat', { action: 'click', args: { element: 1, confirm: true } }, confirm)).toMatchObject({ ok: true })
     expect(fake.calls.at(-1)).toEqual({ name: 'click', args: { element_token: 's1:1', button: 'left' } })
     // No place to outline is still asked, by name.
-    await run.run('chat', { action: 'click', args: { element: 2, confirm: true } })
+    await run.run('chat', { action: 'click', args: { element: 2, confirm: true } }, confirm)
     expect(asked.at(-1)).toEqual({ box: null, what: '“Spool”', app: 'Mail' })
   })
 
-  it('never clicks a confirm on a computer that can’t ask', async () => {
+  it('never clicks a confirm with no way to ask', async () => {
     const fake = new Fake()
     const run = new Executor(fake, 'win32')
     await run.run('chat', { action: 'capture', args: { app: 'mail' } })

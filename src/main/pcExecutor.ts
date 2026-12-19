@@ -85,6 +85,12 @@ export interface Target {
 }
 
 /** The outline's side of Show me where (pcPoint.ts in the app; none in a test that doesn't need it). */
+/**
+ * Asks the user before a click with confirm, its target outlined (null when the capture read no frame for
+ * it). Passed with each run, so two chats' actions running at once never ask in each other's name.
+ */
+export type ConfirmClick = (box: Box | null, what: string, app: string) => Promise<'yes' | 'no' | 'stopped'>
+
 export interface Outline {
   show(box: Box, label: string, seconds: number): void
   clear(): void
@@ -246,11 +252,6 @@ export class Executor {
   /** Draws Show me where's outline; set by pcControl. */
   outline: Outline | null = null
 
-  /**
-   * Asks the user before a click with confirm, its target outlined (null when the capture read no
-   * frame for it); set by pcControl for each request, so it names the bot asking.
-   */
-  confirmClick: ((box: Box | null, what: string, app: string) => Promise<'yes' | 'no' | 'stopped'>) | null = null
 
   constructor(
     private readonly client: DriverClient,
@@ -262,7 +263,7 @@ export class Executor {
     else this.targets.clear()
   }
 
-  async run(session: string, request: PcAction): Promise<PcResult> {
+  async run(session: string, request: PcAction, confirmClick?: ConfirmClick): Promise<PcResult> {
     const a = request.args ?? {}
     const target = this.targets.get(session)
     const where = (t: Target) => ({ pid: t.pid, window_id: t.windowId })
@@ -332,7 +333,7 @@ export class Executor {
         const at = pointer(target, a.element, a.coordinate)
         if ('ok' in at) return at as PcResult
         if (a.confirm === true) {
-          const refused = await this.confirm(target, a)
+          const refused = await this.confirm(target, a, confirmClick)
           if (refused) return refused
         }
         const button = request.action === 'right_click' ? 'right' : request.action === 'middle_click' ? 'middle' : str(a.button) || 'left'
@@ -441,14 +442,14 @@ export class Executor {
   }
 
   /** A click with confirm: the user says Click (null, go on) or not (the answer to give). */
-  private async confirm(target: Target, a: Record<string, unknown>): Promise<PcResult | null> {
-    if (!this.confirmClick) return fail("This computer can't ask before a click.", 'unsupported_action')
+  private async confirm(target: Target, a: Record<string, unknown>, confirmClick?: ConfirmClick): Promise<PcResult | null> {
+    if (!confirmClick) return fail("This computer can't ask before a click.", 'unsupported_action')
     const placed = await this.place(target, a.element, a.coordinate)
     // No frame to outline is still asked, by name; a window that moved is captured again first.
     if ('ok' in placed && placed.code !== 'no_frame') return placed
     const row = typeof a.element === 'number' ? target.frames?.get(a.element) : undefined
     const what = 'ok' in placed ? (row?.label ? `“${row.label}”` : (row?.role ?? '')) : placed.what
-    const answer = await this.confirmClick('ok' in placed ? null : placed.box, what, target.app)
+    const answer = await confirmClick('ok' in placed ? null : placed.box, what, target.app)
     if (answer === 'yes') return null
     return answer === 'stopped' ? fail('Stopped.', 'stopped') : fail('The user didn’t confirm the click, so nothing was clicked.', 'declined')
   }
