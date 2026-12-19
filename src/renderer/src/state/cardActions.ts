@@ -237,6 +237,29 @@ export function useTapStates(): number {
 const withProfile = (path: string, profile: string, more: Record<string, string> = {}) =>
   `${path}?${new URLSearchParams({ profile, ...more }).toString()}`
 
+/** How long a tap's drop keeps trying the kept connection after a switch, while it's still opening. */
+export const DROP_RETRY_MS = [500, 1000, 2000, 4000, 8000]
+
+/**
+ * Forgets a tap on the dashboard it went to: the shown one, or after a switch that one's kept connection (main lets
+ * exactly this change through, keptTapDropWritable), tried again while that connection is still opening.
+ */
+async function dropTap(host: string, path: string, waits: readonly number[] = DROP_RETRY_MS): Promise<void> {
+  try {
+    return void (await shownHostHttp(host)('DELETE', path))
+  } catch {
+    // Another dashboard is shown now.
+  }
+  for (const wait of [0, ...waits]) {
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+    try {
+      return void (await keptGateway(host).http('DELETE', path))
+    } catch {
+      // Not connected yet: the kept connection opens just after the switch.
+    }
+  }
+}
+
 /** Why a tap's message didn't go: the tap never reached the host, or it did but its message couldn't go after it. */
 export class TapNotSent extends Error {
   constructor(readonly reached: boolean) {
@@ -261,10 +284,6 @@ export async function sendTap(context: CardChat, card: Card, button: string, val
   const now = context.latest()
   const sent = !!now && now.chat === context.chat && now.canSend && (await context.send(message).catch(() => false))
   if (sent) return
-  if (context.drops && typeof answer?.id === 'string') {
-    const path = withProfile(TAPS_PATH, context.profile, { id: answer.id })
-    // The dashboard the tap went to, shown or (after a switch) through its kept connection.
-    await post('DELETE', path).catch(() => keptGateway(context.host).http('DELETE', path)).catch(() => undefined)
-  }
+  if (context.drops && typeof answer?.id === 'string') await dropTap(context.host, withProfile(TAPS_PATH, context.profile, { id: answer.id }))
   throw new TapNotSent(true)
 }

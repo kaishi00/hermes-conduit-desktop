@@ -172,6 +172,21 @@ describe("a composed card's fields, sends and taps on desktop", () => {
     expect(offline.send).not.toHaveBeenCalled()
   })
 
+  it('keeps trying the drop while the tap’s dashboard’s kept connection is still opening after a switch', async () => {
+    vi.useFakeTimers()
+    try {
+      gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap5' }).mockRejectedValueOnce(new Error('another dashboard is shown'))
+      keptHttp.mockRejectedValueOnce(new Error('not connected')).mockRejectedValueOnce(new Error('not connected')).mockResolvedValueOnce({ ok: true })
+      const context = chat({ send: vi.fn(async () => false) })
+      const done = sendTap(context, booking, 'book', {}, 'Book it').catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await done).toBeInstanceOf(cardActions.TapNotSent)
+      expect(keptHttp).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('forgets a dashboard’s kept field values when it is signed out', () => {
     cardActions.keepFieldValues(booking, 'https://a\u001Fdefault\u001Fs1', { note: 'Window' })
     cardActions.keepFieldValues(booking, 'https://b\u001Fdefault\u001Fs1', { note: 'Door' })

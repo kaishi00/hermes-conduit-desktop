@@ -16,6 +16,7 @@ describe("a card tap's drop through another dashboard's kept connection (desktop
     expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/taps')).toBe(false)
     expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/taps?id=../x')).toBe(false)
     expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/taps?id=ab12&all=1')).toBe(false)
+    expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/taps?id=ab12&id=zz')).toBe(false)
     expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/checklists?id=ab12')).toBe(false)
     expect(keptTapDropWritable('DELETE', '/api/plugins/conduit_push/boards/%2e%2e/taps?id=ab12')).toBe(false)
   })

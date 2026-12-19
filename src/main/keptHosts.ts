@@ -137,6 +137,7 @@ export function keptTapDropWritable(method: string, path: string): boolean {
     const keys = [...url.searchParams.keys()]
     return (
       url.pathname === '/api/plugins/conduit_push/boards/taps' &&
+      url.searchParams.getAll('id').length === 1 &&
       /^[0-9a-f]{1,64}$/.test(url.searchParams.get('id') ?? '') &&
       keys.every(key => key === 'id' || key === 'profile' || key === 'conduit_profile')
     )
