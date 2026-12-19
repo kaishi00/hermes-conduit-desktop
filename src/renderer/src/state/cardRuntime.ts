@@ -72,7 +72,15 @@ class CardWorker {
   ask(message: Record<string, unknown>, ms: number): Promise<Record<string, unknown>> {
     const run = async () => {
       if (this.stopped) throw new Stopped()
-      const target = await runtimeWindow()
+      // The time counts from the ask, so a frame that never loads stops the card too.
+      let late = false
+      const started = window.setTimeout(() => (late = true), ms)
+      const target = await Promise.race([runtimeWindow(), new Promise<null>(resolve => window.setTimeout(() => resolve(null), ms))])
+      window.clearTimeout(started)
+      if (!target || late || this.stopped) {
+        this.stop()
+        throw new Stopped()
+      }
       const id = ++this.next
       return new Promise<Record<string, unknown>>((resolve, reject) => {
         const timer = window.setTimeout(() => {
@@ -159,6 +167,8 @@ export function checkedCard(card: Card, drawn: unknown): Card {
 // --- The card's state on the host -------------------------------------------------------------------------------
 
 const STATE_TYPES = ['number', 'text', 'on', 'numbers', 'texts'] as const
+/** The runtime's caps on state values (runtime.js MAX_TEXT, MAX_NUMBERS, MAX_TEXTS, MAX_TEXTS_ITEM). */
+const STATE_LIMITS = { text: 500, numbers: 200, texts: 100, textsItem: 200 }
 
 /** card_state_store.card_key: its live name, else its title, else "card", as the host keeps it. */
 export function cardStateKey(card: Card): string {
@@ -176,10 +186,36 @@ const stateTypes = (card: Card): [string, string][] =>
     return typeof entry.name === 'string' && type ? [[entry.name, type] as [string, string]] : []
   })
 
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** The runtime's coerce: a value of its declared type, or nothing. The answer comes from the card's own worker, so it's checked. */
+function coerced(type: string, value: unknown): unknown {
+  switch (type) {
+    case 'number':
+      return finite(value) ? value : undefined
+    case 'text':
+      return typeof value === 'string' ? value.slice(0, STATE_LIMITS.text) : undefined
+    case 'on':
+      return typeof value === 'boolean' ? value : undefined
+    case 'numbers':
+      return Array.isArray(value) && value.slice(0, STATE_LIMITS.numbers).every(finite) ? value.slice(0, STATE_LIMITS.numbers) : undefined
+    case 'texts': {
+      if (!Array.isArray(value)) return undefined
+      const texts = value.slice(0, STATE_LIMITS.texts)
+      return texts.every(item => typeof item === 'string') ? texts.map(item => (item as string).slice(0, STATE_LIMITS.textsItem)) : undefined
+    }
+    default:
+      return undefined
+  }
+}
+
 /** The runtime's state in the card's own shape, as the host keeps it: `[{name, number|text|on|numbers|texts}]`. */
 export function stateEntries(card: Card, state: unknown): Record<string, unknown>[] {
   const values = (state && typeof state === 'object' ? state : {}) as Record<string, unknown>
-  return stateTypes(card).flatMap(([name, type]) => (name in values ? [{ name, [type]: values[name] }] : []))
+  return stateTypes(card).flatMap(([name, type]) => {
+    const value = name in values ? coerced(type, values[name]) : undefined
+    return value === undefined ? [] : [{ name, [type]: value }]
+  })
 }
 
 /** A state the host kept, as the runtime takes it: by name. */
@@ -199,7 +235,7 @@ const query = (chat: CardChat) => {
 }
 
 async function readSaved(card: Card, chat: CardChat | null): Promise<Record<string, unknown> | undefined> {
-  if (!chat?.states) return undefined
+  if (!chat?.states || stateTypes(card).length === 0) return undefined
   try {
     const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: Record<string, unknown> } | null
     const kept = answer?.states?.[cardStateKey(card)]
@@ -268,7 +304,9 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
   }, [card, chatKey])
 
   return useMemo(() => {
-    const answered = (answer: Record<string, unknown>) => {
+    const answered = (running: CardWorker, answer: Record<string, unknown>) => {
+      // An answer from before the card changed belongs to the old card.
+      if (worker.current !== running) return
       setDrawn(checkedCard(card, answer.card))
       if (!chat?.states) return
       const entries = JSON.stringify(stateEntries(card, answer.state))
@@ -288,7 +326,7 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
     const send = async (event: Record<string, unknown>) => {
       const running = worker.current
       if (!running || running.stopped) return
-      await running.ask({ op: 'event', event }, EVENT_MS).then(answered, () => {
+      await running.ask({ op: 'event', event }, EVENT_MS).then(answer => answered(running, answer), () => {
         if (worker.current !== running) return
         setStopped(true)
         setDrawn(card)

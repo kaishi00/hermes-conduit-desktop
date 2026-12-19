@@ -36,6 +36,9 @@ const counter = {
 describe("an interactive card's code on desktop", () => {
   it('is drawn here, with its run button and binds', () => {
     expect(drawnCard(counter)).toBe(true)
+    // A run button with no code to call keeps the card's Markdown.
+    const { code: _code, ...noCode } = counter
+    expect(drawnCard(noCode as Card)).toBe(false)
   })
 
   it('takes only what the binds set from the runtime’s answer, at the same places, checked', () => {
@@ -88,6 +91,13 @@ describe("an interactive card's code on desktop", () => {
       { name: 'step', number: 2 }
     ])
     expect(savedState([{ name: 'count', number: 4 }, { bad: true }])).toEqual({ count: 4 })
+    // The worker's answer is the card's own code's: a value of the wrong type isn't kept, a long one is cut.
+    const notes = { type: 'composed', title: 'Notes', state: [{ name: 'tags', texts: [] }, { name: 'n', number: 0 }, { name: 'note', text: '' }], code: '' } as Card
+    expect(stateEntries(notes, { tags: ['a', 3], n: Infinity, note: 'x'.repeat(600) })).toEqual([{ name: 'note', text: 'x'.repeat(500) }])
+    expect(stateEntries(notes, { tags: ['y'.repeat(300)], n: 2 })).toEqual([
+      { name: 'tags', texts: ['y'.repeat(200)] },
+      { name: 'n', number: 2 }
+    ])
   })
 
   it('runs in a frame whose only script is its own, with no network for the worker', () => {

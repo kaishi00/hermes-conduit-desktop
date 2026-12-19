@@ -57,6 +57,8 @@ const frameWindow = {
       }
       const event = message.event as { path: string }
       if (event.path === 'actions.1') return
+      // The card's code posting its own answer, with state of the wrong type.
+      if (event.path === 'forged') return answer(card, { ...cards.get(card)!.render(), state: { count: 'lots' }, id: message.id })
       answer(card, { ...cards.get(card)!.dispatch(event), id: message.id })
     })
   }
@@ -91,6 +93,17 @@ describe("an interactive card's program", () => {
     expect(posts).toEqual([
       ['https://a', 'POST', '/api/plugins/conduit_push/boards/card-state?profile=default', { sessions: ['s1', 's2'], key: 'counter', title: 'Counter', state: [{ name: 'count', number: 6 }] }]
     ])
+    hook.unmount()
+  })
+
+  it('saves only state of the types the card declares, whatever its worker answers', async () => {
+    const hook = renderHook(() => useCardProgram(counter, chat), undefined)
+    await settle()
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().change('forged', '')))
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    const posts = http.mock.calls.filter(call => call[1] === 'POST')
+    expect(posts.map(call => (call[3] as { state: unknown }).state)).toEqual([[]])
     hook.unmount()
   })
 

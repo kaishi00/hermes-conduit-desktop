@@ -114,6 +114,12 @@ function ComposedWithCode({ card }: { card: Card }) {
   const program = useCardProgram(card, context)
   const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
   const count = useRef(0)
+  // A new card starts its code again, so what was typed into the old one goes with it.
+  const [typedFor, setTypedFor] = useState(card)
+  if (typedFor !== card) {
+    setTypedFor(card)
+    setTyped({})
+  }
   const shown = program.drawn ?? card
   const values = Object.fromEntries(Object.entries(typed).map(([id, entry]) => [id, entry.value]))
   const set = (path: string, id: string, value: string) => {
