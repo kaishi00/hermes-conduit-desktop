@@ -23,11 +23,12 @@ const counter = {
   type: 'composed',
   title: 'Counter',
   state: [{ name: 'count', number: 0 }],
-  code: 'function add(state) { return { count: state.count + 1 } }\nfunction spin() { for (;;) {} }',
+  code: 'function add(state) { return { count: state.count + 1 } }\nfunction less(state) { return { count: state.count - 1 } }\nfunction spin() { for (;;) {} }',
   sections: [{ items: [{ kind: 'text', text: '0', bind: [{ to: 'text', expr: 'String(count)' }] }] }],
   actions: [
     { label: 'Add', action: 'run', on: 'add' },
-    { label: 'Spin', action: 'run', on: 'spin' }
+    { label: 'Spin', action: 'run', on: 'spin' },
+    { label: 'Less', action: 'run', on: 'less' }
   ]
 } as Card
 
@@ -58,6 +59,8 @@ const frameWindow = {
       const event = message.event as { path: string }
       if (event.path === 'actions.1') return
       // The card's code posting its own answer, with state of the wrong type.
+      // A step back: the card's code taking one off.
+      if (event.path === 'back') return answer(card, { ...cards.get(card)!.dispatch({ path: 'actions.2' }), id: message.id })
       if (event.path === 'forged') return answer(card, { ...cards.get(card)!.render(), state: { count: 'lots' }, id: message.id })
       answer(card, { ...cards.get(card)!.dispatch(event), id: message.id })
     })
@@ -104,6 +107,38 @@ describe("an interactive card's program", () => {
     await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
     const posts = http.mock.calls.filter(call => call[1] === 'POST')
     expect(posts.map(call => (call[3] as { state: unknown }).state)).toEqual([[]])
+    hook.unmount()
+  })
+
+  it('loads before a change made while the saved state is read, and keeps that state', async () => {
+    let read: (value: unknown) => void = () => undefined
+    http.mockImplementation((_host: string, method: string) =>
+      method === 'GET' ? new Promise(resolve => (read = resolve)) : Promise.resolve({ states: {} })
+    )
+    vi.useFakeTimers()
+    const hook = renderHook(() => useCardProgram(counter, chat), undefined)
+    await settle()
+    let done: Promise<void> = Promise.resolve()
+    act(() => void (done = hook.result().run('actions.0')))
+    await act(async () => {
+      read({ states: { counter: [{ name: 'count', number: 4 }] } })
+      await done
+    })
+    expect(shownText(hook.result().drawn)).toBe('5')
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(http.mock.calls.filter(call => call[1] === 'POST').map(call => (call[3] as { state: unknown }).state)).toEqual([[{ name: 'count', number: 5 }]])
+    hook.unmount()
+  })
+
+  it('saves nothing when the state goes back to what was kept before the save was due', async () => {
+    const hook = renderHook(() => useCardProgram(counter, chat), undefined)
+    await settle()
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    await act(async () => void (await hook.result().run('back')))
+    expect(shownText(hook.result().drawn)).toBe('4')
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(http.mock.calls.filter(call => call[1] === 'POST')).toEqual([])
     hook.unmount()
   })
 

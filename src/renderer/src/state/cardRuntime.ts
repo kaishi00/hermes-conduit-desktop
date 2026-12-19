@@ -69,8 +69,10 @@ class CardWorker {
   private queue: Promise<unknown> = Promise.resolve()
   stopped = false
 
-  ask(message: Record<string, unknown>, ms: number): Promise<Record<string, unknown>> {
+  /** Asks the worker, after everything asked before; a message given as a promise holds the asks after it until it's ready. */
+  ask(message: Record<string, unknown> | Promise<Record<string, unknown>>, ms: number): Promise<Record<string, unknown>> {
     const run = async () => {
+      const ready = await message
       if (this.stopped) throw new Stopped()
       // The time counts from the ask, so a frame that never loads stops the card too.
       let late = false
@@ -98,7 +100,7 @@ class CardWorker {
           window.clearTimeout(timer)
           resolve(reply.answer)
         })
-        target.postMessage({ conduitCard: { card: this.card, message: { ...message, id } } }, '*')
+        target.postMessage({ conduitCard: { card: this.card, message: { ...ready, id } } }, '*')
       })
     }
     const answer = this.queue.then(run, run)
@@ -253,6 +255,10 @@ function save(card: Card, chat: CardChat, state: unknown) {
 
 // --- A card on screen -------------------------------------------------------------------------------------------
 
+/** An answer the runtime drew: a card and its state. One with only errors (nothing loaded yet) changes nothing. */
+const drawnBy = (answer: Record<string, unknown>): boolean =>
+  !!answer.card && typeof answer.card === 'object' && !!answer.state && typeof answer.state === 'object'
+
 export interface CardProgram {
   /** The card as its code draws it now; null while it starts. */
   drawn: Card | null
@@ -284,11 +290,16 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
       setStopped(true)
       setDrawn(card)
     }
-    void readSaved(card, chat).then(saved => {
-      if (!live) return
-      lastSaved.current = saved === undefined ? null : JSON.stringify(stateEntries(card, saved))
-      running.ask({ op: 'load', card, saved }, LOAD_MS).then(answer => void (live && setDrawn(checkedCard(card, answer.card))), failed)
+    // The load is asked first, so a change made while the saved state is read waits for it.
+    const loading = readSaved(card, chat).then(saved => {
+      if (live) lastSaved.current = saved === undefined ? null : JSON.stringify(stateEntries(card, saved))
+      return { op: 'load', card, saved }
     })
+    running.ask(loading, LOAD_MS).then(answer => {
+      if (!live) return
+      if (!drawnBy(answer)) return failed()
+      setDrawn(checkedCard(card, answer.card))
+    }, failed)
     return () => {
       live = false
       running.stop()
@@ -306,12 +317,14 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
   return useMemo(() => {
     const answered = (running: CardWorker, answer: Record<string, unknown>) => {
       // An answer from before the card changed belongs to the old card.
-      if (worker.current !== running) return
+      if (worker.current !== running || !drawnBy(answer)) return
       setDrawn(checkedCard(card, answer.card))
       if (!chat?.states) return
       const entries = JSON.stringify(stateEntries(card, answer.state))
-      if (entries === lastSaved.current) return
       if (saving.current) window.clearTimeout(saving.current.timer)
+      saving.current = null
+      // Back to what's kept: nothing to save, and a save waiting for a later value would undo it.
+      if (entries === lastSaved.current) return
       const state = answer.state
       saving.current = {
         state,

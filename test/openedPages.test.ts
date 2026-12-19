@@ -81,6 +81,20 @@ describe('where a link clicked in the app opens', () => {
     return { contents, click: (url: string) => open!({ url }) }
   }
 
+  it('lets the card runtime’s hidden frame load, and no other page of its scheme', () => {
+    const handlers = new Map<string, (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => void>()
+    const contents = { setWindowOpenHandler: () => undefined, on: (name: string, handler: never) => handlers.set(name, handler), getURL: () => 'app://conduit/' }
+    confineNavigation(contents as never)
+    const stays = (url: string) => {
+      let stopped = false
+      handlers.get('will-frame-navigate')!({ url, isMainFrame: false, preventDefault: () => (stopped = true) })
+      return !stopped
+    }
+    expect(stays('conduit-card://runtime/frame.html')).toBe(true)
+    expect(stays('conduit-card://runtime/other.html')).toBe(false)
+    expect(stays('https://example.com/')).toBe(false)
+  })
+
   it('is Conduit’s browser when that takes it, else the computer’s', () => {
     const took = vi.fn((_contents: unknown, url: string) => url.includes('taken'))
     openLinksInConduit(took)

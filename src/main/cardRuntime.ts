@@ -13,6 +13,9 @@ import runtime from '../shared/cards/runtime.js?raw'
 export const CARD_SCHEME = 'conduit-card'
 export const CARD_FRAME_URL = `${CARD_SCHEME}://runtime/frame.html`
 
+/** The card runtime's own frame, the one frame of the scheme a window lets load (navigation.ts). */
+export const isCardFrameUrl = (url: string): boolean => url === CARD_FRAME_URL
+
 export const CARD_SCHEME_PRIVILEGES: Electron.CustomScheme = { scheme: CARD_SCHEME, privileges: { standard: true, secure: true } }
 
 /**
