@@ -39,7 +39,7 @@ beforeEach(() => {
   reads = []
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: async (method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params })
+      calls.push({ method, params: { ...params } })
       if (method in answers) {
         const answer = answers[method]
         return typeof answer === 'function' ? (answer as (p: Record<string, unknown>) => unknown)(params) : answer
@@ -138,16 +138,137 @@ describe('a message into a running turn on the Webapp', () => {
       await hook.result().send('next one')
     })
     expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.interrupt')).toEqual([])
     expect(sent('prompt.submit')).toHaveLength(1)
+    expect(hook.result().transcript.held ?? []).toEqual([])
   })
 
-  it('goes as a send when Hermes refuses the correction', async () => {
+  it('Interrupt falls back to session.interrupt then prompt.submit when session.redirect is rejected while running', async () => {
+    answers['session.redirect'] = { ok: true, result: { status: 'rejected', text: 'do this instead', delivered: false } }
+    const hook = await runningChat('yelan')
+    await act(async () => {
+      await hook.result().send('do this instead')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('session.interrupt')).toHaveLength(1)
+    expect(sent('session.interrupt')[0]?.params).toMatchObject({ session_id: 'live-a', execution_generation: 7, profile: 'yelan' })
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(sent('prompt.submit')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'do this instead', profile: 'yelan' })
+    // Kept visible in the transcript as the next turn, not held behind the interrupted one.
+    expect(hook.result().transcript.held ?? []).toEqual([])
+    expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'do this instead', pending: true })
+    // Once the interrupted turn ends and the new turn starts, the replacement message moves after Stopped and settles.
+    act(() => {
+      listeners.forEach(l => l({ type: 'message.complete', session_id: 'live-a', payload: { status: 'interrupted' } }))
+      listeners.forEach(l => l({ type: 'message.start', session_id: 'live-a', payload: { admission_id: 'adm-1' } }))
+    })
+    await settle()
+    const items = hook.result().transcript.items
+    const stoppedAt = items.findIndex(i => i.kind === 'notice' && i.text === 'Stopped')
+    const userAt = items.findIndex(i => i.kind === 'user' && i.text === 'do this instead')
+    expect(stoppedAt).toBeGreaterThanOrEqual(0)
+    expect(userAt).toBeGreaterThan(stoppedAt)
+    expect(items[userAt]).toMatchObject({ text: 'do this instead', pending: false })
+  })
+
+  it('Interrupt skips session.interrupt when session.redirect rejects because the turn just ended', async () => {
+    answers['session.redirect'] = () => {
+      running = false
+      return { ok: true, result: { status: 'rejected', text: 'next one' } }
+    }
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('next one')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('session.interrupt')).toEqual([])
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(hook.result().transcript.held ?? []).toEqual([])
+  })
+
+  it('Interrupt falls back to session.interrupt then prompt.submit when Hermes refuses session.redirect', async () => {
     answers['session.redirect'] = refusal('execution_not_ready')
     const hook = await runningChat()
     await act(async () => {
       await hook.result().send('next one')
     })
+    expect(sent('session.interrupt')).toHaveLength(1)
+    expect(sent('session.interrupt')[0]?.params).toMatchObject({ session_id: 'live-a', execution_generation: 7 })
     expect(sent('prompt.submit')).toHaveLength(1)
+    expect(hook.result().transcript.held ?? []).toEqual([])
+  })
+
+  it('Interrupt falls back to session.interrupt when a managed worker refuses session.redirect as unsupported_control', async () => {
+    answers['session.redirect'] = refusal('unsupported_control')
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('do this instead')
+    })
+    expect(sent('session.interrupt')).toHaveLength(1)
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(hook.result().transcript.held ?? []).toEqual([])
+  })
+
+  it('Steer never escalates to session.interrupt when session.steer is rejected or refused', async () => {
+    busy = 'steer'
+    answers['session.steer'] = { ok: true, result: { status: 'rejected', text: 'keep it short' } }
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('keep it short')
+    })
+    expect(sent('session.steer')).toHaveLength(1)
+    expect(sent('session.interrupt')).toEqual([])
+    expect(sent('prompt.submit')).toHaveLength(1)
+  })
+
+  it('Interrupt applies to a second message sent while the first turn is still waiting for message.start', async () => {
+    const hook = renderHook(chatOnWebapp, {})
+    mounted.push(hook)
+    await settle()
+    calls = []
+    // First message submitted; Hermes has already started running it, but message.start has not arrived yet.
+    await act(async () => {
+      await hook.result().send('first message')
+    })
+    expect(hook.result().transcript.running).toBe(false)
+    expect(hook.result().transcript.items.some(i => i.kind === 'user' && i.pending)).toBe(true)
+    answers['session.redirect'] = { ok: true, result: { status: 'rejected', text: 'actually do this', delivered: false } }
+    calls = []
+    await act(async () => {
+      await hook.result().send('actually do this')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('session.interrupt')).toHaveLength(1)
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(sent('prompt.submit')[0]?.params).toMatchObject({ text: 'actually do this' })
+  })
+
+  it('reasoning.delta and tool.start mark the turn running so Interrupt applies even without message.start', async () => {
+    const reasoningHook = renderHook(chatOnWebapp, {})
+    mounted.push(reasoningHook)
+    await settle()
+    act(() => listeners.forEach(l => l({ type: 'reasoning.delta', session_id: 'live-a', payload: { text: 'thinking…' } })))
+    await settle()
+    expect(reasoningHook.result().transcript.running).toBe(true)
+    calls = []
+    await act(async () => {
+      await reasoningHook.result().send('change course')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('prompt.submit')).toEqual([])
+
+    const toolHook = renderHook(chatOnWebapp, {})
+    mounted.push(toolHook)
+    await settle()
+    act(() => listeners.forEach(l => l({ type: 'tool.start', session_id: 'live-a', payload: { tool_id: 't1', name: 'terminal' } })))
+    await settle()
+    expect(toolHook.result().transcript.running).toBe(true)
+    calls = []
+    await act(async () => {
+      await toolHook.result().send('stop that tool')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('prompt.submit')).toEqual([])
   })
 
   it('a message with files always waits its turn', async () => {
@@ -341,6 +462,19 @@ describe('the Webapp names what it acts on', () => {
     expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'do this instead' })
   })
 
+  it('Interrupt on a queued message falls back to session.interrupt then prompt.submit when redirect is rejected', async () => {
+    answers['session.redirect'] = { ok: true, result: { status: 'rejected', text: 'do this instead', delivered: false } }
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().interruptQueued({ admissionId: 'adm-9', inputId: '', text: 'do this instead', status: 'queued', sequence: 1, canSendNow: false, canEdit: false, steering: false })
+    })
+    expect(sent('prompt.cancel')[0]?.params).toMatchObject({ session_id: 'live-a', admission_id: 'adm-9' })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('session.interrupt')).toHaveLength(1)
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(hook.result().transcript.held ?? []).toEqual([])
+  })
+
   it('Interrupt on a queued message that named files sends its words only, as Resend does', async () => {
     const hook = await runningChat()
     let left: string | null = 'unset'
@@ -486,6 +620,88 @@ describe('busy mode', () => {
       throw new Error('not reached')
     }
     expect(await sendIntoRunningTurn(rpc, async () => Promise.reject(new Error('timed out')), 's', 'x')).toBeNull()
+  })
+
+  it('sendIntoRunningTurn falls back to session.interrupt on legacy -32601 / 4010 redirect errors, and skips interrupt on not_connected', async () => {
+    const methods: string[] = []
+    const rpc = async (method: string) => {
+      methods.push(method)
+      if (method === 'session.resume') return { running: true, execution_generation: 5 }
+      if (method === 'session.redirect') throw new GatewayError('unknown method: session.redirect', -32601)
+      return { status: 'interrupted' }
+    }
+    expect(await sendIntoRunningTurn(rpc, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBe('interrupted')
+    expect(methods).toEqual(['session.resume', 'session.redirect', 'session.resume', 'session.interrupt'])
+
+    const methods4010: string[] = []
+    const rpc4010 = async (method: string) => {
+      methods4010.push(method)
+      if (method === 'session.resume') return { running: true, execution_generation: 5 }
+      if (method === 'session.redirect') throw new GatewayError('agent does not support active-turn redirect', 4010)
+      return { status: 'not_interrupted' }
+    }
+    expect(await sendIntoRunningTurn(rpc4010, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x', undefined, 'interrupt', false)).toBe('idle')
+    expect(methods4010).toEqual(['session.redirect', 'session.interrupt'])
+
+    const disconnected: string[] = []
+    const rpcDisconnected = async (method: string) => {
+      disconnected.push(method)
+      if (method === 'session.resume') return { running: true, execution_generation: 5 }
+      throw new GatewayError('Not connected', undefined, 'not_connected')
+    }
+    expect(await sendIntoRunningTurn(rpcDisconnected, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBeNull()
+    expect(disconnected).toEqual(['session.resume', 'session.redirect'])
+
+    // If session.interrupt itself throws -32601 or 4010 without a structured reason, fall through to prompt.submit instead of aborting the send.
+    for (const err of [new GatewayError('unknown method: session.interrupt', -32601), new GatewayError('interrupt unsupported', 4010)]) {
+      const rpcNoInterrupt = async (method: string) => {
+        if (method === 'session.resume') return { running: true, execution_generation: 5 }
+        if (method === 'session.redirect') return { status: 'rejected', text: 'x' }
+        throw err
+      }
+      expect(await sendIntoRunningTurn(rpcNoInterrupt, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBeNull()
+    }
+  })
+
+  it('on hermes dashboard, /queue passes queued: true (retrying without it on older gateways), /steer calls session.steer, and redirected/steered receipts settle the bubble', async () => {
+    const hook = renderHook(() => {
+      const chat = useChat('a', undefined, false, true, false, undefined, 'h1')
+      return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+    }, undefined)
+    mounted.push(hook)
+    await settle()
+    act(() => listeners.forEach(l => l({ type: 'message.start', session_id: 'live-a', payload: {} })))
+    await settle()
+    calls = []
+    answers['prompt.submit'] = { ok: true, result: { status: 'queued' } }
+    await act(async () => {
+      await hook.result().command('/queue wait for next turn')
+    })
+    expect(sent('prompt.submit')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'wait for next turn', queued: true })
+
+    // Older dashboard that refuses unknown `queued` param retries without it instead of failing the send.
+    calls = []
+    answers['prompt.submit'] = (params: Record<string, unknown>) =>
+      'queued' in params ? { ok: false, error: 'unexpected param: queued', code: 4000 } : { ok: true, result: { status: 'queued' } }
+    await act(async () => {
+      await hook.result().command('/queue older dashboard')
+    })
+    expect(sent('prompt.submit').map(c => 'queued' in c.params)).toEqual([true, false])
+
+    calls = []
+    answers['session.steer'] = { ok: true, result: { status: 'queued', text: 'be brief' } }
+    await act(async () => {
+      await hook.result().command('/steer be brief')
+    })
+    expect(sent('session.steer')[0]?.params).toEqual({ session_id: 'live-a', text: 'be brief' })
+    expect(sent('prompt.submit')).toEqual([])
+
+    calls = []
+    answers['prompt.submit'] = { ok: true, result: { status: 'redirected' } }
+    await act(async () => {
+      await hook.result().send('switch topics')
+    })
+    expect(hook.result().transcript.items.find(i => i.kind === 'user' && i.text === 'switch topics')).toMatchObject({ pending: false })
   })
 
   it("reads the chat's profile with Hermes' own parameter once the plugin scopes its routes", async () => {

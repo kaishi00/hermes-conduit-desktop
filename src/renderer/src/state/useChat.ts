@@ -1404,8 +1404,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (!(e instanceof ChatMovedOn)) dispatch({ type: 'notice', text: e instanceof Error ? e.message : String(e), tone: 'error' })
         return false
       }
+      // A prior send still waiting for its `message.start` (or already running/starting in the queue) may
+      // already be running on Hermes when a second message arrives before `message.start` reaches this window.
+      const hadInFlightTurn =
+        transcriptRef.current.running ||
+        transcriptRef.current.items.some(item => item.kind === 'user' && item.pending) ||
+        queueRef.current.some(row => row.status === 'started' || row.starting)
       // Hermes' receipt says `queued` for every send; only one into a running turn, or behind a turn a restart cut off, waits.
-      let joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
+      let joinsRunningTurn = hadInFlightTurn || lostRows(queueRef.current).length > 0
       dispatch({ type: 'pending', text: trimmed, attachments: shown, key })
       let sid = liveId.current
       let held: string[] = []
@@ -1432,7 +1438,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           words = voicePromptText(options.voiceWords.seconds, heard)
           dispatch({ type: 'retext', key, text: words })
           // A turn may have started there while Hermes transcribed it: Hermes queues it behind that turn.
-          joinsRunningTurn = transcriptRef.current.running || lostRows(queueRef.current).length > 0
+          joinsRunningTurn =
+            transcriptRef.current.running ||
+            transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
+            queueRef.current.some(row => row.status === 'started' || row.starting) ||
+            lostRows(queueRef.current).length > 0
         }
         const params: Record<string, unknown> = { session_id: sid, text: promptText(words, uploaded?.references ?? []) }
         if (profile) params.profile = profile
@@ -1442,13 +1452,27 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         const waiting = openConnection(transcriptRef.current)
         if (waiting && waiting.sessionId === sid) await respondConnection(waiting, [], true).catch(() => undefined)
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
-        // send, and `hermes dashboard` applies the mode to the send itself. Files always wait their turn.
-        if (sessionAuthority && !createdStoredId && !attachments.length && transcriptRef.current.running && !lostRows(queueRef.current).length) {
+        // send, and `hermes dashboard` applies the mode to the send itself (except explicit /steer or /queue overrides).
+        // Files always wait their turn.
+        const busyCandidate = transcriptRef.current.running || hadInFlightTurn
+        if (sessionAuthority && !createdStoredId && !attachments.length && busyCandidate && !lostRows(queueRef.current).length) {
           const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, options.busyMode)
-          if (taken) {
+          if (taken === 'steer' || taken === 'redirect' || taken === 'stopped') {
             dispatch({ type: 'corrected', key, steer: taken === 'steer' })
             setTakeover(null)
             return null
+          }
+          if (taken === 'interrupted' || taken === 'idle') joinsRunningTurn = false
+        } else if (!sessionAuthority && !createdStoredId && !attachments.length && busyCandidate) {
+          if (options.busyMode === 'queue') {
+            params.queued = true
+          } else if (options.busyMode === 'steer' || options.busyMode === 'interrupt') {
+            const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, options.busyMode, false)
+            if (taken === 'steer' || taken === 'redirect' || taken === 'stopped') {
+              dispatch({ type: 'corrected', key, steer: taken === 'steer' })
+              setTakeover(null)
+              return null
+            }
           }
         }
         const preview = titlePreview(attachments)
@@ -1464,10 +1488,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           try {
             receipt = await sendRpc('prompt.submit', params)
           } catch (e) {
-            // A Hermes that doesn't know the title preview gets the message without it.
-            if (!preview || !String(e instanceof Error ? e.message : e).includes('title_preview')) throw e
-            delete params.title_preview
-            receipt = await sendRpc('prompt.submit', params)
+            // An older Hermes that doesn't know `title_preview` or `queued` gets the message without the refused key.
+            if (preview && 'title_preview' in params && String(e instanceof Error ? e.message : e).includes('title_preview')) {
+              delete params.title_preview
+              receipt = await sendRpc('prompt.submit', params)
+            } else if ('queued' in params && refusesUnknownParam(e, 'queued')) {
+              delete params.queued
+              receipt = await sendRpc('prompt.submit', params)
+            } else {
+              throw e
+            }
           }
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
@@ -1479,6 +1509,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           }
           // Hermes has the message: the marks that went with it come down (turnSurface.ts).
           turnSurfaceSent(reportedFor, reportedText, surfaceSend)
+          // On `hermes dashboard`, a mid-turn send Hermes steered or redirected in place settles its bubble now.
+          if (!sessionAuthority && (receipt?.status === 'steered' || receipt?.status === 'redirected')) {
+            dispatch({ type: 'corrected', key, steer: receipt.status === 'steered' })
+            return
+          }
           // The Webapp's queue took it behind the running turn: it waits in the dock until its turn starts.
           // `hermes dashboard` forwards a send into a turn the gateway runs to the gateway's queue: it waits
           // there too, where the plugin's reads keep it (liveWork.ts).
