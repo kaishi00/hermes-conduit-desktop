@@ -1,0 +1,74 @@
+// @vitest-environment happy-dom
+/**
+ * The guest chat as a person meets it: a message refused by the owner goes back in the box,
+ * and a reply sent from another window (or before a relaunch) shows in this one.
+ */
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, expect, it } from 'vitest'
+import { settle } from './hookHarness'
+
+type Listener = (event: unknown) => void
+const turnListeners: Listener[] = []
+const sends: unknown[][] = []
+let sendAnswer: unknown = { ok: false, code: 'busy' }
+
+;(window as unknown as { conduit: unknown }).conduit = {
+  guest: {
+    onTurn: (listener: Listener) => { turnListeners.push(listener); return () => undefined },
+    onOwners: () => () => undefined,
+    owners: async () => [],
+    turns: async () => [],
+    page: async () => ({ ok: true, value: { messages: [], more: false } }),
+    send: async (...args: unknown[]) => { sends.push(args); return sendAnswer },
+    stop: async () => ({ ok: true, value: null }),
+    answer: async () => ({ ok: true, value: null }),
+    sync: async () => undefined,
+  },
+}
+
+const owner = { inbox: 'i_eric', ownerName: 'Eric', guestName: 'Mei', guestId: 'g_mei', bots: [{ id: 'furina', name: 'Furina' }], joined: true }
+const bot = { id: 'furina', name: 'Furina' }
+const chatPath = '../src/renderer/src/components/guest/GuestChat.tsx'
+
+async function mount(chat: string | null) {
+  const { GuestChat } = await import(/* @vite-ignore */ chatPath) as { GuestChat: never }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(createElement(GuestChat, { owner, bot, chat, shared: false } as never)))
+  await settle()
+  return { host, unmount: () => act(() => root.unmount()) }
+}
+
+function type(area: HTMLTextAreaElement, text: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+  setter.call(area, text)
+  area.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+describe('guest chat', () => {
+  it('a refused message goes back in the box, with why', async () => {
+    const { host, unmount } = await mount('c_1')
+    const area = host.querySelector('textarea')!
+    await act(async () => type(area, 'Hi Furina'))
+    await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+    await settle()
+    expect(sends).toHaveLength(1)
+    expect(host.querySelector('textarea')!.value).toBe('Hi Furina')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBeTruthy()
+    unmount()
+  })
+
+  it('a turn sent from another window shows its words and reply here', async () => {
+    const { host, unmount } = await mount('c_1')
+    const snapshot = { turn: 't_other', text: 'Hello Mei', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+    await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_1', bot: 'furina', text: 'From the other window', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot })))
+    await settle()
+    expect(host.textContent).toContain('From the other window')
+    expect(host.textContent).toContain('Hello Mei')
+    // It's running here too, so this window offers Stop, not a second send.
+    expect(host.querySelector('button.guest-send')?.getAttribute('aria-label')).toBe('Stop')
+    unmount()
+  })
+})

@@ -19,6 +19,15 @@ export const MAX_INVITE_LENGTH = 2048
 export const MAX_NAME_LENGTH = 64
 export const NAME_KEY = 'conduit.roomLinks.name'
 
+/** The name this person goes by in Links and guest invites, as last typed; '' when none. */
+export function readLinkName(): string {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 import { t } from '../../../shared/i18n'
 
 const PAYLOAD = /^[A-Za-z0-9_-]+$/

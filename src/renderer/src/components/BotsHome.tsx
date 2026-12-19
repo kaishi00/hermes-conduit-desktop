@@ -195,6 +195,8 @@ interface Props {
   onCreateRoom: (roomId: string, name: string, bots: Bot[]) => Promise<Room>;
   /** Edit Bot, from a bot's right-click menu. */
   onEdit?: (bot: Bot) => void;
+  /** Share with a guest, on a plugin that keeps guests (notifier#1751). */
+  onShareWithGuest?: (bot: Bot) => void;
   /** Each bot's workstreams: what needs you and what's working. */
   work?: ReadonlyMap<string, BotWork>;
   /** Bots hidden from the list, shown under Hidden with Show. */
@@ -351,6 +353,7 @@ export function BotsHome({
   onOpenRoom,
   onCreateRoom,
   onEdit,
+  onShareWithGuest,
   work,
   hidden,
   onNewBot,
@@ -1095,7 +1098,7 @@ export function BotsHome({
           role="menu"
           style={{
             left: Math.min(menu.x, window.innerWidth - 200),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - (menuOwn ? (onAction ? 220 : 80) + (canMove ? 72 : 0) : 0) - (categories ? 36 * (categoryNames.length + 3) : 0))),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - (menuOwn ? (onAction ? 220 : 80) + (canMove ? 72 : 0) + (onShareWithGuest ? 36 : 0) : 0) - (categories ? 36 * (categoryNames.length + 3) : 0))),
           }}
         >
           {menuOwn ? (
@@ -1103,6 +1106,11 @@ export function BotsHome({
           <button role="menuitem" onClick={() => onEdit(menu.bot)}>
             {t("Edit Bot")}
           </button>
+          {onShareWithGuest ? (
+            <button role="menuitem" onClick={() => { setMenu(null); onShareWithGuest(menu.bot); }}>
+              {t("Share with a guest")}
+            </button>
+          ) : null}
           {canMove ? (
             <>
               <button role="menuitem" disabled={!step(menu.bot, -1)} onClick={() => step(menu.bot, -1)?.()}>

@@ -1,0 +1,460 @@
+/**
+ * One owner's guest lane on this computer: reads the guest's inbox, answers
+ * requests by their `req`, and places each turn's envelopes on its
+ * GuestTranscript. A turn that goes quiet, or shows a gap, is asked after
+ * (`guest.sync`): Recover or Reconnect, never a second run. Runs in the main
+ * process (the keys never leave it); every window gets the transcripts'
+ * snapshots. Conduit on iPhone's twin is Conduit/Services/Guests/GuestSession.swift.
+ */
+import { GuestTranscript, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
+import type { GuestAccess, GuestAccessStore } from './guestAccess'
+import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
+import { openFromOwner, randomId, sealToOwner } from './guestJoin'
+import type { GuestBot } from './guestInvite'
+import type { GuestTurnMeta } from '../shared/guestTypes'
+
+export const REQUEST_WAIT_S = 15
+export const LEAVE_WAIT_S = 5
+export const SYNC_EVERY_S = 20
+export const MAX_TEXT = 32_000
+
+/** A refusal from the owner's lane, with its code (`not_yours`, `busy`, `cap_reached`, …), or one of this computer's own: `unreachable`, `revoked`, `slash_refused`, `too_large`. */
+export class GuestRequestError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+    this.name = 'GuestRequestError'
+  }
+}
+
+export type GuestStartedBy = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
+export interface GuestChatRow { id: string; title: string; updatedAt: number; startedBy: GuestStartedBy; mine: boolean }
+export type GuestAuthor = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
+export interface GuestMessage { id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean }
+export interface GuestPage { messages: GuestMessage[]; more: boolean }
+
+type Json = Record<string, unknown>
+
+export interface GuestSessionOptions {
+  /** Unix seconds. */
+  now?: () => number
+  requestWait?: number
+  /** A turn's reply changed. */
+  onTurn?: (ownerInbox: string, snapshot: GuestTurnSnapshot, meta: GuestTurnMeta) => void
+  /** The owner revoked this guest (not on Leave). */
+  onRevoked?: (access: GuestAccess) => void
+}
+
+const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export class GuestSession {
+  access: GuestAccess
+  readonly transcripts = new Map<string, GuestTranscript>()
+  /** The chat each of this computer's turns runs in, from the send's accept. */
+  readonly chatOfTurn = new Map<string, string>()
+  /** What each turn sent, kept after it closes so a window opened later still draws it. */
+  private readonly sentTurns = new Map<string, Omit<GuestTurnMeta, 'gone'>>()
+  revoked = false
+
+  private readonly now: () => number
+  private readonly requestWait: number
+  private reader: AbortController | null = null
+  private watchdog: ReturnType<typeof setInterval> | null = null
+  private waiting = new Map<string, (reply: Json | null) => void>()
+  private early = new Map<string, Json>()
+  /** Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat. */
+  private lateSends = new Map<string, string>()
+  private syncRequests = new Map<string, string>()
+  private lastHeard = new Map<string, number>()
+  private lastSync = new Map<string, number>()
+  private unansweredSyncs = new Map<string, number>()
+  private resentUnknown = new Set<string>()
+  private leaving = false
+  /** Set by stop(): work still in flight then changes nothing saved, so a removed record is never written back. */
+  private stopped = false
+
+  constructor(access: GuestAccess, private readonly store: GuestAccessStore, private readonly mailbox: GuestMailboxing,
+    private readonly options: GuestSessionOptions = {}) {
+    this.access = structuredClone(access)
+    this.now = options.now ?? (() => Date.now() / 1000)
+    this.requestWait = options.requestWait ?? REQUEST_WAIT_S
+    for (const open of access.openTurns) {
+      this.transcripts.set(open.turn, new GuestTranscript(open.turn))
+      this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf })
+      if (open.chat !== 'new') this.chatOfTurn.set(open.turn, open.chat)
+    }
+  }
+
+  get ownerInbox() {
+    return this.access.ownerInbox
+  }
+
+  start(): void {
+    if (this.reader || this.revoked) return
+    this.stopped = false
+    // A turn still open from before a relaunch is asked after at once: its text wasn't kept, so from the start.
+    for (const open of this.access.openTurns) this.sync(open.turn, -1)
+    const reader = new AbortController()
+    this.reader = reader
+    void this.readLoop(reader.signal)
+    this.watchdog = setInterval(() => this.checkOpenTurns(), 5000)
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.reader?.abort()
+    this.reader = null
+    if (this.watchdog) clearInterval(this.watchdog)
+    this.watchdog = null
+    for (const resolve of this.waiting.values()) resolve(null)
+    this.waiting.clear()
+  }
+
+  /** The computer is going to sleep: stop the long poll, keep everything else. */
+  pause(): void {
+    this.reader?.abort()
+    this.reader = null
+  }
+
+  /** Back from sleep: read on from the saved cursor and ask after open turns. */
+  resume(): void {
+    if (this.stopped || this.revoked || this.reader) return
+    const reader = new AbortController()
+    this.reader = reader
+    void this.readLoop(reader.signal)
+    this.checkOpenTurns()
+  }
+
+  private async readLoop(signal: AbortSignal): Promise<void> {
+    let failures = 0
+    while (!signal.aborted && !this.revoked) {
+      try {
+        const page = await this.mailbox.fetch(this.access.keys, this.access.cursor, 50, MAX_WAIT_S, signal)
+        if (signal.aborted || this.stopped) return
+        failures = 0
+        for (const delivered of page.envelopes) this.handle(delivered)
+        const last = page.envelopes.at(-1)
+        if (last) await this.mailbox.ack(this.access.keys, last.seq).catch(() => undefined)
+        if (page.next > this.access.cursor) {
+          this.access.cursor = page.next
+          this.persist()
+        }
+      } catch {
+        if (signal.aborted) return
+        failures += 1
+        await sleep(Math.min(30, 2 * failures) * 1000)
+      }
+    }
+  }
+
+  /** One envelope from the inbox (the reader's, and the tests'). */
+  handle(delivered: Delivered): void {
+    const opened = openFromOwner(this.access, delivered, this.now())
+    if (!opened) return
+    const body = opened.body
+    switch (opened.kind) {
+      case 'guest.reply': {
+        const req = typeof body.req === 'string' ? body.req : null
+        if (!req) return
+        const turn = this.syncRequests.get(req)
+        if (turn !== undefined) {
+          this.syncRequests.delete(req)
+          if (body.ok === false) this.syncRefused(turn, typeof body.code === 'string' ? body.code : 'unavailable')
+        } else if (this.waiting.has(req)) {
+          const resolve = this.waiting.get(req)!
+          this.waiting.delete(req)
+          resolve(body)
+        } else if (this.lateSends.has(req)) {
+          // The accept of a send that stopped waiting: its turn runs in the chat it names.
+          const late = this.lateSends.get(req)!
+          this.lateSends.delete(req)
+          const data = body.data as Json | undefined
+          if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
+        } else if (this.early.size < 64) {
+          this.early.set(req, body)
+        }
+        return
+      }
+      case 'guest.stream': case 'guest.prompt': case 'guest.done': case 'guest.failed': {
+        const turn = typeof body.turn === 'string' ? body.turn : null
+        if (!turn) return
+        const transcript = this.transcripts.get(turn) ?? new GuestTranscript(turn)
+        this.transcripts.set(turn, transcript)
+        if (transcript.place(opened.kind, body)) {
+          transcript.heard()
+          this.lastHeard.set(turn, this.now())
+          this.unansweredSyncs.set(turn, 0)
+          this.changed(turn)
+        }
+        if (isClosed(transcript.state)) this.closed(turn)
+        return
+      }
+      case 'guest.revoked':
+        this.revokedNow()
+    }
+  }
+
+  /** The watchdog's tick: asks after every open turn that needs it, at most once per SYNC_EVERY_S. */
+  checkOpenTurns(): void {
+    const moment = this.now()
+    for (const open of this.access.openTurns) {
+      const transcript = this.transcripts.get(open.turn)
+      if (!transcript) continue
+      const heard = this.lastHeard.get(open.turn) ?? open.sentAt
+      if (!transcript.needsSync(moment, heard) || moment - (this.lastSync.get(open.turn) ?? -Infinity) < SYNC_EVERY_S) continue
+      const unanswered = (this.unansweredSyncs.get(open.turn) ?? 0) + 1
+      this.unansweredSyncs.set(open.turn, unanswered)
+      if (unanswered >= 3) {
+        transcript.markChecking()
+        this.changed(open.turn)
+      }
+      this.sync(open.turn, transcript.lastContiguousN)
+    }
+  }
+
+  snapshot(turn: string): GuestTurnSnapshot | null {
+    return this.transcripts.get(turn)?.snapshot() ?? null
+  }
+
+  // Requests
+
+  async bots(): Promise<GuestBot[]> {
+    const data = await this.request('guest.bots', {})
+    return (Array.isArray(data.bots) ? data.bots : []).flatMap((row: unknown) => {
+      const r = row as Json
+      return r && typeof r.id === 'string' && typeof r.name === 'string' ? [{ id: r.id, name: r.name }] : []
+    })
+  }
+
+  /** Asks the owner which bots they share now and keeps the answer, so a bot added or taken back
+   * shows without another invite; true when it changed. */
+  async refreshBots(): Promise<boolean> {
+    const bots = await this.bots()
+    if (JSON.stringify(bots) === JSON.stringify(this.access.bots)) return false
+    this.access.bots = bots
+    this.persist()
+    return true
+  }
+
+  async chats(bot: string): Promise<GuestChatRow[]> {
+    const data = await this.request('guest.chats', { bot })
+    return (Array.isArray(data.chats) ? data.chats : []).flatMap((row: unknown) => {
+      const r = row as Json
+      if (!r || typeof r.id !== 'string') return []
+      const by = r.started_by as Json | undefined
+      const startedBy: GuestStartedBy = by && typeof by === 'object' && typeof by.id === 'string'
+        ? { kind: 'guest', id: by.id, name: typeof by.name === 'string' ? by.name : '' }
+        : { kind: 'owner' }
+      return [{ id: r.id, title: typeof r.title === 'string' ? r.title : '', updatedAt: seconds(r.updated_at), startedBy, mine: r.mine === true }]
+    })
+  }
+
+  async page(chat: string, before?: number): Promise<GuestPage> {
+    const data = await this.request('guest.page', before === undefined ? { chat } : { chat, before })
+    const messages = (Array.isArray(data.messages) ? data.messages : []).flatMap((row: unknown) => {
+      const r = row as Json
+      if (!r || typeof r.id !== 'number' || typeof r.role !== 'string') return []
+      let author: GuestAuthor | null = null
+      if (r.author === 'owner') author = { kind: 'owner' }
+      else if (r.author && typeof r.author === 'object' && typeof (r.author as Json).name === 'string') {
+        const a = r.author as Json
+        author = { kind: 'guest', id: typeof a.id === 'string' ? a.id : null, name: a.name as string }
+      }
+      return [{ id: r.id, role: r.role, text: typeof r.text === 'string' ? r.text : '', at: seconds(r.at), author, truncated: r.truncated === true }]
+    })
+    return { messages, more: data.more === true }
+  }
+
+  /**
+   * Sends a message: a new turn, its id made here so every resend is the same turn. Returns the
+   * turn and its chat (a `new` chat's id comes from the owner's accept; while it hasn't come, the
+   * turn stays open and is asked after, so this returns "new" then).
+   */
+  async send(chat: string, bot: string | null, text: string, retryOf: string | null = null): Promise<{ turn: string; chat: string }> {
+    if (text.startsWith('/')) throw new GuestRequestError('slash_refused')
+    if (!text || [...text].length > MAX_TEXT) throw new GuestRequestError('too_large')
+    const turn = 't' + randomId(21)
+    this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf })
+    this.transcripts.set(turn, new GuestTranscript(turn))
+    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf })
+    this.persist()
+    this.changed(turn)
+    try {
+      const data = await this.sendTurn(turn, chat, bot, text, retryOf)
+      const accepted = typeof data.chat === 'string' ? data.chat : chat
+      this.accept(turn, accepted)
+      return { turn, chat: accepted }
+    } catch (error) {
+      if (error instanceof GuestRequestError && error.code === 'unreachable') return { turn, chat } // it may have gone: the watchdog asks after it
+      this.forget(turn)
+      throw error
+    }
+  }
+
+  async stopTurn(turn: string): Promise<void> {
+    await this.request('guest.stop', { turn })
+  }
+
+  async answer(turn: string, prompt: string, choice: string): Promise<void> {
+    await this.request('guest.answer', { turn, prompt, choice })
+    this.transcripts.get(turn)?.answered(prompt, choice)
+    this.changed(turn)
+  }
+
+  /** Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply. */
+  sync(turn: string, after: number): void {
+    const req = 's' + randomId(15)
+    this.syncRequests.set(req, turn)
+    this.lastSync.set(turn, this.now())
+    this.post('guest.sync', req, { req, turn, after }).catch(() => this.syncRequests.delete(req))
+  }
+
+  /** Leave: tells the owner, waits a moment for its answer, and forgets this owner whatever came back. */
+  async leave(): Promise<void> {
+    this.leaving = true
+    const req = 'l' + randomId(15)
+    await this.post('guest.leave', req, { req }).catch(() => undefined)
+    const until = this.now() + LEAVE_WAIT_S
+    while (!this.revoked && this.now() < until) await sleep(250)
+    this.stop()
+    this.store.remove(this.access.ownerInbox)
+    this.revoked = true
+  }
+
+  // Helpers
+
+  private changed(turn: string, gone = false) {
+    const row = this.row(turn)
+    if (row) this.options.onTurn?.(this.access.ownerInbox, row.snapshot, { ...row, gone })
+  }
+
+  private row(turn: string): (GuestTurnMeta & { snapshot: GuestTurnSnapshot }) | null {
+    const transcript = this.transcripts.get(turn)
+    const sent = this.sentTurns.get(turn)
+    if (!transcript || !sent) return null
+    return { ...sent, chat: this.chatOfTurn.get(turn) ?? sent.chat, gone: false, snapshot: transcript.snapshot() }
+  }
+
+  /** Every turn this session is placing or placed, with what it sent, for a window that opens late. */
+  turnRows(): (GuestTurnMeta & { snapshot: GuestTurnSnapshot })[] {
+    return [...this.transcripts.keys()].flatMap((turn) => this.row(turn) ?? [])
+  }
+
+  private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null): Promise<Json> {
+    return this.request('guest.send', { turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}) }, turn)
+  }
+
+  /**
+   * A request and its answer: sent, answered within the request wait or sent once more with the
+   * same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
+   */
+  /** `lateTurn`: a send's turn, whose answer is still taken after this stops waiting. */
+  private async request(kind: string, fields: Json, lateTurn?: string): Promise<Json> {
+    if (this.revoked) throw new GuestRequestError('revoked')
+    const req = 'q' + randomId(15)
+    const body = { req, ...fields }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await this.post(kind, req, body)
+      const reply = await this.waitReply(req)
+      if (!reply) continue
+      if (reply.ok !== true) throw new GuestRequestError(typeof reply.code === 'string' ? reply.code : 'unavailable')
+      return (reply.data && typeof reply.data === 'object' ? reply.data : {}) as Json
+    }
+    if (lateTurn && this.lateSends.size < 64) this.lateSends.set(req, lateTurn)
+    throw new GuestRequestError('unreachable')
+  }
+
+  private async post(kind: string, req: string, body: Json): Promise<void> {
+    const token = this.access.sendToken
+    if (!token) throw new GuestRequestError('revoked')
+    const id = `q.${req}`
+    const data = sealToOwner(this.access, kind, id, body, this.now())
+    try {
+      await this.mailbox.send(this.access.ownerInbox, token, data, id)
+    } catch (error) {
+      if (error instanceof GuestMailboxError && (error.status === 401 || error.status === 403)) {
+        this.revokedNow()
+        throw new GuestRequestError('revoked')
+      }
+      if (error instanceof GuestMailboxError) throw new GuestRequestError(error.retryable ? 'unreachable' : 'unavailable')
+      throw error
+    }
+  }
+
+  private waitReply(req: string): Promise<Json | null> {
+    const early = this.early.get(req)
+    if (early) {
+      this.early.delete(req)
+      return Promise.resolve(early)
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.waiting.get(req) === done) this.waiting.delete(req)
+        resolve(null)
+      }, this.requestWait * 1000)
+      const done = (reply: Json | null) => {
+        clearTimeout(timer)
+        resolve(reply)
+      }
+      this.waiting.set(req, done)
+    })
+  }
+
+  private accept(turn: string, chat: string) {
+    this.chatOfTurn.set(turn, chat)
+    const open = this.access.openTurns.find((o) => o.turn === turn)
+    if (open && open.chat !== chat) {
+      open.chat = chat
+      this.persist()
+    }
+    this.changed(turn)
+  }
+
+  private closed(turn: string) {
+    if (!this.access.openTurns.some((o) => o.turn === turn)) return
+    this.access.openTurns = this.access.openTurns.filter((o) => o.turn !== turn)
+    this.persist()
+  }
+
+  private forget(turn: string) {
+    this.changed(turn, true)
+    this.transcripts.delete(turn)
+    this.sentTurns.delete(turn)
+    this.closed(turn)
+  }
+
+  /** A sync the owner refused. `unknown`: its send never reached the ledger, so it's sent again as the same turn (once). `not_yours`: it can't be read any more. */
+  private syncRefused(turn: string, code: string) {
+    if (code === 'unknown') {
+      const open = this.access.openTurns.find((o) => o.turn === turn)
+      if (!open || this.resentUnknown.has(turn)) {
+        this.transcripts.get(turn)?.fail('not_sent')
+        this.changed(turn)
+        this.closed(turn)
+        return
+      }
+      this.resentUnknown.add(turn)
+      this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf)
+        .then((data) => this.accept(turn, typeof data.chat === 'string' ? data.chat : open.chat))
+        .catch(() => undefined)
+    } else if (code === 'not_yours' || code === 'revoked') {
+      this.transcripts.get(turn)?.fail(code)
+      this.changed(turn)
+      this.closed(turn)
+    }
+    // unavailable: asked again on the next tick
+  }
+
+  private revokedNow() {
+    if (this.revoked) return
+    this.revoked = true
+    this.stop()
+    this.store.remove(this.access.ownerInbox)
+    if (!this.leaving) this.options.onRevoked?.(this.access)
+  }
+
+  private persist() {
+    if (this.revoked || this.stopped) return
+    this.store.save(this.access)
+  }
+}

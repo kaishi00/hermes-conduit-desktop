@@ -792,6 +792,13 @@ a:hover {
 .reply-speed {
   font-variant-numeric: tabular-nums;
 }
+/* Who an aggregator sent the reply to: a long name ends in an ellipsis rather than pushing the buttons off. */
+.reply-provider {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A reply's foot: its time and speed, always shown, then its buttons, shown on hover (issue 1205). */
 .reply-foot {
   display: flex;
