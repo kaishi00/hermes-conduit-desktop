@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+import { GuestAccessStore, memoryVault } from '../src/main/guestAccess'
+import { finishJoin, GuestJoinError, joinAsGuest } from '../src/main/guestJoin'
+import { GuestMailboxError } from '../src/main/guestMailbox'
+import { FakeOwnerMailbox, OWNER, START, TestClock, testInvite, welcomeFor } from './guestFakes'
+
+function fixture() {
+  const clock = new TestClock()
+  const mailbox = new FakeOwnerMailbox(clock)
+  mailbox.advancesOnEmptyPoll = true
+  const store = new GuestAccessStore(memoryVault())
+  return { clock, mailbox, store }
+}
+
+const code = async (promise: Promise<unknown>) => {
+  try {
+    await promise
+    return 'joined'
+  } catch (error) {
+    return (error as GuestJoinError).code
+  }
+}
+
+describe('join as guest', () => {
+  it('join registers puts lane sender and sends join', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = welcomeFor
+    const access = await joinAsGuest(testInvite(), 'Mei’s MacBook', store, mailbox, clock)
+    expect(mailbox.registered).toEqual([access.keys.signPublic])
+    expect(mailbox.senders).toEqual([{ sender: 'lane', token: access.laneToken }])
+    const join = mailbox.sent[0]
+    expect(join.token).toBe('invite-token-0123456789')
+    expect(join.idempotencyKey).toMatch(/^j\.j[A-Za-z0-9_-]{15}$/)
+    expect(join.opened!.kind).toBe('guest.join')
+    expect(join.opened!.body).toMatchObject({ invite: 'inv_abc123', secret: 's3cret-s3cret-s3cret', device: { name: 'Mei’s MacBook' }, mailbox: 'https://rooms.milim.dev' })
+  })
+
+  it('welcome saves the guest', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = welcomeFor
+    await joinAsGuest(testInvite(), 'Mac', store, mailbox, clock)
+    const saved = store.access(OWNER.inbox)!
+    expect(saved.guestId).toBe('g_mei')
+    expect(saved.sendToken).toBe('send-token-abcdefghijklmnop')
+    expect(saved.pendingJoin).toBeNull()
+    expect(saved.bots.map((b) => b.name)).toEqual(['Furina', 'Zhongli'])
+    expect(mailbox.acks.length).toBeGreaterThan(0)
+  })
+
+  it('refusal codes map and remove the record', async () => {
+    for (const [owner, mine] of [['invite_used', 'used'], ['invite_expired', 'expired'], ['invite_unknown', 'unknown'], ['already_joined', 'already_joined'], ['unavailable', 'unavailable']]) {
+      const { mailbox, store, clock } = fixture()
+      mailbox.respond = (o) => [['guest.reply', { req: o.body.req, ok: false, code: owner }]]
+      expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe(mine)
+      expect(store.access(OWNER.inbox) === null, owner).toBe(owner !== 'unavailable')
+    }
+  })
+
+  it('an expired invite is refused before any call', async () => {
+    const { mailbox, store, clock } = fixture()
+    expect(await code(joinAsGuest(testInvite({ exp: START }), 'Mac', store, mailbox, clock))).toBe('expired')
+    expect(mailbox.registered).toEqual([])
+  })
+
+  it('a gone invite sender reads as used', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.sendError = () => new GuestMailboxError('unauthorized', 401)
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('used')
+    expect(store.list()).toEqual([])
+  })
+
+  it('no answer resends the same join once then times out', async () => {
+    const { mailbox, store, clock } = fixture()
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('timed_out')
+    expect(mailbox.kinds).toEqual(['guest.join', 'guest.join'])
+    expect(mailbox.sent[0].idempotencyKey).toBe(mailbox.sent[1].idempotencyKey)
+    expect(clock.now() - START).toBeGreaterThanOrEqual(60)
+    // Kept, so a relaunch can finish it.
+    expect(store.access(OWNER.inbox)?.pendingJoin).not.toBeNull()
+  })
+
+  it('a relaunch finishes a saved join', async () => {
+    const { mailbox, store, clock } = fixture()
+    await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))
+    const saved = store.access(OWNER.inbox)!
+    mailbox.respond = welcomeFor
+    const done = await finishJoin(saved, store, mailbox, clock)
+    expect(done.keys).toEqual(saved.keys)
+    expect(mailbox.sent.at(-1)!.idempotencyKey).toBe(saved.pendingJoin!.envelopeId)
+    expect(store.access(OWNER.inbox)!.guestId).toBe('g_mei')
+    // The same invite again finishes the kept join instead of starting another.
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('already_joined')
+  })
+
+  it('no safe storage refuses join', async () => {
+    const { mailbox, clock } = fixture()
+    const store = new GuestAccessStore(memoryVault(false))
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('no_safe_storage')
+    expect(mailbox.registered).toEqual([])
+  })
+})
