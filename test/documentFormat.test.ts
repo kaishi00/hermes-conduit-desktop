@@ -93,3 +93,14 @@ it('still nests a different mark inside an existing one', () => {
   expect(italic.text.slice(italic.start, italic.end)).toBe('world')
   expect(formatDocument('*word*', 1, 5, 'bold').text).toBe('***word***')
 })
+
+it('wraps plain text between two marked phrases instead of merging them (desktop#2096 review)', () => {
+  const spaced = '**a** x mid y **z**'
+  const wrapped = formatDocument(spaced, 6, 13, 'bold')
+  expect(wrapped.text).toBe('**a** **x mid y** **z**')
+  expect(wrapped.text.slice(wrapped.start, wrapped.end)).toBe('x mid y')
+  const touching = '**a**x**z**'
+  expect(formatDocument(touching, 5, 6, 'bold').text).toBe(touching)
+  const punctuated = '**a!** mid **z**'
+  expect(formatDocument(punctuated, 7, 10, 'bold').text).toBe('**a!** **mid** **z**')
+})

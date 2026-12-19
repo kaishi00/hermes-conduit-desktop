@@ -13,9 +13,28 @@ export function formatDocument(text: string, start: number, end: number, format:
     const mark = format === 'bold' ? '**' : '*'
     // Two stars mean bold. Only an odd paired run includes italic.
     const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
+    // A star run only opens or closes a span under CommonMark's flanking rule: no space on the
+    // inside, no word character on the outside (`**a** x **z**` holds two spans, not one around x).
+    const isSpace = (ch: string | undefined) => ch === undefined || /\s/.test(ch)
+    const isPunct = (ch: string | undefined) => ch !== undefined && /[\p{P}\p{S}]/u.test(ch)
+    const flanking = (from: number, to: number) => {
+      const before = text[from - 1]
+      const after = text[to]
+      const left = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
+      const right = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
+      return { left, right, before, after }
+    }
+    const opens = (from: number, to: number) => {
+      const f = flanking(from, to)
+      return f.left && (!f.right || isPunct(f.before))
+    }
+    const closes = (from: number, to: number) => {
+      const f = flanking(from, to)
+      return f.right && (!f.left || isPunct(f.after))
+    }
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    if (selected && holds(pairs))
+    if (selected && holds(pairs) && opens(left - pairs, left) && closes(right, right + pairs))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
     if (selected) {
       // The nearest star runs flanking the selection; their text is the flat span around it.
@@ -30,10 +49,13 @@ export function formatDocument(text: string, start: number, end: number, format:
       const openLen = open - openStart
       const closeLen = closeEnd - close
       const content = text.slice(open, close)
-      // One run of the same length on both sides and no marks inside: the selection sits in a
-      // flat span. A span of this mark is never wrapped again; a single clean pair is unmarked
-      // around the selection, anything else (a triple run, another mark inside) stays as it is.
-      if (openLen > 0 && openLen === closeLen && !content.includes('*')) {
+      const opener = openLen > 0 && opens(openStart, open)
+      const closer = closeLen > 0 && closes(close, closeEnd)
+      // One run of the same length on both sides, no marks inside, and the two runs really open
+      // and close it: the selection sits in a flat span. A span of this mark is never wrapped
+      // again; a single clean pair is unmarked around the selection, anything else (a triple run,
+      // another mark inside) stays as it is.
+      if (opener && closer && openLen === closeLen && !content.includes('*')) {
         if (holds(openLen)) {
           if (openLen !== mark.length) return { text, start: left, end: right }
           // Spaces next to the selection leave the marks too: closing marks cannot follow one.
