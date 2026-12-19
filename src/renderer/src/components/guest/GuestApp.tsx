@@ -1,0 +1,175 @@
+/**
+ * The guest app (Home mockup): a sidebar with one group per owner ("Shared by
+ * Eric", the bots, the chosen bot's chats and who started each), and the chat
+ * or Settings on the right. The window opens on it when this computer has
+ * guest access and no Hermes of its own; with one, Settings > Multiplayer >
+ * Shared with you opens it over the app. Conduit on iPhone's twins are
+ * GuestRootView, GuestHomeView and GuestSettingsView.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
+import type { ThemeChoice } from '@shared/ipc'
+import type { GuestBotRow, GuestChatEntry, GuestOwner } from '@shared/guestTypes'
+import { leaveNote, leaveQuestion, leaveTitle, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
+import { ask } from '../../state/dialogs'
+import { useValue } from '../../plugins/sdk'
+import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
+import { Icon } from '../icons'
+import { GuestBotFaces } from './GuestBotFaces'
+import { GuestChat } from './GuestChat'
+import '../../styles/guest.css'
+
+type Open =
+  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number }
+  | { kind: 'settings' }
+  | null
+
+export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn, onJoinAnother }: {
+  owners: GuestOwner[]
+  /** Opened from the full app's Settings: Done closes it, and there's no "connect your own Hermes". */
+  insideFullApp?: boolean
+  onClose?: () => void
+  onConnectOwn?: () => void
+  onJoinAnother: () => void
+}) {
+  const [open, setOpen] = useState<Open>(null)
+  const ownerOf = (inbox: string) => owners.find((o) => o.inbox === inbox)
+  const shown = open?.kind === 'chat' ? ownerOf(open.owner) : undefined
+  const shownBot = open?.kind === 'chat' ? shown?.bots.find((b) => b.id === open.bot) : undefined
+
+  return (
+    <div className="guest-app">
+      <aside className="guest-sidebar">
+        <div className="guest-sidebar-head">
+          {insideFullApp && onClose ? (
+            <button className="signin-back" type="button" onClick={onClose}><Icon name="back" />{t('Done')}</button>
+          ) : null}
+          <h1>{t('Shared bots')}</h1>
+        </div>
+        <div className="guest-sidebar-list">
+          {owners.map((owner) => owner.joined ? (
+            <GuestOwnerGroup key={owner.inbox} owner={owner} open={open}
+              onOpen={(bot, chat, shared) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, key: Date.now() })} />
+          ) : (
+            <div key={owner.inbox} className="guest-owner">
+              <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
+              <p className="hint">{t('Finishing your join…')}</p>
+            </div>
+          ))}
+        </div>
+        <button className={`guest-settings-button${open?.kind === 'settings' ? ' selected' : ''}`} type="button" onClick={() => setOpen({ kind: 'settings' })}>
+          <Icon name="settings" />{t('Settings')}
+        </button>
+      </aside>
+      <main className="guest-main">
+        {open?.kind === 'settings' ? (
+          <GuestSettings owners={owners} insideFullApp={insideFullApp} onConnectOwn={onConnectOwn} onJoinAnother={onJoinAnother} />
+        ) : open?.kind === 'chat' && shown && shownBot ? (
+          <GuestChat key={`${open.owner}:${open.key}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared}
+            onChat={(chat) => setOpen((now) => (now?.kind === 'chat' ? { ...now, chat } : now))}
+            onClosed={() => setOpen(null)} />
+        ) : (
+          <div className="guest-empty"><p className="hint">{owners.some((o) => o.joined) ? t('Pick a bot to chat with.') : t('Finishing your join…')}</p></div>
+        )}
+      </main>
+    </div>
+  )
+}
+
+/** One owner's bots and the chosen bot's chats, read again when the bot changes or a chat opens. */
+function GuestOwnerGroup({ owner, open, onOpen }: {
+  owner: GuestOwner
+  open: Open
+  onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean) => void
+}) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const bot = owner.bots.find((b) => b.id === picked) ?? owner.bots[0]
+  const [chats, setChats] = useState<GuestChatEntry[]>([])
+  const [failed, setFailed] = useState<string | null>(null)
+  const openChat = open?.kind === 'chat' && open.owner === owner.inbox ? open.chat : undefined
+
+  const load = useCallback(async () => {
+    if (!bot) return
+    const outcome = await window.conduit.guest.chats(owner.inbox, bot.id)
+    if (outcome.ok) {
+      setChats(outcome.value)
+      setFailed(null)
+    } else setFailed(requestErrorMessage(outcome.code, bot.name, owner.ownerName))
+  }, [owner.inbox, owner.ownerName, bot])
+  useEffect(() => { void load() }, [load, openChat])
+
+  return (
+    <div className="guest-owner">
+      <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
+      <GuestBotFaces bots={owner.bots} selected={bot?.id} onPick={(b) => setPicked(b.id)} />
+      {bot ? (
+        <>
+          <div className="guest-chats-title">{t('Chats with {bot}', { bot: bot.name })}</div>
+          <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false)}>
+            <Icon name="plus" />{t('New chat')}
+          </button>
+          {chats.map((row) => (
+            <button key={row.id} type="button" className={`guest-row${openChat === row.id ? ' selected' : ''}`} onClick={() => onOpen(bot, row.id, !row.mine)}>
+              <span className="guest-row-title">{row.title || t('New chat')}</span>
+              <span className="guest-row-meta">
+                {startedBy(row, owner.ownerName)}
+                {!row.mine ? <span className="guest-chip">{t('Shared with {owner}', { owner: ownerLabel(owner.ownerName) })}</span> : null}
+              </span>
+            </button>
+          ))}
+          {failed ? <p className="hint">{failed}</p> : null}
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+const THEMES: ThemeChoice[] = ['dark', 'light', 'system']
+const themeTitle = (theme: ThemeChoice) => (theme === 'dark' ? t('Dark') : theme === 'light' ? t('Light') : t('System'))
+
+export function GuestSettings({ owners, insideFullApp, onConnectOwn, onJoinAnother }: {
+  owners: GuestOwner[]
+  insideFullApp: boolean
+  onConnectOwn?: () => void
+  onJoinAnother: () => void
+}) {
+  const theme = useValue($themeChoice)
+  async function leave(owner: GuestOwner) {
+    if (!(await ask(leaveQuestion(owner.ownerName), { confirm: t('Leave'), destructive: true }))) return
+    await window.conduit.guest.leave(owner.inbox)
+  }
+  return (
+    <div className="guest-settings">
+      <h1>{t('Settings')}</h1>
+      {!insideFullApp ? (
+        <section className="pset-section">
+          <h2>{t('Appearance')}</h2>
+          <div className="segmented" role="group" aria-label={t('Theme')}>
+            {THEMES.map((choice) => (
+              <button key={choice} type="button" aria-pressed={theme === choice} onClick={() => chooseThemeMode(choice)}>{themeTitle(choice)}</button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <section className="pset-section">
+        <h2>{t('Shared with you')}</h2>
+        {owners.map((owner) => (
+          <div key={owner.inbox} className="guest-settings-owner">
+            <div>
+              <div>{ownerLabel(owner.ownerName)}</div>
+              <div className="hint">{owner.bots.map((b) => b.name).join(', ')}</div>
+            </div>
+            <button className="secondary danger" type="button" onClick={() => void leave(owner)}>{leaveTitle(owner.ownerName)}</button>
+            <p className="hint">{leaveNote(owner.ownerName)}</p>
+          </div>
+        ))}
+      </section>
+      <section className="pset-section">
+        <button className="secondary" type="button" onClick={onJoinAnother}>{t('Join another invite')}</button>
+        {!insideFullApp && onConnectOwn ? (
+          <button className="link-button" type="button" onClick={onConnectOwn}>{t('Have your own Hermes? You can connect it too.')}</button>
+        ) : null}
+      </section>
+    </div>
+  )
+}

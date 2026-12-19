@@ -25,7 +25,8 @@ export interface GuestServiceOptions {
 }
 
 const ownerOf = (access: GuestAccess): GuestOwner => ({
-  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, bots: access.bots,
+  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
+  joined: isJoined(access),
 })
 
 /** A thrown refusal as the renderer reads it: its code, never a stack. */
@@ -70,8 +71,9 @@ export class GuestService {
     return this.options.store.available
   }
 
+  /** Every owner, a join still finishing too (its row shows "Finishing your join…"). */
   owners(): GuestOwner[] {
-    return this.options.store.joined().map(ownerOf)
+    return this.options.store.list().map(ownerOf)
   }
 
   /** What the join card shows for pasted or opened text: null when it holds no invite. */

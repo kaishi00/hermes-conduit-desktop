@@ -1,0 +1,106 @@
+/**
+ * The renderer's view of guest access: the owners this computer is a guest
+ * of, and the turns the main process is placing for them (guestService.ts).
+ * Every window reads the same turns, so a reply, a Stop or an answered
+ * approval shows in each.
+ */
+import { useEffect, useSyncExternalStore } from 'react'
+import type { GuestTurnSnapshot } from '../../../shared/guestTranscript'
+import type { GuestOwner, GuestRevokedNotice, GuestTurnEvent } from '../../../shared/guestTypes'
+
+/** Settings > Multiplayer > Shared with you: the guest app over the full app (App.tsx listens). */
+export const OPEN_GUEST_APP_EVENT = 'conduit:open-guest-app'
+
+export interface GuestTurnEntry { chat: string | null; snapshot: GuestTurnSnapshot }
+
+type Listener = () => void
+
+/** Owners and turns, kept once per window. */
+class GuestState {
+  owners: GuestOwner[] | null = null
+  private turns = new Map<string, Map<string, GuestTurnEntry>>()
+  private versions = new Map<string, number>()
+  private listeners = new Set<Listener>()
+  private hydrated = new Set<string>()
+  private started = false
+
+  subscribe = (listener: Listener) => {
+    this.start()
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private notify() {
+    for (const listener of this.listeners) listener()
+  }
+
+  private start() {
+    if (this.started || !window.conduit?.guest) return
+    this.started = true
+    window.conduit.guest.onTurn((event) => this.take(event))
+    window.conduit.guest.onOwners(() => void this.refresh())
+    void this.refresh()
+  }
+
+  async refresh(): Promise<void> {
+    this.owners = await window.conduit.guest.owners().catch(() => this.owners ?? [])
+    this.notify()
+  }
+
+  /** One turn's snapshot, from the main process. Exported through `takeTurn` for the tests. */
+  take(event: GuestTurnEvent) {
+    const turns = this.turns.get(event.owner) ?? new Map<string, GuestTurnEntry>()
+    const before = turns.get(event.snapshot.turn)
+    turns.set(event.snapshot.turn, { chat: event.chat ?? before?.chat ?? null, snapshot: event.snapshot })
+    this.turns.set(event.owner, new Map(turns))
+    this.versions.set(event.owner, (this.versions.get(event.owner) ?? 0) + 1)
+    this.notify()
+  }
+
+  turnsOf(owner: string): Map<string, GuestTurnEntry> {
+    if (!this.hydrated.has(owner) && window.conduit?.guest) {
+      this.hydrated.add(owner)
+      void window.conduit.guest.turns(owner).then((rows) => {
+        for (const row of rows) if (!this.turns.get(owner)?.has(row.snapshot.turn)) this.take({ owner, ...row })
+      }).catch(() => undefined)
+    }
+    return this.turns.get(owner) ?? EMPTY
+  }
+}
+
+const EMPTY = new Map<string, GuestTurnEntry>()
+export const guestState = new GuestState()
+
+/** The owners this computer is a guest of, joins still finishing too; null until read. */
+export function useGuestOwners(): GuestOwner[] | null {
+  return useSyncExternalStore(guestState.subscribe, () => guestState.owners)
+}
+
+/** The turns this computer is placing for one owner, by turn id. */
+export function useGuestTurns(owner: string): Map<string, GuestTurnEntry> {
+  return useSyncExternalStore(guestState.subscribe, () => guestState.turnsOf(owner))
+}
+
+/** Calls `show` for each revoked notice: those kept while no window was open, then each new one. */
+export function useGuestRevoked(show: (notice: GuestRevokedNotice) => void): void {
+  useEffect(() => {
+    const guest = window.conduit?.guest
+    if (!guest) return
+    void guest.takeRevoked().then((notices) => notices.forEach(show)).catch(() => undefined)
+    return guest.onRevoked((notice) => {
+      // Taken here, so the next window to open doesn't show it again.
+      void guest.takeRevoked().catch(() => undefined)
+      show(notice)
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Calls `open` with a guest invite link the OS opened: one waiting from launch, then each new one. */
+export function useGuestInviteLinks(open: (text: string) => void): void {
+  useEffect(() => {
+    const guest = window.conduit?.guest
+    if (!guest) return
+    void guest.takeInvite().then((text) => text && open(text)).catch(() => undefined)
+    return guest.onInvite(open)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+}

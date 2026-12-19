@@ -114,7 +114,8 @@ describe('guest service', () => {
     first.mailbox.respond = welcomeFor
     first.service.start()
     try {
-      await until(() => first.service.owners().length === 1)
+      expect(first.service.owners()[0].joined).toBe(false)
+      await until(() => first.service.owners()[0]?.joined === true)
       expect(first.owners()).toBe(1)
     } finally { first.service.stopAll() }
   })

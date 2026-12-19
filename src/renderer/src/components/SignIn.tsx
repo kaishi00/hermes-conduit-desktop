@@ -51,10 +51,13 @@ export function SignIn({
   onCancel,
   editing,
   repairing,
-  onDone
+  onDone,
+  onJoinAsGuest
 }: {
   notice?: string
   onCancel?: () => void
+  /** Join as guest: someone else's shared bots, with no Hermes of one's own. */
+  onJoinAsGuest?: () => void
   editing?: HostSummary
   repairing?: boolean
   onDone?: () => void
@@ -341,6 +344,11 @@ export function SignIn({
               <button className="secondary pair-button" type="button" onClick={() => setPairing(true)}>
                 {t('Pair with your iPhone')}
               </button>
+              {onJoinAsGuest ? (
+                <button className="secondary pair-button" type="button" onClick={onJoinAsGuest}>
+                  {t('Join as guest')}
+                </button>
+              ) : null}
               <button className="link-button" type="button" onClick={() => setGettingApp(true)}>
                 {t('No Conduit on your iPhone yet?')}
               </button>

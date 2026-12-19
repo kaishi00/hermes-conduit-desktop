@@ -3,8 +3,8 @@ import type { GuestTurnSnapshot } from './guestTranscript'
 
 export interface GuestBotRow { id: string; name: string }
 
-/** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). */
-export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; bots: GuestBotRow[] }
+/** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
+export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean }
 
 export interface GuestInvitePreview { ownerName: string | null; bots: GuestBotRow[]; expired: boolean; alreadyJoined: boolean }
 

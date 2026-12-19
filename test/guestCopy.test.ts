@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
+import {
+  authorName, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines,
+  revokedTitle, sharingTitle, startedBy,
+} from '../src/renderer/src/state/guestCopy'
+
+const snap = (state: GuestTurnState, text = '', tools: GuestTurnSnapshot['tools'] = []): GuestTurnSnapshot =>
+  ({ turn: 't1', text, tools, prompts: [], openPrompt: null, state, lastContiguous: -1 })
+const furina = { id: 'furina', name: 'Furina' }
+const owner = { inbox: 'i', ownerName: 'Eric', guestName: 'Mei', guestId: 'g_mei', bots: [furina], joined: true }
+
+describe('guest copy', () => {
+  it('guest phase with access and no host', () => {
+    expect(guestRoute(false, true, false)).toBe('guest')
+    expect(guestRoute(false, false, false)).toBe('login')
+    expect(guestRoute(false, true, true)).toBe('login')
+  })
+
+  it('the full app wins with a host', () => {
+    expect(guestRoute(true, true, false)).toBe('full')
+  })
+
+  it('join card copy for one and many bots', () => {
+    expect(sharingTitle('Eric', [furina])).toBe('Eric is sharing Furina with you')
+    expect(sharingTitle('Eric', [furina, { id: 'z', name: 'Zhongli' }])).toBe('Eric is sharing 2 bots with you')
+    expect(sharingTitle(null, [furina])).toBe('Your host is sharing Furina with you')
+    expect(ownerLabel('  ')).toBe('Your host')
+  })
+
+  it('join errors map to copy', () => {
+    expect(joinErrorMessage('expired', 'Eric')).toBe('This invite has expired. Ask Eric for a new one.')
+    expect(joinErrorMessage('used', 'Eric')).toBe('This invite was already used. Ask Eric for a new one.')
+    expect(joinErrorMessage('unknown', 'Eric')).toBe("This invite isn't valid anymore. Ask Eric for a new one.")
+    expect(joinErrorMessage('timed_out', 'Eric')).toBe("Couldn't reach Eric's Hermes. Check your connection and try again.")
+    expect(joinErrorMessage('unreachable', null)).toBe("Couldn't reach Your host's Hermes. Check your connection and try again.")
+  })
+
+  it('no safe storage shows its message', () => {
+    expect(joinErrorMessage('no_safe_storage', 'Eric')).toBe("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
+  })
+
+  it('taking a moment after 4s', () => {
+    expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS - 1, 'Furina')).toEqual({ kind: 'arriving', text: '' })
+    expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS, 'Furina')).toEqual({ kind: 'moment' })
+    expect(replyView(undefined, 0, MOMENT_AFTER_MS, 'Furina')).toEqual({ kind: 'moment' })
+    expect(replyView(snap({ kind: 'arriving' }, 'Hi'), 0, 60_000, 'Furina')).toEqual({ kind: 'arriving', text: 'Hi' })
+    expect(replyView(snap({ kind: 'arriving' }, '', [{ name: 'web_search', state: 'running' }]), 0, 60_000, 'Furina').kind).toBe('arriving')
+  })
+
+  it('checking then check again', () => {
+    expect(replyView(snap({ kind: 'checking' }, 'Half'), 0, 0, 'Furina')).toEqual({ kind: 'checking', text: 'Half' })
+  })
+
+  it('retry asks first when tools ran', () => {
+    const lost = snap({ kind: 'lost', tools: [{ name: 'web_search', state: 'done' }, { name: 'send_email', state: 'unknown' }, { name: 'calendar', state: 'failed' }] })
+    expect(retryToolLines(lost, 'Furina')).toEqual([
+      'Furina web_search.', "Furina started send_email. We don't know if it went through.", "Furina tried calendar, and it didn't work.",
+    ])
+    expect(retryToolLines(snap({ kind: 'failed', code: 'unavailable', tools: null }), 'Furina')).toEqual([])
+    expect(replyView(lost, 0, 0, 'Furina').kind).toBe('didnt-finish')
+  })
+
+  it('refusals before a run show their words, not Retry', () => {
+    expect(replyView(snap({ kind: 'failed', code: 'cap_reached', tools: null }), 0, 0, 'Furina'))
+      .toEqual({ kind: 'refused', words: "You've reached today's limit for Furina. Try again tomorrow." })
+    expect(replyView(snap({ kind: 'failed', code: 'already_retried', tools: [{ name: 'x', state: 'done' }] }, 'Partly'), 0, 0, 'Furina'))
+      .toEqual({ kind: 'refused', words: 'This reply was already retried.' })
+    expect(replyView(snap({ kind: 'failed', code: 'busy', tools: null }, 'Partly'), 0, 0, 'Furina').kind).toBe('didnt-finish')
+    expect(requestErrorMessage('slash_refused', 'Furina', 'Eric')).toBe("Commands aren't available to guests.")
+    expect(requestErrorMessage('unreachable', 'Furina', 'Eric')).toBe("Couldn't reach Eric's Hermes. Check your connection and try again.")
+  })
+
+  it('always allow only when offered', () => {
+    const prompt = { id: 'p', kind: 'approval', text: 'Run it?', answered: null }
+    expect(offersAlways({ ...prompt, choices: ['once', 'deny'] })).toBe(false)
+    expect(offersAlways({ ...prompt, choices: ['once', 'always', 'deny'] })).toBe(true)
+  })
+
+  it('who started a chat and who wrote a message', () => {
+    const row = { id: 'c', title: '', updatedAt: 0, mine: false, startedBy: { kind: 'owner' as const } }
+    expect(startedBy(row, 'Eric')).toBe('Eric started this')
+    expect(startedBy({ ...row, startedBy: { kind: 'guest', id: 'g_ana', name: 'Ana' } }, 'Eric')).toBe('Ana started this')
+    expect(startedBy({ ...row, mine: true }, 'Eric')).toBe('You started this')
+    const message = { id: 1, role: 'user', text: 'Hi', at: 0, truncated: false }
+    expect(authorName({ ...message, author: { kind: 'guest', id: 'g_mei', name: 'Mei' } }, owner)).toBe('You')
+    expect(authorName({ ...message, author: { kind: 'guest', id: 'g_ana', name: 'Ana' } }, owner)).toBe('Ana')
+    expect(authorName({ ...message, author: { kind: 'owner' } }, owner)).toBe('Eric')
+  })
+
+  it('revoked copy for one and many bots', () => {
+    expect(revokedTitle({ owner: 'i', ownerName: 'Eric', bots: ['Furina'] })).toBe('Eric stopped sharing Furina')
+    expect(revokedTitle({ owner: 'i', ownerName: 'Eric', bots: ['Furina', 'Zhongli'] })).toBe('Eric stopped sharing their bots with you')
+  })
+})

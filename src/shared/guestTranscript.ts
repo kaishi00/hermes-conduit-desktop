@@ -36,6 +36,8 @@ export interface GuestTurnSnapshot {
   prompts: GuestPrompt[]
   openPrompt: GuestPrompt | null
   state: GuestTurnState
+  /** The highest `n` placed with none missing before it: Check again asks from there. */
+  lastContiguous: number
 }
 
 export const isClosed = (state: GuestTurnState) => state.kind === 'done' || state.kind === 'failed' || state.kind === 'lost'
@@ -186,7 +188,7 @@ export class GuestTranscript {
   snapshot(): GuestTurnSnapshot {
     return {
       turn: this.turn, text: this.text, tools: this.tools, prompts: this.prompts.map((p) => ({ ...p })), openPrompt: this.openPrompt,
-      state: structuredClone(this.state),
+      state: structuredClone(this.state), lastContiguous: this.lastContiguousN,
     }
   }
 }

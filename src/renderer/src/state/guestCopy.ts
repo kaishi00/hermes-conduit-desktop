@@ -1,0 +1,133 @@
+/**
+ * What the guest screens say, worked out apart from drawing them so the tests
+ * read it: the join card, refusals, a reply's state, who started a chat, and
+ * which screen the window opens on. Conduit on iPhone's twins are
+ * GuestJoinModel, GuestChatModel and GuestRootRoute (the same words and rules).
+ */
+import { t } from '../../../shared/i18n'
+import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
+import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice } from '../../../shared/guestTypes'
+
+/** "Furina is taking a moment…" once a reply has said nothing for this long. */
+export const MOMENT_AFTER_MS = 4000
+/** A chat others post in is read again this often while it's open. */
+export const SHARED_REFRESH_MS = 30_000
+
+/** The owner's name, or "Your host" for an invite that had none. */
+export const ownerLabel = (name: string | null | undefined) => name?.trim() || t('Your host')
+
+/** What the window shows: the full app once there's a Hermes, the guest app with guest access only, else sign-in. */
+export function guestRoute(hasHost: boolean, hasGuestAccess: boolean, wantsOwnLogin: boolean): 'full' | 'guest' | 'login' {
+  if (hasHost) return 'full'
+  if (hasGuestAccess && !wantsOwnLogin) return 'guest'
+  return 'login'
+}
+
+/** "Eric is sharing Furina with you", or "… 2 bots …". */
+export function sharingTitle(owner: string | null, bots: readonly GuestBotRow[]): string {
+  const shared = bots.length === 1 ? bots[0]!.name : t('{count} bots', { count: bots.length })
+  return t('{owner} is sharing {bots} with you', { owner: ownerLabel(owner), bots: shared })
+}
+
+export const privacyNote = (owner: string | null) =>
+  t("These bots run on {owner}'s computer, so {owner} can read anything you send them, even in a private chat.", { owner: ownerLabel(owner) })
+
+/** A join that didn't go through, in the person's words. */
+export function joinErrorMessage(code: string, owner: string | null): string {
+  const name = ownerLabel(owner)
+  switch (code) {
+    case 'expired': return t('This invite has expired. Ask {owner} for a new one.', { owner: name })
+    case 'used': return t('This invite was already used. Ask {owner} for a new one.', { owner: name })
+    case 'unknown': return t("This invite isn't valid anymore. Ask {owner} for a new one.", { owner: name })
+    case 'already_joined': return t("This computer already joined. Open Settings to see who's sharing with you.")
+    case 'no_safe_storage': return t("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
+    default: return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: name })
+  }
+}
+
+/** The words for an owner's refusal, or null for one that has none of its own. */
+export function refusal(code: string, bot: string): string | null {
+  switch (code) {
+    case 'cap_reached': return t("You've reached today's limit for {bot}. Try again tomorrow.", { bot })
+    case 'busy': return t('{bot} is still answering. Wait for that reply, then send again.', { bot })
+    case 'slash_refused': return t("Commands aren't available to guests.")
+    case 'too_large': return t('This message is too long to send.')
+    case 'already_retried': return t('This reply was already retried.')
+    case 'not_sent': return t("This message didn't reach the bot. Retry to send it again.")
+    default: return null
+  }
+}
+
+/** A refusal's words, or "Couldn't reach Eric's Hermes…" for the rest. */
+export const requestErrorMessage = (code: string, bot: string, owner: string | null) =>
+  refusal(code, bot) ?? t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: ownerLabel(owner) })
+
+/** What each tool did in a reply that stopped short. */
+export const toolLines = (tools: readonly LostTool[], bot: string) => tools.map((tool) =>
+  tool.state === 'done' ? t('{bot} {tool}.', { bot, tool: tool.name })
+    : tool.state === 'failed' ? t("{bot} tried {tool}, and it didn't work.", { bot, tool: tool.name })
+      : t("{bot} started {tool}. We don't know if it went through.", { bot, tool: tool.name }))
+
+/** What one of this computer's replies shows under its message. */
+export type GuestReplyView =
+  | { kind: 'moment' }
+  | { kind: 'arriving'; text: string }
+  | { kind: 'checking'; text: string }
+  | { kind: 'done'; text: string }
+  /** It stopped short: "This reply didn't finish." and its tool lines, with Retry. */
+  | { kind: 'didnt-finish'; text: string; tools: string[] }
+  /** The owner refused it before it ran. */
+  | { kind: 'refused'; words: string }
+
+export function replyView(snapshot: GuestTurnSnapshot | undefined, sentAt: number, now: number, bot: string): GuestReplyView {
+  if (!snapshot) return now - sentAt >= MOMENT_AFTER_MS ? { kind: 'moment' } : { kind: 'arriving', text: '' }
+  const { text, state } = snapshot
+  switch (state.kind) {
+    case 'done': return { kind: 'done', text }
+    case 'failed': {
+      if (state.code === 'already_retried') return { kind: 'refused', words: t('This reply was already retried.') }
+      const words = refusal(state.code, bot)
+      if (words && !(state.tools ?? []).length && !text) return { kind: 'refused', words }
+      return { kind: 'didnt-finish', text, tools: toolLines(state.tools ?? [], bot) }
+    }
+    case 'lost': return { kind: 'didnt-finish', text, tools: toolLines(state.tools, bot) }
+    case 'checking': return { kind: 'checking', text }
+  }
+  if (!text && !snapshot.tools.length && now - sentAt >= MOMENT_AFTER_MS) return { kind: 'moment' }
+  return { kind: 'arriving', text }
+}
+
+/** The tool lines Retry asks about first ("Try again anyway?"), none when nothing ran. */
+export function retryToolLines(snapshot: GuestTurnSnapshot | undefined, bot: string): string[] {
+  const state = snapshot?.state
+  if (state?.kind === 'failed') return toolLines(state.tools ?? [], bot)
+  if (state?.kind === 'lost') return toolLines(state.tools, bot)
+  return []
+}
+
+export const offersAlways = (prompt: GuestPrompt) => prompt.choices.includes('always')
+
+/** "Eric started this", "You started this" or "Mei started this". */
+export function startedBy(row: GuestChatEntry, owner: string | null): string {
+  if (row.mine) return t('You started this')
+  return t('{name} started this', { name: row.startedBy.kind === 'owner' ? ownerLabel(owner) : row.startedBy.name })
+}
+
+/** A message's author line: the owner, "You", or another guest's name. */
+export function authorName(message: GuestMessageRow, owner: GuestOwner): string | null {
+  const author = message.author
+  if (!author) return null
+  if (author.kind === 'owner') return ownerLabel(owner.ownerName)
+  return author.id !== null && author.id === owner.guestId ? t('You') : author.name
+}
+
+export function revokedTitle(notice: GuestRevokedNotice): string {
+  const owner = ownerLabel(notice.ownerName)
+  if (notice.bots.length === 1) return t('{owner} stopped sharing {bot}', { owner, bot: notice.bots[0]! })
+  return t('{owner} stopped sharing their bots with you', { owner })
+}
+
+export const leaveTitle = (owner: string | null) => t("Leave {owner}'s bots", { owner: ownerLabel(owner) })
+export const leaveQuestion = (owner: string | null) => t("Leave {owner}'s bots?", { owner: ownerLabel(owner) })
+export const leaveNote = (owner: string | null) =>
+  t("Leaving signs you out of {owner}'s bots on this computer; your chats stay with {owner}.", { owner: ownerLabel(owner) })
