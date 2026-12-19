@@ -1,0 +1,198 @@
+import { useContext, useEffect, useState } from 'react'
+import { t } from '@shared/i18n'
+import { drawnButton, text, type Card } from '../state/boards'
+import {
+  CardChatContext,
+  MAX_FIELD_TEXT,
+  fieldValues,
+  numberRange,
+  numberText,
+  numbersFit,
+  plainMessage,
+  sendTap,
+  setTapState,
+  tapKey,
+  tapMessage,
+  tapState,
+  useTapStates,
+  TapNotSent,
+  type Field
+} from '../state/cardActions'
+import { usePageDialogs } from '../state/dialogs'
+
+/**
+ * A card's buttons, after the phone's RichCardButtonRow: Open opens the link and Copy puts its text on the
+ * clipboard anywhere; Send and a tap only in a chat that can send (CardChatContext), and only while it can. A tap
+ * waits while a number field is out of range, shows its spinner on the way and Sent once it went. A button with
+ * `confirm` (or a destructive tap) asks first, and the answer is checked again before it goes.
+ */
+export function CardButtons({ card, buttons, values = {} }: { card: Card; buttons: Record<string, unknown>[]; values?: Record<string, string> }) {
+  const context = useContext(CardChatContext)
+  const dialogs = usePageDialogs()
+  const [copied, setCopied] = useState<number | null>(null)
+  const [failed, setFailed] = useState<'unreached' | 'unsent' | null>(null)
+  // Copied says so for a moment, so a later click still tells the user something.
+  useEffect(() => {
+    if (copied === null) return
+    const timer = window.setTimeout(() => setCopied(null), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  useTapStates()
+  const shown = buttons.filter(
+    button =>
+      drawnButton(button) ||
+      // As the phone's schema: a card never sends a command, a reference or a shell line as the user's message.
+      (context && typeof button.label === 'string' && button.action === 'send' && typeof button.target === 'string' && plainMessage(button.target)) ||
+      (context?.taps && typeof button.label === 'string' && plainMessage(button.label) && button.action === 'tap' && typeof button.id === 'string')
+  )
+  if (!shown.length) return null
+  const fit = numbersFit(card, values)
+  const stateOf = (button: Record<string, unknown>) =>
+    context && button.action === 'tap' ? tapState(tapKey(card, text(button.id), context.chat)) : null
+  const disabled = (button: Record<string, unknown>) => {
+    if (button.action === 'open' || button.action === 'copy') return false
+    if (!context?.canSend) return true
+    return button.action === 'tap' && (stateOf(button) !== null || !fit)
+  }
+  const run = (button: Record<string, unknown>, index: number) => {
+    if (button.action === 'open') return void window.open(text(button.target), '_blank', 'noopener')
+    if (button.action === 'copy') return void navigator.clipboard.writeText(text(button.target)).then(() => setCopied(index), () => undefined)
+    // Asked first, the chat may have turned busy or a draft been typed meanwhile: checked again.
+    const now = context?.latest()
+    if (!context || !now || now.chat !== context.chat || !now.canSend) return
+    if (button.action === 'send') return void context.send(text(button.target))
+    if (!numbersFit(card, values) || stateOf(button)) return
+    const key = tapKey(card, text(button.id), context.chat)
+    setTapState(key, 'sending')
+    setFailed(null)
+    sendTap(context, card, text(button.id), fieldValues(card, values), tapMessage(text(button.label), card.title)).then(
+      () => setTapState(key, 'sent'),
+      error => {
+        setTapState(key, null)
+        setFailed(error instanceof TapNotSent && error.reached ? 'unsent' : 'unreached')
+      }
+    )
+  }
+  return (
+    <>
+      <div className="shown-person-actions shown-card-actions">
+        {shown.map((button, index) => {
+          const state = stateOf(button)
+          const label = text(button.label)
+          return (
+            <button
+              key={index}
+              className={button.style === 'primary' ? 'primary' : button.style === 'destructive' ? 'destructive' : undefined}
+              disabled={disabled(button)}
+              aria-label={state === 'sent' ? `${label}, ${t('Sent')}` : undefined}
+              onClick={() => {
+                const asks = typeof button.confirm === 'string' || (button.style === 'destructive' && button.action === 'tap')
+                if (!asks) return run(button, index)
+                const asked = context?.chat
+                void dialogs
+                  .ask(text(button.confirm) || label, { confirm: label, destructive: button.style === 'destructive' })
+                  .then(ok => ok && context?.latest()?.chat === asked && run(button, index))
+              }}
+            >
+              {state === 'sending' ? '…' : state === 'sent' ? `✓ ${t('Sent')}` : copied === index ? t('Copied') : label}
+            </button>
+          )
+        })}
+      </div>
+      {failed ? (
+        <div className="meta bad">
+          {failed === 'unsent' ? t("The tap's message didn't go, so Hermes didn't hear it. Try again.") : t("The tap didn't reach Hermes. Try again.")}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * A composed card's field, after the phone's RichFieldView: text (up to the host's 2,000 characters), a number
+ * (with its range under it while it's out of it), a choice, a toggle, or a date that stays Not set until a day is
+ * picked, so a tap never sends a day the user didn't choose.
+ */
+export function CardField({ field, value, onChange }: { field: Field; value: string; onChange: (value: string) => void }) {
+  const label = text(field.label)
+  const name = label || text(field.id)
+  const placeholder = text(field.placeholder) || undefined
+  const control = (() => {
+    switch (field.input) {
+      case 'number': {
+        const fits = numberText(field, value) !== null
+        return (
+          <>
+            <input type="text" inputMode="decimal" aria-label={name} aria-invalid={!fits} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} />
+            {fits ? null : <span className="meta bad">{numberRange(field)}</span>}
+          </>
+        )
+      }
+      case 'choice': {
+        const options = Array.isArray(field.options) ? field.options.filter((o): o is string => typeof o === 'string') : []
+        return (
+          <select aria-label={name} value={value} onChange={e => onChange(e.target.value)}>
+            {options.includes(value) ? null : <option value={value}>–</option>}
+            {options.map(option => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        )
+      }
+      case 'toggle':
+        return (
+          <label className="shown-field-toggle">
+            <input type="checkbox" checked={value === 'on'} onChange={e => onChange(e.target.checked ? 'on' : 'off')} />
+            <span>{name}</span>
+          </label>
+        )
+      case 'date': {
+        if (!value) {
+          return (
+            <button type="button" className="chip" aria-label={name} onClick={() => onChange(today())}>
+              {t('Not set')}
+            </button>
+          )
+        }
+        const timed = value.includes('T')
+        return (
+          <span className="shown-field-date">
+            <input type={timed ? 'datetime-local' : 'date'} aria-label={name} value={value} onChange={e => e.target.value && onChange(e.target.value.slice(0, timed ? 16 : 10))} />
+            {/* A field Hermes left without a day can go back to none. */}
+            {typeof field.value === 'string' ? null : (
+              <button type="button" className="chip" onClick={() => onChange('')}>
+                {t('Clear')}
+              </button>
+            )}
+          </span>
+        )
+      }
+      default: {
+        const lines = typeof field.lines === 'number' ? field.lines : 1
+        // The host keeps this much, counted in code points, so the card holds no more than reaches Hermes.
+        const kept = (next: string) => onChange([...next].slice(0, MAX_FIELD_TEXT).join(''))
+        return lines > 1 ? (
+          <textarea aria-label={name} rows={lines} placeholder={placeholder} value={value} onChange={e => kept(e.target.value)} />
+        ) : (
+          <input type="text" aria-label={name} placeholder={placeholder} value={value} onChange={e => kept(e.target.value)} />
+        )
+      }
+    }
+  })()
+  return (
+    <div className="shown-field">
+      {label && field.input !== 'toggle' ? <span className="meta">{label}</span> : null}
+      {control}
+    </div>
+  )
+}
+
+/** Today as a date field writes it, on this computer's calendar. */
+function today(): string {
+  const now = new Date()
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
+

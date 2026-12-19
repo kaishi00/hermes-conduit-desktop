@@ -76933,5 +76933,35 @@
     "tr": "{guest}, {bot} izinlerinin verdiği her şeyi sizin Hermes'inizde ve anahtarlarınızla yapabilir. Her iki durumda da her şey bilgisayarınızda kalır, orada okuyabilirsiniz.",
     "zh-Hans": "{guest} 可以在你的 Hermes 上、用你的密钥做 {bot} 的权限允许的事。无论哪种方式，一切都留在你的电脑上，你可以在那里查看。",
     "zh-Hant": "{guest} 可以在你的 Hermes 上、用你的金鑰做 {bot} 的權限允許的事。無論哪種方式，一切都留在你的電腦上，你可以在那裡查看。"
+  },
+  "The tap didn't reach Hermes. Try again.": {
+    "de": "Das Tippen hat Hermes nicht erreicht. Versuche es noch einmal.",
+    "es": "El toque no llegó a Hermes. Inténtalo de nuevo.",
+    "fr": "Le toucher n'est pas parvenu à Hermes. Réessayez.",
+    "id": "Ketukan tidak sampai ke Hermes. Coba lagi.",
+    "it": "Il tocco non è arrivato a Hermes. Riprova.",
+    "ja": "タップが Hermes に届きませんでした。もう一度お試しください。",
+    "ko": "탭이 Hermes에 전달되지 않았습니다. 다시 시도하세요.",
+    "pl": "Dotknięcie nie dotarło do Hermesa. Spróbuj ponownie.",
+    "pt-BR": "O toque não chegou ao Hermes. Tente de novo.",
+    "ru": "Нажатие не дошло до Hermes. Попробуйте ещё раз.",
+    "tr": "Dokunma Hermes'e ulaşmadı. Tekrar deneyin.",
+    "zh-Hans": "这次轻点没有送达 Hermes。请再试一次。",
+    "zh-Hant": "這次輕點沒有送達 Hermes。請再試一次。"
+  },
+  "The tap's message didn't go, so Hermes didn't hear it. Try again.": {
+    "de": "Die Nachricht zum Tippen wurde nicht gesendet, daher hat Hermes es nicht erhalten. Versuche es noch einmal.",
+    "es": "El mensaje del toque no se envió, así que Hermes no lo recibió. Inténtalo de nuevo.",
+    "fr": "Le message du toucher n'est pas parti, donc Hermes ne l'a pas reçu. Réessayez.",
+    "id": "Pesan ketukan tidak terkirim, jadi Hermes tidak menerimanya. Coba lagi.",
+    "it": "Il messaggio del tocco non è partito, quindi Hermes non l’ha ricevuto. Riprova.",
+    "ja": "タップのメッセージが送信されなかったため、Hermes には届いていません。もう一度お試しください。",
+    "ko": "탭 메시지가 전송되지 않아 Hermes가 받지 못했습니다. 다시 시도하세요.",
+    "pl": "Wiadomość o dotknięciu nie została wysłana, więc Hermes jej nie otrzymał. Spróbuj ponownie.",
+    "pt-BR": "A mensagem do toque não foi enviada, então o Hermes não a recebeu. Tente de novo.",
+    "ru": "Сообщение о нажатии не отправилось, поэтому Hermes его не получил. Попробуйте ещё раз.",
+    "tr": "Dokunmanın mesajı gitmedi, bu yüzden Hermes onu almadı. Tekrar deneyin.",
+    "zh-Hans": "这次轻点的消息没有发出，所以 Hermes 没有收到。请再试一次。",
+    "zh-Hant": "這次輕點的訊息沒有送出，所以 Hermes 沒有收到。請再試一次。"
   }
 }

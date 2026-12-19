@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { renderHook, settle } from './hookHarness'
-import { PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
+import { PET_REPLY_LIST_RETRY_MS, PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetReplies } from '../src/renderer/src/state/petReplies'
 
 afterEach(() => vi.useRealTimers())
 
@@ -82,7 +82,7 @@ describe("a desktop pet's reply", () => {
         ? Promise.reject(new Error('gateway restarting'))
         : Promise.resolve({ sessions: state === 'working' ? [{ id: 'rt-1', session_key: 'stored-1', status: 'working', source: 'tui' }] : [] })
     )
-    const http = vi.fn(() => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
+    const http = vi.fn((_method: string, _path: string) => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
     const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
     await settle()
     state = 'down'
@@ -100,7 +100,7 @@ describe("a desktop pet's reply", () => {
     })
     for (let i = 0; i < 4; i++) await settle()
     expect(h.result().working.size).toBe(0)
-    expect(http).not.toHaveBeenCalled()
+    expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/'))).toBe(false)
     expect(h.result().replies.size).toBe(0)
     h.unmount()
   })
@@ -166,13 +166,17 @@ describe("a desktop pet's reply", () => {
     )
     const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
     await settle()
+    await settle()
+    // Its Bot Chat works: the pet holds.
+    expect([...h.result().working]).toEqual(['yae'])
     rows = [row('rt-work', 'ws-1')]
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
     })
     for (let i = 0; i < 6; i++) await settle()
     expect(h.result().replies.get('yae')).toMatchObject({ text: 'Two workstreams are on it.', chat: { id: 'bot-chat' } })
-    expect([...h.result().working]).toEqual(['yae'])
+    // Only its workstream runs now: the pet walks on.
+    expect(h.result().working.size).toBe(0)
     rows = []
     await act(async () => {
       vi.advanceTimersByTime(PET_REPLY_POLL_MS)
@@ -211,5 +215,58 @@ describe("a desktop pet's reply", () => {
       expect(http.mock.calls.some(call => String(call[1]).startsWith('/api/sessions/ws-1/'))).toBe(false)
       h.unmount()
     }
+  })
+
+  it("sorts a new workstream the list names only after its chat is seen answering", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const row = (id: string, key: string) => ({ id, session_key: key, status: 'working', source: 'desktop' })
+    let listed: string[] = []
+    const rpc = vi.fn(() => Promise.resolve({ sessions: [row('rt-work', 'ws-1')] }))
+    const http = vi.fn((_method: string, path: string) =>
+      Promise.resolve(path.startsWith('/api/plugins/conduit_push/workstreams') ? { workstream_sessions: listed } : { messages: [] })
+    )
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    await settle()
+    await settle()
+    // Not listed yet: counted as a chat you talk in for now.
+    expect([...h.result().working]).toEqual(['yae'])
+    listed = ['ws-1']
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(h.result().working.size).toBe(0)
+    h.unmount()
+  })
+
+  it('holds a pet still while its bot\'s work list can\'t be read, and sorts the chat once it can', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let fails = true
+    const rpc = vi.fn(() => Promise.resolve({ sessions: [{ id: 'rt-work', session_key: 'ws-1', status: 'working', source: 'desktop' }] }))
+    const http = vi.fn((_method: string, path: string) => {
+      if (!path.startsWith('/api/plugins/conduit_push/workstreams')) return Promise.resolve({ messages: [] })
+      return fails ? Promise.reject(new Error('offline')) : Promise.resolve({ workstream_sessions: ['ws-1'] })
+    })
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    await settle()
+    await settle()
+    expect([...h.result().working]).toEqual(['yae'])
+    const listReads = () => http.mock.calls.filter(call => String(call[1]).startsWith('/api/plugins/conduit_push/workstreams')).length
+    // Not asked again on the very next read: a failed list waits a few reads.
+    await act(async () => {
+      vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+    })
+    for (let i = 0; i < 4; i++) await settle()
+    expect(listReads()).toBe(1)
+    expect([...h.result().working]).toEqual(['yae'])
+    fails = false
+    for (let n = 0; n < PET_REPLY_LIST_RETRY_MS / PET_REPLY_POLL_MS; n++) {
+      await act(async () => {
+        vi.advanceTimersByTime(PET_REPLY_POLL_MS)
+      })
+      for (let i = 0; i < 4; i++) await settle()
+    }
+    expect(h.result().working.size).toBe(0)
+    h.unmount()
   })
 })

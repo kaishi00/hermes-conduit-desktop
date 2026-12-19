@@ -62,7 +62,7 @@ import { confineNavigation, openLinksInConduit } from './navigation'
 import { endSocket, LiveOwners, PAGE_CLOSED, PAGE_RELOADED, replacesPage, type LiveClose } from './liveOwners'
 import { pluginRelease } from './pluginRelease'
 import { cleanHeaders } from './proxyHeaders'
-import { KeptHosts, keptRpcWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
+import { KeptHosts, keptRpcWritable, keptTapDropWritable, MAX_KEPT, pinnedHostMatches } from './keptHosts'
 import { hostToOpenInstead } from './downHostMove'
 import { readServerCertificate } from './serverCertificate'
 import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } from './localFolders'
@@ -2248,7 +2248,9 @@ function registerIpc(): void {
     if (typeof url !== 'string' || typeof path !== 'string' || !path.startsWith('/api/')) return { ok: false, error: 'Only dashboard API paths can be read.' }
     if (method !== undefined && typeof method !== 'string') return { ok: false, error: 'Bad request.' }
     // Only the main window's Tasks changes another dashboard; a docked chat or a chat window only reads.
-    if (method !== undefined && method !== 'GET' && event.sender !== mainWindow?.webContents) return { ok: false, error: 'Only reads can go to another dashboard.' }
+    // A card tap's drop goes from any window (keptTapDropWritable).
+    if (method !== undefined && method !== 'GET' && event.sender !== mainWindow?.webContents && !keptTapDropWritable(method, path))
+      return { ok: false, error: 'Only reads can go to another dashboard.' }
     try {
       // A longer wait only for what asks for it (New Bot turning its plugin on there), never past ten minutes.
       const timeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? Math.min(600_000, Math.max(1_000, timeoutMs)) : undefined

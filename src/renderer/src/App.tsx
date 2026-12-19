@@ -84,6 +84,7 @@ import { SharedBrowserPanel } from './components/SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { ReviewChatContext } from './components/ReviewChanges'
+import { CardChatContext, forgetCardState, useCardChat, useCardTapCapabilities } from './state/cardActions'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
@@ -161,7 +162,7 @@ import { turnDecision } from './state/quietTurns'
 import { askerLine } from './state/presented'
 import type { StagedAttachment } from './state/attachments'
 import type { QuoteRequest } from './state/quote'
-import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED } from './state/slash'
+import { botChatResetRefused, looksLikeSlashCommand, offScreenCallRefusal, SEND_REFUSED, sendDidNotGo } from './state/slash'
 import { UsagePage } from './components/UsagePage'
 import { ModelsPage } from './components/ModelsPage'
 import { HostActions, confirmGatewayRestart } from './components/HostActions'
@@ -461,6 +462,7 @@ export function App() {
     forgetKeptAnswers(hostList ? hostList.split('\n') : [])
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
+    forgetCardState(hostList ? hostList.split('\n') : [])
     forgetPets()
   }, [hostList])
   // Another dashboard shown: the pets on screen are its bots', not the last one's.
@@ -2637,6 +2639,14 @@ function Shell({
     [send, command, notice, commands, newChat, list, botTitle, roster.bots, selected.profile, selected.botChat, selected.draft, openBotChat, chat.liveId]
   )
   sendRef.current = onSend
+  // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
+  const cardTaps = useCardTapCapabilities(connected, status.url)
+  const cardSend = useCallback(async (text: string) => !sendDidNotGo(await onSend(text)), [onSend])
+  const cardChat = useCardChat(
+    reviewChatIds.length
+      ? { host: status.url ?? '', profile: selected.profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
+      : null
+  )
   // The bots a chat can tag, in their order: every shown bot but the chat's own.
   const mentionBots = useMemo(() => mentionCandidates(orderedRoster, '', selected.profile ?? 'default'), [orderedRoster, selected.profile])
 
@@ -3282,6 +3292,8 @@ function Shell({
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
   const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && dockedLive && section === 'chats', true)
+  // A workstream open on screen: its turn doesn't hold its bot's pet out (Eric, 2026-12-19).
+  const shownWorkstream = !!workItem || workSessions.has(selected.id ?? '')
   const petsOutNow = useMemo(
     () =>
       petsOutList({
@@ -3290,11 +3302,11 @@ function Shell({
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
-        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
+        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length, workstream: shownWorkstream },
         working: petsWorking,
         said: petSaidOut
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petsWorking, petSaidOut]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -4608,6 +4620,7 @@ function Shell({
               <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
               <FileLinks.Provider value={fileLinks}>
                 <ReviewChatContext.Provider value={reviewChat}>
+                <CardChatContext.Provider value={cardChat}>
                 <LivePagesContext.Provider value={livePagesHere}>
                 <WorkLinks.Provider value={workLinkActions}>
                   <ConnectionActionsContext.Provider value={connectionActions}>
@@ -4644,6 +4657,7 @@ function Shell({
                   </ConnectionActionsContext.Provider>
                 </WorkLinks.Provider>
                 </LivePagesContext.Provider>
+                </CardChatContext.Provider>
                 </ReviewChatContext.Provider>
               </FileLinks.Provider>
               <PanelPresence edge="pop">
