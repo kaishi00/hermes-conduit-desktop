@@ -63,17 +63,21 @@ export interface GuestVault {
 }
 
 export class GuestAccessStore {
-  private records: GuestAccess[]
+  /** Read on first use once the keychain answers (safeStorage isn't ready before the app is), never before. */
+  private loaded: GuestAccess[] | null = null
 
-  constructor(private readonly vault: GuestVault) {
-    this.records = []
-    if (!vault.available()) return
+  constructor(private readonly vault: GuestVault) {}
+
+  private get records(): GuestAccess[] {
+    if (this.loaded) return this.loaded
+    if (!this.vault.available()) return []
     try {
-      const parsed = JSON.parse(vault.read() ?? '[]') as unknown
-      if (Array.isArray(parsed)) this.records = parsed.filter((r): r is GuestAccess => !!r && typeof (r as GuestAccess).ownerInbox === 'string')
+      const parsed = JSON.parse(this.vault.read() ?? '[]') as unknown
+      this.loaded = Array.isArray(parsed) ? parsed.filter((r): r is GuestAccess => !!r && typeof (r as GuestAccess).ownerInbox === 'string') : []
     } catch {
-      this.records = []
+      this.loaded = []
     }
+    return this.loaded
   }
 
   get available(): boolean {
@@ -105,13 +109,15 @@ export class GuestAccessStore {
   }
 
   private persist(next: GuestAccess[]): boolean {
+    // Unavailable: nothing was read, so nothing is written or cleared over what's saved.
+    if (!this.vault.available()) return false
     if (!next.length) {
       this.vault.clear()
-      this.records = []
+      this.loaded = []
       return true
     }
-    if (!this.vault.available() || !this.vault.write(JSON.stringify(next))) return false
-    this.records = next
+    if (!this.vault.write(JSON.stringify(next))) return false
+    this.loaded = next
     return true
   }
 }

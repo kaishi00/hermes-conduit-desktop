@@ -136,9 +136,11 @@ export const leaveNote = (owner: string | null) =>
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
- * A finished turn whose message the page now holds is drawn from the page, once per copy of its words.
+ * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
+ * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds).
  */
-export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[]): GuestTurnRow[] {
+export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
+  pageNewestAt = 0): GuestTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat : row.chat === 'new' && row.bot === bot))
     .sort((a, b) => a.sentAt - b.sentAt)
@@ -146,6 +148,8 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
   return rows.filter((row) => {
     if (!isClosed(row.snapshot.state)) return true
+    // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
+    if (row.sentAt < pageNewestAt) return false
     const left = onPage.get(row.text) ?? 0
     if (!left) return true
     onPage.set(row.text, left - 1)

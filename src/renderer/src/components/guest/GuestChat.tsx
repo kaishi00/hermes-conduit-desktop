@@ -53,7 +53,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
   const pageUserTexts = useMemo(() => messages.filter((m) => m.role === 'user').map((m) => m.text), [messages])
-  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts), [turns, chat, bot.id, pageUserTexts])
+  const pageNewestAt = useMemo(() => messages.reduce((newest, m) => Math.max(newest, m.at), 0), [messages])
+  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt), [turns, chat, bot.id, pageUserTexts, pageNewestAt])
   // A reply that finishes is read back from the page, so the chat shows what the owner keeps.
   const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
 
@@ -172,7 +173,8 @@ function GuestMessage({ message, owner }: { message: GuestMessageRow; owner: Gue
   return (
     <div className={`guest-message ${message.role === 'user' ? 'user' : 'bot'}`}>
       {author ? <div className="guest-author">{author}</div> : null}
-      <Markdown text={message.text} sent={message.role === 'user'} />
+      {/* Everything here comes from someone else's Hermes: drawn as outside text, nothing fetched or run. */}
+      <Markdown text={message.text} sent />
       {message.truncated ? <p className="hint">{t("(shortened: open on {owner}'s computer for the rest)", { owner: ownerLabel(owner.ownerName) })}</p> : null}
     </div>
   )
@@ -199,20 +201,20 @@ export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAns
       </div>
       <div className="guest-message bot">
         {view.kind === 'moment' ? <p className="hint">{t('{bot} is taking a moment…', { bot: bot.name })}</p> : null}
-        {view.kind === 'arriving' ? (view.text ? <StreamingMarkdown text={view.text} /> : <span className="guest-dots" aria-hidden>…</span>) : null}
+        {view.kind === 'arriving' ? (view.text ? <StreamingMarkdown text={view.text} sent /> : <span className="guest-dots" aria-hidden>…</span>) : null}
         {view.kind === 'checking' ? (
           <>
-            {view.text ? <Markdown text={view.text} /> : null}
+            {view.text ? <Markdown text={view.text} sent /> : null}
             <p className="hint">
               {t('Checking on this reply…')}{' '}
               <button className="link-button" type="button" onClick={() => onCheckAgain(row.snapshot.lastContiguous)}>{t('Check again')}</button>
             </p>
           </>
         ) : null}
-        {view.kind === 'done' ? <Markdown text={view.text} /> : null}
+        {view.kind === 'done' ? <Markdown text={view.text} sent /> : null}
         {view.kind === 'didnt-finish' ? (
           <>
-            {view.text ? <Markdown text={view.text} /> : null}
+            {view.text ? <Markdown text={view.text} sent /> : null}
             <p className="hint">{t("This reply didn't finish.")}</p>
             {view.tools.map((line) => <p key={line} className="hint">{line}</p>)}
             {!retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}

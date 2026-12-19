@@ -112,4 +112,12 @@ describe('guest copy', () => {
     // A new chat: this bot's turns whose accept hasn't named it yet.
     expect(chatTurns(turns, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t4'])
   })
+
+  it("a finished turn sent before the page's newest message is left to the page", () => {
+    const row = (turn: string, sentAt: number, kind: 'done' | 'arriving'): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Old ' + turn, sentAt, retryOf: null, gone: false,
+        snapshot: { ...snap(kind === 'done' ? { kind: 'done', usage: {} } : { kind: 'arriving' }), turn } })
+    const turns = new Map([['t1', row('t1', 100, 'done')], ['t2', row('t2', 300, 'done')], ['t3', row('t3', 150, 'arriving')]])
+    expect(chatTurns(turns, 'c_1', 'furina', [], 200).map((r) => r.snapshot.turn)).toEqual(['t3', 't2'])
+  })
 })

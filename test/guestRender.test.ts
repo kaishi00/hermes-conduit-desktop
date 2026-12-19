@@ -57,4 +57,18 @@ describe('guest screens', () => {
     expect(html).toContain('Furina started send_email.')
     expect(html).toContain('>Retry<')
   })
+
+  it("a reply from the owner's Hermes is drawn as an outside sender's text: nothing fetched", async () => {
+    const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
+    const text = 'Here ![a cat](https://example.com/cat.png)'
+    const draw = (state: unknown) => renderToStaticMarkup(createElement(GuestTurn as never, {
+      row: { chat: 'c', bot: 'f', text: 'Show me', sentAt: 0, retryOf: null, gone: false,
+        snapshot: { turn: 't', text, tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state } },
+      bot: { id: 'f', name: 'Furina' }, now: 0, retried: false, onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
+    }))
+    for (const html of [draw({ kind: 'done', usage: {} }), draw({ kind: 'arriving' })]) {
+      expect(html).not.toContain('<img')
+      expect(html).toContain('href="https://example.com/cat.png"')
+    }
+  })
 })

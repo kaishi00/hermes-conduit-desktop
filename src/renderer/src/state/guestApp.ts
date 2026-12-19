@@ -43,6 +43,13 @@ class GuestState {
 
   async refresh(): Promise<void> {
     this.owners = await window.conduit.guest.owners().catch(() => this.owners ?? [])
+    // An owner left or revoked takes its turns with it, so joining again starts clean.
+    const joined = new Set(this.owners.filter((o) => o.joined).map((o) => o.inbox))
+    for (const owner of [...this.turns.keys(), ...this.hydrated]) {
+      if (joined.has(owner)) continue
+      this.turns.delete(owner)
+      this.hydrated.delete(owner)
+    }
     this.notify()
   }
 

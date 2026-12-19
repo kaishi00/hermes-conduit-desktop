@@ -495,12 +495,12 @@ export const Markdown = memo(function Markdown({ text, sent = false }: { text: s
 })
 
 /** A streaming reply's markdown: each settled block drawn once and kept, the open last one parsed per change (markdownBlocks). */
-export function StreamingMarkdown({ text }: { text: string }) {
+export function StreamingMarkdown({ text, sent = false }: { text: string; sent?: boolean }) {
   const blocks = markdownBlocks(text)
   return (
     <>
       {blocks.map((block, i) => (
-        <Markdown key={i} text={block} />
+        <Markdown key={i} text={block} sent={sent} />
       ))}
     </>
   )

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { GuestAccessStore, type GuestAccess, type GuestVault } from '../src/main/guestAccess'
+
+const record = (ownerInbox: string): GuestAccess => ({
+  ownerInbox, ownerName: 'Eric', mailbox: 'https://rooms.milim.dev', ownerSign: 's', ownerSeal: 'e',
+  keys: { signSecret: 'a', signPublic: 'b', sealSecret: 'c', sealPublic: 'd', inbox: 'g' } as never,
+  deviceId: 'd1', laneToken: 'l', pendingJoin: null, sendToken: 't', guestId: 'g_mei', guestName: 'Mei',
+  bots: [{ id: 'furina', name: 'Furina' }], cursor: 0, openTurns: [],
+})
+
+/** A system keychain that answers only once the app is ready, as safeStorage does on Windows and Linux. */
+function lateVault(saved: GuestAccess[]): GuestVault & { ready: boolean; text: string | null } {
+  return {
+    ready: false,
+    text: JSON.stringify(saved),
+    available() { return this.ready },
+    read() { return this.ready ? this.text : null },
+    write(text) { if (!this.ready) return false; this.text = text; return true },
+    clear() { this.text = null },
+  }
+}
+
+describe('guest access store', () => {
+  it('reads the saved records once the keychain is ready, not when it is made', () => {
+    const vault = lateVault([record('i_eric'), record('i_ana')])
+    const store = new GuestAccessStore(vault)
+    vault.ready = true
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric', 'i_ana'])
+  })
+
+  it('a save after a late keychain keeps the records already saved', () => {
+    const vault = lateVault([record('i_eric')])
+    const store = new GuestAccessStore(vault)
+    vault.ready = true
+    store.save(record('i_ana'))
+    expect((JSON.parse(vault.text!) as GuestAccess[]).map((r) => r.ownerInbox)).toEqual(['i_eric', 'i_ana'])
+  })
+
+  it('a save while the keychain is unavailable is refused and changes nothing', () => {
+    const vault = lateVault([record('i_eric')])
+    const store = new GuestAccessStore(vault)
+    expect(store.save(record('i_ana'))).toBe(false)
+    vault.ready = true
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
+  })
+})
