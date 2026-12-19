@@ -122,6 +122,18 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   expect(at('**hello\\\\ world**', 'world', 'bold')).toBe('**hello\\\\** world')
   expect(at('**hello\\\\\\ world**', 'world', 'bold')).toBe('**hello\\\\\\ **world****')
   expect(at('*hello\\\\ world*', 'world', 'italic')).toBe('*hello\\\\* world')
+  // A selection ending in an even run splits too; one ending in an odd run would escape the mark after it, so it wraps as before.
+  expect(at('**hello\\\\ world**', 'hello\\\\', 'bold')).toBe('hello\\\\ **world**')
+  expect(at('**hello\\\\\\ world**', 'hello\\\\\\', 'bold')).toBe('****hello\\\\\\** world**')
+  // A fence in a list item or a blockquote is code too.
+  expect(at('- ~~~\n  **hello world**\n  ~~~', 'world', 'bold')).toBe('- ~~~\n  **hello **world****\n  ~~~')
+  expect(at('> ~~~\n> **hello world**\n> ~~~', 'world', 'bold')).toBe('> ~~~\n> **hello **world****\n> ~~~')
+  // A heading, a list item or a blockquote ends the paragraph, so a code span in the one before doesn't count.
+  expect(at('- `code`\n- **hello world**', 'world', 'bold')).toBe('- `code`\n- **hello** world')
+  expect(at('# `code`\n**hello world**', 'world', 'bold')).toBe('# `code`\n**hello** world')
+  expect(at('`code`\n> **hello world**', 'world', 'bold')).toBe('`code`\n> **hello** world')
+  // A lazy continuation line is still the item's paragraph, so its code span may cross into it.
+  expect(at('- `a\n**hello world**`', 'world', 'bold')).toBe('- `a\n**hello **world****`')
 })
 
 it('leaves the text alone where a run of the same mark or a mixed run already touches the selection (desktop#2096)', () => {

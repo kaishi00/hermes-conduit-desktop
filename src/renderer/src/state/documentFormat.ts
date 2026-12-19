@@ -212,17 +212,40 @@ function endOfLine(text: string, at: number): number {
   return Math.min(lf < 0 ? text.length : lf, cr < 0 ? text.length : cr)
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/
+// A fence may sit in a blockquote or a list item (`> ~~~`, `- ~~~`), so their markers and the indent are
+// skipped first. An indented code block's line then reads as a fence too, which only wraps more.
+const CONTAINER = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/
+const FENCE = /^(`{3,}|~{3,})/
+const fenceIn = (line: string) => {
+  const body = line.slice(CONTAINER.exec(line)![0].length)
+  const fence = FENCE.exec(body)
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length) } : null
+}
 /** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
 function fenceOpened(line: string): string {
-  const open = FENCE.exec(line)
-  return open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`')) ? open[1] : ''
+  const open = fenceIn(line)
+  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? open.fence : ''
 }
+/** Whether a line closes the fence: the same character, at least as many, and nothing after. */
+function fenceClosed(line: string, fence: string): boolean {
+  const close = fenceIn(line)
+  return !!close && close.fence[0] === fence[0] && close.fence.length >= fence.length && !close.rest.trim()
+}
+
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
+const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/
+const QUOTE = /^ {0,3}>/
+/** Whether a paragraph ends between two lines, so a code span can't run across them: a blank line, a
+ *  heading on either, or a list item, blockquote or fence starting the second. A plain line after a quote
+ *  or a list item is a lazy continuation of it, so the paragraph goes on. */
+const paragraphBreak = (line: string, next: string) =>
+  !line.trim() || !next.trim() || HEADING.test(line) || HEADING.test(next) || ITEM.test(next) ||
+  (QUOTE.test(next) && !QUOTE.test(line)) || !!fenceOpened(next)
 
 /** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
  *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. A
- *  fence ends a paragraph, so its backticks don't count for the prose beside it. (Fenced blocks and code
- *  spans only: an indented code block can't be told from a list item's continuation here.) */
+ *  fence, a heading, a list item or a blockquote ends a paragraph, so their backticks don't count for the
+ *  prose beside them. */
 function inCode(text: string, lineStart: number): boolean {
   const lines: { start: number; line: string }[] = []
   let from = 0
@@ -239,8 +262,7 @@ function inCode(text: string, lineStart: number): boolean {
   for (let k = 0; k <= index; k++) {
     const line = lines[k].line
     if (fence) {
-      const close = FENCE.exec(line)
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length && !line.slice(close[0].length).trim()) fence = ''
+      if (fenceClosed(line, fence)) fence = ''
       if (k === index) return true
       fenced[k] = true
       continue
@@ -253,9 +275,9 @@ function inCode(text: string, lineStart: number): boolean {
     }
   }
   let first = index
-  while (first > 0 && lines[first - 1].line.trim() && !fenced[first - 1]) first--
+  while (first > 0 && !fenced[first - 1] && !paragraphBreak(lines[first - 1].line, lines[first].line)) first--
   let last = index
-  while (last < lines.length - 1 && lines[last + 1].line.trim() && !fenceOpened(lines[last + 1].line)) last++
+  while (last < lines.length - 1 && !paragraphBreak(lines[last].line, lines[last + 1].line)) last++
   return lines.slice(first, last + 1).some(each => each.line.includes('`'))
 }
 
