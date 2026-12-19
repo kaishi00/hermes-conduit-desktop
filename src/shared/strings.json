@@ -75343,5 +75343,35 @@
     "tr": "Bu projedeki her yeni sohbetin başlarken aldığı notları, dosyaları ve bağlantıları sabitleyin.",
     "zh-Hans": "置顶笔记、文件和链接，此项目中的每个新聊天开始时都会带上它们。",
     "zh-Hant": "釘選筆記、檔案和連結，此專案中的每個新聊天開始時都會帶上它們。"
+  },
+  "Couldn’t read the pinboard: {reason}": {
+    "de": "Die Pinnwand konnte nicht gelesen werden: {reason}",
+    "es": "No se pudo leer el tablero de fijados: {reason}",
+    "fr": "Impossible de lire le tableau des épingles : {reason}",
+    "id": "Tidak bisa membaca papan sematan: {reason}",
+    "it": "Impossibile leggere la bacheca dei fissati: {reason}",
+    "ja": "ピンボードを読み込めませんでした: {reason}",
+    "ko": "고정 보드를 읽을 수 없습니다: {reason}",
+    "pl": "Nie udało się odczytać tablicy przypiętych: {reason}",
+    "pt-BR": "Não foi possível ler o quadro de fixados: {reason}",
+    "ru": "Не удалось прочитать доску закреплённого: {reason}",
+    "tr": "Sabitlenenler panosu okunamadı: {reason}",
+    "zh-Hans": "无法读取置顶板：{reason}",
+    "zh-Hant": "無法讀取釘選板：{reason}"
+  },
+  "{name} is larger than the {limit} MB a pinned file can be.": {
+    "de": "{name} ist größer als die {limit} MB, die eine angeheftete Datei haben darf.",
+    "es": "{name} supera los {limit} MB que puede ocupar un archivo fijado.",
+    "fr": "{name} dépasse les {limit} Mo autorisés pour un fichier épinglé.",
+    "id": "{name} melebihi batas {limit} MB untuk file yang disematkan.",
+    "it": "{name} supera i {limit} MB consentiti per un file fissato.",
+    "ja": "{name}はピン留めできるファイルの上限（{limit}MB）を超えています。",
+    "ko": "{name} 파일이 고정할 수 있는 한도인 {limit}MB보다 커요.",
+    "pl": "Plik {name} przekracza limit {limit} MB dla przypiętego pliku.",
+    "pt-BR": "{name} excede os {limit} MB que um arquivo fixado pode ter.",
+    "ru": "{name} больше {limit} МБ, допустимых для закреплённого файла.",
+    "tr": "{name}, sabitlenen bir dosya için {limit} MB sınırından büyük.",
+    "zh-Hans": "{name} 超过了置顶文件 {limit} MB 的大小上限。",
+    "zh-Hant": "{name} 超過釘選檔案 {limit} MB 的大小上限。"
   }
 }

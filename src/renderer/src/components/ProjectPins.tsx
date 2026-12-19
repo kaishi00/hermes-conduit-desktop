@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import { STATUS_PATH, askPluginStatus, serves } from '../state/plugin'
+import { STATUS_PATH, askAgainMs, askPluginStatus, serves } from '../state/plugin'
 import {
   MAX_FILE_BYTES,
   MAX_LINE,
@@ -51,15 +51,27 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   const rowMenu = useHeaderMenu()
   const [menuItem, setMenuItem] = useState<PinnedItem | null>(null)
 
+  // An ask that couldn't tell (a timeout, a restart) is asked again rather than read as an old plugin.
   useEffect(() => {
+    setServed(false)
+    setError(null)
     if (!connected) return
     let alive = true
+    let timer = 0
     const path = profile && profile !== 'default' ? `${STATUS_PATH}?profile=${encodeURIComponent(profile)}` : STATUS_PATH
-    void askPluginStatus(() => gateway.http('GET', path, undefined, 8_000)).then(status => {
-      if (alive) setServed(!!status && serves(status, [PROJECT_PINS_CAPABILITY]))
-    })
+    const check = (attempt: number) =>
+      void askPluginStatus(() => gateway.http('GET', path, undefined, 8_000)).then(status => {
+        if (!alive) return
+        if (status === null) {
+          timer = window.setTimeout(() => check(attempt + 1), askAgainMs(attempt))
+          return
+        }
+        setServed(serves(status, [PROJECT_PINS_CAPABILITY]))
+      })
+    check(0)
     return () => {
       alive = false
+      window.clearTimeout(timer)
     }
   }, [connected, profile])
 
@@ -76,6 +88,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
 
   useEffect(() => {
     setItems(null)
+    setError(null)
     if (connected && served) void reload()
   }, [connected, served, reload])
 
@@ -96,10 +109,17 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   const pinFiles = async (files: FileList | File[]) => {
     for (const file of Array.from(files)) {
       if (file.size > MAX_FILE_BYTES) {
-        void tell(t('Couldn’t update the pinboard: {reason}', { reason: sizeText(file.size) }))
+        void tell(t('{name} is larger than the {limit} MB a pinned file can be.', { name: file.name, limit: MAX_FILE_BYTES / (1024 * 1024) }))
         continue
       }
-      if (!(await change('add', { kind: 'file', name: file.name, data: base64Of(await file.arrayBuffer()), by: PINNED_BY }))) break
+      let data: string
+      try {
+        data = base64Of(await file.arrayBuffer())
+      } catch (e) {
+        void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
+        break
+      }
+      if (!(await change('add', { kind: 'file', name: file.name, data, by: PINNED_BY }))) break
     }
   }
 
@@ -152,7 +172,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
           <Icon name="plus" />
         </button>
       </div>
-      {error ? <div className="empty">{t('Couldn’t update the pinboard: {reason}', { reason: error })}</div> : null}
+      {error ? <div className="empty">{t('Couldn’t read the pinboard: {reason}', { reason: error })}</div> : null}
       {items && !items.length && !error ? (
         <div className="empty project-pins-empty">{t('Pin notes, files and links every new chat in this project starts with.')}</div>
       ) : null}
