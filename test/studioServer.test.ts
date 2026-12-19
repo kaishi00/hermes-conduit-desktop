@@ -2494,6 +2494,11 @@ describe('the MCP server', () => {
     // the same file again, said approved in the agent's chat: marked for the person to confirm, never approved
     expect((await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card', approved_in_chat: true })).json.unchanged).toBe(true)
     expect(p.shelfItems()[0]).toMatchObject({ saidApproved: true, approved: false })
+    // published without its prompt, the agent is told to give it; given on the same file again, it's kept and the nudge stops
+    expect(pub.json.prompt_missing).toMatch(/No prompt given/)
+    const again = await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card', prompt: 'Soft gold gradient, film grain', tool: 'Midjourney' })
+    expect(again.json.prompt_missing).toBeUndefined()
+    expect(p.shelfItems()[0]).toMatchObject({ prompt: 'Soft gold gradient, film grain', tool: 'Midjourney' })
     expect((await call('studio_fetch', { slot: 'Closing card', dest: '../../x.png' })).error).toBe(true)
     const got = await call('studio_fetch', { slot: 'Closing card', dest: 'public/card.png' })
     expect(readFileSync(got.json.wrote, 'utf8')).toBe('pixels')
