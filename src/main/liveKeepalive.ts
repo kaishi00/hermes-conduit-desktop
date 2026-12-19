@@ -12,6 +12,10 @@
  * misses in a row (about three quiet intervals) run `onSilent` once. The
  * first ping can go out before a slow upgrade completes; a handshake that
  * takes that long gets the same fallback as a refused one.
+ *
+ * A ping is answered only by the matching `'pong'` event: ws's ping callback
+ * runs when the frame was written out, which is also true of a path that is
+ * already dead, so it says nothing about the peer having heard us.
  */
 
 /** The phone's interval (VoiceSocketKeepalive.interval). */
@@ -20,9 +24,15 @@ export const KEEPALIVE_INTERVAL_MS = 10_000
 /** One miss can be a late pong after a suspension; two in a row is a dead socket. */
 export const MISS_LIMIT = 2
 
-/** The socket's ping: the answer runs when a pong comes back, with an error when it doesn't. */
+/**
+ * The socket's ping (`ws`) and its `'pong'` event. `onError` runs when the
+ * frame could not be written, not when the pong returns; only a `'pong'`
+ * carrying the ping's own payload proves the peer heard us.
+ */
 export interface PingSocket {
-  ping(answer: (error?: Error | null) => void): void
+  ping(payload: string, onError?: (error?: Error | null) => void): void
+  on(event: 'pong', listener: (payload: unknown) => void): void
+  off(event: 'pong', listener: (payload: unknown) => void): void
 }
 
 /**
@@ -62,16 +72,28 @@ export interface Keepalive {
   stop(): void
 }
 
+/** A pong's payload as text: ws hands over a Buffer, a stub may give a string. */
+const pongText = (payload: unknown): string =>
+  typeof payload === 'string'
+    ? payload
+    : ArrayBuffer.isView(payload)
+      ? Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength).toString('utf8')
+      : String(payload)
+
 export function keepSocketAlive(socket: PingSocket, options: { intervalMs?: number; onSilent: () => void }): Keepalive {
   const intervalMs = options.intervalMs ?? KEEPALIVE_INTERVAL_MS
   let pings = new PingWatchdog()
   let heardSinceTick = false
   let stopped = false
   let timer: ReturnType<typeof setInterval> | undefined
+  /** The payload of the ping awaiting its pong, when one is. */
+  let sent: string | undefined
+  let pingsSent = 0
 
-  const stop = () => {
+  function stop(): void {
     if (stopped) return
     stopped = true
+    socket.off('pong', onPong)
     if (timer !== undefined) clearInterval(timer)
     timer = undefined
   }
@@ -84,19 +106,34 @@ export function keepSocketAlive(socket: PingSocket, options: { intervalMs?: numb
     if (stopped) return
     if (pings.answered(ok)) silent()
   }
+  const onPong = (payload: unknown) => {
+    if (stopped || sent === undefined || pongText(payload) !== sent) return
+    sent = undefined
+    answered(true)
+  }
+  socket.on('pong', onPong)
+
   const pingIfQuiet = () => {
     if (stopped) return
     if (heardSinceTick) {
       heardSinceTick = false
+      sent = undefined
       pings = new PingWatchdog()
       return
     }
     if (pings.pingDue()) return silent()
+    const payload = `keepalive-${++pingsSent}`
+    sent = payload
+    const writeFailed = (error?: Error | null) => {
+      if (!error || stopped || sent !== payload) return
+      sent = undefined
+      answered(false)
+    }
     try {
-      socket.ping(error => answered(!error))
+      socket.ping(payload, writeFailed)
     } catch {
       // Not open yet (a handshake that took this long): the same fallback as a refused one.
-      answered(false)
+      writeFailed(new Error('WebSocket is not open'))
     }
   }
   timer = setInterval(pingIfQuiet, intervalMs)

@@ -11,10 +11,14 @@ const mocks = vi.hoisted(() => ({
   transcribe: vi.fn(async () => 'scroll down')
 }))
 vi.mock('../src/renderer/src/state/useRecorder', () => ({ useRecorder: () => mocks }))
-vi.mock('../src/renderer/src/state/voice', () => ({
-  blobToBase64: () => 'test',
-  transcribe: mocks.transcribe,
-  heardWords: async (live: Promise<string | null> | undefined, upload: () => Promise<string>) => (await live) || upload()
+// The real heardWords, its upload and live corrections' vocabulary stubbed.
+vi.mock('../src/renderer/src/state/voice', async original => {
+  const real = await original<typeof import('../src/renderer/src/state/voice')>()
+  return { ...real, blobToBase64: () => 'test', transcribe: mocks.transcribe }
+})
+vi.mock('../src/renderer/src/state/dictationVocabulary', () => ({
+  vocabularyReady: async () => undefined,
+  applyCorrections: (text: string) => text
 }))
 
 let host: HTMLElement
