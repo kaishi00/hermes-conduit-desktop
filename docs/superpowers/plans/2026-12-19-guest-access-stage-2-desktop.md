@@ -6,7 +6,7 @@
 
 **Architecture:** The same split as the phone's plan. **Owner:** `state/guests.ts` over the plugin's `/guests` routes, like `state/roomLinks.ts`. **Guest:** the main process holds the keys and talks to the rooms mailbox, as `pairing.ts`/`pairCrypto.ts` do for phone sign-in. `main/roomEnvelope.ts` ports `room_envelope.py`, and `main/guestMailbox.ts` makes the signed calls. `main/guestSession.ts` runs one reader per owner and keeps each owner's record in the store through `safeStorage`. It sends the renderer opened envelopes and request answers over IPC. The renderer's `state/guestTranscript.ts` is the pure reducer that places a reply (the same cases as the phone's `GuestTranscript`). The guest app is a phase of `App.tsx`, beside sign-in.
 
-**Tech Stack:** Electron, TypeScript, React, `node:crypto` (X25519, Ed25519, AES-256-GCM, HKDF, SHA-256), vitest. Strings in `src/shared/strings.json` (14 languages).
+**Tech Stack:** Electron, TypeScript, React, `node:crypto` (X25519, Ed25519, ChaCha20-Poly1305, HKDF, SHA-256), vitest. Strings in `src/shared/strings.json` (14 languages).
 
 **Spec:** Claude Doc "Guest access to shared bots", https://claude.ai/artifact/Dd6L8Hhb9eLtvv5okLNVAR (Eric approved 2026-12-18, rev 30), stage 2. Mockups: https://claude.ai/artifact/4dpXMwaJ781Wp1bQppcUr2. The phone's plan, `hermes-conduit/docs/superpowers/plans/2026-12-19-guest-access-stage-2-app.md`, is the reference for copy, codes, times and rules. This plan names its tasks where they match and says only what differs. The wire protocol is the merged plugin (notifier `guest_protocol.py`, `guest_handlers.py`, `room_envelope.py`, `room_mailbox.py`, `dashboard/api/guests.py`).
 
