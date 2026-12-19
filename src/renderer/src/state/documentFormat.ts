@@ -71,8 +71,9 @@ export function formatDocument(text: string, start: number, end: number, format:
           return replace(openStart, closeEnd, value, headValue.length, headValue.length + selected.length)
         }
         // Another mark's flat span (`**hello world**` with Italic): this mark nests safely inside it.
-      } else if ((openLen > 0 && open === left && holds(openLen)) || (closeLen > 0 && close === right && holds(closeLen))) {
-        // A mark of this format touches the selection outside a flat span: do not nest a second one.
+      } else if ((opener && open === left && holds(openLen)) || (closer && close === right && holds(closeLen))) {
+        // A mark of this format that really opens or closes a span and touches the selection
+        // outside a flat span: do not nest a second one.
         return { text, start: left, end: right }
       }
     }

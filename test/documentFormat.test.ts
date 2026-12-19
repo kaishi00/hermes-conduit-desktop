@@ -100,7 +100,11 @@ it('wraps plain text between two marked phrases instead of merging them (desktop
   expect(wrapped.text).toBe('**a** **x mid y** **z**')
   expect(wrapped.text.slice(wrapped.start, wrapped.end)).toBe('x mid y')
   const touching = '**a**x**z**'
-  expect(formatDocument(touching, 5, 6, 'bold').text).toBe(touching)
+  expect(formatDocument(touching, 5, 6, 'bold').text).toBe('**a****x****z**')
+  const after = formatDocument('**a**b', 5, 6, 'bold')
+  expect(after.text).toBe('**a****b**')
+  const before = formatDocument('a**b**', 0, 1, 'bold')
+  expect(before.text).toBe('**a****b**')
   const punctuated = '**a!** mid **z**'
   expect(formatDocument(punctuated, 7, 10, 'bold').text).toBe('**a!** **mid** **z**')
 })
