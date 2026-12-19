@@ -173,6 +173,12 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
         const code = typeof b.code === 'string' ? b.code : 'unavailable'
         current()
         if (code !== 'unavailable') store.remove(access.ownerInbox)
+        else {
+          // Read past it, so a later try reaches the owner's next answer rather than this one again.
+          access.cursor = Math.max(access.cursor, delivered.seq)
+          store.save(access)
+          await mailbox.ack(access.keys, delivered.seq).catch(() => undefined)
+        }
         throw GuestJoinError.fromOwner(code)
       } else if (opened.kind === 'guest.revoked') {
         current()

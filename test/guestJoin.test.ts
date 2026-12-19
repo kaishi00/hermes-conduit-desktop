@@ -66,6 +66,15 @@ describe('join as guest', () => {
     }
   })
 
+  it('an unavailable refusal is read once, so a retry after the owner recovers joins', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = (o) => [['guest.reply', { req: o.body.req, ok: false, code: 'unavailable' }]]
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('unavailable')
+    mailbox.respond = welcomeFor
+    await finishJoin(store.access(OWNER.inbox)!, store, mailbox, clock)
+    expect(store.access(OWNER.inbox)!.guestId).toBe('g_mei')
+  })
+
   it('an expired invite is refused before any call', async () => {
     const { mailbox, store, clock } = fixture()
     expect(await code(joinAsGuest(testInvite({ exp: START }), 'Mac', store, mailbox, clock))).toBe('expired')
