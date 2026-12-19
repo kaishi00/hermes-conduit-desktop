@@ -135,6 +135,11 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   // A fence-like line in another container doesn't close a fence, so the lines after it are still code.
   expect(at('~~~\n> ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n> ~~~\n**hello **world****\n~~~')
   expect(at('~~~\n- ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n- ~~~\n**hello **world****\n~~~')
+  // A fence line indented four spaces or more is the block's content, not its closing fence.
+  expect(at('~~~\ncode\n    ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\ncode\n    ~~~\n**hello **world****\n~~~')
+  // A heading or a list item in a blockquote ends the paragraph too.
+  expect(at('> - `code`\n> - **hello world**', 'world', 'bold')).toBe('> - `code`\n> - **hello** world')
+  expect(at('> # `code`\n> **hello world**', 'world', 'bold')).toBe('> # `code`\n> **hello** world')
   // An empty list item can't interrupt a paragraph, so a code span's backtick counts across it. The scan
   // doesn't pair backticks, so a backtick after the phrase wraps it too, though that one is still emphasis.
   expect(at('`a\n*\n**hello world**', 'world', 'bold')).toBe('`a\n*\n**hello **world****')

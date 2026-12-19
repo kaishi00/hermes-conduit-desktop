@@ -216,23 +216,24 @@ function endOfLine(text: string, at: number): number {
 // skipped first. An indented code block's line then reads as a fence too, which only wraps more.
 const CONTAINER = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/
 const FENCE = /^(`{3,}|~{3,})/
-type Fence = { fence: string; quotes: number }
+type Fence = { fence: string; quotes: number; indent: number }
 const fenceIn = (line: string) => {
   const prefix = CONTAINER.exec(line)![0]
   const body = line.slice(prefix.length)
   const fence = FENCE.exec(body)
-  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, item: /[-+*\d]/.test(prefix) } : null
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, item: /[-+*\d]/.test(prefix) } : null
 }
 /** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
 function fenceOpened(line: string): Fence | null {
   const open = fenceIn(line)
-  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? { fence: open.fence, quotes: open.quotes } : null
+  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? { fence: open.fence, quotes: open.quotes, indent: open.indent } : null
 }
 /** Whether a line closes the fence: the same character, at least as many, and nothing after, in the
- *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code. */
+ *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code, and
+ *  indented at most three spaces past where the fence opened, so a `    ~~~` in the block is too. */
 function fenceClosed(line: string, open: Fence): boolean {
   const close = fenceIn(line)
-  return !!close && !close.item && close.quotes === open.quotes && close.fence[0] === open.fence[0] &&
+  return !!close && !close.item && close.quotes === open.quotes && close.indent <= open.indent + 3 && close.fence[0] === open.fence[0] &&
     close.fence.length >= open.fence.length && !close.rest.trim()
 }
 
@@ -240,12 +241,16 @@ const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 // An empty list item can't interrupt a paragraph, so only an item with text after its marker ends one
 const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/
 const QUOTE = /^ {0,3}>/
+/** A line without its blockquote markers, so a heading or a list item in a quote reads as one. */
+const unquote = (line: string) => line.replace(/^(?: {0,3}>[ \t]?)*/, '')
 /** Whether a paragraph ends between two lines, so a code span can't run across them: a blank line, a
- *  heading on either, or a list item, blockquote or fence starting the second. A plain line after a quote
- *  or a list item is a lazy continuation of it, so the paragraph goes on. */
-const paragraphBreak = (line: string, next: string) =>
-  !line.trim() || !next.trim() || HEADING.test(line) || HEADING.test(next) || ITEM.test(next) ||
-  (QUOTE.test(next) && !QUOTE.test(line)) || !!fenceOpened(next)
+ *  heading on either, or a list item, blockquote or fence starting the second, in a quote or not. A plain
+ *  line after a quote or a list item is a lazy continuation of it, so the paragraph goes on. */
+function paragraphBreak(line: string, next: string): boolean {
+  const here = unquote(line), there = unquote(next)
+  return !here.trim() || !there.trim() || HEADING.test(here) || HEADING.test(there) || ITEM.test(there) ||
+    (QUOTE.test(next) && !QUOTE.test(line)) || !!fenceOpened(next)
+}
 
 /** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
  *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. A
