@@ -113,3 +113,18 @@ it('wraps plain text between two marked phrases instead of merging them (desktop
   expect(intrawordBold.text).toBe('abc')
   expect(formatDocument('x**word** more', 3, 7, 'bold').text).toBe('xword more')
 })
+
+it('toggles and unmarks emphasis that spans a soft line break (desktop#2096 review)', () => {
+  const across = '**a\nb**'
+  expect(formatDocument(across, 2, 5, 'bold').text).toBe('a\nb')
+  const part = '**a\nbc**'
+  expect(formatDocument(part, 2, 6, 'bold').text).toBe('a\nbc')
+  expect(formatDocument(part, 4, 6, 'bold').text).toBe('**a**\nbc')
+  expect(formatDocument(part, 2, 3, 'bold').text).toBe('a\n**bc**')
+})
+
+it('leaves a selection alone when its star runs close one span and open the next (desktop#2096 review)', () => {
+  const mixed = '*a**b**c*'
+  expect(formatDocument(mixed, 4, 5, 'italic').text).toBe(mixed)
+  expect(formatDocument(mixed, 4, 5, 'bold').text).toBe(mixed)
+})

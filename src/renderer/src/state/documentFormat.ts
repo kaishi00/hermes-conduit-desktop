@@ -14,18 +14,29 @@ export function formatDocument(text: string, start: number, end: number, format:
     // Two stars mean bold. Only an odd paired run includes italic.
     const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
     // A star run opens or closes a span only where CommonMark pairs it: no space on the side
-    // facing the text, and the nearest unmatched opener decides whether the run closes that
-    // opener or starts its own. Scanning the line's runs left to right answers that, so `a**b**c`
-    // still toggles while the closing run of `**a**` is not taken for the opener around `x` in
-    // `**a**x**z**`.
+    // facing the text, and the nearest unmatched opener in the same paragraph decides whether the
+    // run closes that opener or starts its own. Scanning the paragraph's runs left to right answers
+    // that, so `a**b**c` still toggles while the closing run of `**a**` is not taken for the opener
+    // around `x` in `**a**x**z**`. The scan spans soft line breaks (`**a\nb**`) and stops at the
+    // paragraph break, because CommonMark pairs emphasis inside one paragraph only.
     const isSpace = (ch: string | undefined) => ch === undefined || /\s/.test(ch)
     const isPunct = (ch: string | undefined) => ch !== undefined && /[\p{P}\p{S}]/u.test(ch)
+    const paragraphStart = (index: number): number => {
+      let lineStart = index > 0 ? text.lastIndexOf('\n', index - 1) + 1 : 0
+      while (lineStart > 0) {
+        const prevEnd = lineStart - 1
+        const prevStart = prevEnd > 0 ? text.lastIndexOf('\n', prevEnd - 1) + 1 : 0
+        if (/^[ \t\r]*$/.test(text.slice(prevStart, prevEnd))) return lineStart
+        lineStart = prevStart
+      }
+      return 0
+    }
     const runRole = (from: number, to: number) => {
       if ((from > 0 && text[from - 1] === '*') || text[to] === '*') return { opens: false, closes: false }
       const stack: number[] = []
       let closed = false
       let opened = false
-      for (let at = text.lastIndexOf('\n', from - 1) + 1; at < to; ) {
+      for (let at = paragraphStart(from); at < to; ) {
         if (text[at] !== '*') { at++; continue }
         const start = at
         while (at < to && text[at] === '*') at++
@@ -50,7 +61,11 @@ export function formatDocument(text: string, start: number, end: number, format:
     }
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    if (selected && holds(pairs) && runRole(left - pairs, left).opens && runRole(right, right + pairs).closes)
+    // A run that both closes an earlier opener and opens around the selection (`*a**b**c*`) is not
+    // a clean pair: only a run whose sole role is opening (or closing) may toggle or unmark.
+    const pureOpener = (run: { opens: boolean; closes: boolean }) => run.opens && !run.closes
+    const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !run.opens
+    if (selected && holds(pairs) && pureOpener(runRole(left - pairs, left)) && pureCloser(runRole(right, right + pairs)))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
     if (selected) {
       // The nearest star runs flanking the selection; their text is the flat span around it.
@@ -65,8 +80,10 @@ export function formatDocument(text: string, start: number, end: number, format:
       const openLen = open - openStart
       const closeLen = closeEnd - close
       const content = text.slice(open, close)
-      const opener = openLen > 0 && runRole(openStart, open).opens
-      const closer = closeLen > 0 && runRole(close, closeEnd).closes
+      const openRun = openLen > 0 ? runRole(openStart, open) : { opens: false, closes: false }
+      const closeRun = closeLen > 0 ? runRole(close, closeEnd) : { opens: false, closes: false }
+      const opener = pureOpener(openRun)
+      const closer = pureCloser(closeRun)
       // One run of the same length on both sides, no marks inside, and the two runs really open
       // and close it: the selection sits in a flat span. A span of this mark is never wrapped
       // again; a single clean pair is unmarked around the selection, anything else (a triple run,
@@ -87,9 +104,15 @@ export function formatDocument(text: string, start: number, end: number, format:
           return replace(openStart, closeEnd, value, headValue.length, headValue.length + selected.length)
         }
         // Another mark's flat span (`**hello world**` with Italic): this mark nests safely inside it.
-      } else if ((opener && open === left && holds(openLen)) || (closer && close === right && holds(closeLen))) {
+      } else if (
+        (opener && open === left && holds(openLen)) ||
+        (closer && close === right && holds(closeLen)) ||
+        (open === left && openRun.opens && openRun.closes) ||
+        (close === right && closeRun.opens && closeRun.closes)
+      ) {
         // A mark of this format that really opens or closes a span and touches the selection
-        // outside a flat span: do not nest a second one.
+        // outside a flat span, or a run that plays both roles (`*a**b**c*`): do not nest a second
+        // one.
         return { text, start: left, end: right }
       }
     }
