@@ -30,8 +30,12 @@ export function formatDocument(text: string, start: number, end: number, format:
       const rightRole = runRole(text, right, rightEnd)
       const pureLeft = pureOpener(leftRole) || (canOpen(text, leftStart, left) && !canClose(text, leftStart, left))
       const pureRight = pureCloser(rightRole) || (canClose(text, right, rightEnd) && !canOpen(text, right, rightEnd))
-      const opens = leftRole.openStars >= mark.length || (pureLeft && left - leftStart >= mark.length)
-      const closes = rightRole.closeStars >= mark.length || (pureRight && rightEnd - right >= mark.length)
+      const leftClean = pureLeft && left - leftStart >= mark.length
+      const opens = leftRole.openStars >= mark.length || leftClean
+      // A closing run followed by a word (`**a*b**c`) reads as opening too; when the left run already
+      // opens this mark cleanly, the run still closes the phrase around the selection.
+      const closes = rightRole.closeStars >= mark.length || (pureRight && rightEnd - right >= mark.length) ||
+        (leftClean && rightRole.closes && rightEnd - right >= mark.length)
       if (opens && closes)
         return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
     }

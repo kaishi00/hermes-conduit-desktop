@@ -133,4 +133,5 @@ it('leaves the text alone where a run of the same mark or a mixed run already to
   expect(at('**a*b**', 'a*b', 'bold')).toBe('a*b')
   expect(at('**a*b*c**', 'a*b*c', 'bold')).toBe('a*b*c')
   expect(at('**file*.txt**', 'file*.txt', 'bold')).toBe('file*.txt')
+  expect(at('**a*b**c', 'a*b', 'bold')).toBe('a*bc')
 })
