@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
-import { WORK, botDoing, parseWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
+import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
 import { everyWhileVisible, readOnChanges } from './visibility'
+
+/** This host's bot's work list, its workstream chats asked for only when they changed (readWork). */
+const readGatewayWork = (path: string): Promise<unknown> => readWork(`gateway\u0000${path}`, path, asked => gateway.http('GET', asked))
 
 /**
  * A bot's work, read when its profile opens and again as turns end, and
@@ -18,7 +21,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
   const load = useCallback(async (): Promise<WorkSnapshot | null> => {
     const mine = generation.current
     try {
-      const answer = parseWork(await gateway.http('GET', workPath(WORK, bot)))
+      const answer = parseWork(await readGatewayWork(workPath(WORK, bot)))
       if (generation.current !== mine) return null
       setSnapshot(answer)
       setError(null)
@@ -146,8 +149,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         const readNext = async () => {
           while (live && next < targets.length) {
             const profile = targets[next++]!
-            const answer = await gateway
-              .http('GET', workPath(WORK, profile))
+            const answer = await readGatewayWork(workPath(WORK, profile))
               .then(answer => parseWork(answer))
               .catch(() => null)
             if (!live) return

@@ -247,6 +247,54 @@ export function goingAheadText(question: WorkQuestion): string | null {
     : t('Going ahead unless you say no')
 }
 
+/**
+ * The workstream chats each route last listed, with the revision the plugin
+ * named the list with. The list names every workstream the bot ever started,
+ * so a read echoes the revision and the plugin leaves the list out while it's
+ * unchanged (notifier issue 1732). Most recently read last.
+ */
+const heldSessions = new Map<string, { rev: string; ids: unknown[] }>()
+export const HELD_SESSIONS_MAX = 64
+
+/**
+ * Reads a bot's work list at `path` (`key`: whose it is, a host and the path),
+ * asking for its workstream chats only if they changed since the list held,
+ * and answers with that list put back. An answer that leaves out a list this
+ * app doesn't hold is refused: read as none, its workstreams would show in the
+ * Chats list.
+ */
+export async function readWork(key: string, path: string, get: (path: string) => Promise<unknown>): Promise<unknown> {
+  const held = heldSessions.get(key)
+  const asked = held ? `${path}${path.includes('?') ? '&' : '?'}sessions_rev=${encodeURIComponent(held.rev)}` : path
+  const answer = await get(asked)
+  if (!answer || typeof answer !== 'object') return answer
+  const o = answer as Row
+  const rev = str(o.workstream_sessions_rev)
+  if (Array.isArray(o.workstream_sessions) || !rev) {
+    heldSessions.delete(key)
+    if (rev && Array.isArray(o.workstream_sessions)) {
+      heldSessions.set(key, { rev, ids: o.workstream_sessions })
+      for (const old of heldSessions.keys()) {
+        if (heldSessions.size <= HELD_SESSIONS_MAX) break
+        heldSessions.delete(old)
+      }
+    }
+    return answer
+  }
+  if (held?.rev === rev) {
+    heldSessions.delete(key)
+    heldSessions.set(key, held)
+    return { ...o, workstream_sessions: held.ids }
+  }
+  heldSessions.delete(key)
+  throw new Error('The work list left out workstream chats this app doesn’t hold')
+}
+
+/** Forgets every held list (tests). */
+export function forgetHeldSessions(): void {
+  heldSessions.clear()
+}
+
 export function parseWork(raw: unknown): WorkSnapshot {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
   const counts = (o.counts && typeof o.counts === 'object' ? o.counts : {}) as Row
