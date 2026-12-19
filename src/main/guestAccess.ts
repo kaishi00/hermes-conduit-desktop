@@ -57,6 +57,7 @@ export const isJoined = (a: GuestAccess) => a.sendToken !== null && a.guestId !=
 /** Where the encrypted text lives: the app's file in production, memory in tests. */
 export interface GuestVault {
   available(): boolean
+  /** Null when nothing is saved; throws when what's saved can't be read. */
   read(): string | null
   write(text: string): boolean
   clear(): void
@@ -68,16 +69,21 @@ export class GuestAccessStore {
 
   constructor(private readonly vault: GuestVault) {}
 
-  private get records(): GuestAccess[] {
+  /** Null while the saved file can't be read: nothing is kept, and the next use reads it again. */
+  private read(): GuestAccess[] | null {
     if (this.loaded) return this.loaded
-    if (!this.vault.available()) return []
+    if (!this.vault.available()) return null
     try {
       const parsed = JSON.parse(this.vault.read() ?? '[]') as unknown
       this.loaded = Array.isArray(parsed) ? parsed.filter((r): r is GuestAccess => !!r && typeof (r as GuestAccess).ownerInbox === 'string') : []
     } catch {
-      this.loaded = []
+      return null
     }
     return this.loaded
+  }
+
+  private get records(): GuestAccess[] {
+    return this.read() ?? []
   }
 
   get available(): boolean {
@@ -98,14 +104,18 @@ export class GuestAccessStore {
   }
 
   save(access: GuestAccess): boolean {
-    const next = this.records.filter((r) => r.ownerInbox !== access.ownerInbox)
-    const index = this.records.findIndex((r) => r.ownerInbox === access.ownerInbox)
+    // Unreadable or unavailable: a write would replace what's saved with this one record.
+    const records = this.read()
+    if (!records) return false
+    const next = records.filter((r) => r.ownerInbox !== access.ownerInbox)
+    const index = records.findIndex((r) => r.ownerInbox === access.ownerInbox)
     next.splice(index < 0 ? next.length : index, 0, structuredClone(access))
     return this.persist(next)
   }
 
   remove(ownerInbox: string): void {
-    this.persist(this.records.filter((r) => r.ownerInbox !== ownerInbox))
+    const records = this.read()
+    if (records) this.persist(records.filter((r) => r.ownerInbox !== ownerInbox))
   }
 
   private persist(next: GuestAccess[]): boolean {

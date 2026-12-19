@@ -43,4 +43,18 @@ describe('guest access store', () => {
     vault.ready = true
     expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
   })
+
+  it('a read that fails keeps nothing, refuses saves over the file, and reads again next time', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    let fails = true
+    const read = vault.read.bind(vault)
+    vault.read = () => { if (fails) throw new Error('keychain locked'); return read() }
+    const store = new GuestAccessStore(vault)
+    expect(store.list()).toEqual([])
+    expect(store.save(record('i_ana'))).toBe(false)
+    store.remove('i_eric')
+    fails = false
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
+  })
 })

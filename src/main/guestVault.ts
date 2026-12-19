@@ -10,12 +10,16 @@ const path = () => join(app.getPath('userData'), 'guest-access.json')
 
 export const fileGuestVault: GuestVault = {
   available: () => safeStorage.isEncryptionAvailable(),
+  // No file is no records; a file that can't be read or decrypted throws, so it's never written over.
   read() {
+    let text: string
     try {
-      return safeStorage.decryptString(Buffer.from(readFileSync(path(), 'utf8'), 'base64'))
-    } catch {
-      return null
+      text = readFileSync(path(), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
     }
+    return safeStorage.decryptString(Buffer.from(text, 'base64'))
   },
   write(text) {
     try {
