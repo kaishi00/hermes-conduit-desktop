@@ -123,13 +123,19 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
   const started = clock.now()
   let sentAt: number | null = null
   let resent = false
+  // Left (or replaced by another invite) while this waited: it's no longer the join to finish.
+  const current = () => {
+    if (store.access(access.ownerInbox)?.pendingJoin?.req !== pending.req) throw new GuestJoinError('unavailable')
+  }
   while (clock.now() - started < JOIN_TOTAL_WAIT_S) {
+    current()
     if (sentAt === null || (!resent && clock.now() - sentAt >= JOIN_ANSWER_WAIT_S)) {
       try {
         await mailbox.send(access.ownerInbox, pending.inviteToken, envelope, pending.envelopeId)
       } catch (error) {
         if (error instanceof GuestMailboxError && (error.status === 401 || error.status === 404)) {
           // The invite's sender is gone: used, expired or cancelled.
+          current()
           store.remove(access.ownerInbox)
           throw new GuestJoinError(pending.exp <= clock.now() ? 'expired' : 'used')
         }
@@ -165,9 +171,11 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
         access.pendingJoin = null
       } else if (opened.kind === 'guest.reply' && b.ok === false) {
         const code = typeof b.code === 'string' ? b.code : 'unavailable'
+        current()
         if (code !== 'unavailable') store.remove(access.ownerInbox)
         throw GuestJoinError.fromOwner(code)
       } else if (opened.kind === 'guest.revoked') {
+        current()
         store.remove(access.ownerInbox)
         throw new GuestJoinError('used')
       }
@@ -176,6 +184,7 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
     const last = page.envelopes.at(-1)
     if (last) await mailbox.ack(access.keys, last.seq).catch(() => undefined)
     if (isJoined(access)) {
+      current()
       if (!store.save(access)) throw new GuestJoinError('unavailable')
       return access
     }

@@ -70,6 +70,17 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     return () => clearInterval(timer)
   }, [])
 
+  // A new chat's send that stopped waiting for its accept: a late accept names this chat.
+  const [newTurn, setNewTurn] = useState<string | null>(null)
+  useEffect(() => {
+    if (!newTurn || (chat && chat !== 'new')) return
+    const named = turns.get(newTurn)?.chat
+    if (!named || named === 'new') return
+    setNewTurn(null)
+    setChat(named)
+    onChat?.(named)
+  }, [turns, newTurn, chat, onChat])
+
   const running = useMemo(() => [...rows].reverse().find((row) => !isClosed(row.snapshot.state))?.snapshot.turn ?? null, [rows])
   const retried = useMemo(() => new Set([...turns.values()].flatMap((row) => (row.retryOf ? [row.retryOf] : []))), [turns])
 
@@ -86,7 +97,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       if (outcome.value.chat !== 'new' && outcome.value.chat !== chat) {
         setChat(outcome.value.chat)
         onChat?.(outcome.value.chat)
-      }
+      } else if (outcome.value.chat === 'new') setNewTurn(outcome.value.turn)
       return true
     } finally {
       setSending(false)

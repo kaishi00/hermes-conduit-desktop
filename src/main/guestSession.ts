@@ -62,6 +62,8 @@ export class GuestSession {
   private watchdog: ReturnType<typeof setInterval> | null = null
   private waiting = new Map<string, (reply: Json | null) => void>()
   private early = new Map<string, Json>()
+  /** Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat. */
+  private lateSends = new Map<string, string>()
   private syncRequests = new Map<string, string>()
   private lastHeard = new Map<string, number>()
   private lastSync = new Map<string, number>()
@@ -162,6 +164,12 @@ export class GuestSession {
           const resolve = this.waiting.get(req)!
           this.waiting.delete(req)
           resolve(body)
+        } else if (this.lateSends.has(req)) {
+          // The accept of a send that stopped waiting: its turn runs in the chat it names.
+          const late = this.lateSends.get(req)!
+          this.lateSends.delete(req)
+          const data = body.data as Json | undefined
+          if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
         } else if (this.early.size < 64) {
           this.early.set(req, body)
         }
@@ -333,14 +341,15 @@ export class GuestSession {
   }
 
   private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null): Promise<Json> {
-    return this.request('guest.send', { turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}) })
+    return this.request('guest.send', { turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}) }, turn)
   }
 
   /**
    * A request and its answer: sent, answered within the request wait or sent once more with the
    * same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
    */
-  private async request(kind: string, fields: Json): Promise<Json> {
+  /** `lateTurn`: a send's turn, whose answer is still taken after this stops waiting. */
+  private async request(kind: string, fields: Json, lateTurn?: string): Promise<Json> {
     if (this.revoked) throw new GuestRequestError('revoked')
     const req = 'q' + randomId(15)
     const body = { req, ...fields }
@@ -351,6 +360,7 @@ export class GuestSession {
       if (reply.ok !== true) throw new GuestRequestError(typeof reply.code === 'string' ? reply.code : 'unavailable')
       return (reply.data && typeof reply.data === 'object' ? reply.data : {}) as Json
     }
+    if (lateTurn && this.lateSends.size < 64) this.lateSends.set(req, lateTurn)
     throw new GuestRequestError('unreachable')
   }
 

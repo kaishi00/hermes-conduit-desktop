@@ -47,6 +47,16 @@ describe('join as guest', () => {
     expect(mailbox.acks.length).toBeGreaterThan(0)
   })
 
+  it('a join left before its welcome stays gone', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = (o) => {
+      store.remove(OWNER.inbox)
+      return welcomeFor(o)
+    }
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).not.toBe('joined')
+    expect(store.access(OWNER.inbox)).toBeNull()
+  })
+
   it('refusal codes map and remove the record', async () => {
     for (const [owner, mine] of [['invite_used', 'used'], ['invite_expired', 'expired'], ['invite_unknown', 'unknown'], ['already_joined', 'already_joined'], ['unavailable', 'unavailable']]) {
       const { mailbox, store, clock } = fixture()

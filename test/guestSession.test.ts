@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
 import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
 import { guestInbox } from '../src/main/roomEnvelope'
@@ -70,6 +70,18 @@ describe('guest session', () => {
       expect(await session.bots()).toEqual([])
       expect(mailbox.sent).toHaveLength(2)
       expect(mailbox.sent[0].opened!.body.req).toBe(mailbox.sent[1].opened!.body.req)
+    } finally { session.stop() }
+  })
+
+  it('a late accept names the new chat its send stopped waiting for', async () => {
+    const { session, mailbox } = fixture()
+    session.start()
+    try {
+      const sent = await session.send('new', 'furina', 'Hi')
+      expect(sent.chat).toBe('new')
+      const send = mailbox.sent.findLast((s) => s.opened!.kind === 'guest.send')!.opened!
+      mailbox.deliver('guest.reply', { req: send.body.req, ok: true, data: { turn: sent.turn, chat: 'c_9' } }, send.link)
+      await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.chat).toBe('c_9'))
     } finally { session.stop() }
   })
 

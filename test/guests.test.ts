@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, type GuestsHttp } from '../src/renderer/src/state/guests'
+import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from '../src/renderer/src/state/guests'
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'g_mei', name: 'Mei', mode: 'shared', bots: ['furina'], cap_per_day: null, commands: false,
@@ -67,6 +67,23 @@ describe('guests client', () => {
     expect(guestsMessage(new Error('HTTP 502'))).toBe('HTTP 502')
   })
 
+  it("private sessions are read again while the window stays open", async () => {
+    vi.useFakeTimers()
+    try {
+      let reads = 0
+      const http: GuestsHttp = async <T,>() => {
+        reads += 1
+        return { guests: [], private_sessions: reads > 1 ? ['s_new'] : [] } as T
+      }
+      const hook = renderHook(() => useGuestPrivateSessions(true, 'h', http), undefined)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(hook.result().has('s_new')).toBe(false)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(hook.result().has('s_new')).toBe(true)
+      hook.unmount()
+    } finally { vi.useRealTimers() }
+  })
+
   it('private sessions left out of the chat list', () => {
     const hidden = new Set(['s_private'])
     expect(isGuestPrivate(['s_other', 's_private'], hidden)).toBe(true)
@@ -106,6 +123,29 @@ describe('owner guests', () => {
     await settle()
     expect(hook.result().guests[0]!.commands).toBe(false)
     expect(hook.result().errors.g_mei).toBe("Hermes couldn't change this guest. Try again.")
+    hook.unmount()
+  })
+
+  it("a failed change doesn't undo another that the plugin took", async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setName: (id: string, name: string) => Promise<void>; setCommands: (id: string, on: boolean) => Promise<void>
+      guests: { name: string; commands: boolean }[]; errors: Record<string, string> } }
+    const { client } = recorder((method, _path, body) => {
+      if (method === 'GET') return { guests: [row()] }
+      if ((body as { name?: string }).name) return new Promise((_, reject) => setTimeout(() => reject(new Error('unavailable: no')), 50))
+      return { guest: row({ commands: true }) }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const naming = hook.result().setName('g_mei', 'Mia')
+    await settle()
+    const switching = hook.result().setCommands('g_mei', true)
+    await Promise.all([naming, switching])
+    await settle()
+    expect(hook.result().guests[0]!.commands).toBe(true)
+    expect(hook.result().guests[0]!.name).toBe('Mei')
+    expect(hook.result().errors.g_mei).toBeTruthy()
     hook.unmount()
   })
 

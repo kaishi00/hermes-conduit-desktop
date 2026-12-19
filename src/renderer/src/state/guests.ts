@@ -204,6 +204,8 @@ const NONE: ReadonlySet<string> = new Set()
  * The chats this Hermes keeps for Private guests, read when the dashboard opens and when the window comes
  * back to the front, so the owner's chat list leaves them out. Empty on a plugin without guests.
  */
+export const GUEST_PRIVATE_REFRESH_MS = 30_000
+
 export function useGuestPrivateSessions(connected: boolean, host: string, http: GuestsHttp): ReadonlySet<string> {
   const [hidden, setHidden] = useState<{ host: string; ids: ReadonlySet<string> }>({ host, ids: NONE })
   useEffect(() => {
@@ -215,9 +217,12 @@ export function useGuestPrivateSessions(connected: boolean, host: string, http: 
     )
     read()
     window.addEventListener('focus', read)
+    // Again every 30 s, so a Private guest's new chat leaves the list while the window stays open.
+    const timer = setInterval(read, GUEST_PRIVATE_REFRESH_MS)
     return () => {
       live = false
       window.removeEventListener('focus', read)
+      clearInterval(timer)
     }
   }, [connected, host]) // eslint-disable-line react-hooks/exhaustive-deps
   return hidden.host === host ? hidden.ids : NONE

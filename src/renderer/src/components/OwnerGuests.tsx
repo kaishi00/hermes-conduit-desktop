@@ -32,11 +32,17 @@ export function useOwnerGuests(client: GuestsClient = defaultClient) {
   const [working, setWorking] = useState<Set<string>>(new Set())
   // What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
   const again = useRef(new Map<string, () => Promise<boolean>>())
+  // One guest's changes go to the plugin one at a time; the row it last confirmed is what a failure goes back to.
+  const sending = useRef(new Map<string, Promise<void>>())
+  const generation = useRef(new Map<string, number>())
+  const confirmed = useRef(new Map<string, OwnerGuest>())
 
   const load = useCallback(async () => {
     try {
       const list = await client.list()
-      setGuests(list.guests.filter((g) => !g.revoked))
+      const shown = list.guests.filter((g) => !g.revoked)
+      setGuests(shown)
+      confirmed.current = new Map(shown.map((g) => [g.id, g]))
       setLoadError(null)
     } catch (error) {
       setLoadError(guestsMessage(error))
@@ -50,17 +56,27 @@ export function useOwnerGuests(client: GuestsClient = defaultClient) {
     return next
   })
 
-  /** Shows the change at once, then the plugin's answer; the old value comes back if it's refused. */
+  /** Shows the change at once and sends it after the guest's earlier ones, so each answer holds every
+   * change before it. The newest change's answer is shown; a failure goes back to the plugin's last
+   * word, unless a newer change is still to answer. */
   async function change(id: string, apply: (g: OwnerGuest) => OwnerGuest, send: () => Promise<OwnerGuest>) {
     const before = guests.find((g) => g.id === id)
     if (!before) return
+    if (!confirmed.current.has(id)) confirmed.current.set(id, before)
     setGuests((all) => all.map((g) => (g.id === id ? apply(g) : g)))
     setError(id, null)
+    const mine = (generation.current.get(id) ?? 0) + 1
+    generation.current.set(id, mine)
+    const previous = sending.current.get(id) ?? Promise.resolve()
+    const run = previous.then(send)
+    sending.current.set(id, run.then(() => undefined, () => undefined))
     try {
-      const after = await send()
-      setGuests((all) => all.map((g) => (g.id === id ? after : g)))
+      const after = await run
+      confirmed.current.set(id, after)
+      if (generation.current.get(id) === mine) setGuests((all) => all.map((g) => (g.id === id ? after : g)))
     } catch (error) {
-      setGuests((all) => all.map((g) => (g.id === id ? before : g)))
+      const back = confirmed.current.get(id) ?? before
+      if (generation.current.get(id) === mine) setGuests((all) => all.map((g) => (g.id === id ? back : g)))
       setError(id, guestsMessage(error, before.name))
     }
   }
