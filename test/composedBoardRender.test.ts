@@ -65,19 +65,29 @@ describe('composed cards on desktop', () => {
     expect(html.match(/<button[^>]*>Copy<\/button>/g)).toHaveLength(1)
   })
 
-  it('shows the Markdown whole for what only Conduit’s chat can answer: fields, taps, sends and app links', () => {
-    const asks = [
+  it('draws fields, taps and sends, and shows the Markdown whole for app links, new inputs, state and nested sections', () => {
+    const drawn = [
       { kind: 'field', id: 'when', input: 'date' },
       { kind: 'button', label: 'Book', action: 'tap', id: 'book' },
-      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' },
-      { kind: 'button', label: 'Map', action: 'open', target: 'maps:?q=Cafe' }
+      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' }
     ]
-    for (const item of asks) {
+    for (const item of drawn) {
       const card = { type: 'composed', sections: [{ items: [{ kind: 'text', text: 'Hi' }, item] }] }
+      expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)?.cards).toHaveLength(1)
+    }
+    const waiting = [
+      { sections: [{ items: [{ kind: 'text', text: 'Hi' }, { kind: 'button', label: 'Map', action: 'open', target: 'maps:?q=Cafe' }] }] },
+      { sections: [{ items: [{ kind: 'field', id: 'n', input: 'slider', min: 1, max: 9 }] }] },
+      { sections: [{ items: [{ kind: 'button', label: 'Go', action: 'run', on: 'go' }] }] },
+      { state: [{ name: 'n', number: 1 }], sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
+      { code: 'function go() {}', sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
+      { sections: [{ id: 'a', items: [{ kind: 'text', text: 'Hi' }] }, { in: 'a', items: [{ kind: 'text', text: 'There' }] }] },
+      { sections: [{ items: [{ kind: 'text', text: 'Hi', bind: [{ to: 'text', expr: 'n' }] }] }] }
+    ]
+    for (const shape of waiting) {
+      const card = { type: 'composed', ...shape }
       expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [], markdown: 'fallback' })
     }
-    const tapping = { ...drafted('T', 'x'), actions: [{ label: 'Done', action: 'tap', id: 'done' }] }
-    expect(boardFrom('conduit_show', { ok: true, cards: [tapping], markdown: 'fallback' }, undefined)).toMatchObject({ cards: [] })
   })
 
   it('draws a composed card’s text even without a Markdown when its image isn’t on https', () => {

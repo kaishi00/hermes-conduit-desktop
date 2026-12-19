@@ -1,0 +1,142 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { boardFrom, type Card } from '../src/renderer/src/state/boards'
+
+const gatewayHttp = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http: (...args: unknown[]) => gatewayHttp(...args) } }))
+
+const cardActions = await import('../src/renderer/src/state/cardActions')
+const { CardChatContext, fieldValues, numberText, numbersFit, plainMessage, sendTap, tapMessage } = cardActions
+type CardChat = import('../src/renderer/src/state/cardActions').CardChat
+
+const booking: Card = {
+  type: 'composed',
+  title: 'Table',
+  sections: [
+    {
+      items: [
+        { kind: 'text', text: 'Dinner' },
+        { kind: 'field', id: 'guests', input: 'number', label: 'Guests', min: 1, max: 8, value: '2' },
+        { kind: 'field', id: 'note', input: 'text', label: 'Note' },
+        { kind: 'field', id: 'patio', input: 'toggle', label: 'Patio' },
+        { kind: 'field', id: 'day', input: 'date', label: 'Day' },
+        { kind: 'field', id: 'time', input: 'choice', label: 'Time', options: ['7 pm', '8 pm'], value: '7 pm' }
+      ]
+    }
+  ],
+  actions: [
+    { label: 'Book it', action: 'tap', id: 'book', style: 'primary' },
+    { label: 'Ask', action: 'send', target: 'Any other times?' },
+    { label: 'Copy', action: 'copy', target: 'Dinner' }
+  ]
+}
+
+function chat(over: Partial<CardChat> = {}): CardChat {
+  const value: CardChat = {
+    chat: 'default\u001Fs1',
+    profile: 'default',
+    sessionIds: ['s1', 's2', 's3', 's4', 's5'],
+    canSend: true,
+    taps: true,
+    drops: true,
+    send: vi.fn(),
+    latest: () => ({ chat: value.chat, canSend: value.canSend }),
+    ...over
+  }
+  return value
+}
+
+async function draw(card: Card, context: CardChat | null): Promise<string> {
+  const path = '../src/renderer/src/components/BoardView.tsx'
+  const { BoardView } = (await import(/* @vite-ignore */ path)) as { BoardView: unknown }
+  const board = boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)!
+  return renderToStaticMarkup(createElement(CardChatContext.Provider, { value: context }, createElement(BoardView as never, { board })))
+}
+
+afterEach(() => gatewayHttp.mockReset())
+
+describe("a composed card's fields, sends and taps on desktop", () => {
+  it('draws each field with its starting value, and Send and the tap only in a chat that can send', async () => {
+    const html = await draw(booking, chat())
+    expect(html).toContain('value="2"')
+    expect(html).toContain('type="checkbox"')
+    expect(html).toContain('Not set')
+    expect(html).toContain('<option value="7 pm" selected="">7 pm</option>')
+    for (const label of ['>Book it<', '>Ask<', '>Copy<']) expect(html).toContain(label)
+    // Outside a chat (a Pulse look, a page): open and copy only, as on the phone.
+    const alone = await draw(booking, null)
+    expect(alone).toContain('>Copy<')
+    expect(alone).not.toContain('Book it')
+    expect(alone).not.toContain('>Ask<')
+    // A plugin without /boards/taps: no tap button, Send still there.
+    const old = await draw(booking, chat({ taps: false }))
+    expect(old).not.toContain('Book it')
+    expect(old).toContain('>Ask<')
+  })
+
+  it('turns Send and the tap off while Hermes is busy or a draft is typed, never Copy', async () => {
+    const html = await draw(booking, chat({ canSend: false }))
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Book it<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ask<\/button>/)
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Copy<\/button>/)
+  })
+
+  it('turns the tap off while a number field is out of its range, and says the range', async () => {
+    const card = { ...booking, sections: [{ items: [{ kind: 'field', id: 'guests', input: 'number', min: 1, max: 8, value: '12' }] }] } as Card
+    // The schema keeps a number only in range, so an out-of-range start stands in for what the user typed.
+    const html = await draw(card, chat())
+    expect(html).toContain('1 – 8')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Book it<\/button>/)
+  })
+
+  it('reads number fields as the schema writes them', () => {
+    const field = { id: 'n', input: 'number', min: -5, max: 10 }
+    expect(numberText(field, ' 2,5 ')).toBe('2.5')
+    expect(numberText(field, '')).toBe('')
+    expect(numberText(field, '11')).toBeNull()
+    expect(numberText(field, '1e3')).toBeNull()
+    expect(numbersFit(booking, { guests: '9' })).toBe(false)
+    expect(fieldValues(booking, { guests: '3,0', note: 'Window' })).toEqual({ guests: '3.0', note: 'Window', patio: 'off', day: '', time: '7 pm' })
+  })
+
+  it('names the card in the tap message only while that stays a plain message', () => {
+    expect(tapMessage('Book it', 'Table')).toBe('Book it · Table')
+    expect(tapMessage('Book it', '@bob')).toBe('Book it')
+    expect(tapMessage('Book it', undefined)).toBe('Book it')
+    expect(plainMessage('/new')).toBe(false)
+    expect(plainMessage('Hi `x`')).toBe(false)
+    expect(plainMessage('mail me@home')).toBe(false)
+    expect(plainMessage('Book 2 seats')).toBe(true)
+  })
+
+  it('posts a tap to the chat’s profile with four of its ids, then sends the message', async () => {
+    gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap1' })
+    const context = chat({ profile: 'work' })
+    await sendTap(context, booking, 'book', { guests: '2' }, 'Book it · Table')
+    expect(gatewayHttp).toHaveBeenCalledTimes(1)
+    const [method, path, body] = gatewayHttp.mock.calls[0]!
+    expect(method).toBe('POST')
+    expect(path).toBe('/api/plugins/conduit_push/boards/taps?profile=work')
+    expect(body).toEqual({ card: booking, action: 'book', values: { guests: '2' }, sessions: ['s1', 's2', 's3', 's4'] })
+    expect(context.send).toHaveBeenCalledWith('Book it · Table')
+  })
+
+  it('forgets the tap on the host when its message can no longer go, and sends nothing', async () => {
+    gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap2' }).mockResolvedValueOnce({ ok: true })
+    const context = chat()
+    // A draft was typed while the tap was on its way.
+    context.latest = () => ({ chat: context.chat, canSend: false })
+    await expect(sendTap(context, booking, 'book', {}, 'Book it')).rejects.toThrow()
+    expect(gatewayHttp.mock.calls[1]!.slice(0, 2)).toEqual(['DELETE', '/api/plugins/conduit_push/boards/taps?profile=default&id=tap2'])
+    expect(context.send).not.toHaveBeenCalled()
+    // Another chat opened meanwhile, on a plugin that can't forget a tap: nothing is sent and nothing dropped.
+    gatewayHttp.mockReset()
+    gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap3' })
+    const moved = chat({ drops: false })
+    moved.latest = () => ({ chat: 'default\u001Fother', canSend: true })
+    await expect(sendTap(moved, booking, 'book', {}, 'Book it')).rejects.toThrow()
+    expect(gatewayHttp).toHaveBeenCalledTimes(1)
+    expect(moved.send).not.toHaveBeenCalled()
+  })
+})

@@ -84,6 +84,7 @@ import { SharedBrowserPanel } from './components/SharedBrowser'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { ReviewChatContext } from './components/ReviewChanges'
+import { CardChatContext, useCardChat, useCardTapCapabilities } from './state/cardActions'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
@@ -2584,6 +2585,14 @@ function Shell({
     [send, command, notice, commands, newChat, list, botTitle, roster.bots, selected.profile, selected.botChat, selected.draft, openBotChat, chat.liveId]
   )
   sendRef.current = onSend
+  // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
+  const cardTaps = useCardTapCapabilities(connected, status.url)
+  const cardSend = useCallback((text: string) => void onSend(text), [onSend])
+  const cardChat = useCardChat(
+    reviewChatIds.length
+      ? { profile: selected.profile ?? 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !running && !drafting, ...cardTaps, send: cardSend }
+      : null
+  )
   // The bots a chat can tag, in their order: every shown bot but the chat's own.
   const mentionBots = useMemo(() => mentionCandidates(orderedRoster, '', selected.profile ?? 'default'), [orderedRoster, selected.profile])
 
@@ -4552,6 +4561,7 @@ function Shell({
               <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
               <FileLinks.Provider value={fileLinks}>
                 <ReviewChatContext.Provider value={reviewChat}>
+                <CardChatContext.Provider value={cardChat}>
                 <LivePagesContext.Provider value={livePagesHere}>
                 <WorkLinks.Provider value={workLinkActions}>
                   <ConnectionActionsContext.Provider value={connectionActions}>
@@ -4588,6 +4598,7 @@ function Shell({
                   </ConnectionActionsContext.Provider>
                 </WorkLinks.Provider>
                 </LivePagesContext.Provider>
+                </CardChatContext.Provider>
                 </ReviewChatContext.Provider>
               </FileLinks.Provider>
               <PanelPresence edge="pop">

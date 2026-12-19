@@ -1,0 +1,231 @@
+/**
+ * A composed card's fields and its send and tap buttons, after the phone's
+ * RichComposedCard (hermes-conduit issue 1946). A send button sends its
+ * text as the user's message. A tap goes to the plugin's /boards/taps on the
+ * chat's own profile, then the user's message about it goes, and Hermes
+ * hears the card as the user saw it and the fields as they left them. A tap
+ * is the user's OK for exactly what the card showed (Eric, 2026-11-07).
+ *
+ * Both go only from the open chat while Hermes is free and the composer
+ * holds no draft, as the board's follow-ups do: the message goes in the
+ * draft's place. A tap whose message can't go any more (the chat changed, a
+ * draft was typed while it was on its way) is forgotten on the host, so no
+ * later message that starts with its label hears it.
+ */
+import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { gateway } from '../gateway'
+import { list, text, type Card } from './boards'
+import { STATUS_PATH, askAgainMs, askPluginStatus } from './plugin'
+
+export const TAPS_PATH = '/api/plugins/conduit_push/boards/taps'
+/** POST /boards/taps (plugin 0.112+). */
+export const TAPS_CAPABILITY = 'card-taps'
+/** DELETE /boards/taps?id= (plugin 0.140.2+). */
+export const TAP_DROP_CAPABILITY = 'card-tap-drop'
+/** What the host keeps of a text field's value (the plugin's MAX_VALUE_CHARS). */
+export const MAX_FIELD_TEXT = 2000
+/** The field inputs drawn here; the rest leave the card to its Markdown. */
+export const FIELD_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number'])
+/** How long a sent tap shows Sent, unless Hermes shows the card again first. */
+export const TAP_HOLD_MS = 120_000
+
+/** The open chat as its cards know it. */
+export interface CardChat {
+  /** The chat's profile and its ids, as one string: a card's taps and field values are the chat's own. */
+  chat: string
+  profile: string
+  /** The ids Hermes knows the chat by, which hear the tap (the host keeps up to four). */
+  sessionIds: string[]
+  /** Whether a send or tap may go now: connected, Hermes free, the composer empty. */
+  canSend: boolean
+  /** The plugin takes taps (`card-taps`); without it a card's tap buttons aren't drawn. */
+  taps: boolean
+  /** The plugin forgets a tap whose message didn't go (`card-tap-drop`). */
+  drops: boolean
+  /** Sends a message as the user's own, as a board's follow-up does. */
+  send: (text: string) => void
+  /** The chat as it is now, read when a tap's answer lands. */
+  latest: () => { chat: string; canSend: boolean } | null
+}
+
+/** Where a card can send and tap from; left out (null) where only open and copy work. */
+export const CardChatContext = createContext<CardChat | null>(null)
+
+/** The open chat's CardChat, its `latest` reading the newest values given. */
+export function useCardChat(given: Omit<CardChat, 'chat' | 'latest'> | null): CardChat | null {
+  const chat = given ? `${given.profile}\u001F${given.sessionIds.join('\u001F')}` : ''
+  const now = useRef<{ chat: string; canSend: boolean } | null>(null)
+  now.current = given ? { chat, canSend: given.canSend } : null
+  const latest = useMemo(() => () => now.current, [])
+  return useMemo(
+    () => (given ? { ...given, chat, latest } : null),
+    // `send` is read through the given object each time the chat or its gate changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chat, given?.canSend, given?.taps, given?.drops, given?.send, latest]
+  )
+}
+
+/** Whether this dashboard's plugin takes taps and forgets the ones whose message didn't go; asked again when it couldn't tell. */
+export function useCardTapCapabilities(connected: boolean, host: string | undefined): { taps: boolean; drops: boolean } {
+  const [served, setServed] = useState<{ host: string | undefined; taps: boolean; drops: boolean } | null>(null)
+  useEffect(() => {
+    if (!connected) return
+    let live = true
+    let timer: number | undefined
+    const read = (attempt: number) => {
+      void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
+        if (!live) return
+        if (!status) return void (timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt)))
+        const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
+        setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY) })
+      })
+    }
+    read(0)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [connected, host])
+  return served && served.host === host ? { taps: served.taps, drops: served.drops } : { taps: false, drops: false }
+}
+
+const MENTION = /@[\p{L}\p{N}_/.~]/u
+
+/** card_schema.plain_message: a message a card may send as the user's, never a command, a reference or a shell line. */
+export const plainMessage = (words: string): boolean => !(words.startsWith('/') || words.startsWith('!') || MENTION.test(words) || words.includes('`'))
+
+/** The message the user sends with a tap: what they tapped and on what, the title only while it stays a plain message. */
+export function tapMessage(label: string, title: string | undefined): string {
+  if (!title) return label
+  const both = `${label} · ${title}`
+  return plainMessage(both) ? both : label
+}
+
+export type Field = Record<string, unknown>
+
+/** What a field starts with: a toggle off; a date with no day holds none, so a tap never sends a day the user didn't pick. */
+export const startingValue = (field: Field): string => (typeof field.value === 'string' ? field.value : field.input === 'toggle' ? 'off' : '')
+
+const NUMBER = /^-?[0-9]+(\.[0-9]+)?$/
+
+/**
+ * A number field's text as the schema writes it (a comma, as some keyboards type it, read as the decimal point), or
+ * null when it isn't a number within min and max, which the host would drop. Left empty, it's empty.
+ */
+export function numberText(field: Field, value: string): string | null {
+  const written = value.trim().replace(/,/g, '.')
+  if (!written) return ''
+  if (!NUMBER.test(written)) return null
+  const number = Number(written)
+  if (typeof field.min === 'number' && number < field.min) return null
+  if (typeof field.max === 'number' && number > field.max) return null
+  return written
+}
+
+/** The range a number field takes, for the hint under one that's out of it. */
+export function numberRange(field: Field): string {
+  const min = typeof field.min === 'number' ? String(field.min) : null
+  const max = typeof field.max === 'number' ? String(field.max) : null
+  if (min && max) return `${min} – ${max}`
+  if (min) return `≥ ${min}`
+  if (max) return `≤ ${max}`
+  return '123'
+}
+
+/** A card's fields, in their order. */
+export const cardFields = (card: Card): Field[] =>
+  list(card.sections)
+    .flatMap(section => list(section.items))
+    .filter(item => item.kind === 'field' && typeof item.id === 'string')
+
+/** The card's fields as the user left them, each from its starting value; a number as the schema writes it. */
+export function fieldValues(card: Card, values: Record<string, string>): Record<string, string> {
+  const all: Record<string, string> = {}
+  for (const field of cardFields(card)) {
+    const id = text(field.id)
+    const value = values[id] ?? startingValue(field)
+    all[id] = field.input === 'number' ? (numberText(field, value) ?? value) : value
+  }
+  return all
+}
+
+/** Whether every number field holds a number in range: a tap sends the fields as shown, so it waits for one. */
+export const numbersFit = (card: Card, values: Record<string, string>): boolean =>
+  cardFields(card).every(field => field.input !== 'number' || numberText(field, values[text(field.id)] ?? startingValue(field)) !== null)
+
+// --- What's kept while the window is open ------------------------------------------------
+
+const cardKey = (card: Card) => JSON.stringify(card)
+const MAX_KEPT_CARDS = 50
+let keptFields: { card: string; chat: string; values: Record<string, string> }[] = []
+
+/** A card's field values as the user left them in this chat, while the window is open: a changed card starts over. */
+export function keptFieldValues(card: Card, chat: string | null): Record<string, string> | null {
+  if (!chat) return null
+  const key = cardKey(card)
+  return keptFields.findLast(entry => entry.card === key && entry.chat === chat)?.values ?? null
+}
+
+export function keepFieldValues(card: Card, chat: string | null, values: Record<string, string>) {
+  if (!chat) return
+  const key = cardKey(card)
+  keptFields = [...keptFields.filter(entry => !(entry.card === key && entry.chat === chat)), { card: key, chat, values }].slice(-MAX_KEPT_CARDS)
+}
+
+export type TapState = 'sending' | 'sent'
+let taps: Record<string, { state: TapState; at: number }> = {}
+const tapListeners = new Set<() => void>()
+
+/** A button on a card in a chat: the same card in another chat wasn't tapped. */
+export const tapKey = (card: Card, button: string, chat: string) => `${chat}\u0000${cardKey(card)}\u0000${button}`
+
+/** A tap on its way keeps its spinner however slow; a sent one shows Sent for two minutes. */
+export function tapState(key: string, now = Date.now()): TapState | null {
+  const tap = taps[key]
+  return tap && (tap.state === 'sending' || now - tap.at < TAP_HOLD_MS) ? tap.state : null
+}
+
+export function setTapState(key: string, state: TapState | null) {
+  const now = Date.now()
+  taps = Object.fromEntries(Object.entries(taps).filter(([, tap]) => tap.state === 'sending' || now - tap.at < TAP_HOLD_MS))
+  if (state) {
+    taps[key] = { state, at: now }
+    // Nothing else may redraw the button when the hold passes.
+    if (state === 'sent') setTimeout(() => tapListeners.forEach(listener => listener()), TAP_HOLD_MS + 500)
+  } else delete taps[key]
+  tapListeners.forEach(listener => listener())
+}
+
+const subscribeTaps = (listener: () => void) => {
+  tapListeners.add(listener)
+  return () => {
+    tapListeners.delete(listener)
+  }
+}
+let tapsVersion = 0
+tapListeners.add(() => tapsVersion++)
+
+/** Redraws when a tap's state changes. */
+export function useTapStates(): number {
+  return useSyncExternalStore(subscribeTaps, () => tapsVersion, () => tapsVersion)
+}
+
+const withProfile = (path: string, profile: string, more: Record<string, string> = {}) =>
+  `${path}?${new URLSearchParams({ profile, ...more }).toString()}`
+
+/**
+ * Posts a tap and sends the user's message about it, or, when the message can't go any more, forgets the tap on the
+ * host and throws.
+ */
+export async function sendTap(context: CardChat, card: Card, button: string, values: Record<string, string>, message: string): Promise<void> {
+  const body = { card, action: button, values, sessions: context.sessionIds.slice(0, 4) }
+  const answer = (await gateway.http('POST', withProfile(TAPS_PATH, context.profile), body)) as { id?: unknown } | null
+  const now = context.latest()
+  if (!now || now.chat !== context.chat || !now.canSend) {
+    if (context.drops && typeof answer?.id === 'string') {
+      await gateway.http('DELETE', withProfile(TAPS_PATH, context.profile, { id: answer.id })).catch(() => undefined)
+    }
+    throw new Error('The chat changed before the message could go.')
+  }
+  context.send(message)
+}

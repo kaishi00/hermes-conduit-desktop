@@ -109,17 +109,32 @@ const DRAWN = new Set([
   'diff'
 ])
 
-/** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. Fields wait on Conduit's chat. */
-const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'button'])
+/** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. */
+const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'field', 'button'])
+
+/** The field inputs drawn here (components/CardFields.tsx); a slider, stepper or segmented one waits on the card runtime. */
+const DRAWN_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number'])
 
 /** What an open button opens here: a web page, or Phone, Messages or Mail. The phone's other app links don't open on a computer. */
 const OPENED = /^(https:\/\/|tel:|sms:|mailto:)/i
 
-/** A button this app answers itself: open a link, or copy its text. A tap or a send speaks for the user, so it waits on Conduit's chat. */
+/** A button this app answers wherever it's drawn: open a link, or copy its text. */
 export const drawnButton = (button: Record<string, unknown>): boolean =>
   typeof button.label === 'string' &&
   typeof button.target === 'string' &&
   (button.action === 'copy' || (button.action === 'open' && OPENED.test(button.target)))
+
+/**
+ * A button drawn on a composed card: open and copy, and a send or a tap, which speak for the user and so are drawn
+ * only in a chat that can send (components/CardButtons.tsx), as on the phone. A run button waits on the card runtime.
+ */
+export const composedButton = (button: Record<string, unknown>): boolean =>
+  drawnButton(button) ||
+  (typeof button.label === 'string' &&
+    ((button.action === 'send' && typeof button.target === 'string') || (button.action === 'tap' && typeof button.id === 'string')))
+
+/** A field drawn here: one of the inputs this app draws. */
+const drawnField = (item: Record<string, unknown>) => typeof item.id === 'string' && DRAWN_INPUTS.has(text(item.input))
 
 /**
  * Whether a card is drawn here: a kind drawn here (with the buttons this app answers, as before the rest went
@@ -127,10 +142,19 @@ export const drawnButton = (button: Record<string, unknown>): boolean =>
  */
 export function drawnCard(card: Card): boolean {
   if (card.type !== 'composed') return DRAWN.has(card.type)
+  // A card with state or code, or sections inside sections, waits on the card runtime and shows its Markdown.
+  if ('state' in card || 'code' in card) return false
   const actions = list(card.actions)
-  if (!actions.every(drawnButton)) return false
-  const items = list(card.sections).flatMap(section => list(section.items))
-  if (!items.every(item => DRAWN_ELEMENTS.has(text(item.kind)) && (item.kind !== 'button' || drawnButton(item)))) return false
+  if (!actions.every(composedButton)) return false
+  const sections = list(card.sections)
+  if (sections.some(section => 'in' in section || 'id' in section)) return false
+  const items = sections.flatMap(section => list(section.items))
+  if (
+    !items.every(
+      item => DRAWN_ELEMENTS.has(text(item.kind)) && !('bind' in item) && (item.kind !== 'button' || composedButton(item)) && (item.kind !== 'field' || drawnField(item))
+    )
+  )
+    return false
   // Never blank: something on the card must show, or its Markdown, which had the words, stays.
   return actions.length > 0 || items.some(shows)
 }
@@ -150,6 +174,7 @@ function shows(item: Record<string, unknown>): boolean {
       return drawnImage(item.url)
     case 'progress':
     case 'button':
+    case 'field':
       return true
     default:
       return false

@@ -75538,5 +75538,20 @@
     "tr": "Kendi sözlerinizle yanıtlayın",
     "zh-Hans": "用自己的话回答",
     "zh-Hant": "用自己的話回答"
+  },
+  "The tap didn't reach Hermes. Try again.": {
+    "de": "Das Tippen hat Hermes nicht erreicht. Versuche es noch einmal.",
+    "es": "El toque no llegó a Hermes. Inténtalo de nuevo.",
+    "fr": "Le toucher n'est pas parvenu à Hermes. Réessayez.",
+    "id": "Ketukan tidak sampai ke Hermes. Coba lagi.",
+    "it": "Il tocco non è arrivato a Hermes. Riprova.",
+    "ja": "タップが Hermes に届きませんでした。もう一度お試しください。",
+    "ko": "탭이 Hermes에 전달되지 않았습니다. 다시 시도하세요.",
+    "pl": "Dotknięcie nie dotarło do Hermesa. Spróbuj ponownie.",
+    "pt-BR": "O toque não chegou ao Hermes. Tente de novo.",
+    "ru": "Нажатие не дошло до Hermes. Попробуйте ещё раз.",
+    "tr": "Dokunma Hermes'e ulaşmadı. Tekrar deneyin.",
+    "zh-Hans": "这次轻点没有送达 Hermes。请再试一次。",
+    "zh-Hant": "這次輕點沒有送達 Hermes。請再試一次。"
   }
 }
