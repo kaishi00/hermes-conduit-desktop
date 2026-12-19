@@ -18,15 +18,21 @@ export function formatDocument(text: string, start: number, end: number, format:
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
     // The stars next to the selection may be part of a longer run that also closes an earlier phrase
     // and opens the next (`**a****b**`): they must still be the stars that open the phrase on the left
-    // and close it on the right, or toggling off would eat another phrase's marks (`**a**x**z**`).
+    // and close it on the right, or toggling off would eat another phrase's marks (`**a**x**z**`). A
+    // literal star inside the phrase (`**a*b**`) can make the pairing scan count fewer closing stars,
+    // so a run that only opens (left) or only closes (right) still counts when it is long enough.
     if (selected && holds(pairs)) {
       let leftStart = left
       while (leftStart > 0 && text[leftStart - 1] === '*') leftStart--
       let rightEnd = right
       while (rightEnd < text.length && text[rightEnd] === '*') rightEnd++
-      const openStars = runRole(text, leftStart, left).openStars
-      const closeStars = runRole(text, right, rightEnd).closeStars
-      if (openStars >= mark.length && closeStars >= mark.length)
+      const leftRole = runRole(text, leftStart, left)
+      const rightRole = runRole(text, right, rightEnd)
+      const pureLeft = pureOpener(leftRole) || (canOpen(text, leftStart, left) && !canClose(text, leftStart, left))
+      const pureRight = pureCloser(rightRole) || (canClose(text, right, rightEnd) && !canOpen(text, right, rightEnd))
+      const opens = leftRole.openStars >= mark.length || (pureLeft && left - leftStart >= mark.length)
+      const closes = rightRole.closeStars >= mark.length || (pureRight && rightEnd - right >= mark.length)
+      if (opens && closes)
         return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
     }
     // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).

@@ -122,4 +122,15 @@ it('leaves the text alone where a run of the same mark or a mixed run already to
   const middle = formatDocument('**a****b****c**', 7, 8, 'bold')
   expect(middle.text).toBe('**a**b**c**')
   expect(formatDocument(middle.text, middle.start, middle.end, 'bold').text).toBe('**a****b****c**')
+  // The same round trips for Italic and for a run that closes a different mark than it opens.
+  const italicOnce = formatDocument('*a*b', 3, 4, 'italic')
+  expect(italicOnce.text).toBe('*a**b*')
+  expect(formatDocument(italicOnce.text, italicOnce.start, italicOnce.end, 'italic').text).toBe('*a*b')
+  const cross = formatDocument('*a***b**', 5, 6, 'bold')
+  expect(cross.text).toBe('*a*b')
+  expect(formatDocument(cross.text, cross.start, cross.end, 'bold').text).toBe('*a***b**')
+  // A literal star inside the phrase doesn't stop Bold from taking the phrase out.
+  expect(at('**a*b**', 'a*b', 'bold')).toBe('a*b')
+  expect(at('**a*b*c**', 'a*b*c', 'bold')).toBe('a*b*c')
+  expect(at('**file*.txt**', 'file*.txt', 'bold')).toBe('file*.txt')
 })
