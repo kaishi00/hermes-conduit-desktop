@@ -85,6 +85,18 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('a late refusal fails its turn with the refusal', async () => {
+    const { session, mailbox } = fixture()
+    session.start()
+    try {
+      const sent = await session.send('new', 'furina', 'Hi')
+      const send = mailbox.sent.findLast((s) => s.opened!.kind === 'guest.send')!.opened!
+      mailbox.deliver('guest.reply', { req: send.body.req, ok: false, code: 'cap_reached' }, send.link)
+      await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.snapshot.state)
+        .toMatchObject({ kind: 'failed', code: 'cap_reached' }))
+    } finally { session.stop() }
+  })
+
   it('no answer twice is unreachable', async () => {
     const { session } = fixture()
     session.start()

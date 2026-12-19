@@ -170,6 +170,12 @@ export class GuestSession {
           this.lateSends.delete(req)
           const data = body.data as Json | undefined
           if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
+          else if (body.ok === false) {
+            // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
+            this.transcripts.get(late)?.fail(typeof body.code === 'string' ? body.code : 'unavailable')
+            this.changed(late)
+            this.closed(late)
+          }
         } else if (this.early.size < 64) {
           this.early.set(req, body)
         }
@@ -317,8 +323,8 @@ export class GuestSession {
     const until = this.now() + LEAVE_WAIT_S
     while (!this.revoked && this.now() < until) await sleep(250)
     this.stop()
-    this.store.remove(this.access.ownerInbox)
     this.revoked = true
+    if (!this.store.remove(this.access.ownerInbox)) throw new GuestRequestError('storage_unavailable')
   }
 
   // Helpers

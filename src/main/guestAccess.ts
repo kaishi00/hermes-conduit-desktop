@@ -113,9 +113,10 @@ export class GuestAccessStore {
     return this.persist(next)
   }
 
-  remove(ownerInbox: string): void {
+  /** False when nothing could be written: the record stays, and Leave says it didn't go through. */
+  remove(ownerInbox: string): boolean {
     const records = this.read()
-    if (records) this.persist(records.filter((r) => r.ownerInbox !== ownerInbox))
+    return !!records && this.persist(records.filter((r) => r.ownerInbox !== ownerInbox))
   }
 
   private persist(next: GuestAccess[]): boolean {

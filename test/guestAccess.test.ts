@@ -57,4 +57,16 @@ describe('guest access store', () => {
     fails = false
     expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
   })
+
+  it('a removal while the keychain is unavailable says it failed and keeps the record', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    const store = new GuestAccessStore(vault)
+    expect(store.list()).toHaveLength(1)
+    vault.ready = false
+    expect(store.remove('i_eric')).toBe(false)
+    vault.ready = true
+    expect(store.remove('i_eric')).toBe(true)
+    expect(vault.text).toBeNull()
+  })
 })

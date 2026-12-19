@@ -187,11 +187,14 @@ export class GuestService {
 
   async leave(owner: string): Promise<void> {
     const session = this.sessions.get(owner)
-    if (session) {
-      this.sessions.delete(owner)
-      await session.leave()
-    } else this.options.store.remove(owner)
-    this.options.onOwners()
+    try {
+      if (session) {
+        this.sessions.delete(owner)
+        await session.leave()
+      } else if (!this.options.store.remove(owner)) throw new GuestRequestError('storage_unavailable')
+    } finally {
+      this.options.onOwners()
+    }
   }
 }
 
