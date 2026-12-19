@@ -29,6 +29,8 @@ import { BotCommands } from './BenchTimeline'
 import { PaneAway } from './KeptPane'
 import { joined, layout, leaves, prunePane, readOrder, replacePane, saveOrder, terminalScope, type Pane, type Axis, type Box } from '../state/terminalPanes'
 import { endTerminal, isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
+import { TerminalSessions } from './TerminalSessions'
+import { readSessions, saveSessions, updateSession, reconcileSessions, singleLine, type SessionAction } from '../state/terminalSessions'
 import { TerminalTabs } from './TerminalTabs'
 import { TerminalDivider } from './TerminalDivider'
 import { TabStrip } from './TabStrip'
@@ -88,6 +90,16 @@ export function TerminalDrawer({
   // Rows whose socket is open now; paging a fullscreen program needs one.
   const liveSockets = useRef(new Set<string>())
   const scope = terminalScope(hostKey, profile, root)
+  const [sessions, setSessions] = useState(() => readSessions(scope))
+  const [connected] = useState(() => new Map<string, (text: string) => boolean>())
+  const saved = useRef(sessions)
+  saved.current = sessions
+  useEffect(() => saveSessions(scope, sessions), [scope, sessions])
+  const selection = useRef(0)
+  const change = (id: string, action: SessionAction) => {
+    selection.current++
+    setSessions(current => updateSession(current, id, action))
+  }
   const [order, setOrder] = useState(() => readOrder(scope))
   const [splits, setGroups] = useState<Pane[]>([])
   const [zoomed, setZoomed] = useState(false)
@@ -112,9 +124,15 @@ export function TerminalDrawer({
       const list = parseList(await http('GET', listPath(root, profile)))
       if (request !== revision.current) return
       for (const [key, at] of endedKeys.current) if (at < request) endedKeys.current.delete(key)
+      list.terminals = list.terminals.filter(row => row.root === root)
       setListed(list)
       setReadFailed(null)
-      setActive(current => current ?? list.terminals.at(-1)?.id ?? null)
+      const ids = list.terminals.map(row => row.id)
+      if (list.available) setSessions(current => reconcileSessions(current, ids))
+      const { recent, hidden, closed } = saved.current
+      const last = recent.find(id => ids.includes(id) && !hidden.includes(id) && !closed.includes(id))
+      setActive(current => current ?? last ?? ids.at(-1) ?? null)
+      return list
     } catch (e) {
       if (request !== revision.current) return
       // An older plugin has no terminals route: that stays until the plugin is updated.
@@ -194,6 +212,7 @@ export function TerminalDrawer({
       const beside = shownRef.current
       if (axis && beside) setGroups(groups => joined(groups, beside, axis, row.id))
       setZoomed(false)
+      if (code) change(row.id, 'visit')
       setActive(row.id)
       if (folded) onFold()
     } catch (e) {
@@ -251,21 +270,25 @@ export function TerminalDrawer({
     setListed(current =>
       current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.map(r => (r.id === id ? { ...r, exited: true, exitCode: code } : r)) } : current
     )
-  const gone = (id: string) =>
+  const gone = (id: string) => {
+    setSessions(current => reconcileSessions(current, rows.map(row => row.id).filter(other => other !== id)))
     setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== id) } : current))
+  }
 
   const listedRows = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
   rowsRef.current = listedRows
-  const all = listedRows.filter(row => closing.current === row.id ||
+  const rows = listedRows.filter(row => closing.current === row.id ||
     (!isTerminalEnding(endKey(row.id)) && !endedKeys.current.has(endKey(row.id))))
+  const all = code ? rows.filter(row =>
+    !sessions.hidden.includes(row.id) && !sessions.closed.includes(row.id)) : rows
   // Collapse orphaned branches when a shell exits the list. Always resize
   // against this same normalized tree so divider identities remain valid.
   const groups = useMemo(() => {
     if (listed === 'loading' || 'error' in listed) return splits
-    const ids = listed.terminals.map(row => row.id)
+    const ids = all.map(row => row.id)
     const live = splits.map(group => prunePane(group, ids)).filter((item): item is Pane => !!item && typeof item !== 'string')
     return live.length === splits.length && live.every((item, i) => item === splits[i]) ? splits : live
-  }, [splits, listed])
+  }, [splits, listed, all])
   useEffect(() => {
     if (groups !== splits) setGroups(groups)
   }, [groups, splits])
@@ -285,12 +308,30 @@ export function TerminalDrawer({
   const onBot = shownId === BOT_TAB
   const shownRef = useRef(shownId)
   shownRef.current = shownId
+  // Count actual interaction with the default pane, never automatic fallback focus.
+  const remember = () => {
+    if (code && shownId && sessions.recent[0] !== shownId) change(shownId, 'visit')
+  }
   const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
   const panes = group ? leaves(group) : shownId ? [shownId] : []
   const geometry = layout((!zoomed && group) || shownId || '')
   const pick = (id: string) => {
+    if (code) change(id, 'visit')
     if (!panes.includes(id)) setZoomed(false)
     setActive(id)
+  }
+  const resume = async (id: string) => {
+    const token = ++selection.current
+    const previous = shownRef.current
+    const list = await read()
+    if (!list?.available || token !== selection.current || previous !== shownRef.current) return
+    if (isTerminalEnding(endKey(id)) || endedKeys.current.has(endKey(id)) || !list.terminals.some(row => row.id === id && !row.exited && row.root === root)) {
+      setFailed(t('This terminal is no longer running.'))
+      return
+    }
+    setFailed(null)
+    pick(id)
+    if (previous === id) clients.get(id)?.focus()
   }
   const detach = (id: string) => {
     setGroups(existing => existing.map(item => prunePane(item, leaves(item).filter(leaf => leaf !== id)))
@@ -299,10 +340,21 @@ export function TerminalDrawer({
   }
 
   return (
-    <section ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
+    <section onKeyDownCapture={e => {
+      if (e.target instanceof Element && e.target.closest('.bench-terminal') && !e.metaKey && !e.ctrlKey && !e.altKey) remember()
+    }} onPointerDownCapture={e => {
+      if (e.target instanceof Element && e.target.closest('.bench-terminal.focused')) remember()
+    }} ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
+      {code && available && <TerminalSessions key={scope} rows={rows} scope={scope} sessions={sessions} change={change}
+        resume={id => void resume(id)} refresh={() => void read()} busy={changing || starting}
+        active={shownId} connected={connected} focus={() => shownId && clients.get(shownId)?.focus()} />}
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
         font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
         connected={id => liveSockets.current.has(id)}
+        local={(id, action) => {
+          change(id, action)
+          if (all.length === 1) drawer.current?.querySelector<HTMLButtonElement>('.terminal-sessions button')?.focus()
+        }}
         pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}
         detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
@@ -369,10 +421,10 @@ export function TerminalDrawer({
         ) : null}
 
         {all.map(row => (
-          <TerminalView code={code} key={row.id} row={row} profile={profile} dashboard={hostKey ?? undefined} clients={clients}
+          <TerminalView connected={connected} code={code} key={row.id} row={row} profile={profile} dashboard={hostKey ?? undefined} clients={clients}
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
-            font={code ? font : 12.5} onFocus={() => pick(row.id)}
+            font={code ? font : 12.5} onFocus={() => { if (row.id !== shownId) pick(row.id) }}
             onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)}
             onLive={value => { if (value) liveSockets.current.add(row.id); else liveSockets.current.delete(row.id) }} />
         ))}
@@ -406,6 +458,7 @@ export function TerminalView({
   shown,
   focused,
   clients,
+  connected,
   box,
   font,
   onFocus,
@@ -421,6 +474,7 @@ export function TerminalView({
   dashboard?: string
   shown: boolean
   focused: boolean
+  connected?: Map<string, (text: string) => boolean>
   clients: Map<string, Terminal>
   box?: Box
   font: number
@@ -514,6 +568,11 @@ export function TerminalView({
     const handle = (event: LiveSocketEvent) => {
       if (event.id !== socket) return
       if (event.type === 'open') {
+        connected?.set(row.id, text => {
+          if (disposed || !socket || exited || !singleLine(text)) return false
+          term.paste(text)
+          return true
+        })
         attempt = 0
         callbacks.current.onLive(true)
         send(resizeFrame(term.cols, term.rows))
@@ -524,12 +583,14 @@ export function TerminalView({
           const fresh = drawn.fresh(frame.bytes, frame.end)
           if (fresh) term.write(fresh)
         } else if (frame.type === 'exit') {
+          connected?.delete(row.id)
           exited = true
           callbacks.current.onLive(false)
           term.write(`\r\n\x1b[2m${t('[The shell ended with code {code}]', { code: frame.code ?? 0 })}\x1b[0m\r\n`)
           callbacks.current.onEnded(frame.code)
         }
       } else if (event.type === 'close') {
+        connected?.delete(row.id)
         socket = null
         callbacks.current.onLive(false)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
@@ -582,11 +643,12 @@ export function TerminalView({
       observer.disconnect()
       if (socket) window.conduit.liveClose(socket)
       callbacks.current.onLive(false)
+      connected?.delete(row.id)
       clients.delete(row.id)
       term.dispose()
       view.current = null
     }
-  }, [row.id, profile, dashboard, clients])
+  }, [row.id, profile, dashboard, clients, connected])
 
   // Only a change of reopenKey reopens: a fresh view mounts with whatever
   // value the screen last used and opens once from its own effect.
@@ -614,7 +676,7 @@ export function TerminalView({
         // Not laid out yet.
       }
       const drawer = host.current?.closest('.bench-drawer')
-      if (focused && !drawer?.querySelector('.terminal-bar input:focus, .terminal-inline :focus, .terminal-menu :focus, [role=tab]:focus')) term.focus()
+      if (focused && !drawer?.querySelector('.session-list, .terminal-bar input:focus, .terminal-inline :focus, .terminal-menu :focus, [role=tab]:focus')) term.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [shown, focused, code, away])

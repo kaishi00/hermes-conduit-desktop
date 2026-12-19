@@ -25,9 +25,40 @@ there, type `claude` to start it.
   and wraps through the text still in the terminal’s buffer. Choose **Move
   to Bottom** from the tab menu to return to live output.
 
-To leave a shell running, switch away from Code. **Close Tab → End terminal**
-stops the shell and its running processes on the host. If Hermes refuses, the
-tab stays and Code says so — on the page that asked, or once on the next Code
+## Return to a shell
+
+In Code, **Close Tab** removes the tab and leaves the host shell running.
+Choose **Resume last terminal** to reconnect to the most recently used or
+closed shell. **Sessions** lets you search terminal names, pin a favorite,
+or reopen another shell. **Hide terminal** puts it in Hidden and skips it
+during quick resume. Choose **Restore terminal** to bring it back.
+**Forget shortcut** removes the pin and recent entry while keeping the
+shell and its tab visibility unchanged. These preferences stay on this
+device, separately for each dashboard, profile and folder.
+
+To stop a host process, right-click its tab and confirm **End terminal**.
+In Workbench the existing close control still ends the shell. Reconnecting
+checks the current host list. If the host has lost the shell, start a new
+terminal yourself. Saved shortcuts cannot restore a terminated process.
+
+## Command shortcuts
+
+Open **Sessions** and type part of a name or command. Enter opens the first
+matching available session or copies the first matching command. Choose
+**Copy** for the clipboard or **Insert** to paste into the live pane you
+had selected when opening Sessions. Check the prompt and any existing
+input first. Insert sends no Return key. Reopen Sessions if the connection
+changes.
+
+The built-ins include `claude --resume`, `claude --continue`, `tmux ls`,
+`tmux attach` and `tmux attach -t ` with a trailing space for a name.
+These commands require the respective tools on your host.
+
+Use **Add** to save up to 32 single-line commands per workspace, and
+**Edit** or **Delete** to maintain them. The labels and commands are
+stored in plain text on this device. Never include credentials or secrets.
+
+When Hermes refuses **End terminal**, the tab stays and Code says so — on the page that asked, or once on the next Code
 page that shows that shell; while the host answers, a fresh Code view leaves
 that shell out.
 
@@ -58,6 +89,8 @@ resumed view attaches one shell and never ends it.
 
 | Action | Mac | Windows and Linux |
 | --- | --- | --- |
+| Sessions | ⌘Shift+O | Ctrl+Shift+O |
+| Resume last terminal | ⌘Shift+T | Ctrl+Alt+T |
 | New terminal | ⌘T | Ctrl+Shift+T |
 | Rename | ⌘I | Ctrl+Shift+I |
 | Split right | ⌘D | Ctrl+Shift+D |

@@ -6,6 +6,7 @@ import { settle } from './hookHarness'
 import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/src/state/terminalEnds'
 
 const focus = vi.fn()
+const paste = vi.fn()
 const http = vi.fn()
 type MockTerminal = {
   buffer: { active: { type: 'normal' | 'alternate' } }
@@ -36,6 +37,7 @@ vi.mock('@xterm/xterm', () => ({
     write() {}
     hasSelection() { return false }
     focus() { focus() }
+    paste(text: string) { paste(text) }
     dispose() {}
     onData(send: (data: string) => void) {
       this.send = send
@@ -53,6 +55,7 @@ let closed: string[] = []
 beforeEach(() => {
   resetTerminalEnds()
   focus.mockClear()
+  paste.mockClear()
   http.mockReset()
   sent.mockReset()
   terminals = []
@@ -444,7 +447,8 @@ describe('Code terminal controls', () => {
     await split(host, 'New Terminal', 'unrelated')
     act(() => tabs(host)[2]!.click())
     expect(panes(host)).toHaveLength(3)
-    act(() => host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[2]!.click())
+    act(() => control(host, 'Terminal actions').click())
+    act(() => buttons(host, 'End terminal')[0]!.click())
     expect(http.mock.calls.every(call => call[0] !== 'DELETE')).toBe(true)
     http.mockResolvedValueOnce({}).mockResolvedValueOnce(list('one', 'two', 'unrelated'))
     act(() => buttons(host, 'End terminal')[0]!.click())
@@ -467,7 +471,8 @@ describe('Code terminal controls', () => {
     function switchPane(at: number) {
       act(() => { panes(host)[at]!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
     }
-    act(() => host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => control(host, 'Terminal actions').click())
+    act(() => buttons(host, 'End terminal')[0]!.click())
     expect(host.querySelector('[role=alertdialog]')).not.toBeNull()
     switchPane(0)
     expect(host.querySelector('[role=alertdialog]')).toBeNull()
@@ -618,7 +623,8 @@ describe('Code terminal controls', () => {
     let rejectDelete!: (reason: unknown) => void
     const pendingDelete = new Promise<Record<string, never>>((_, reject) => { rejectDelete = reject })
     http.mockReturnValueOnce(pendingDelete)
-    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => control(first.host, 'Terminal actions').click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
     act(() => buttons(first.host, 'End terminal')[0]!.click())
     await settle()
     expect(http.mock.calls.at(-1)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=two&profile=dev'])
@@ -651,7 +657,8 @@ describe('Code terminal controls', () => {
     let rejectDelete!: (reason: unknown) => void
     const pendingDelete = new Promise<Record<string, never>>((_, reject) => { rejectDelete = reject })
     http.mockReturnValueOnce(pendingDelete)
-    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => control(first.host, 'Terminal actions').click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
     act(() => buttons(first.host, 'End terminal')[0]!.click())
     await settle()
     act(() => first.root.unmount())
@@ -681,7 +688,8 @@ describe('Code terminal controls', () => {
     let resolveDelete!: (value: Record<string, never>) => void
     const pendingDelete = new Promise<Record<string, never>>(resolve => { resolveDelete = resolve })
     http.mockReturnValueOnce(pendingDelete)
-    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => control(first.host, 'Terminal actions').click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
     act(() => buttons(first.host, 'End terminal')[0]!.click())
     await settle()
     act(() => first.root.unmount())
@@ -707,6 +715,39 @@ describe('Code terminal controls', () => {
     act(() => second.root.unmount())
   })
 
+  it.each([[], [{ ...row('one'), exited: true }], [{ ...row('one'), root: '/elsewhere' }]])(
+    'never resumes a missing, exited or wrong-folder session %#', async (...terminals) => {
+      http.mockResolvedValueOnce(list('one')).mockResolvedValueOnce({ available: true, terminals })
+      const { host, root } = await mount(true)
+      key(panes(host)[0]!, 'a')
+      expect(buttons(host, 'Resume last terminal')[0]!.disabled).toBe(false)
+      act(() => host.querySelector<HTMLButtonElement>('.ws-tab-close')!.click())
+      act(() => buttons(host, 'Resume last terminal')[0]!.click())
+      await settle()
+      expect(panes(host)).toHaveLength(0)
+      expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET'])
+      expect(opened).toHaveLength(1)
+      act(() => root.unmount())
+    }
+  )
+
+  it('inserts via paste only while the original socket is open', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    const shell = panes(host)[0]!
+    const emit = (type: 'open') => liveListeners.forEach(listener => listener({ type, id: 'socket-1' }))
+    emit('open')
+    expect(key(shell, 'O', { metaKey: true, shiftKey: true })).toBe(true)
+    act(() => buttons(host, 'Insert')[4]!.click())
+    expect(paste.mock.calls).toEqual([['tmux attach -t ']])
+    key(shell, 'O', { metaKey: true, shiftKey: true })
+    emit('open')
+    act(() => buttons(host, 'Insert')[0]!.click())
+    expect(paste).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('This terminal is no longer running.')
+    act(() => root.unmount())
+  })
+
   it('a middle click on the tab close button closes the tab like the tab itself', async () => {
     http.mockResolvedValueOnce(list('one'))
     const { host, root } = await mount(true)
@@ -717,12 +758,14 @@ describe('Code terminal controls', () => {
     const aux = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true })
     act(() => { close.dispatchEvent(aux) })
     expect(aux.defaultPrevented).toBe(true)
-    expect(host.querySelector('[role=alertdialog]')).not.toBeNull()
-    http.mockResolvedValueOnce({}).mockResolvedValueOnce(list())
-    act(() => buttons(host, 'End terminal')[0]!.click())
-    await settle()
-    expect(http.mock.calls.at(-2)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
     expect(host.querySelector('[role=alertdialog]')).toBeNull()
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(closed).toEqual(['socket-1'])
+    http.mockResolvedValueOnce(list('one'))
+    key(buttons(host, 'Resume last terminal')[0]!, 'T', { metaKey: true, shiftKey: true })
+    await settle()
+    expect(opened).toHaveLength(2)
+    expect(http.mock.calls.every(call => call[0] === 'GET')).toBe(true)
     act(() => root.unmount())
   })
 
