@@ -89,8 +89,11 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
     let loaded: string | null = null
     // This hook's own read tells the listeners too, before its answer comes back here: that one asks nothing again.
     let asking = false
+    // The versions reads reported while this hook's read was out: one its answer doesn't match asks again.
+    const heard = new Set<string | null>()
     const read = (attempt: number) => {
       asking = true
+      heard.clear()
       void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
         asking = false
         if (!live) return
@@ -98,14 +101,15 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
         loaded = status.state === 'reported' ? status.loadedVersion : null
         const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
         setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY) })
+        if ([...heard].some(version => version !== loaded)) read(0)
       })
     }
     read(0)
     // A plugin updated on this host is asked about again once it loads (another dashboard's reads go elsewhere).
     const stop = onPluginStatusRead(status => {
+      if (asking) return void heard.add(status.loadedVersion)
       if (!live || status.loadedVersion === loaded) return
       loaded = status.loadedVersion
-      if (asking) return
       window.clearTimeout(timer)
       read(0)
     })

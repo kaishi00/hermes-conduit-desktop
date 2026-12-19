@@ -32,4 +32,17 @@ describe("a dashboard's card tap capabilities", () => {
     expect(gatewayHttp).toHaveBeenCalledTimes(2)
     hook.unmount()
   })
+
+  it('asks again when an update is heard while its own read is still out', async () => {
+    let answer: (body: unknown) => void = () => undefined
+    gatewayHttp.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)))
+    const hook = renderHook(({ connected }: { connected: boolean }) => useCardTapCapabilities(connected, 'https://a'), { connected: true })
+    // Another read reports the updated plugin before this hook's own (sent earlier) answers with the old one.
+    await askPluginStatus(async () => status('0.301.0'))
+    gatewayHttp.mockResolvedValue(status('0.301.0'))
+    answer(status('0.300.0'))
+    await settle()
+    expect(gatewayHttp).toHaveBeenCalledTimes(2)
+    hook.unmount()
+  })
 })
