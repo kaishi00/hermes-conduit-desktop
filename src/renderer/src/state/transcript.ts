@@ -545,7 +545,10 @@ export interface TranscriptState {
   turnAdmission?: string
   /** The bubble each of those came back as, by admission: a later message Hermes ran in the same turn joins it (joinBatched). */
   startedItems?: { admission: string; key: string }[]
-  /** A batched turn's later messages, by the admission heading it, with their place in Hermes' run (joinBatched). */
+  /**
+   * A batched turn's later messages, by the admission heading it, with their place in Hermes' run (joinBatched). The
+   * last few turns' stay past the turn's end, as `startedItems` do: the first's receipt may come after it.
+   */
   batches?: Batch[]
   /**
    * Where the running turn's rows begin, from its `message.start`. A turn
@@ -1594,12 +1597,23 @@ function withBatch(batches: Batch[] | undefined, batch: Batch): Batch[] {
   return [...(batches ?? []).filter(b => b.head !== batch.head).slice(-7), batch]
 }
 
-/** The first message's bubble with the joined ones' words and files after its own, in Hermes' run order. */
+/**
+ * The first message's bubble with the joined ones' words and files after its own, in Hermes' run order. The stored
+ * row and the agent's tapbacks one of them drew on its own bubble stay, as they name the turn's one message.
+ */
 function joinedBubble(into: UserItem, batch: Batch): UserItem {
   const joined = batch.followers.filter(f => !f.own).sort((a, b) => a.sequence - b.sequence)
   const base = batch.base ?? { text: into.text, attachments: into.attachments }
   const attachments = [...(base.attachments ?? []), ...joined.flatMap(f => f.item.attachments ?? [])]
-  return { ...into, text: [base.text, ...joined.map(f => f.item.text)].join('\n\n'), attachments: attachments.length ? attachments : undefined }
+  const rowId = into.rowId ?? joined.find(f => f.item.rowId !== undefined)?.item.rowId
+  const reactions = into.reactions ?? joined.find(f => f.item.reactions?.length)?.item.reactions
+  return {
+    ...into,
+    text: [base.text, ...joined.map(f => f.item.text)].join('\n\n'),
+    attachments: attachments.length ? attachments : undefined,
+    ...(rowId !== undefined ? { rowId } : {}),
+    ...(reactions ? { reactions } : {})
+  }
 }
 
 /**
@@ -1618,7 +1632,9 @@ function startedLate(state: TranscriptState, item: UserItem, admission: string):
   const joining = new Set(batch?.followers.filter(f => f.own && !f.apart).map(f => f.item.key))
   if (!batch || !joining.size) return started
   const kept = started.items.filter(i => !(i.kind === 'user' && joining.has(i.key)))
-  const followers = batch.followers.map(f => (joining.has(f.item.key) ? { admission: f.admission, sequence: f.sequence, item: f.item } : f))
+  // Each as its bubble is now, with what the agent's reply has put on it since.
+  const drawn = (key: string) => started.items.find((i): i is UserItem => i.kind === 'user' && i.key === key)
+  const followers = batch.followers.map(f => (joining.has(f.item.key) ? { admission: f.admission, sequence: f.sequence, item: drawn(f.item.key) ?? f.item } : f))
   const joined: Batch = { head: admission, base: { text: head.text, attachments: head.attachments }, followers }
   return {
     ...started,

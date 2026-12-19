@@ -115,6 +115,14 @@ describe("a batched turn's messages that came late (hermes-conduit 4884)", () =>
     expect(state.items.slice(-2).map(i => i.kind)).toEqual(['user', 'assistant'])
   })
 
+  it('keeps the tapback the agent put on a later message’s own bubble when the first’s late receipt joins it', () => {
+    let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
+    state = { ...state, items: state.items.map(i => (i.kind === 'user' && i.key !== 'k1' ? { ...i, rowId: 41, reactions: [{ emoji: '👍', author: 'agent' }] } : i)) } as TranscriptState
+    state = holdSent(state, 'k1', 'adm-1')
+    expect(state.items.find(i => i.kind === 'user')).toMatchObject({ text: 'First\n\nSecond', rowId: 41, reactions: [{ emoji: '👍' }] })
+  })
+
   it('leaves an automated later message on its own when the first’s receipt comes late', () => {
     let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
     state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7, { automation: true })))
