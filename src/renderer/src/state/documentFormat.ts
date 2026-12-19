@@ -120,12 +120,12 @@ export function formatDocument(text: string, start: number, end: number, format:
  *  two stars toggle bold, an odd run toggles italic. `'marks'` says a phrase in this mark was found but
  *  holds another mark, so it can't be split. */
 function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | 'marks' | null {
-  // A selection ending in a backslash would escape the mark put after it
-  if (text.slice(left, right).includes('\n') || text[right - 1] === '\\') return null
-  const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
-  const lineEnd = text.indexOf('\n', right) < 0 ? text.length : text.indexOf('\n', right)
-  // Stars in a code span are code, so a line with one is wrapped as before
-  if (text.slice(lineStart, lineEnd).includes('`')) return null
+  // A selection ending in an unescaped backslash would escape the mark put after it. A lone CR ends a line too.
+  if (/[\r\n]/.test(text.slice(left, right)) || escaped(text, right)) return null
+  const lineStart = startOfLine(text, left)
+  const lineEnd = endOfLine(text, right)
+  // Stars in code are code, so a line in a fenced block or near a code span is wrapped as before
+  if (inCode(text, lineStart)) return null
   const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
   let on = false
   let open = -1
@@ -172,7 +172,7 @@ const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !
 function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
   const none = { opens: false, closes: false, openStars: 0, closeStars: 0 }
   if (to <= from || (from > 0 && text[from - 1] === '*') || text[to] === '*') return none
-  const lineStart = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1
+  const lineStart = startOfLine(text, from)
   const stack: number[] = []
   let opens = false
   let closes = false
@@ -205,7 +205,56 @@ function runRole(text: string, from: number, to: number): { opens: boolean; clos
   }
   return { opens, closes, openStars, closeStars }
 }
+/** Where the line holding `at` starts, or ends: after or at an LF, a CR or a CRLF. */
+const startOfLine = (text: string, at: number) => Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1
+function endOfLine(text: string, at: number): number {
+  const lf = text.indexOf('\n', at), cr = text.indexOf('\r', at)
+  return Math.min(lf < 0 ? text.length : lf, cr < 0 ? text.length : cr)
+}
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
+
+/** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
+ *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. */
+function inCode(text: string, lineStart: number): boolean {
+  const lines: { start: number; line: string }[] = []
+  let from = 0
+  for (const each of text.matchAll(/\r\n|\r|\n/g)) {
+    lines.push({ start: from, line: text.slice(from, each.index) })
+    from = each.index + each[0].length
+  }
+  lines.push({ start: from, line: text.slice(from) })
+  const index = lines.findIndex(each => each.start === lineStart)
+  if (index < 0) return true
+  let fence = ''
+  for (let k = 0; k <= index; k++) {
+    const line = lines[k].line
+    if (fence) {
+      const close = FENCE.exec(line)
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length && !line.slice(close[0].length).trim()) fence = ''
+      if (k === index) return true
+      continue
+    }
+    const open = FENCE.exec(line)
+    // A backtick fence's info string can't hold a backtick
+    if (open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`'))) {
+      if (k === index) return true
+      fence = open[1]
+    }
+  }
+  let first = index
+  while (first > 0 && lines[first - 1].line.trim()) first--
+  let last = index
+  while (last < lines.length - 1 && lines[last + 1].line.trim()) last++
+  return lines.slice(first, last + 1).some(each => each.line.includes('`'))
+}
+
+/** Whether the character at `at` is escaped: an odd run of backslashes before it (an even run is literal backslashes). */
+function escaped(text: string, at: number): boolean {
+  let run = 0
+  while (at - run - 1 >= 0 && text[at - run - 1] === '\\') run++
+  return run % 2 === 1
+}
 
 /** The whole character (an emoji's both halves) at, or just before, a UTF-16 index. */
 const charAt = (text: string, at: number) => { const code = text.codePointAt(at); return code === undefined ? undefined : String.fromCodePoint(code) }
@@ -214,15 +263,15 @@ const charBefore = (text: string, at: number) =>
 const blank = (c: string | undefined) => c === undefined || /\s/.test(c)
 const punctuation = (c: string | undefined) => c !== undefined && /[\p{P}\p{S}]/u.test(c)
 
-/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after a
- *  backslash is escaped. */
+/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after an
+ *  odd run of backslashes is escaped. */
 function canOpen(text: string, from: number, to: number): boolean {
   const before = charBefore(text, from), after = charAt(text, to)
-  return before !== '\\' && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
+  return !escaped(text, from) && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
 }
 
 /** Whether the star run at [from, to) can close emphasis. */
 function canClose(text: string, from: number, to: number): boolean {
   const before = charBefore(text, from), after = charAt(text, to)
-  return before !== '\\' && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
+  return !escaped(text, from) && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
 }
