@@ -17628,7 +17628,7 @@ button.rail-brand-button:hover {
 [data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
   margin-top: -17px;
 }
-/* macOS 27's traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
+/* macOS 26's and later traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
 [data-platform='darwin'][data-window-buttons='large'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
   padding-top: 48px;
 }
