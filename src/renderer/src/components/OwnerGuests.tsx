@@ -1,0 +1,368 @@
+/**
+ * Settings > Multiplayer > Guests and Share with a guest, after the phone's
+ * OwnerGuestsSection and ShareWithGuestSheet: the people this Hermes shares
+ * bots with, each one's bots, chats, daily limit, "Can run commands and
+ * schedule jobs" (off by default), Always allowed, devices and Revoke; and the
+ * invite they paste or open. Every change is a PATCH that puts the old value
+ * back, with the refusal's words, when it fails.
+ */
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import QRCode from 'qrcode'
+import { locale, t } from '@shared/i18n'
+import { gateway } from '../gateway'
+import {
+  commandsCaption, DAILY_LIMITS, dailyLimitName, guestsClient, guestsCode, guestsMessage, lastSeen, MAX_GUEST_NAME, modeName, modeText,
+  permissionsNote, usageLine, type GuestInviteMade, type GuestMode, type GuestsClient, type OwnerGuest,
+} from '../state/guests'
+import { ask } from '../state/dialogs'
+import { inSelectMenu } from './Select'
+import { SwitchRow } from './ModelSheet'
+
+export interface OwnBot { id: string; name: string }
+
+const defaultClient = guestsClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs))
+const seen = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** The guests and what each change does to the list: kept here so the section and a guest's sheet show the same. */
+export function useOwnerGuests(client: GuestsClient = defaultClient) {
+  const [guests, setGuests] = useState<OwnerGuest[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [stillStopping, setStillStopping] = useState<Record<string, string>>({})
+  const [working, setWorking] = useState<Set<string>>(new Set())
+
+  const load = useCallback(async () => {
+    try {
+      const list = await client.list()
+      setGuests(list.guests.filter((g) => !g.revoked))
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(guestsMessage(error))
+    }
+  }, [client])
+
+  const setError = (id: string, words: string | null) => setErrors((all) => {
+    const next = { ...all }
+    if (words) next[id] = words
+    else delete next[id]
+    return next
+  })
+
+  /** Shows the change at once, then the plugin's answer; the old value comes back if it's refused. */
+  async function change(id: string, apply: (g: OwnerGuest) => OwnerGuest, send: () => Promise<OwnerGuest>) {
+    const before = guests.find((g) => g.id === id)
+    if (!before) return
+    setGuests((all) => all.map((g) => (g.id === id ? apply(g) : g)))
+    setError(id, null)
+    try {
+      const after = await send()
+      setGuests((all) => all.map((g) => (g.id === id ? after : g)))
+    } catch (error) {
+      setGuests((all) => all.map((g) => (g.id === id ? before : g)))
+      setError(id, guestsMessage(error, before.name))
+    }
+  }
+
+  async function ending(id: string, run: () => Promise<void>, done: () => void): Promise<boolean> {
+    const name = guests.find((g) => g.id === id)?.name
+    setWorking((all) => new Set(all).add(id))
+    try {
+      await run()
+      done()
+      setStillStopping((all) => ({ ...all, [id]: '' }))
+      setError(id, null)
+      return true
+    } catch (error) {
+      if (guestsCode(error) === 'run_still_going') {
+        setStillStopping((all) => ({ ...all, [id]: guestsMessage(error, name) }))
+        setError(id, null)
+      } else setError(id, guestsMessage(error, name))
+      return false
+    } finally {
+      setWorking((all) => {
+        const next = new Set(all)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  return {
+    client, guests, loadError, errors, stillStopping, working, load,
+    setCommands: (id: string, on: boolean) => change(id, (g) => ({ ...g, commands: on }), () => client.update(id, { commands: on })),
+    setName: (id: string, name: string) => {
+      const trimmed = name.trim().slice(0, MAX_GUEST_NAME)
+      if (!trimmed || guests.find((g) => g.id === id)?.name === trimmed) return Promise.resolve()
+      return change(id, (g) => ({ ...g, name: trimmed }), () => client.update(id, { name: trimmed }))
+    },
+    setMode: (id: string, mode: GuestMode) => change(id, (g) => ({ ...g, mode }), () => client.update(id, { mode })),
+    setBots: (id: string, bots: string[]) => (bots.length ? change(id, (g) => ({ ...g, bots }), () => client.update(id, { bots })) : Promise.resolve()),
+    setDailyLimit: (id: string, limit: number | null) => change(id, (g) => ({ ...g, capPerDay: limit }), () => client.update(id, { capPerDay: limit })),
+    clearAllowed: (id: string, allowed: OwnerGuest['allowed'][number]) =>
+      change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
+    revoke: (id: string, deletePrivateChats: boolean) =>
+      ending(id, () => client.revoke(id, deletePrivateChats), () => setGuests((all) => all.filter((g) => g.id !== id))),
+    removeDevice: (id: string, device: string) =>
+      ending(id, () => client.removeDevice(id, device), () => setGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))),
+  }
+}
+
+export type OwnerGuestsModel = ReturnType<typeof useOwnerGuests>
+
+/** "Furina, Zhongli · Shared". */
+export const guestSummary = (guest: OwnerGuest, bots: readonly OwnBot[]) =>
+  `${guest.bots.map((id) => bots.find((b) => b.id === id)?.name ?? id).join(', ')} · ${modeName(guest.mode)}`
+
+export function GuestsSection({ bots, owner, model }: { bots: OwnBot[]; owner: string | null; model?: OwnerGuestsModel }) {
+  const own = useOwnerGuests()
+  const guests = model ?? own
+  const [inviting, setInviting] = useState(false)
+  const [opened, setOpened] = useState<string | null>(null)
+  useEffect(() => { void guests.load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const openGuest = opened ? guests.guests.find((g) => g.id === opened) : undefined
+  return (
+    <section className="pset-section" data-setting="multiplayer.guests">
+      <h2>{t('Guests')}</h2>
+      <p className="meta">{t('People you share bots with. They chat from Conduit on their own phone or computer, with no Hermes of their own.')}</p>
+      {guests.loadError ? <p className="error-text">{guests.loadError}</p> : null}
+      {guests.guests.map((guest) => (
+        <button key={guest.id} type="button" className="link-row guest-owner-row" onClick={() => setOpened(guest.id)}>
+          <span className="link-row-text">
+            <strong>{guest.name}</strong>
+            <span className="meta">{guestSummary(guest, bots)}</span>
+            <span className="meta">
+              {lastSeen(guest) !== null ? `${t('Last seen')} ${seen(lastSeen(guest)!)} · ` : ''}{usageLine(guest)}
+            </span>
+          </span>
+        </button>
+      ))}
+      <div className="link-actions">
+        <button type="button" className="secondary" disabled={!bots.length} onClick={() => setInviting(true)}>{t('Share with a guest')}</button>
+      </div>
+      {inviting ? <ShareWithGuestSheet bots={bots} owner={owner} client={guests.client} onClose={() => { setInviting(false); void guests.load() }} /> : null}
+      {openGuest ? <GuestSheet guest={openGuest} bots={bots} owner={owner} model={guests} onClose={() => setOpened(null)} /> : null}
+    </section>
+  )
+}
+
+/** A sheet over the page, closed by Esc or its button unless a request is out (MultiplayerPage's). */
+function Sheet({ title, working, done, onClose, children }: { title: string; working: boolean; done: boolean; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !inSelectMenu(event) && !working) {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose, working])
+  return (
+    <div className="shortcuts-backdrop" onClick={() => !working && onClose()}>
+      <div className="shortcuts-sheet link-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <header>
+          <button type="button" className="link" onClick={onClose} disabled={working}>{done ? t('Done') : t('Cancel')}</button>
+          <h2>{title}</h2>
+          <span />
+        </header>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function GuestSheet({ guest, bots, owner, model, onClose }: {
+  guest: OwnerGuest
+  bots: OwnBot[]
+  owner: string | null
+  model: OwnerGuestsModel
+  onClose: () => void
+}) {
+  const [name, setName] = useState(guest.name)
+  const [deleteChats, setDeleteChats] = useState(false)
+  const [invitingDevice, setInvitingDevice] = useState(false)
+  const id = guest.id
+  const working = model.working.has(id)
+  const stopping = model.stillStopping[id]
+
+  async function revoke() {
+    if (!(await ask(`${t('Stop sharing with {name}?', { name: guest.name })}\n${t("Their devices are signed out at once and any reply they're waiting on stops.")}`,
+      { confirm: t('Revoke'), destructive: true }))) return
+    if (await model.revoke(id, deleteChats)) onClose()
+  }
+  async function removeDevice(device: OwnerGuest['devices'][number]) {
+    if (!(await ask(t('Remove {name}?', { name: device.name || t('A device') }), { confirm: t('Remove device'), destructive: true }))) return
+    await model.removeDevice(id, device.id)
+  }
+
+  return (
+    <Sheet title={guest.name} working={working} done onClose={onClose}>
+      {model.errors[id] ? <p className="error-text">{model.errors[id]}</p> : null}
+      {stopping ? (
+        <p className="error-text">{stopping} <button type="button" className="link" onClick={() => void revoke()}>{t('Try again')}</button></p>
+      ) : null}
+      <h3>{t('Name')}</h3>
+      <input className="input-ask-field" value={name} maxLength={MAX_GUEST_NAME} placeholder={t("Guest's name")} aria-label={t("Guest's name")}
+        onChange={(e) => setName(e.target.value)} onBlur={() => void model.setName(id, name)}
+        onKeyDown={(e) => { if (e.key === 'Enter') void model.setName(id, name) }} />
+      <h3>{t('Bots')}</h3>
+      {bots.map((bot) => (
+        <SwitchRow key={bot.id} label={bot.name} checked={guest.bots.includes(bot.id)}
+          disabled={guest.bots.length === 1 && guest.bots[0] === bot.id}
+          onChange={(on) => void model.setBots(id, on ? [...guest.bots.filter((b) => b !== bot.id), bot.id] : guest.bots.filter((b) => b !== bot.id))} />
+      ))}
+      <h3>{t('Chats')}</h3>
+      <div className="segmented" role="group" aria-label={t('Chats')}>
+        {(['shared', 'private'] as const).map((mode) => (
+          <button key={mode} type="button" aria-pressed={guest.mode === mode} onClick={() => void model.setMode(id, mode)}>{modeName(mode)}</button>
+        ))}
+      </div>
+      <p className="meta">{t("Applies to {name}'s new chats.", { name: guest.name })}</p>
+      <h3>{t('Daily limit')}</h3>
+      <div className="segmented wraps" role="group" aria-label={t('Daily limit')}>
+        {DAILY_LIMITS.map((limit) => (
+          <button key={String(limit)} type="button" aria-pressed={guest.capPerDay === limit} onClick={() => void model.setDailyLimit(id, limit)}>
+            {dailyLimitName(limit)}
+          </button>
+        ))}
+      </div>
+      <SwitchRow label={t('Can run commands and schedule jobs')} checked={guest.commands} onChange={(on) => void model.setCommands(id, on)} />
+      <p className="meta">{commandsCaption(guest.name)}</p>
+      {guest.allowed.length ? (
+        <>
+          <h3>{t('Always allowed')}</h3>
+          {guest.allowed.map((allowed) => (
+            <div key={`${allowed.bot}\n${allowed.pattern}`} className="link-row">
+              <div className="link-row-text">
+                <strong>{bots.find((b) => b.id === allowed.bot)?.name ?? allowed.bot}</strong>
+                <span className="meta"><code>{allowed.pattern}</code></span>
+              </div>
+              <button type="button" className="link" onClick={() => void model.clearAllowed(id, allowed)}>{t('Clear')}</button>
+            </div>
+          ))}
+        </>
+      ) : null}
+      <h3>{t('Devices')}</h3>
+      {guest.devices.map((device) => (
+        <div key={device.id} className="link-row">
+          <div className="link-row-text">
+            <strong>{device.name || t('A device')}</strong>
+            {device.lastSeen !== null ? <span className="meta">{t('Last seen')} {seen(device.lastSeen)}</span> : null}
+          </div>
+          <button type="button" className="link danger" disabled={working} onClick={() => void removeDevice(device)}>{t('Remove device')}</button>
+        </div>
+      ))}
+      <div className="link-actions">
+        <button type="button" className="secondary" onClick={() => setInvitingDevice(true)}>{t('Invite another device')}</button>
+      </div>
+      <SwitchRow label={t("Also delete {name}'s private chats", { name: guest.name })} checked={deleteChats} onChange={setDeleteChats} />
+      <div className="link-actions">
+        <button type="button" className="secondary danger" disabled={working} onClick={() => void revoke()}>{working ? t('Working…') : t('Revoke')}</button>
+      </div>
+      {invitingDevice ? <ShareWithGuestSheet bots={bots} owner={owner} client={model.client} guest={guest} onClose={() => setInvitingDevice(false)} /> : null}
+    </Sheet>
+  )
+}
+
+/** Share with a guest: their name, how they share, which bots; then the invite's code, its link and how long it works. */
+export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }: {
+  bots: OwnBot[]
+  owner: string | null
+  client: GuestsClient
+  /** The bot it was opened from (Bots Home's menu): shared first. */
+  bot?: OwnBot
+  /** Invite another device: the guest is kept, only a new device joins. */
+  guest?: OwnerGuest
+  onClose: () => void
+}) {
+  const [name, setName] = useState(guest?.name ?? '')
+  const [mode, setMode] = useState<GuestMode>(guest?.mode ?? 'shared')
+  const [shared, setShared] = useState<OwnBot[]>(() =>
+    guest ? bots.filter((b) => guest.bots.includes(b.id)) : bot ? [bot] : bots.slice(0, 1))
+  const [made, setMade] = useState<GuestInviteMade | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const trimmed = name.trim()
+  const guestName = trimmed || t('Your guest')
+  const botName = shared.length === 1 ? shared[0]!.name : t('these bots')
+  const addable = bots.filter((b) => !shared.some((s) => s.id === b.id))
+
+  async function make() {
+    if (!trimmed || !shared.length || working) return
+    setWorking(true)
+    setError(null)
+    try {
+      setMade(await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, shared.map((b) => b.id), owner, guest?.id))
+    } catch (e) {
+      setError(guestsMessage(e))
+    }
+    setWorking(false)
+  }
+
+  useEffect(() => {
+    if (!made) return
+    let live = true
+    void QRCode.toDataURL(made.url, { errorCorrectionLevel: 'M', margin: 1, width: 560, color: { dark: '#000000', light: '#ffffff' } }).then((url) => live && setQr(url))
+    return () => { live = false }
+  }, [made])
+
+  return (
+    <Sheet title={t('Share with a guest')} working={working} done={!!made} onClose={onClose}>
+      {made ? (
+        <>
+          <h3>{t('Invite code')}</h3>
+          <p className="meta">{t('Have {name} open Conduit, choose Join as guest, and scan this code or paste the invite.', { name: made.name })}</p>
+          {qr ? <img className="link-qr" src={qr} alt={t("The invite's QR code")} /> : <div className="link-qr" />}
+          <div className="link-invite-text">
+            <code className="selectable">{made.url}</code>
+            <button type="button" className="secondary" onClick={() => { window.conduit.copyText(made.url); setCopied(true) }}>
+              {copied ? t('Copied') : t('Copy invite')}
+            </button>
+          </div>
+          <p className="meta">{t('Good for one join in the next 24 hours.')}</p>
+        </>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void make() }}>
+          <h3>{t('Guest')}</h3>
+          {guest ? <p><strong>{guest.name}</strong></p> : (
+            <input className="input-ask-field" autoFocus value={name} maxLength={MAX_GUEST_NAME} placeholder={t("Guest's name")}
+              aria-label={t("Guest's name")} onChange={(e) => setName(e.target.value)} />
+          )}
+          <h3>{t('How they share {bot}', { bot: botName })}</h3>
+          <div className="segmented" role="group" aria-label={t('How they share {bot}', { bot: botName })}>
+            {(['shared', 'private'] as const).map((each) => (
+              <button key={each} type="button" aria-pressed={mode === each} disabled={!!guest} onClick={() => setMode(each)}>{modeName(each)}</button>
+            ))}
+          </div>
+          <p className="meta">{modeText(mode, guestName, botName)}</p>
+          <p className="meta">{permissionsNote(guestName, botName)}</p>
+          <h3>{t('Bots')}</h3>
+          {shared.map((each) => (
+            <div key={each.id} className="link-row">
+              <div className="link-row-text"><strong>{each.name}</strong></div>
+              {shared.length > 1 && !guest ? (
+                <button type="button" className="link danger" onClick={() => setShared((all) => all.filter((b) => b.id !== each.id))}>{t('Remove')}</button>
+              ) : null}
+            </div>
+          ))}
+          {addable.length && !guest ? (
+            <select className="input-ask-field" value="" aria-label={t('Add another bot')}
+              onChange={(e) => { const add = addable.find((b) => b.id === e.target.value); if (add) setShared((all) => [...all, add]) }}>
+              <option value="">{t('Add another bot')}</option>
+              {addable.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
+            </select>
+          ) : null}
+          {error ? <p className="error-text">{error}</p> : null}
+          <div className="link-actions">
+            <button type="submit" className="primary" disabled={working || !trimmed || !shared.length}>
+              {working ? t('Working…') : t('Show invite code')}
+            </button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  )
+}

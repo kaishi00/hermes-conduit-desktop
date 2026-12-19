@@ -144,6 +144,15 @@ function drawnSettings(): IndexedSetting[] {
   return [
     // Settings home: the profile card.
     { id: 'main.profile', label: t('Profile'), page: 'main', terms: [t('Edit profile')] },
+    // Multiplayer: guests this Hermes shares bots with, and the owners sharing with this computer.
+    {
+      id: 'multiplayer.guests',
+      label: t('Guests'),
+      page: 'multiplayer',
+      terms: [t('Share with a guest'), t('Can run commands and schedule jobs'), t('Daily limit'), t('Always allowed'), t('Revoke')],
+      needs: 'links'
+    },
+    { id: 'multiplayer.sharedWithYou', label: t('Shared with you'), page: 'multiplayer', terms: [t('Open shared bots'), t('Join as guest')], needs: 'links' },
     // Chat: how chats look here, on this computer.
     { id: 'chat.textSize', label: t('Chat text size'), page: 'chat' },
     { id: 'chat.width', label: t('Chat width'), page: 'chat', terms: [t('Auto'), t('Comfortable'), t('Wide'), t('Full width')] },

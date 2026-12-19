@@ -356,6 +356,9 @@ import { OPEN_GUEST_APP_EVENT, useGuestInviteLinks, useGuestOwners, useGuestRevo
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
 import { GuestJoin } from './components/guest/GuestJoin'
+import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
+import { GUESTS_CAPABILITY, guestsClient, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
+import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
@@ -374,6 +377,8 @@ import { useQuoteDesk } from './state/quoteDesk'
 /** A dashboard window's Hermes (the whole app on it, beside the main window); null in the main window. */
 const DASHBOARD_WINDOW = dashboardWindowHost(window.location.hash)
 
+/** The guests routes on the dashboard on screen. */
+const guestsHttp: GuestsHttp = (method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs)
 /** A call's transcript while no call reads it. */
 
 /** The host's synced preferences, for the bots' order. */
@@ -1659,10 +1664,14 @@ function Shell({
   const voice = useVoiceList(connected, voiceProfiles, `${list.rows?.length ?? 0}\t${list.archived.length}\t${list.rows?.[0]?.activeAt ?? 0}`)
   // Each chat's newest message as its line, and each bot's Bot Chat's (state/latestPreviews, issue 3717).
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
+  // Private guests' chats are theirs: the list leaves them out (notifier#1751's private_sessions).
+  const guestPrivate = useGuestPrivateSessions(connected, status.url ?? '', guestsHttp)
   const voicedRows = useMemo(() => {
     const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
-    return rows && (pulseChat || workSessions.size) ? rows.filter(row => row.id !== pulseChat && !workSessions.has(row.id)) : rows
-  }, [list.rows, list.archived, voice, pulseChat, workSessions])
+    return rows && (pulseChat || workSessions.size || guestPrivate.size)
+      ? rows.filter(row => row.id !== pulseChat && !workSessions.has(row.id) && !isGuestPrivate([row.id, row.lineageRoot], guestPrivate))
+      : rows
+  }, [list.rows, list.archived, voice, pulseChat, workSessions, guestPrivate])
   // The rows the list shows, voice's archived ones included, so every line shown is asked about.
   const latestAsks = useMemo(() => previewAsks(voicedRows, roster.bots), [voicedRows, roster.bots])
   const latestPreviews = useLatestPreviews(previewHttp, connected, latestAsks, status.url ?? '')
@@ -2928,6 +2937,8 @@ function Shell({
   // The group chats in the person's order (synced as groups.order), a room it doesn't name first.
   const orderedRooms = useMemo(() => (groupRooms.rooms ? arrange(groupRooms.rooms, roomOrder.order, r => r.roomId, 'rooms') : groupRooms.rooms), [groupRooms.rooms, roomOrder.order])
   const roomInvites = useRoomInvites(connected, status.url ?? '')
+  // Share with a guest from a bot's menu: the bot it was opened from comes first.
+  const [guestShare, setGuestShare] = useState<OwnBot | null>(null)
   const [openInvite, setOpenInvite] = useState<string | null>(null)
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
@@ -4211,6 +4222,7 @@ function Shell({
     onCreateRoom: groupRooms.create,
     // Beside a chat or a group chat, Edit Bot and New Bot open on Bots, and closing goes back.
     onEdit: connected ? editProfile : undefined,
+    onShareWithGuest: connected && roomInvites.capabilities.includes(GUESTS_CAPABILITY) ? bot => setGuestShare({ id: bot.name, name: bot.title }) : undefined,
     hidden: roster.hidden,
     onNewBot: connected ? newBotFromSide : undefined,
     onAction: connected ? botAction : undefined,
@@ -4948,6 +4960,15 @@ function Shell({
               onHide={() => hideList(true)}
             />
           </div>
+        ) : null}
+        {guestShare ? (
+          <ShareWithGuestSheet
+            bots={(roster.bots ?? []).map(b => ({ id: b.name, name: b.title }))}
+            bot={guestShare}
+            owner={readLinkName() || null}
+            client={guestsClient(guestsHttp)}
+            onClose={() => setGuestShare(null)}
+          />
         ) : null}
         {section === 'code' ? (
           codeRoot ? null : (

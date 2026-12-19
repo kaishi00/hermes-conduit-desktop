@@ -29,6 +29,10 @@ import { useMouseBack } from '../state/mouseBack'
 import { ask } from '../state/dialogs'
 import { inSelectMenu, Select } from './Select'
 import { SettingsBack } from './SettingsBack'
+import { GuestsSection } from './OwnerGuests'
+import { GUESTS_CAPABILITY } from '../state/guests'
+import { OPEN_GUEST_APP_EVENT, useGuestOwners } from '../state/guestApp'
+import { ownerLabel } from '../state/guestCopy'
 
 const client = roomLinksClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs))
 
@@ -113,6 +117,7 @@ export function MultiplayerPage({
   const [pasted, setPasted] = useState('')
   const [pasteError, setPasteError] = useState<string | null>(null)
   const reads = useRef(0)
+  const guestOwners = useGuestOwners()
   // An invite opened from another app opens as a pasted one does.
   useEffect(() => {
     const found = invite ? findInvite(invite.url) : null
@@ -210,6 +215,20 @@ export function MultiplayerPage({
           </Select>
         ) : null}
       </div>
+
+      {/* The people this Hermes shares bots with (notifier#1751), and the owners sharing with this computer. */}
+      {capabilities.includes(GUESTS_CAPABILITY) ? (
+        <GuestsSection key={host} bots={bots.map(b => ({ id: b.name, name: b.title }))} owner={keptName() || null} />
+      ) : null}
+      {guestOwners?.length ? (
+        <section className="pset-section" data-setting="multiplayer.sharedWithYou">
+          <h2>{t('Shared with you')}</h2>
+          <p className="meta">{guestOwners.map(o => ownerLabel(o.ownerName)).join(', ')}</p>
+          <div className="link-actions">
+            <button className="secondary" onClick={() => window.dispatchEvent(new Event(OPEN_GUEST_APP_EVENT))}>{t('Open shared bots')}</button>
+          </div>
+        </section>
+      ) : null}
 
       {capabilities.includes(ROOM_SETUP_CAPABILITY) ? (
         <RoomSetupSection
