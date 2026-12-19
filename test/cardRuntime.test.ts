@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { compare } from '../scripts/check-card-runtime.mjs'
 import { FRAME_HTML, FRAME_POLICY, FRAME_SCRIPT } from '../src/main/cardRuntime'
-import { cardStateKey, checkedCard, savedState, stateEntries } from '../src/renderer/src/state/cardRuntime'
+import { CardStateSaver, cardStateKey, checkedCard, savedState, stateEntries } from '../src/renderer/src/state/cardRuntime'
 import { drawnCard, type Card } from '../src/renderer/src/state/boards'
 import { createHash } from 'node:crypto'
 
@@ -121,3 +121,74 @@ describe("an interactive card's code on desktop", () => {
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : []
 }
+
+describe("a card's saves (CardStateSaver)", () => {
+  const host = (answers: boolean[] = []) => {
+    const saved: unknown[] = []
+    const held: Array<() => void> = []
+    let holds = false
+    const post = (state: unknown) => {
+      saved.push(state)
+      const answer = answers.length ? answers.shift()! : true
+      return holds ? new Promise<boolean>(resolve => held.push(() => resolve(answer))) : Promise.resolve(answer)
+    }
+    return {
+      saved,
+      post,
+      hold: () => (holds = true),
+      release: () => {
+        holds = false
+        held.splice(0).forEach(go => go())
+      }
+    }
+  }
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  it('saves only what differs from what the host keeps, a second after the last change', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = host()
+      const saver = new CardStateSaver(h.post, 'a')
+      saver.want('a', 'a')
+      vi.advanceTimersByTime(2000)
+      expect(h.saved).toEqual([])
+      saver.want('b', 'b')
+      vi.advanceTimersByTime(500)
+      saver.want('c', 'c')
+      vi.advanceTimersByTime(999)
+      expect(h.saved).toEqual([])
+      vi.advanceTimersByTime(1)
+      expect(h.saved).toEqual(['c'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('saves one at a time, the newest last', async () => {
+    const h = host()
+    h.hold()
+    const saver = new CardStateSaver(h.post, 'a')
+    saver.want('b', 'b')
+    saver.flush()
+    saver.want('c', 'c')
+    saver.flush()
+    await settle()
+    expect(h.saved).toEqual(['b'])
+    h.release()
+    await settle()
+    expect(h.saved).toEqual(['b', 'c'])
+  })
+
+  it('sends a failed save again on the next flush, not in a loop', async () => {
+    const h = host([false])
+    const saver = new CardStateSaver(h.post, 'a')
+    saver.want('b', 'b')
+    saver.flush()
+    await settle()
+    await settle()
+    expect(h.saved).toEqual(['b'])
+    saver.flush()
+    await settle()
+    expect(h.saved).toEqual(['b', 'b'])
+  })
+})

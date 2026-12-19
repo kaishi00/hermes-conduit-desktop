@@ -236,21 +236,99 @@ const query = (chat: CardChat) => {
   return `${CARD_STATE_PATH}?${params.toString()}`
 }
 
-async function readSaved(card: Card, chat: CardChat | null): Promise<Record<string, unknown> | undefined> {
-  if (!chat?.states || stateTypes(card).length === 0) return undefined
+/** What the host kept for a card: its saved state (none kept), or unread when the host didn't answer. */
+type KeptRead = { saved?: Record<string, unknown>; unread: boolean }
+
+async function readSaved(card: Card, chat: CardChat | null): Promise<KeptRead> {
+  if (!chat?.states || stateTypes(card).length === 0) return { unread: false }
   try {
-    const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: Record<string, unknown> } | null
-    const kept = answer?.states?.[cardStateKey(card)]
-    return kept === undefined ? undefined : savedState(kept)
+    const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: unknown } | null
+    const states = answer?.states
+    if (!states || typeof states !== 'object') return { unread: true }
+    const kept = (states as Record<string, unknown>)[cardStateKey(card)]
+    return { saved: kept === undefined ? undefined : savedState(kept), unread: false }
   } catch {
-    // The card starts from its own values; the next save keeps them.
-    return undefined
+    return { unread: true }
   }
 }
 
-function save(card: Card, chat: CardChat, state: unknown) {
+/** Saves one card's state on the chat's dashboard; false when it didn't reach the host. */
+async function save(card: Card, chat: CardChat, state: unknown): Promise<boolean> {
   const body = { sessions: chat.sessionIds.slice(0, 4), key: cardStateKey(card), title: text(card.title), state: stateEntries(card, state) }
-  void shownHostHttp(chat.host)('POST', `${CARD_STATE_PATH}?${new URLSearchParams({ profile: chat.profile }).toString()}`, body).catch(() => undefined)
+  try {
+    await shownHostHttp(chat.host)('POST', `${CARD_STATE_PATH}?${new URLSearchParams({ profile: chat.profile }).toString()}`, body)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * One card's saves, as the phone makes them (CardStateSaver): the newest state a second after the last change, one
+ * save at a time, never what the host already keeps. A failed save goes again with the next change or when the card
+ * goes, never in a loop.
+ */
+export class CardStateSaver {
+  private waiting: { state: unknown; written: string } | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private due = false
+  private inFlight = false
+
+  constructor(
+    private readonly post: (state: unknown) => Promise<boolean>,
+    private kept: string | null,
+    private readonly after = SAVE_AFTER_MS
+  ) {}
+
+  /** The newest state to keep (`written` is its entries written out); saved a second from now. */
+  want(state: unknown, written: string): void {
+    this.clearTimer()
+    this.due = false
+    // Back to what's kept, with nothing on its way that would undo it.
+    if (written === this.kept && !this.inFlight) {
+      this.waiting = null
+      return
+    }
+    this.waiting = { state, written }
+    this.timer = setTimeout(() => {
+      this.timer = null
+      this.due = true
+      this.send()
+    }, this.after)
+  }
+
+  /** The card goes: what waits is sent now (after one on its way). */
+  flush(): void {
+    this.clearTimer()
+    this.due = true
+    this.send()
+  }
+
+  private clearTimer() {
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  private send() {
+    const next = this.waiting
+    if (!this.due || this.inFlight || !next) return
+    this.waiting = null
+    this.due = false
+    this.inFlight = true
+    void this.post(next.state).then(saved => {
+      this.inFlight = false
+      let requeued = false
+      if (saved) this.kept = next.written
+      else if (!this.waiting) {
+        this.waiting = next
+        requeued = true
+      }
+      if (this.waiting?.written === this.kept) this.waiting = null
+      // A newer state whose second is already up goes now.
+      if (!requeued && this.timer === null && this.waiting) this.due = true
+      this.send()
+    })
+  }
 }
 
 // --- A card on screen -------------------------------------------------------------------------------------------
@@ -275,8 +353,7 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
   const [drawn, setDrawn] = useState<Card | null>(null)
   const [stopped, setStopped] = useState(false)
   const worker = useRef<CardWorker | null>(null)
-  const saving = useRef<{ timer: number; state: unknown; chat: CardChat } | null>(null)
-  const lastSaved = useRef<string | null>(null)
+  const saver = useRef<CardStateSaver | null>(null)
   const chatKey = chat ? `${chat.chat}\u0000${chat.states}` : null
 
   useEffect(() => {
@@ -290,10 +367,12 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
       setStopped(true)
       setDrawn(card)
     }
+    saver.current = null
+    let unread = false
     // The load is asked first, so a change made while the saved state is read waits for it.
-    const loading = readSaved(card, chat).then(saved => {
-      if (live) lastSaved.current = saved === undefined ? null : JSON.stringify(stateEntries(card, saved))
-      return { op: 'load', card, saved }
+    const loading = readSaved(card, chat).then(kept => {
+      unread = kept.unread
+      return { op: 'load', card, saved: kept.saved }
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
@@ -302,16 +381,18 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
         return failed()
       }
       setDrawn(checkedCard(card, answer.card))
+      // The values it starts with are kept already, or the card's own: only the user's changes are saved. A save
+      // replaces the card's whole state on the host, so a card whose kept state couldn't be read saves nothing:
+      // its first change would put every untouched field back to its default.
+      if (chat?.states && !unread) {
+        saver.current = new CardStateSaver(state => save(card, chat, state), JSON.stringify(stateEntries(card, answer.state)))
+      }
     }, failed)
     return () => {
       live = false
       running.stop()
-      const pending = saving.current
-      if (pending) {
-        window.clearTimeout(pending.timer)
-        save(card, pending.chat, pending.state)
-        saving.current = null
-      }
+      saver.current?.flush()
+      saver.current = null
     }
     // The chat's context changes as Hermes works; the card starts again only when it or the chat does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -322,22 +403,7 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
       // An answer from before the card changed belongs to the old card.
       if (worker.current !== running || !drawnBy(answer)) return
       setDrawn(checkedCard(card, answer.card))
-      if (!chat?.states) return
-      const entries = JSON.stringify(stateEntries(card, answer.state))
-      if (saving.current) window.clearTimeout(saving.current.timer)
-      saving.current = null
-      // Back to what's kept: nothing to save, and a save waiting for a later value would undo it.
-      if (entries === lastSaved.current) return
-      const state = answer.state
-      saving.current = {
-        state,
-        chat,
-        timer: window.setTimeout(() => {
-          saving.current = null
-          lastSaved.current = entries
-          save(card, chat, state)
-        }, SAVE_AFTER_MS)
-      }
+      saver.current?.want(answer.state, JSON.stringify(stateEntries(card, answer.state)))
     }
     const send = async (event: Record<string, unknown>) => {
       const running = worker.current
