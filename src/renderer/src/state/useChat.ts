@@ -1488,10 +1488,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           try {
             receipt = await sendRpc('prompt.submit', params)
           } catch (e) {
-            // A Hermes that doesn't know the title preview gets the message without it.
-            if (!preview || !String(e instanceof Error ? e.message : e).includes('title_preview')) throw e
-            delete params.title_preview
-            receipt = await sendRpc('prompt.submit', params)
+            // An older Hermes that doesn't know `title_preview` or `queued` gets the message without the refused key.
+            if (preview && 'title_preview' in params && String(e instanceof Error ? e.message : e).includes('title_preview')) {
+              delete params.title_preview
+              receipt = await sendRpc('prompt.submit', params)
+            } else if ('queued' in params && refusesUnknownParam(e, 'queued')) {
+              delete params.queued
+              receipt = await sendRpc('prompt.submit', params)
+            } else {
+              throw e
+            }
           }
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {

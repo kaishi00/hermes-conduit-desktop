@@ -106,16 +106,22 @@ export function useBusyMode(profile: string | undefined, connected: boolean, ref
 /**
  * Refusals where `session.redirect` could not take the message into the running turn, so Interrupt falls
  * back to `session.interrupt` + `prompt.submit` (matching the phone's `isUnsupportedRedirect` plus the
- * session authority's undelivered-correction refusals).
+ * session authority's undelivered-correction refusals; a gateway refusing `turnControl`'s snapshot read
+ * with `invalid_params` also falls through cleanly to `prompt.submit`).
  */
 const REDIRECT_FALLBACK_REASONS = new Set(['execution_not_ready', 'unsupported_control', 'stale_generation', 'invalid_params'])
+
+function isUnsupportedTurnControl(error: unknown, method: 'session.redirect' | 'session.interrupt'): boolean {
+  if (!(error instanceof GatewayError)) return false
+  if (error.code === -32601 || error.code === 4010) return true
+  const message = error.message.toLowerCase()
+  return message.includes('unknown method') && message.includes(method)
+}
 
 function isRedirectFallbackError(error: unknown): boolean {
   if (!(error instanceof GatewayError)) return false
   if (typeof error.reason === 'string' && REDIRECT_FALLBACK_REASONS.has(error.reason)) return true
-  if (error.code === -32601 || error.code === 4010) return true
-  const message = error.message.toLowerCase()
-  return message.includes('unknown method') && message.includes('session.redirect')
+  return isUnsupportedTurnControl(error, 'session.redirect')
 }
 
 export type RunningTurnOutcome = 'steer' | 'redirect' | 'stopped' | 'interrupted' | 'idle' | null
@@ -154,7 +160,7 @@ export async function sendIntoRunningTurn(
       if (!stopped || stopped.status === 'not_interrupted') return 'idle'
       return 'interrupted'
     } catch (e) {
-      if (e instanceof GatewayError && e.reason) return null
+      if ((e instanceof GatewayError && e.reason) || isUnsupportedTurnControl(e, 'session.interrupt')) return null
       throw e
     }
   }

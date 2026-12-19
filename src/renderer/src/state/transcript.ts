@@ -993,7 +993,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
           ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
           context: str(payload.context) ?? str(payload.preview) ?? prior.context
         }
-        return { ...state, items }
+        return { ...state, running: true, items }
       }
       const item: ToolItem = {
         kind: 'tool',

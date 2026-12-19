@@ -39,7 +39,7 @@ beforeEach(() => {
   reads = []
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: async (method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params })
+      calls.push({ method, params: { ...params } })
       if (method in answers) {
         const answer = answers[method]
         return typeof answer === 'function' ? (answer as (p: Record<string, unknown>) => unknown)(params) : answer
@@ -244,15 +244,28 @@ describe('a message into a running turn on the Webapp', () => {
   })
 
   it('reasoning.delta and tool.start mark the turn running so Interrupt applies even without message.start', async () => {
-    const hook = renderHook(chatOnWebapp, {})
-    mounted.push(hook)
+    const reasoningHook = renderHook(chatOnWebapp, {})
+    mounted.push(reasoningHook)
     await settle()
     act(() => listeners.forEach(l => l({ type: 'reasoning.delta', session_id: 'live-a', payload: { text: 'thinking…' } })))
     await settle()
-    expect(hook.result().transcript.running).toBe(true)
+    expect(reasoningHook.result().transcript.running).toBe(true)
     calls = []
     await act(async () => {
-      await hook.result().send('change course')
+      await reasoningHook.result().send('change course')
+    })
+    expect(sent('session.redirect')).toHaveLength(1)
+    expect(sent('prompt.submit')).toEqual([])
+
+    const toolHook = renderHook(chatOnWebapp, {})
+    mounted.push(toolHook)
+    await settle()
+    act(() => listeners.forEach(l => l({ type: 'tool.start', session_id: 'live-a', payload: { tool_id: 't1', name: 'terminal' } })))
+    await settle()
+    expect(toolHook.result().transcript.running).toBe(true)
+    calls = []
+    await act(async () => {
+      await toolHook.result().send('stop that tool')
     })
     expect(sent('session.redirect')).toHaveLength(1)
     expect(sent('prompt.submit')).toEqual([])
@@ -638,9 +651,19 @@ describe('busy mode', () => {
     }
     expect(await sendIntoRunningTurn(rpcDisconnected, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBeNull()
     expect(disconnected).toEqual(['session.resume', 'session.redirect'])
+
+    // If session.interrupt itself throws -32601 or 4010 without a structured reason, fall through to prompt.submit instead of aborting the send.
+    for (const err of [new GatewayError('unknown method: session.interrupt', -32601), new GatewayError('interrupt unsupported', 4010)]) {
+      const rpcNoInterrupt = async (method: string) => {
+        if (method === 'session.resume') return { running: true, execution_generation: 5 }
+        if (method === 'session.redirect') return { status: 'rejected', text: 'x' }
+        throw err
+      }
+      expect(await sendIntoRunningTurn(rpcNoInterrupt, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBeNull()
+    }
   })
 
-  it('on hermes dashboard, /queue passes queued: true, /steer calls session.steer, and redirected/steered receipts settle the bubble', async () => {
+  it('on hermes dashboard, /queue passes queued: true (retrying without it on older gateways), /steer calls session.steer, and redirected/steered receipts settle the bubble', async () => {
     const hook = renderHook(() => {
       const chat = useChat('a', undefined, false, true, false, undefined, 'h1')
       return { ...chat, transcript: useTranscript(chat.transcriptStore) }
@@ -655,6 +678,15 @@ describe('busy mode', () => {
       await hook.result().command('/queue wait for next turn')
     })
     expect(sent('prompt.submit')[0]?.params).toMatchObject({ session_id: 'live-a', text: 'wait for next turn', queued: true })
+
+    // Older dashboard that refuses unknown `queued` param retries without it instead of failing the send.
+    calls = []
+    answers['prompt.submit'] = (params: Record<string, unknown>) =>
+      'queued' in params ? { ok: false, error: 'unexpected param: queued', code: 4000 } : { ok: true, result: { status: 'queued' } }
+    await act(async () => {
+      await hook.result().command('/queue older dashboard')
+    })
+    expect(sent('prompt.submit').map(c => 'queued' in c.params)).toEqual([true, false])
 
     calls = []
     answers['session.steer'] = { ok: true, result: { status: 'queued', text: 'be brief' } }
