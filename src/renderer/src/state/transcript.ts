@@ -1551,9 +1551,15 @@ export function joinBatched(state: TranscriptState, rows: QueuedPrompt[]): Trans
     // On its own, below the turn's last message of the user's, above its replies: at the turn's first row when it
     // has none of the user's yet, even if its reply began before this push came. Above a later one of its batch
     // drawn on its own already, as Hermes ran them.
+    // The first's receipt may still come (holdSent): unless either is automated, it then takes this one in.
+    const own = (item: UserItem): Batch => ({
+      head: head.admissionId,
+      base: batch?.base,
+      followers: [...(batch?.followers ?? []), { admission: row.admissionId, sequence: row.sequence, item, own: true, ...(isAutomated(head) || isAutomated(row) ? { apart: true as const } : {}) }]
+    })
     const turnFrom = next.turnFrom
     if (turnFrom === undefined) {
-      next = releaseHeld(next, row.admissionId)
+      next = { ...releaseHeld(next, row.admissionId), batches: withBatch(next.batches, own(held.item)) }
       continue
     }
     const later = (batch?.followers ?? [])
@@ -1564,14 +1570,12 @@ export function joinBatched(state: TranscriptState, rows: QueuedPrompt[]): Trans
       ? Math.min(...later)
       : Math.max(next.items.findLastIndex((item, i) => item.kind === 'user' && i >= turnFrom) + 1, turnFrom)
     const item: UserItem = { ...held.item, at: Date.now() }
-    // The first's receipt may still come (holdSent): unless either is automated, it then takes this one in.
-    const follower: BatchFollower = { admission: row.admissionId, sequence: row.sequence, item, own: true, ...(isAutomated(head) || isAutomated(row) ? { apart: true as const } : {}) }
     next = {
       ...next,
       ...rest,
       items: [...next.items.slice(0, below), item, ...next.items.slice(below)],
       startedItems: [...(next.startedItems ?? []).slice(-15), { admission: row.admissionId, key: item.key }],
-      batches: withBatch(next.batches, { head: head.admissionId, base: batch?.base, followers: [...(batch?.followers ?? []), follower] })
+      batches: withBatch(next.batches, own(item))
     }
   }
   return next

@@ -115,6 +115,16 @@ describe("a batched turn's messages that came late (hermes-conduit 4884)", () =>
     expect(state.items.slice(-2).map(i => i.kind)).toEqual(['user', 'assistant'])
   })
 
+  it('joins a later message brought back after its turn ended into the first when the first’s receipt comes late', () => {
+    let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
+    state = applyEvent(state, { type: 'message.complete', payload: { text: 'Both done.' } })
+    // The push comes after the turn's end (a reconnect): the second comes back on its own.
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
+    expect(users(state)).toEqual(['First', 'Second'])
+    state = holdSent(state, 'k1', 'adm-1')
+    expect(users(state)).toEqual(['First\n\nSecond'])
+  })
+
   it('keeps the tapback the agent put on a later message’s own bubble when the first’s late receipt joins it', () => {
     let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
     state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
