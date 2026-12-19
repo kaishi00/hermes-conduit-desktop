@@ -20,6 +20,7 @@ type Props = {
   available: boolean
   drawer: RefObject<HTMLElement | null>
   clients: Map<string, Terminal>
+  connected: (id: string) => boolean
   pick: (id: string) => void
   order: (ids: string[]) => void
   rename: (row: TerminalRow, title: string) => Promise<boolean>
@@ -31,7 +32,7 @@ type Props = {
 }
 
 export function TerminalTabs({ rows, active, panes, zoomed, font, busy, available, drawer, clients,
-  pick, order, rename, close, start, detach, zoom, resize }: Props) {
+  connected, pick, order, rename, close, start, detach, zoom, resize }: Props) {
   const away = useContext(PaneAway)
   type Panel = 'rename' | 'search' | 'close'
   const [pending, setPending] = useState<{ id: string; kind: Panel; token?: number } | null>(null)
@@ -118,9 +119,11 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     if (terminal.buffer.active.type === 'normal') {
       // Read local scrollback without sending keys to the shell.
       terminal.scrollPages(by)
-    } else if (!current.exited) {
+    } else if (!current.exited && connected(active)) {
       // A fullscreen program owns its viewport. An explicit click is
       // equivalent to pressing Page Up/Down in this pane, not a shell command.
+      // Without a live socket the key would be silently dropped, so the
+      // button leaves the program alone rather than looking live.
       terminal.input(by === -1 ? '\x1b[5~' : '\x1b[6~', true)
     }
   }

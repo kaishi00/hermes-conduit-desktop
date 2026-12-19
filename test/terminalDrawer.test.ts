@@ -9,10 +9,11 @@ const http = vi.fn()
 type MockTerminal = {
   buffer: { active: { type: 'normal' | 'alternate' } }
   scrollPages: ReturnType<typeof vi.fn>
+  inputs: string[]
   element?: HTMLElement
 }
 let terminals: MockTerminal[] = []
-const sent = vi.fn()
+const sent = vi.fn<(id: string, data: string) => void>()
 let liveListeners: Set<(event: {type: 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) },
@@ -25,11 +26,12 @@ vi.mock('@xterm/xterm', () => ({
     rows = 24
     buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
     scrollPages = vi.fn()
+    inputs: string[] = []
     send: ((data: string) => void) | undefined
-    input(data: string) { this.send?.(data) }
+    input(data: string) { this.inputs.push(data); this.send?.(data) }
     loadAddon() {}
     element?: HTMLElement
-    open(element: HTMLElement) { this.element = element; terminals.push(this) }
+    open(element: HTMLElement) { this.element = element; terminals.push(this as unknown as MockTerminal) }
     write() {}
     hasSelection() { return false }
     focus() { focus() }
@@ -190,13 +192,38 @@ describe('Code and the Workbench share the terminal drawer', () => {
       ['socket-1', '\x1b[5~'], ['socket-1', '\x1b[6~']
     ])
     sent.mockClear()
+    const paged = terminals[0]!.scrollPages.mock.calls.length
     act(() => {
       for (const listener of liveListeners) listener({type: 'close', id: 'socket-1', code: 4401})
     })
     page('up')
     page('down')
     expect(sent).not.toHaveBeenCalled()
+    expect(terminals[0]!.inputs).toEqual(['\x1b[5~', '\x1b[6~'])
+    expect(terminals[0]!.scrollPages).toHaveBeenCalledTimes(paged)
     expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
+    act(() => root.unmount())
+  })
+
+  it('sends no alternate-screen paging keys after the shell exits', async () => {
+    http.mockResolvedValue(list('first'))
+    const { host, root } = await mount(true)
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    terminals[0]!.buffer.active.type = 'alternate'
+    page('up')
+    expect(sent.mock.calls.map(call => JSON.parse(String(call[1])).data)).toEqual(['\x1b[5~'])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) {
+        listener({type: 'message', id: 'socket-1', data: JSON.stringify({ type: 'exit', code: 0, end: 0 })})
+      }
+    })
+    page('up')
+    page('down')
+    expect(sent).not.toHaveBeenCalled()
+    expect(terminals[0]!.inputs).toEqual(['\x1b[5~'])
     act(() => root.unmount())
   })
 
