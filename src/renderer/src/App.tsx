@@ -3227,6 +3227,8 @@ function Shell({
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
   const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && dockedLive && section === 'chats', true)
+  // A workstream open on screen: its turn doesn't hold its bot's pet out (Eric, 2026-12-19).
+  const shownWorkstream = !!workItem || workSessions.has(selected.id ?? '')
   const petsOutNow = useMemo(
     () =>
       petsOutList({
@@ -3235,11 +3237,11 @@ function Shell({
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
-        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
+        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length, workstream: shownWorkstream },
         working: petsWorking,
         said: petSaidOut
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petsWorking, petSaidOut]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut]
   )
   const petsSent = useRef('')
   useEffect(() => {

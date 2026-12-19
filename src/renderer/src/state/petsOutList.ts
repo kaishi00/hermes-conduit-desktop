@@ -12,12 +12,13 @@ interface Inputs {
   answering: ReadonlyMap<string, string | null>
   /** The waiting list (Needs you's rows), each with its bot. */
   waiting: readonly { profile?: string }[]
-  /** The chat on screen: its bot's turn, step, ending and requests come from it live. */
-  shown: { profile: string; running: boolean; doing: string | null; failed: boolean; requests: number }
+  /** The chat on screen: its bot's turn, step, ending and requests come from it live. A workstream's turn on screen
+   * doesn't hold its pet, as one off screen doesn't (`workstream`). */
+  shown: { profile: string; running: boolean; doing: string | null; failed: boolean; requests: number; workstream?: boolean }
   /** The pets out whose bots are answering now in a chat that isn't a workstream, by their own read (usePetReplies'
-   * `working`, by petOutKey). Given, it alone says a pet's bot is at work off screen: a pet walks on while only its
+   * `working`, by petOutKey). It alone says a pet's bot is at work off screen: a pet walks on while only its
    * bot's workstreams run (Eric, 2026-12-19). */
-  working?: ReadonlySet<string>
+  working: ReadonlySet<string>
   /** What each bot is saying through its pet now, by petOutKey (usePetSaid). */
   said?: ReadonlyMap<string, PetSaid>
 }
@@ -42,8 +43,9 @@ export function petsOutList({ out, host, bots, answering, waiting, shown, workin
     if (!bot) return []
     const onScreen = same(shown.profile, bot.name)
     const answeringName = [...answering.keys()].find(name => same(name, bot.name))
-    const running = (onScreen && shown.running) || (working ? working.has(petOutKey(bot.name)) : answeringName !== undefined)
-    const doing = onScreen && shown.running ? shown.doing : running && answeringName !== undefined ? (answering.get(answeringName) ?? null) : null
+    const liveHere = onScreen && shown.running && !shown.workstream
+    const running = liveHere || working.has(petOutKey(bot.name))
+    const doing = liveHere ? shown.doing : running && answeringName !== undefined ? (answering.get(answeringName) ?? null) : null
     const needs = waiting.filter(row => same(row.profile, bot.name)).length
     const line = said?.get(petOutKey(bot.name))
     return [{
