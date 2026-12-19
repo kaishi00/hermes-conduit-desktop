@@ -2328,7 +2328,7 @@ function registerIpc(): void {
     if (pinged) liveKeepalives.set(id, keepAlive(socket as unknown as Pingable, () => liveStalls.get(id)?.()))
     return id
   }
-  ipcMain.handle(IPC.liveOpen, async (event, path: unknown, query: unknown) => {
+  ipcMain.handle(IPC.liveOpen, async (event, path: unknown, query: unknown, host: unknown) => {
     if (typeof path !== 'string') return { ok: false, error: 'No socket path.' }
     const params: Record<string, string> = {}
     if (query && typeof query === 'object') for (const [name, value] of Object.entries(query)) if (typeof value === 'string') params[name] = value
@@ -2336,7 +2336,15 @@ function registerIpc(): void {
       // A docked far chat's call opens its sockets on its own dashboard.
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
-      return { ok: true, id: keepLive(event.sender, await through.openSocket(path, params), false, path === TRANSCRIBE_SOCKET_PATH) }
+      const matches = () => pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)
+      if (!matches()) throw hostNotShown()
+      const socket = await through.openSocket(path, params)
+      if (typeof host === 'string' && (!matches() || through !== connectionOf(event.sender.id))) {
+        // The connecting WS emits an error when its handshake is cancelled.
+        endSocket(socket, PAGE_RELOADED)
+        throw hostNotShown()
+      }
+      return { ok: true, id: keepLive(event.sender, socket, false, path === TRANSCRIBE_SOCKET_PATH) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

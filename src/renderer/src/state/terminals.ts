@@ -31,6 +31,7 @@ export interface TerminalList {
 }
 
 export const listPath = (root: string, profile?: string | null) => dashboardProfilePath(`${TERMINALS}?root=${encodeURIComponent(root)}`, profile)
+export const resumeListPath = (profile?: string | null) => dashboardProfilePath(TERMINALS, profile)
 export const createPath = (profile?: string | null) => dashboardProfilePath(TERMINALS, profile)
 export const closePath = (id: string, profile?: string | null) => dashboardProfilePath(`${TERMINALS}?id=${encodeURIComponent(id)}`, profile)
 export const renamePath = (profile?: string | null) => dashboardProfilePath(`${TERMINALS}/rename`, profile)

@@ -40,6 +40,7 @@ export function Workbench({
   onShowStep,
   onInsertPath,
   onClose,
+  onResumeTerminal,
   waiting = false
 }: {
   root: string
@@ -62,6 +63,7 @@ export function Workbench({
   onShowStep: (key: string | null) => void
   onInsertPath: (path: string) => void
   onClose: () => void
+  onResumeTerminal?: () => void
 }) {
   const code = codeHost !== undefined
   // Don't load browser pages or files just to use Code. Keep already-open views mounted.
@@ -290,6 +292,7 @@ export function Workbench({
           </span>
         ) : null}
         <span className="spacer" />
+        {code && onResumeTerminal ? <button className="secondary small" onClick={onResumeTerminal}>{t('Resume terminal')}</button> : null}
         {code ? null : <button className="staged-remove" aria-label={t('Close Workbench')} title={t('Close Workbench')} data-tip-keys={glyphs('toggle-workbench', window.conduit.platform === 'darwin')} onClick={onClose}>
           <Icon name="close" />
         </button>}

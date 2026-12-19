@@ -1,0 +1,116 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Terminal } from '@xterm/xterm'
+import { t } from '@shared/i18n'
+import { shownHostHttp } from '../gateway'
+import { parseList, resumeListPath, type TerminalRow } from '../state/terminals'
+import { TerminalView } from './TerminalDrawer'
+import { Icon } from './icons'
+
+type ResumeScreen =
+  | { kind: 'loading' }
+  | { kind: 'list'; rows: TerminalRow[] }
+  | { kind: 'notice'; text: string }
+  | { kind: 'terminal'; row: TerminalRow; status: 'active' | 'disconnected' | 'ended' }
+
+/** A folder-independent view of the already running shells on the selected profile.
+ * Keyed by dashboard and profile by Code; neither its selections nor its sockets
+ * survive switching to another workspace.
+ */
+export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack, backLabel }: {
+  host: string
+  hostLabel: string
+  profile?: string
+  connected: boolean
+  onBack: () => void
+  backLabel: string
+}) {
+  const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
+  const [clients] = useState(() => new Map<string, Terminal>())
+  const request = useRef(0)
+  const started = useRef(false)
+  const http = useMemo(() => shownHostHttp(host), [host])
+  // One GET for the selected profile without root: no need to know the chat or
+  // directory. Do not offer stopped or ambiguous entries even on a bad response.
+  const read = useCallback(async (resume?: TerminalRow) => {
+    const revision = ++request.current
+    setScreen({ kind: 'loading' })
+    try {
+      const result = parseList(await http('GET', resumeListPath(profile), undefined, 8000))
+      if (revision !== request.current) return
+      if (!result.available) {
+        setScreen({ kind: 'notice', text: result.reason ?? t('Terminals aren’t available on this Hermes.') })
+        return
+      }
+      const counts = new Map<string, number>()
+      for (const row of result.terminals) counts.set(row.id, (counts.get(row.id) ?? 0) + 1)
+      const rows = result.terminals.filter(row => !row.exited && row.root.startsWith('/') && counts.get(row.id) === 1)
+      if (!resume) {
+        setScreen({ kind: 'list', rows })
+        return
+      }
+      const row = rows.find(candidate => candidate.id === resume.id && candidate.root === resume.root)
+      setScreen(row ? { kind: 'terminal', row, status: 'active' } : { kind: 'notice', text: t('That terminal is no longer running.') })
+    } catch (error) {
+      if (revision !== request.current) return
+      setScreen({ kind: 'notice', text: (error as { code?: unknown }).code === 404
+        ? t('Update the Conduit plugin on this host to open terminals here.')
+        : t('Couldn’t read the terminals: {reason}', { reason: error instanceof Error ? error.message : String(error) }) })
+    }
+  }, [http, profile])
+  useEffect(() => () => {
+    started.current = false
+    request.current++
+  }, [read])
+  useEffect(() => {
+    if (!connected || started.current) return
+    started.current = true
+    void read()
+  }, [connected, read])
+  const terminal = screen.kind === 'terminal' ? screen : null
+  const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
+    current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
+
+  return (
+    <main className="bench code-resume-page" aria-label={t('Resume terminal')}>
+      <div className="bench-head">
+        <button className="secondary small" onClick={onBack}>{backLabel}</button>
+        <span className="meta">{hostLabel} · {profile || 'default'}</span>
+        <span className="spacer" />
+        <button className="secondary small" onClick={() => void read()} disabled={!terminal && (!connected || screen.kind === 'loading')}>
+          {terminal ? t('Running terminals') : t('Refresh')}
+        </button>
+      </div>
+      {screen.kind === 'loading' ? <p className="bench-note" role="status">{t('Loading…')}</p> : null}
+      {screen.kind === 'notice' ? <p className="bench-note" role="status">{screen.text}</p> : null}
+      {screen.kind === 'list' ? (
+        <div className="code-resume-list">
+          <h2>{t('Resume terminal')}</h2>
+          {screen.rows.length ? <ul>{screen.rows.map(row => (
+            <li key={row.id}>
+              <button className="secondary" disabled={!connected} onClick={() => void read(row)}>
+                <Icon name="terminal" />
+                <span><strong>{row.title}</strong><small>{row.root}</small></span>
+              </button>
+            </li>
+          ))}</ul> : <p className="meta">{t('No running terminals on this profile.')}</p>}
+        </div>
+      ) : null}
+      {terminal ? (
+        <>
+          <div className="bench-head">
+            <Icon name="terminal" />
+            <strong className="bench-title" title={terminal.row.root}>{terminal.row.title} · {terminal.row.root}</strong>
+            <span className="spacer" />
+            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
+          </div>
+          {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
+          <div className="bench-drawer code-resume-terminal">
+            <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={12.5}
+              onFocus={() => {}} onDisconnected={() => terminalStatus('disconnected')} onEnded={() => terminalStatus('ended')}
+              onGone={() => setScreen({ kind: 'notice', text: t('That terminal is no longer running.') })} />
+          </div>
+        </>
+      ) : null}
+    </main>
+  )
+}
