@@ -9,6 +9,7 @@ const http = vi.fn()
 type MockTerminal = {
   buffer: { active: { type: 'normal' | 'alternate' } }
   scrollPages: ReturnType<typeof vi.fn>
+  input: ReturnType<typeof vi.fn>
   element?: HTMLElement
 }
 let terminals: MockTerminal[] = []
@@ -26,7 +27,7 @@ vi.mock('@xterm/xterm', () => ({
     buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
     scrollPages = vi.fn()
     send: ((data: string) => void) | undefined
-    input(data: string) { this.send?.(data) }
+    input = vi.fn((data: string) => { this.send?.(data) })
     loadAddon() {}
     element?: HTMLElement
     open(element: HTMLElement) { this.element = element; terminals.push(this) }
@@ -197,6 +198,60 @@ describe('Code and the Workbench share the terminal drawer', () => {
     page('down')
     expect(sent).not.toHaveBeenCalled()
     expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
+    act(() => root.unmount())
+  })
+
+  it('does not page an ended terminal in the alternate buffer while its socket is still open', async () => {
+    http.mockResolvedValue(list('first', 'second'))
+    const { host, root } = await mount(true)
+    terminals[0]!.buffer.active.type = 'alternate'
+    act(() => host.querySelector<HTMLButtonElement>('[role="tab"][title="first"]')!.click())
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    // An exit frame ends the row; its socket stays open until the host closes it.
+    act(() => {
+      for (const listener of liveListeners) listener({
+        type: 'message', id: 'socket-1', data: JSON.stringify({ type: 'exit', code: 0, end: 0 })
+      })
+    })
+    expect(host.querySelector('[role="tab"][title="first · Ended"]')).not.toBeNull()
+    page('up')
+    page('down')
+    expect(terminals[0]!.input).not.toHaveBeenCalled()
+    expect(terminals[0]!.scrollPages).not.toHaveBeenCalled()
+    expect(sent).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
+  it('pages the alternate buffer only while the terminal has a live connection', async () => {
+    http.mockResolvedValue(list('first'))
+    const pending = deferred<{ ok: boolean; id: string }>()
+    ;(window as unknown as { conduit: { liveOpen: () => Promise<{ ok: boolean; id: string }> } }).conduit.liveOpen =
+      () => pending.promise
+    const { host, root } = await mount(true)
+    terminals[0]!.buffer.active.type = 'alternate'
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    // Before the socket opens, a click has nowhere to send a key.
+    page('up')
+    expect(terminals[0]!.input).not.toHaveBeenCalled()
+    expect(sent).not.toHaveBeenCalled()
+    pending.resolve({ ok: true, id: 'socket-1' })
+    await settle()
+    page('down')
+    expect(terminals[0]!.input).toHaveBeenCalledTimes(1)
+    expect(sent.mock.calls.map(([id, frame]) => [id, JSON.parse(frame).data])).toEqual([
+      ['socket-1', '\x1b[6~']
+    ])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) listener({ type: 'close', id: 'socket-1', code: 4401 })
+    })
+    page('up')
+    expect(terminals[0]!.input).toHaveBeenCalledTimes(1)
+    expect(sent).not.toHaveBeenCalled()
     act(() => root.unmount())
   })
 

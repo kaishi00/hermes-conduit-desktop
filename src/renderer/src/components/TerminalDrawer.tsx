@@ -85,6 +85,8 @@ export function TerminalDrawer({
 
   const drawer = useRef<HTMLElement>(null)
   const [clients] = useState(() => new Map<string, Terminal>())
+  // Terminals whose socket is open: alternate-buffer paging sends keys only there.
+  const [live] = useState(() => new Set<string>())
   const scope = terminalScope(hostKey, profile, root)
   const [order, setOrder] = useState(() => readOrder(scope))
   const [splits, setGroups] = useState<Pane[]>([])
@@ -252,7 +254,7 @@ export function TerminalDrawer({
   return (
     <section ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
-        font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
+        font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients} live={live}
         pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}
         detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
@@ -319,7 +321,7 @@ export function TerminalDrawer({
         ) : null}
 
         {all.map(row => (
-          <TerminalView code={code} key={row.id} row={row} profile={profile} clients={clients}
+          <TerminalView code={code} key={row.id} row={row} profile={profile} clients={clients} live={live}
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
             font={code ? font : 12.5} onFocus={() => pick(row.id)}
@@ -354,6 +356,7 @@ function TerminalView({
   shown,
   focused,
   clients,
+  live,
   box,
   font,
   onFocus,
@@ -366,6 +369,7 @@ function TerminalView({
   shown: boolean
   focused: boolean
   clients: Map<string, Terminal>
+  live: Set<string>
   box?: Box
   font: number
   onFocus: () => void
@@ -411,6 +415,7 @@ function TerminalView({
       }
       if (!opened.ok) return later()
       socket = opened.id
+      live.add(row.id)
     }
     const later = () => {
       window.clearTimeout(retry)
@@ -434,6 +439,7 @@ function TerminalView({
         }
       } else if (event.type === 'close') {
         socket = null
+        live.delete(row.id)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
         if (reconnects(event.code, exited)) later()
       }
@@ -458,12 +464,13 @@ function TerminalView({
       typed.dispose()
       resized.dispose()
       observer.disconnect()
+      live.delete(row.id)
       if (socket) window.conduit.liveClose(socket)
       clients.delete(row.id)
       term.dispose()
       view.current = null
     }
-  }, [row.id, profile, clients])
+  }, [row.id, profile, clients, live])
 
   useEffect(() => {
     const current = view.current
