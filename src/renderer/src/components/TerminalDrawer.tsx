@@ -406,7 +406,9 @@ export function TerminalView({
     // Buffer only during that small interval and only within bounded memory.
     // The host retains a 256 KiB replay, under 512 KiB encoded.
     let early: Map<string, { events: LiveSocketEvent[]; size: number; lost: boolean }> | null = null
-    let tooManyEarlySockets = false
+    // Socket ids the per-window cap turned away: only this view's own id means
+    // its replay was dropped; other views' sockets never fail this connection.
+    let dropped: Set<string> | null = null
     let exited = false
     let attempt = 0
     let retry = 0
@@ -416,7 +418,7 @@ export function TerminalView({
     }
     const open = async () => {
       early = new Map()
-      tooManyEarlySockets = false
+      dropped = new Set()
       const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
         .catch(() => ({ ok: false } as const))
       if (disposed) {
@@ -424,9 +426,11 @@ export function TerminalView({
         return
       }
       const pending = opened.ok ? early?.get(opened.id) : undefined
+      const ownDropped = opened.ok && dropped?.has(opened.id) === true
       early = null
+      dropped = null
       if (!opened.ok) return later()
-      if (pending?.lost || (!pending && tooManyEarlySockets)) {
+      if (pending?.lost || ownDropped) {
         window.conduit.liveClose(opened.id)
         return later()
       }
@@ -468,7 +472,7 @@ export function TerminalView({
         let frames = early.get(event.id)
         if (!frames) {
           if (early.size >= 12) {
-            tooManyEarlySockets = true
+            dropped?.add(event.id)
             return
           }
           frames = { events: [], size: 0, lost: false }

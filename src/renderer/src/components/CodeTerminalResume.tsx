@@ -3,7 +3,7 @@ import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
 import { parseList, resumeListPath, type TerminalRow } from '../state/terminals'
-import { TerminalView } from './TerminalDrawer'
+import { TERMINALS_RETRY_MS, TerminalView } from './TerminalDrawer'
 import { Icon } from './icons'
 
 type ResumeScreen =
@@ -26,13 +26,19 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
 }) {
   const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
   const [clients] = useState(() => new Map<string, Terminal>())
+  const [retrying, setRetrying] = useState(false)
   const request = useRef(0)
-  const started = useRef(false)
+  // Read on mount over a connection, and again after a reconnect while a list or
+  // notice was on screen; a resumed terminal keeps its own Reconnect instead.
+  const reread = useRef(true)
+  const screenKind = useRef(screen.kind)
+  screenKind.current = screen.kind
   const http = useMemo(() => shownHostHttp(host), [host])
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
   const read = useCallback(async (resume?: TerminalRow) => {
     const revision = ++request.current
+    setRetrying(false)
     setScreen({ kind: 'loading' })
     try {
       const result = parseList(await http('GET', resumeListPath(profile), undefined, 8000))
@@ -52,20 +58,32 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       setScreen(row ? { kind: 'terminal', row, status: 'active' } : { kind: 'notice', text: t('That terminal is no longer running.') })
     } catch (error) {
       if (revision !== request.current) return
-      setScreen({ kind: 'notice', text: (error as { code?: unknown }).code === 404
+      const missing = (error as { code?: unknown }).code === 404
+      // A failed list read is tried again by itself while connected, as the folder drawer's is.
+      if (!missing && !resume) setRetrying(true)
+      setScreen({ kind: 'notice', text: missing
         ? t('Update the Conduit plugin on this host to open terminals here.')
         : t('Couldn’t read the terminals: {reason}', { reason: error instanceof Error ? error.message : String(error) }) })
     }
   }, [http, profile])
   useEffect(() => () => {
-    started.current = false
+    reread.current = true
     request.current++
   }, [read])
   useEffect(() => {
-    if (!connected || started.current) return
-    started.current = true
+    if (!connected) {
+      if (screenKind.current !== 'terminal') reread.current = true
+      return
+    }
+    if (!reread.current) return
+    reread.current = false
     void read()
   }, [connected, read])
+  useEffect(() => {
+    if (!retrying || !connected) return
+    const timer = window.setInterval(() => void read(), TERMINALS_RETRY_MS)
+    return () => window.clearInterval(timer)
+  }, [retrying, connected, read])
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)

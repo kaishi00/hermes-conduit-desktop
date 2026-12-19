@@ -4,6 +4,9 @@ import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 
+/** TerminalDrawer's TERMINALS_RETRY_MS (that module is TSX; tests import it dynamically). */
+const TERMINALS_RETRY_MS = 10_000
+
 const http = vi.fn()
 const write = vi.fn()
 vi.mock('../src/renderer/src/gateway', () => ({
@@ -119,6 +122,47 @@ describe('Code terminal handoff', () => {
     act(() => root.unmount())
   })
 
+  it('keeps a healthy socket when other terminals replay during its open, and reconnects only when its own replay was dropped', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const healthy = deferred<{ ok: true; id: string }>()
+    open.mockReturnValueOnce(healthy.promise)
+    const first = await mount()
+    await first.render()
+    click(first.div, 'chosen')
+    await settle()
+    act(() => {
+      for (let i = 0; i < 14; i++) {
+        notify({ id: 'other-' + i, type: 'message', data: JSON.stringify({ type: 'output', b64: 'WA==', end: 1 }) })
+      }
+    })
+    await act(async () => healthy.resolve({ ok: true, id: 'correct' }))
+    expect(close).not.toHaveBeenCalled()
+    expect(first.div.textContent).not.toContain('Terminal disconnected.')
+    act(() => notify({ id: 'correct', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) }))
+    expect(write).toHaveBeenCalledWith(hello)
+    act(() => first.root.unmount())
+
+    write.mockClear()
+    close.mockReset()
+    const lost = deferred<{ ok: true; id: string }>()
+    open.mockReturnValueOnce(lost.promise)
+    const second = await mount()
+    await second.render()
+    click(second.div, 'chosen')
+    await settle()
+    act(() => {
+      for (let i = 0; i < 12; i++) {
+        notify({ id: 'other-' + i, type: 'message', data: JSON.stringify({ type: 'output', b64: 'WA==', end: 1 }) })
+      }
+      notify({ id: 'correct', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) })
+    })
+    await act(async () => lost.resolve({ ok: true, id: 'correct' }))
+    expect(close).toHaveBeenCalledExactlyOnceWith('correct')
+    expect(second.div.textContent).toContain('Terminal disconnected.')
+    expect(write).not.toHaveBeenCalled()
+    act(() => second.root.unmount())
+  })
+
   it('refuses a stale selection that vanished, ended, or changed folders, never substituting another shell', async () => {
     http.mockResolvedValueOnce(list(row('chosen'))).mockResolvedValueOnce(list(row('chosen', '/different'), row('other')))
     const { div, root, render } = await mount()
@@ -179,5 +223,46 @@ describe('Code terminal handoff', () => {
     expect(close).toHaveBeenCalledExactlyOnceWith('old-socket')
     expect(http.mock.calls.at(-1)?.slice(0, 3)).toEqual([air, 'GET', url + '?profile=personal'])
     act(() => root.unmount())
+  })
+
+  it('reads the list again by itself after a failed read and on reconnect, but not for an older plugin', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      http.mockRejectedValueOnce(new Error('timed out'))
+      const { div, root, render } = await mount()
+      await render()
+      expect(div.textContent).toContain('Couldn’t read the terminals: timed out')
+      http.mockResolvedValue(list(row('chosen')))
+      act(() => vi.advanceTimersByTime(TERMINALS_RETRY_MS))
+      await settle()
+      expect(div.textContent).toContain('chosen')
+      expect(div.textContent).not.toContain('timed out')
+      act(() => root.unmount())
+
+      // A reconnect while a list is shown reads it again; a shown terminal keeps its own Reconnect.
+      http.mockReset()
+      http.mockResolvedValueOnce(list(row('one'))).mockResolvedValueOnce(list(row('two')))
+      const second = await mount()
+      await second.render()
+      expect(second.div.textContent).toContain('one')
+      await second.render(studio, 'dev', false)
+      await second.render(studio, 'dev', true)
+      expect(second.div.textContent).toContain('two')
+      act(() => second.root.unmount())
+
+      // An older plugin's 404 waits for an update; it does not retry.
+      http.mockReset()
+      http.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }))
+      const old = await mount()
+      await old.render()
+      const calls = http.mock.calls.length
+      act(() => vi.advanceTimersByTime(30_000))
+      await settle()
+      expect(http.mock.calls.length).toBe(calls)
+      expect(old.div.textContent).toContain('Update the Conduit plugin on this host to open terminals here.')
+      act(() => old.root.unmount())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
