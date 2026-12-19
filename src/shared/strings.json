@@ -75568,5 +75568,35 @@
     "tr": "Dokunmanın mesajı gitmedi, bu yüzden Hermes onu almadı. Tekrar deneyin.",
     "zh-Hans": "这次轻点的消息没有发出，所以 Hermes 没有收到。请再试一次。",
     "zh-Hant": "這次輕點的訊息沒有送出，所以 Hermes 沒有收到。請再試一次。"
+  },
+  "Decrease": {
+    "de": "Verringern",
+    "es": "Disminuir",
+    "fr": "Diminuer",
+    "id": "Kurangi",
+    "it": "Diminuisci",
+    "ja": "減らす",
+    "ko": "줄이기",
+    "pl": "Zmniejsz",
+    "pt-BR": "Diminuir",
+    "ru": "Уменьшить",
+    "tr": "Azalt",
+    "zh-Hans": "减少",
+    "zh-Hant": "減少"
+  },
+  "Increase": {
+    "de": "Erhöhen",
+    "es": "Aumentar",
+    "fr": "Augmenter",
+    "id": "Tambah",
+    "it": "Aumenta",
+    "ja": "増やす",
+    "ko": "늘리기",
+    "pl": "Zwiększ",
+    "pt-BR": "Aumentar",
+    "ru": "Увеличить",
+    "tr": "Artır",
+    "zh-Hans": "增加",
+    "zh-Hant": "增加"
   }
 }

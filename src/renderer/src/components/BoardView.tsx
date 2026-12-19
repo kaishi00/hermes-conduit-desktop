@@ -1,6 +1,6 @@
-import { memo, useContext, useEffect, useState } from 'react'
+import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { dialable, drawnImage, list, mailtoLink, number, people, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person } from '../state/boards'
+import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { CardButtons, CardField } from './CardActions'
@@ -98,25 +98,77 @@ function Composed({ card }: { card: Card }) {
   return (
     <>
       <div className="shown-composed">
-        {list(card.sections).map((section, index) => {
-          const items = list(section.items)
-          return (
-            <div key={index} className={section.layout === 'row' ? 'shown-composed-row' : 'shown-composed-section'}>
-              {items
-                .filter(item => item.kind !== 'button')
-                .map((item, at) =>
-                  item.kind === 'field' ? (
-                    <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(text(item.id), value)} />
-                  ) : (
-                    <ComposedElement key={at} element={item} />
-                  )
-                )}
-              <CardButtons card={card} buttons={items.filter(item => item.kind === 'button')} values={values} />
-            </div>
-          )
-        })}
+        {sectionTree(card).map((node, index) => (
+          <ComposedSection key={index} card={card} node={node} values={values} set={set} />
+        ))}
       </div>
       <CardButtons card={card} buttons={list(card.actions)} values={values} />
+    </>
+  )
+}
+
+const SECTION_CLASS: Record<string, string> = { row: 'shown-composed-row', grid: 'shown-composed-grid', tabs: 'shown-composed-tabs' }
+
+/** One section: its own elements and buttons, then the sections inside it, laid out as it asks. */
+function ComposedSection({
+  card,
+  node,
+  values,
+  set
+}: {
+  card: Card
+  node: SectionNode
+  values: Record<string, string>
+  set: (id: string, value: string) => void
+}) {
+  const { section, inside } = node
+  const layout = text(section.layout)
+  const items = list(section.items)
+  const own = items
+    .filter(item => item.kind !== 'button')
+    .map((item, at) =>
+      item.kind === 'field' ? (
+        <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(text(item.id), value)} />
+      ) : (
+        <ComposedElement key={at} element={item} />
+      )
+    )
+  const buttons = <CardButtons card={card} buttons={items.filter(item => item.kind === 'button')} values={values} />
+  const nested = (child: SectionNode, index: number) => <ComposedSection key={`in-${index}`} card={card} node={child} values={values} set={set} />
+  if (layout === 'tabs') {
+    return (
+      <div className="shown-composed-section">
+        {own}
+        {buttons}
+        <ComposedTabs inside={inside} render={nested} />
+      </div>
+    )
+  }
+  const columns = typeof section.columns === 'number' ? Math.min(4, Math.max(2, Math.round(section.columns))) : 2
+  return (
+    <div className={SECTION_CLASS[layout] ?? 'shown-composed-section'} style={layout === 'grid' ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
+      {own}
+      {buttons}
+      {inside.map(nested)}
+    </div>
+  )
+}
+
+/** A tabs section's sections, one at a time under its label (or its number, when it has none). */
+function ComposedTabs({ inside, render }: { inside: SectionNode[]; render: (child: SectionNode, index: number) => ReactNode }) {
+  const [shown, setShown] = useState(0)
+  if (!inside.length) return null
+  const at = Math.min(shown, inside.length - 1)
+  return (
+    <>
+      <div className="shown-composed-tab-bar" role="tablist">
+        {inside.map((child, index) => (
+          <button key={index} type="button" role="tab" aria-selected={index === at} className={index === at ? 'chip on' : 'chip'} onClick={() => setShown(index)}>
+            {text(child.section.label) || String(index + 1)}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">{render(inside[at]!, at)}</div>
     </>
   )
 }

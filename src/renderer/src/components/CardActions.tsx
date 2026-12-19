@@ -128,8 +128,42 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
           </>
         )
       }
+      case 'slider': {
+        const { min, max, step } = numberBounds(field, 100)
+        return (
+          <span className="shown-field-slider">
+            <input type="range" aria-label={name} min={min} max={max} step={step} value={value} onChange={e => onChange(e.target.value)} />
+            <span className="meta">{value}</span>
+          </span>
+        )
+      }
+      case 'stepper': {
+        const { min, max, step } = numberBounds(field)
+        const number = Number(value)
+        return (
+          <span className="shown-field-stepper" role="group" aria-label={name}>
+            <button type="button" className="chip" aria-label={t('Decrease')} disabled={number - step < min} onClick={() => onChange(stepped(number, -step, step))}>
+              −
+            </button>
+            <span aria-live="polite">{value}</span>
+            <button type="button" className="chip" aria-label={t('Increase')} disabled={number + step > max} onClick={() => onChange(stepped(number, step, step))}>
+              +
+            </button>
+          </span>
+        )
+      }
+      case 'segmented':
+        return (
+          <span className="shown-field-segmented" role="radiogroup" aria-label={name}>
+            {optionsOf(field).map(option => (
+              <button key={option} type="button" role="radio" aria-checked={option === value} className={option === value ? 'chip on' : 'chip'} onClick={() => onChange(option)}>
+                {option}
+              </button>
+            ))}
+          </span>
+        )
       case 'choice': {
-        const options = Array.isArray(field.options) ? field.options.filter((o): o is string => typeof o === 'string') : []
+        const options = optionsOf(field)
         return (
           <select aria-label={name} value={value} onChange={e => onChange(e.target.value)}>
             {options.includes(value) ? null : <option value={value}>–</option>}
@@ -187,6 +221,20 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
       {control}
     </div>
   )
+}
+
+const optionsOf = (field: Field): string[] => (Array.isArray(field.options) ? field.options.filter((o): o is string => typeof o === 'string') : [])
+
+/** A slider's or a stepper's range and step: a slider with no max goes to 100, as a web page's does; a step of 1. */
+function numberBounds(field: Field, max = Infinity) {
+  const step = typeof field.step === 'number' && field.step > 0 ? field.step : 1
+  return { min: typeof field.min === 'number' ? field.min : max === Infinity ? -Infinity : 0, max: typeof field.max === 'number' ? field.max : max, step }
+}
+
+/** A stepper's next value, written with no more decimals than its step has, so 0.1 + 0.2 reads 0.3. */
+function stepped(number: number, by: number, step: number): string {
+  const places = (String(step).split('.')[1] ?? '').length
+  return String(Number((number + by).toFixed(places)))
 }
 
 /** Today as a date field writes it, on this computer's calendar. */

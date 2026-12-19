@@ -112,8 +112,8 @@ const DRAWN = new Set([
 /** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. */
 const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'field', 'button'])
 
-/** The field inputs drawn here (components/CardFields.tsx); a slider, stepper or segmented one waits on the card runtime. */
-const DRAWN_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number'])
+/** The field inputs drawn here (components/CardActions.tsx CardField). */
+const DRAWN_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number', 'slider', 'stepper', 'segmented'])
 
 /** What an open button opens here: a web page, or Phone, Messages or Mail. The phone's other app links don't open on a computer. */
 const OPENED = /^(https:\/\/|tel:|sms:|mailto:)/i
@@ -151,12 +151,11 @@ const drawnField = (item: Record<string, unknown>) => typeof item.id === 'string
  */
 export function drawnCard(card: Card): boolean {
   if (card.type !== 'composed') return DRAWN.has(card.type)
-  // A card with state or code, or sections inside sections, waits on the card runtime and shows its Markdown.
+  // A card with state or code waits on the card runtime and shows its Markdown.
   if ('state' in card || 'code' in card) return false
   const actions = list(card.actions)
   if (!actions.every(composedButton)) return false
   const sections = list(card.sections)
-  if (sections.some(section => 'in' in section || 'id' in section)) return false
   const items = sections.flatMap(section => list(section.items))
   if (
     !items.every(
@@ -167,6 +166,26 @@ export function drawnCard(card: Card): boolean {
   // Never blank: something on the card must show, or its Markdown, which had the words, stays.
   // A send of a command or a tap labeled as one is dropped, as on the phone, so it doesn't count.
   return actions.some(button => drawnButton(button) || speaks(button)) || items.some(shows)
+}
+
+/** A composed card's section with the sections that sit inside it (`in`), after its own elements. */
+export type SectionNode = { section: Record<string, unknown>; inside: SectionNode[] }
+
+/**
+ * A composed card's sections as the tree they nest in: each one whose `in` names an earlier section's `id` goes inside
+ * it, the rest at the top, all in the card's order. The host checks the nesting (three deep, ids earlier and unique);
+ * an `in` that names no earlier section puts it at the top, as the host does.
+ */
+export function sectionTree(card: Card): SectionNode[] {
+  const top: SectionNode[] = []
+  const named = new Map<string, SectionNode>()
+  for (const section of list(card.sections)) {
+    const node: SectionNode = { section, inside: [] }
+    const parent = typeof section.in === 'string' ? named.get(section.in) : undefined
+    ;(parent ? parent.inside : top).push(node)
+    if (typeof section.id === 'string' && !named.has(section.id)) named.set(section.id, node)
+  }
+  return top
 }
 
 /** An image drawn here: only one on https. */
