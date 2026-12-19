@@ -16,16 +16,18 @@ type ResumeScreen =
  * Keyed by dashboard and profile by Code; neither its selections nor its sockets
  * survive switching to another workspace.
  */
-export function CodeTerminalResume({ host, hostLabel, profile, onBack, backLabel }: {
+export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack, backLabel }: {
   host: string
   hostLabel: string
   profile?: string
+  connected: boolean
   onBack: () => void
   backLabel: string
 }) {
   const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
   const [clients] = useState(() => new Map<string, Terminal>())
   const request = useRef(0)
+  const started = useRef(false)
   const http = useMemo(() => shownHostHttp(host), [host])
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
@@ -55,10 +57,15 @@ export function CodeTerminalResume({ host, hostLabel, profile, onBack, backLabel
         : t('Couldn’t read the terminals: {reason}', { reason: error instanceof Error ? error.message : String(error) }) })
     }
   }, [http, profile])
-  useEffect(() => {
-    void read()
-    return () => { request.current++ }
+  useEffect(() => () => {
+    started.current = false
+    request.current++
   }, [read])
+  useEffect(() => {
+    if (!connected || started.current) return
+    started.current = true
+    void read()
+  }, [connected, read])
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
@@ -69,7 +76,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, onBack, backLabel
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>
         <span className="spacer" />
-        <button className="secondary small" onClick={() => void read()} disabled={screen.kind === 'loading'}>
+        <button className="secondary small" onClick={() => void read()} disabled={!terminal && (!connected || screen.kind === 'loading')}>
           {terminal ? t('Running terminals') : t('Refresh')}
         </button>
       </div>
@@ -80,7 +87,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, onBack, backLabel
           <h2>{t('Resume terminal')}</h2>
           {screen.rows.length ? <ul>{screen.rows.map(row => (
             <li key={row.id}>
-              <button className="secondary" onClick={() => void read(row)}>
+              <button className="secondary" disabled={!connected} onClick={() => void read(row)}>
                 <Icon name="terminal" />
                 <span><strong>{row.title}</strong><small>{row.root}</small></span>
               </button>
@@ -94,7 +101,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, onBack, backLabel
             <Icon name="terminal" />
             <strong className="bench-title" title={terminal.row.root}>{terminal.row.title} · {terminal.row.root}</strong>
             <span className="spacer" />
-            {terminal.status === 'disconnected' ? <button className="secondary small" onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
+            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
           </div>
           {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
           <div className="bench-drawer code-resume-terminal">

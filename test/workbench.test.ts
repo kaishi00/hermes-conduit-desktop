@@ -122,7 +122,8 @@ describe('the folder Code shows for the chat on screen (#1873)', () => {
     // Code's existing chat view yields to the shared session picker without changing the chat's folder.
     expect(app).toContain("const codeRoot = workbenchOn && section === 'code' && !dockedChat && !resumeCode ? (chatFolder ?? null) : null")
     expect(app).toContain('onResumeTerminal={codeRoot && resumeHost ? () => setResumeCode(true) : undefined}')
-    expect(app).toContain("key={JSON.stringify([resumeHost, selected.profile ?? 'default'])}")
+    expect(app).toContain("connected || status.phase === 'connecting' || status.phase === 'reconnecting'")
+    expect(app).toContain("key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}")
     // Leaving Code for Chats with the bench closed lets the Workbench unmount (and its sockets close); the drawer
     // test pins the round trip.
     expect(app).toContain('const workspaceRoot = codeRoot || (benchShown ? benchRoot : null)')

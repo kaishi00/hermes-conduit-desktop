@@ -405,9 +405,8 @@ export function TerminalView({
     // Main can deliver the initial replay before the Electron invoke resolves.
     // Buffer only during that small interval and only within bounded memory.
     // The host retains a 256 KiB replay, under 512 KiB encoded.
-    let early: LiveSocketEvent[] | null = null
-    let earlySize = 0
-    let lostEarlyFrames = false
+    let early: Map<string, { events: LiveSocketEvent[]; size: number; lost: boolean }> | null = null
+    let tooManyEarlySockets = false
     let exited = false
     let attempt = 0
     let retry = 0
@@ -416,24 +415,23 @@ export function TerminalView({
       if (socket) window.conduit.liveSend(socket, data)
     }
     const open = async () => {
-      early = []
-      earlySize = 0
-      lostEarlyFrames = false
+      early = new Map()
+      tooManyEarlySockets = false
       const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
         .catch(() => ({ ok: false } as const))
       if (disposed) {
         if (opened.ok) window.conduit.liveClose(opened.id)
         return
       }
-      const pending = early
+      const pending = opened.ok ? early?.get(opened.id) : undefined
       early = null
       if (!opened.ok) return later()
-      if (lostEarlyFrames) {
+      if (pending?.lost || (!pending && tooManyEarlySockets)) {
         window.conduit.liveClose(opened.id)
         return later()
       }
       socket = opened.id
-      for (const event of pending ?? []) handle(event)
+      for (const event of pending?.events ?? []) handle(event)
     }
     const later = () => {
       if (callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
@@ -465,9 +463,22 @@ export function TerminalView({
     }
     const off = window.conduit.onLive(event => {
       if (early !== null && (event.type === 'open' || event.type === 'message' || event.type === 'close')) {
-        earlySize += event.type === 'message' ? event.data.length : 0
-        if (early.length < 512 && earlySize <= 1024 * 1024) early.push(event)
-        else lostEarlyFrames = true
+        // Every pending view receives every socket's IPC events. One reader's
+        // large replay must not make another reader discard its own frames.
+        let frames = early.get(event.id)
+        if (!frames) {
+          if (early.size >= 12) {
+            tooManyEarlySockets = true
+            return
+          }
+          frames = { events: [], size: 0, lost: false }
+          early.set(event.id, frames)
+        }
+        if (!frames.lost) {
+          frames.size += event.type === 'message' ? event.data.length : 0
+          if (frames.events.length < 512 && frames.size <= 1024 * 1024) frames.events.push(event)
+          else frames.lost = true
+        }
         return
       }
       handle(event)

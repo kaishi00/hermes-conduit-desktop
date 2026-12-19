@@ -64,8 +64,8 @@ async function mount() {
   const div = document.createElement('div')
   const root = createRoot(div)
   const leave = vi.fn(() => { root.unmount() })
-  const render = async (host = studio, profile = 'dev') => {
-    act(() => root.render(createElement(CodeTerminalResume, { key: JSON.stringify([host, profile]), host, profile, hostLabel: host === studio ? 'Studio' : 'Air', onBack: leave, backLabel: 'Code' })))
+  const render = async (host = studio, profile = 'dev', connected = true) => {
+    act(() => root.render(createElement(CodeTerminalResume, { key: JSON.stringify([host, profile]), host, profile, connected, hostLabel: host === studio ? 'Studio' : 'Air', onBack: leave, backLabel: 'Code' })))
     await settle()
   }
   return { div, root, render, leave }
@@ -107,8 +107,15 @@ describe('Code terminal handoff', () => {
       notify({ id: 'correct', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) })
     })
     expect(write).not.toHaveBeenCalled()
+    act(() => {
+      for (let i = 0; i < 4; i++) {
+        const data = JSON.stringify({ type: 'output', b64: btoa('x'.repeat(256 * 1024)), end: 256 * 1024 })
+        notify({ id: 'unrelated-' + i, type: 'message', data })
+      }
+    })
     await act(async () => delayed.resolve({ ok: true, id: 'correct' }))
     expect(write).toHaveBeenCalledExactlyOnceWith(hello)
+    expect(close).not.toHaveBeenCalled()
     act(() => root.unmount())
   })
 
@@ -124,14 +131,19 @@ describe('Code terminal handoff', () => {
     act(() => root.unmount())
   })
 
-  it('does not automatically reconnect; manual reconnect checks the original id and profile again', async () => {
+  it('keeps a healthy socket through gateway reconnect and waits for the user to reconnect a dropped shell', async () => {
     http.mockResolvedValue(list(row('chosen'), row('other')))
     const { div, root, render } = await mount()
     await render()
     click(div, 'chosen')
     await settle()
+    await render(studio, 'dev', false)
+    expect(close).not.toHaveBeenCalled()
+    expect(div.textContent).toContain('chosen')
     act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
     expect(div.textContent).toContain('Terminal disconnected.')
+    expect([...div.querySelectorAll('button')].find(el => el.textContent === 'Reconnect')?.disabled).toBe(true)
+    await render(studio, 'dev', true)
     expect(open).toHaveBeenCalledTimes(1)
     click(div, 'Reconnect')
     await settle()

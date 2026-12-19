@@ -1216,8 +1216,9 @@ function Shell({
   // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host: it shows the
   // chat's own folder, or the one kept from its last open, at once while the resume is still out.
   const [resumeCode, setResumeCode] = useState(false)
-  const resumeHost = connected && !dockedChat ? status.url : null
-  useEffect(() => { setResumeCode(false) }, [section, status.url, selected.profile, dockedChat])
+  // The plugin's terminal socket can outlive a temporary gateway reconnect.
+  const resumeHost = !dockedChat && (connected || status.phase === 'connecting' || status.phase === 'reconnecting') ? status.url : null
+  useEffect(() => { setResumeCode(false) }, [section, status.url, status.username, selected.profile, dockedChat])
   const codeRoot = workbenchOn && section === 'code' && !dockedChat && !resumeCode ? (chatFolder ?? null) : null
   // Turned off with Code open (or reopened on it), the window goes to Chats rather than an empty Code.
   useEffect(() => {
@@ -4913,7 +4914,8 @@ function Shell({
         {section === 'code' ? (
           codeRoot ? null : workbenchOn && resumeHost ? (
             <CodeTerminalResume
-              key={JSON.stringify([resumeHost, selected.profile ?? 'default'])}
+              key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}
+              connected={connected}
               host={resumeHost}
               hostLabel={hostName(resumeHost)}
               profile={selected.profile}
