@@ -213,9 +213,16 @@ function endOfLine(text: string, at: number): number {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
+/** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
+function fenceOpened(line: string): string {
+  const open = FENCE.exec(line)
+  return open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`')) ? open[1] : ''
+}
 
 /** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
- *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. */
+ *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. A
+ *  fence ends a paragraph, so its backticks don't count for the prose beside it. (Fenced blocks and code
+ *  spans only: an indented code block can't be told from a list item's continuation here.) */
 function inCode(text: string, lineStart: number): boolean {
   const lines: { start: number; line: string }[] = []
   let from = 0
@@ -226,6 +233,8 @@ function inCode(text: string, lineStart: number): boolean {
   lines.push({ start: from, line: text.slice(from) })
   const index = lines.findIndex(each => each.start === lineStart)
   if (index < 0) return true
+  // Which lines before this one are a fenced block's, its fences included
+  const fenced: boolean[] = []
   let fence = ''
   for (let k = 0; k <= index; k++) {
     const line = lines[k].line
@@ -233,19 +242,20 @@ function inCode(text: string, lineStart: number): boolean {
       const close = FENCE.exec(line)
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length && !line.slice(close[0].length).trim()) fence = ''
       if (k === index) return true
+      fenced[k] = true
       continue
     }
-    const open = FENCE.exec(line)
-    // A backtick fence's info string can't hold a backtick
-    if (open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`'))) {
+    const open = fenceOpened(line)
+    if (open) {
       if (k === index) return true
-      fence = open[1]
+      fence = open
+      fenced[k] = true
     }
   }
   let first = index
-  while (first > 0 && lines[first - 1].line.trim()) first--
+  while (first > 0 && lines[first - 1].line.trim() && !fenced[first - 1]) first--
   let last = index
-  while (last < lines.length - 1 && lines[last + 1].line.trim()) last++
+  while (last < lines.length - 1 && lines[last + 1].line.trim() && !fenceOpened(lines[last + 1].line)) last++
   return lines.slice(first, last + 1).some(each => each.line.includes('`'))
 }
 

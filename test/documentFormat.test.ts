@@ -111,6 +111,9 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   // After the fence closes, or a paragraph away from a code span, the phrase still splits.
   expect(at('```\ncode\n```\n\n**hello world**', 'world', 'bold')).toBe('```\ncode\n```\n\n**hello** world')
   expect(at('`code`\n\n**hello world**', 'world', 'bold')).toBe('`code`\n\n**hello** world')
+  // A fence ends the paragraph, so prose right beside one, with no blank line, splits too.
+  expect(at('```\ncode\n```\n**hello world**', 'world', 'bold')).toBe('```\ncode\n```\n**hello** world')
+  expect(at('**hello world**\n```\ncode\n```', 'world', 'bold')).toBe('**hello** world\n```\ncode\n```')
   // A lone CR ends a line like LF; CRLF lines still split.
   expect(at('**hello\rworld**', 'world', 'bold')).toBe('**hello\r**world****')
   expect(at('**a\rb c**', 'b', 'bold')).toBe('**a\r**b** c**')
