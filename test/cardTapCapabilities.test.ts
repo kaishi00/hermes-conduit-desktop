@@ -1,0 +1,35 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderHook, settle } from './hookHarness'
+
+const gatewayHttp = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: { http: (...args: unknown[]) => gatewayHttp(...args) }
+}))
+
+const { useCardTapCapabilities } = await import('../src/renderer/src/state/cardActions')
+const { askPluginStatus } = await import('../src/renderer/src/state/plugin')
+
+const status = (loaded: string) => ({ version: loaded, loaded_version: loaded, capabilities: ['card-taps', 'card-tap-drop'] })
+
+afterEach(() => gatewayHttp.mockReset())
+
+describe("a dashboard's card tap capabilities", () => {
+  it('asks once on mount, and again only when a read reports another loaded version', async () => {
+    gatewayHttp.mockResolvedValue(status('0.300.0'))
+    const hook = renderHook(({ connected }: { connected: boolean }) => useCardTapCapabilities(connected, 'https://a'), { connected: true })
+    await settle()
+    expect(gatewayHttp).toHaveBeenCalledTimes(1)
+    expect(hook.result()).toEqual({ taps: true, drops: true })
+    // Another caller's read of the same version asks nothing more.
+    await askPluginStatus(async () => status('0.300.0'))
+    await settle()
+    expect(gatewayHttp).toHaveBeenCalledTimes(1)
+    // A plugin updated on the host is asked about again, once.
+    gatewayHttp.mockResolvedValue(status('0.301.0'))
+    await askPluginStatus(async () => status('0.301.0'))
+    await settle()
+    expect(gatewayHttp).toHaveBeenCalledTimes(2)
+    hook.unmount()
+  })
+})

@@ -14,7 +14,9 @@
  */
 import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { gateway, keptGateway, shownHostHttp } from '../gateway'
-import { list, text, type Card } from './boards'
+import { list, plainMessage, text, type Card } from './boards'
+
+export { plainMessage }
 import { STATUS_PATH, askAgainMs, askPluginStatus, onPluginStatusRead } from './plugin'
 
 export const TAPS_PATH = '/api/plugins/conduit_push/boards/taps'
@@ -85,8 +87,12 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
     let timer: number | undefined
     // The version this host's plugin had when last asked: a read reporting another one asks again.
     let loaded: string | null = null
+    // This hook's own read tells the listeners too, before its answer comes back here: that one asks nothing again.
+    let asking = false
     const read = (attempt: number) => {
+      asking = true
       void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
+        asking = false
         if (!live) return
         if (!status) return void (timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt)))
         loaded = status.state === 'reported' ? status.loadedVersion : null
@@ -99,6 +105,7 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
     const stop = onPluginStatusRead(status => {
       if (!live || status.loadedVersion === loaded) return
       loaded = status.loadedVersion
+      if (asking) return
       window.clearTimeout(timer)
       read(0)
     })
@@ -113,10 +120,6 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
   return served && served.host === host ? { taps: served.taps, drops: served.drops } : { taps: false, drops: false }
 }
 
-const MENTION = /@[\p{L}\p{N}_/.~]/u
-
-/** card_schema.plain_message: a message a card may send as the user's, never a command, a reference or a shell line. */
-export const plainMessage = (words: string): boolean => !(words.startsWith('/') || words.startsWith('!') || MENTION.test(words) || words.includes('`'))
 
 /** The message the user sends with a tap: what they tapped and on what, the title only while it stays a plain message. */
 export function tapMessage(label: string, title: string | undefined): string {

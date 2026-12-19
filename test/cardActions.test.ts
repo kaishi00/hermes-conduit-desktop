@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { boardFrom, type Card } from '../src/renderer/src/state/boards'
+import { boardFrom, drawnCard, type Card } from '../src/renderer/src/state/boards'
 
 const gatewayHttp = vi.fn()
 const keptHttp = vi.fn()
@@ -94,6 +94,8 @@ describe("a composed card's fields, sends and taps on desktop", () => {
       actions: [
         { label: 'Reset', action: 'send', target: '/new' },
         { label: 'Ask Ana', action: 'send', target: 'ask @ana' },
+        { label: 'List', action: 'send', target: '!ls' },
+        { label: 'Quote', action: 'send', target: 'run `x`' },
         { label: '/undo', action: 'tap', id: 'undo' },
         { label: 'Ask', action: 'send', target: 'What else is open?' }
       ]
@@ -102,7 +104,17 @@ describe("a composed card's fields, sends and taps on desktop", () => {
     expect(html).not.toContain('>Reset<')
     expect(html).not.toContain('Ask Ana')
     expect(html).not.toContain('/undo')
+    expect(html).not.toContain('>List<')
+    expect(html).not.toContain('>Quote<')
     expect(html).toContain('>Ask<')
+  })
+
+  it('keeps the Markdown of a card whose only buttons are dropped, never a blank card', async () => {
+    const card = { type: 'composed', title: 'Reset', actions: [{ label: 'Reset', action: 'send', target: '/new' }] } as Card
+    expect(drawnCard(card)).toBe(false)
+    expect(drawnCard({ ...card, actions: [{ label: 'Reset', action: 'send', target: 'Start over' }] } as Card)).toBe(true)
+    const inSection = { type: 'composed', sections: [{ items: [{ kind: 'button', label: '/undo', action: 'tap', id: 'u' }] }] } as Card
+    expect(drawnCard(inSection)).toBe(false)
   })
 
   it('turns Send and the tap off while Hermes is busy or a draft is typed, never Copy', async () => {

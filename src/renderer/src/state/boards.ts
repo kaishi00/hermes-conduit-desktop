@@ -133,6 +133,15 @@ export const composedButton = (button: Record<string, unknown>): boolean =>
   (typeof button.label === 'string' &&
     ((button.action === 'send' && typeof button.target === 'string') || (button.action === 'tap' && typeof button.id === 'string')))
 
+const MENTION = /@[\p{L}\p{N}_/.~]/u
+
+/** card_schema.plain_message: a message a card may send as the user's, never a command, a reference or a shell line. */
+export const plainMessage = (words: string): boolean => !(words.startsWith('/') || words.startsWith('!') || MENTION.test(words) || words.includes('`'))
+
+/** A send or a tap the phone keeps: its message, or the tap's label, is a plain message. */
+const speaks = (button: Record<string, unknown>) =>
+  (button.action === 'send' && plainMessage(text(button.target))) || (button.action === 'tap' && plainMessage(text(button.label)))
+
 /** A field drawn here: one of the inputs this app draws. */
 const drawnField = (item: Record<string, unknown>) => typeof item.id === 'string' && DRAWN_INPUTS.has(text(item.input))
 
@@ -156,7 +165,8 @@ export function drawnCard(card: Card): boolean {
   )
     return false
   // Never blank: something on the card must show, or its Markdown, which had the words, stays.
-  return actions.length > 0 || items.some(shows)
+  // A send of a command or a tap labeled as one is dropped, as on the phone, so it doesn't count.
+  return actions.some(button => drawnButton(button) || speaks(button)) || items.some(shows)
 }
 
 /** An image drawn here: only one on https. */
@@ -172,8 +182,9 @@ function shows(item: Record<string, unknown>): boolean {
       return text(item.value).trim() !== ''
     case 'image':
       return drawnImage(item.url)
-    case 'progress':
     case 'button':
+      return drawnButton(item) || speaks(item)
+    case 'progress':
     case 'field':
       return true
     default:
