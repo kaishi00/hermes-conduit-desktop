@@ -145,8 +145,10 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
         )
       }
       case 'slider': {
-        const { min, max, step } = numberBounds(field, 100)
-        const shown = String(numberOr(value, field))
+        const number = numberOr(value, field)
+        // With no max it goes to 100, as a web page's slider does, or to its value when that's past 100.
+        const { min, max, step } = numberBounds(field, Math.max(100, number))
+        const shown = String(Math.min(max, Math.max(min, number)))
         return (
           <span className="shown-field-slider">
             <input type="range" aria-label={name} min={min} max={max} step={step} value={shown} onChange={e => onChange(e.target.value)} />
@@ -157,8 +159,8 @@ export function CardField({ field, value, onChange }: { field: Field; value: str
       case 'stepper': {
         const { min, max, step } = numberBounds(field)
         const number = numberOr(value, field)
-        const less = stepped(number, -step, step)
-        const more = stepped(number, step, step)
+        const less = stepped(number, -step, step, min)
+        const more = stepped(number, step, step, min)
         return (
           <span className="shown-field-stepper" role="group" aria-label={name}>
             <button type="button" className="chip" aria-label={t('Decrease')} disabled={Number(less) < min} onClick={() => onChange(less)}>
@@ -257,11 +259,20 @@ function numberOr(value: string, field: Field): number {
   return Number.isFinite(number) ? number : Number(startingValue({ ...field, value: undefined }))
 }
 
-/** A stepper's next value, written with no more decimals than its step has, so 0.1 + 0.2 reads 0.3 (and 1e-7 counts 7). */
-function stepped(number: number, by: number, step: number): string {
-  const written = String(step)
+/** How many decimals a number is written with, an exponent's (1e-7) counted. */
+function decimals(number: number): number {
+  const written = String(number)
   const exponent = written.match(/e-(\d+)$/)
-  const places = Math.min(20, exponent ? Number(exponent[1]) + (written.split('e')[0]!.split('.')[1] ?? '').length : (written.split('.')[1] ?? '').length)
+  const fraction = (written.split('e')[0]!.split('.')[1] ?? '').length
+  return Math.min(20, exponent ? Number(exponent[1]) + fraction : fraction)
+}
+
+/**
+ * A stepper's next value, written with no more decimals than its step and its min have, so 0.1 + 0.2 reads 0.3
+ * and a stepper from 0.05 by 0.1 goes 0.15, 0.25.
+ */
+function stepped(number: number, by: number, step: number, min = 0): string {
+  const places = Math.max(decimals(step), Number.isFinite(min) ? decimals(min) : 0)
   return String(Number((number + by).toFixed(places)))
 }
 

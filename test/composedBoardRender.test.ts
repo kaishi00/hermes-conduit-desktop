@@ -117,7 +117,9 @@ describe('composed cards on desktop', () => {
         {
           items: [
             { kind: 'field', id: 'a', label: 'Tenths', input: 'stepper', min: 0.1, max: 0.3, step: 0.2 },
-            { kind: 'field', id: 'b', label: 'Odd', input: 'stepper', min: 2, value: '4x' }
+            { kind: 'field', id: 'b', label: 'Odd', input: 'stepper', min: 2, value: '4x' },
+            { kind: 'field', id: 'c', label: 'Fine', input: 'stepper', min: 0.05, max: 0.15, step: 0.1 },
+            { kind: 'field', id: 'd', label: 'Far', input: 'slider', value: '250' }
           ]
         }
       ]
@@ -126,6 +128,10 @@ describe('composed cards on desktop', () => {
     // 0.1 + 0.2 is 0.3, inside max: Increase is on.
     expect(html).toMatch(/aria-label="Tenths"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0.1<\/span><button type="button" class="chip" aria-label="Increase">/)
     expect(html).toMatch(/aria-label="Odd"><button[^>]*>−<\/button><span aria-live="polite">2<\/span>/)
+    // From 0.05 by 0.1 the next is 0.15, inside max.
+    expect(html).toMatch(/aria-label="Fine"><button[^>]*disabled=""[^>]*>−<\/button><span aria-live="polite">0.05<\/span><button type="button" class="chip" aria-label="Increase">/)
+    // A slider with no max reaches its value, and shows what its thumb does.
+    expect(html).toMatch(/aria-label="Far" min="0" max="250" step="1" value="250"/)
     expect(html).not.toContain('NaN')
   })
 
