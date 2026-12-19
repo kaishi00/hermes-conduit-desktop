@@ -13,13 +13,35 @@ export function formatDocument(text: string, start: number, end: number, format:
   if (format === 'bold' || format === 'italic') {
     const mark = format === 'bold' ? '**' : '*'
     // Two stars mean bold. Only an odd paired run includes italic.
+    const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    if (selected && (format === 'bold' ? pairs >= 2 : pairs % 2 === 1))
-      return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    // The stars next to the selection may be part of a longer run that also closes an earlier phrase
+    // and opens the next (`**a****b**`): they must still be the stars that open the phrase on the left
+    // and close it on the right, or toggling off would eat another phrase's marks (`**a**x**z**`). A
+    // literal star inside the phrase (`**a*b**`) can make the pairing scan count fewer closing stars,
+    // so a run that only opens (left) or only closes (right) still counts when it is long enough.
+    if (selected && holds(pairs)) {
+      let leftStart = left
+      while (leftStart > 0 && text[leftStart - 1] === '*') leftStart--
+      let rightEnd = right
+      while (rightEnd < text.length && text[rightEnd] === '*') rightEnd++
+      const leftRole = runRole(text, leftStart, left)
+      const rightRole = runRole(text, right, rightEnd)
+      const pureLeft = pureOpener(leftRole) || (canOpen(text, leftStart, left) && !canClose(text, leftStart, left))
+      const pureRight = pureCloser(rightRole) || (canClose(text, right, rightEnd) && !canOpen(text, right, rightEnd))
+      const leftClean = pureLeft && left - leftStart >= mark.length
+      const opens = leftRole.openStars >= mark.length || leftClean
+      // A closing run followed by a word (`**a*b**c`) reads as opening too; when the left run already
+      // opens this mark cleanly, the run still closes the phrase around the selection.
+      const closes = rightRole.closeStars >= mark.length || (pureRight && rightEnd - right >= mark.length) ||
+        (leftClean && rightRole.closes && rightEnd - right >= mark.length)
+      if (opens && closes)
+        return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    }
     // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
     const span = selected ? markedSpan(text, left, right, format) : null
-    if (span) {
+    if (span && span !== 'marks') {
       const before = text.slice(span.open, left)
       const after = text.slice(right, span.close)
       const kept = before.trimEnd()
@@ -37,6 +59,27 @@ export function formatDocument(text: string, start: number, end: number, format:
       const opens = from + head.length + selected.length + lead.length
       if ((!kept || canClose(edit.text, closes, closes + mark.length)) && (!rest || canOpen(edit.text, opens, opens + mark.length)))
         return edit
+    }
+    // A phrase that can't be split (it holds another mark, or a run of this mark only looks like its
+    // opener) leaves the text alone where a star run of this mark or a run that closes one phrase and
+    // opens the next touches the selection: wrapping would nest a second mark or merge the neighbours.
+    if (!span || span === 'marks') {
+      let open = left
+      while (open > 0 && text[open - 1] !== '*') open--
+      let openStart = open
+      while (openStart > 0 && text[openStart - 1] === '*') openStart--
+      let close = right
+      while (close < text.length && text[close] !== '*') close++
+      let closeEnd = close
+      while (closeEnd < text.length && text[closeEnd] === '*') closeEnd++
+      const openRole = open > openStart ? runRole(text, openStart, open) : { opens: false, closes: false }
+      const closeRole = closeEnd > close ? runRole(text, close, closeEnd) : { opens: false, closes: false }
+      const mixed = (open === left && openRole.opens && openRole.closes) || (close === right && closeRole.opens && closeRole.closes)
+      const held = span === 'marks' && (
+        (open === left && pureOpener(openRole) && holds(open - openStart)) ||
+        (close === right && pureCloser(closeRole) && holds(closeEnd - close))
+      )
+      if (mixed || held) return { text, start: left, end: right }
     }
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
@@ -74,8 +117,9 @@ export function formatDocument(text: string, start: number, end: number, format:
 
 /** The phrase in `format` around a one-line selection that sits inside it, not at its marks: from the end
  *  of its opening run to the start of its closing one. Star runs read as the editor's buttons write them:
- *  two stars toggle bold, an odd run toggles italic. */
-function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | null {
+ *  two stars toggle bold, an odd run toggles italic. `'marks'` says a phrase in this mark was found but
+ *  holds another mark, so it can't be split. */
+function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | 'marks' | null {
   // A selection ending in a backslash would escape the mark put after it
   if (text.slice(left, right).includes('\n') || text[right - 1] === '\\') return null
   const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
@@ -92,8 +136,11 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     let run = 0
     while (text[i + run] === '*') run++
     if (i + run > left) return null
-    // A run that can't open (or close) emphasis where it stands, like the stars in 2 * 3, is literal
-    if (toggles(run) && (on ? canClose(text, i, i + run) : canOpen(text, i, i + run))) { on = !on; open = i + run }
+    // A run that can't open (or close) emphasis where it stands, like the stars in 2 * 3, is literal;
+    // a run that closes one phrase and opens the next (`*a**b**c*`) is neither a clean opener nor a
+    // clean closer, so it starts nothing here.
+    const role = runRole(text, i, i + run)
+    if (toggles(run) && (on ? canClose(text, i, i + run) && pureCloser(role) : canOpen(text, i, i + run) && pureOpener(role))) { on = !on; open = i + run }
     i += run
   }
   if (!on) return null
@@ -103,15 +150,60 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     let run = 0
     while (text[i + run] === '*') run++
     // Its mark is the run's first stars, the ones that close the phrase
-    if (toggles(run) && canClose(text, i, i + run)) {
+    if (toggles(run) && canClose(text, i, i + run) && pureCloser(runRole(text, i, i + run))) {
       // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
       // inside the selection is wrapped as before, since splitting it would cross those marks. Underscores
       // count as marks too; an escaped star is no mark.
-      return /[*_]/.test(text.slice(open, i).replace(/\\./g, '')) ? null : { open, close: i }
+      return /[*_]/.test(text.slice(open, i).replace(/\\./g, '')) ? 'marks' : { open, close: i }
     }
     i += run
   }
   return null
+}
+
+/** The two roles a star run can play, cleanly: one that only opens a phrase, or one that only closes it. */
+const pureOpener = (run: { opens: boolean; closes: boolean }) => run.opens && !run.closes
+const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !run.opens
+
+/** Which role the star run at [from, to) plays among the runs of its line: whether it opens a phrase,
+ *  closes one, or both (a run with stars left after closing the earlier phrase, like the `**` between
+ *  `*a` and `b**c*`), and how many of its stars do each. Runs pair left to right the way CommonMark
+ *  pairs them, so the closing run of `**a**` is not taken for the opener around `x` in `**a**x**z**`. */
+function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
+  const none = { opens: false, closes: false, openStars: 0, closeStars: 0 }
+  if (to <= from || (from > 0 && text[from - 1] === '*') || text[to] === '*') return none
+  const lineStart = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1
+  const stack: number[] = []
+  let opens = false
+  let closes = false
+  let openStars = 0
+  let closeStars = 0
+  for (let at = lineStart; at < to;) {
+    if (text[at] === '\\') { at += 2; continue }
+    if (text[at] !== '*') { at++; continue }
+    const start = at
+    while (at < to && text[at] === '*') at++
+    const canO = canOpen(text, start, at)
+    const canC = canClose(text, start, at)
+    let length = at - start
+    let closed = 0
+    while (canC && stack.length > 0 && length > 0) {
+      const used = Math.min(stack[stack.length - 1], length)
+      stack[stack.length - 1] -= used
+      length -= used
+      closed += used
+      if (stack[stack.length - 1] === 0) stack.pop()
+    }
+    const opened = canO && length > 0
+    if (opened) stack.push(length)
+    if (start === from) {
+      opens = opened
+      closes = closed > 0
+      openStars = opened ? length : 0
+      closeStars = closed
+    }
+  }
+  return { opens, closes, openStars, closeStars }
 }
 
 

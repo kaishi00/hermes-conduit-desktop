@@ -95,3 +95,43 @@ it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096
   expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
   expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
 })
+
+it('leaves the text alone where a run of the same mark or a mixed run already touches the selection (desktop#2096)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  // The run between the two phrases only closes the first and opens the second: it is not a pair around
+  // the selection, so Bold wraps `x` between them instead of merging all three into one phrase.
+  expect(at('**a**x**z**', 'x', 'bold')).toBe('**a****x****z**')
+  // The selection sits inside a phrase holding another mark: wrapping would nest a second mark.
+  expect(at('**hello *world***', 'world', 'bold')).toBe('**hello *world***')
+  // A run that closes one phrase and opens the next is neither a clean opener nor a clean closer.
+  expect(at('*a**b**c*', 'b', 'italic')).toBe('*a**b**c*')
+  expect(at('*a**b**c*', 'b', 'bold')).toBe('*a**b**c*')
+  // Still toggles and wraps where the runs are clean.
+  expect(at('**a**b', 'b', 'bold')).toBe('**a****b**')
+  expect(at('a*b*c', 'b', 'italic')).toBe('abc')
+  expect(at('a**b**c', 'b', 'bold')).toBe('abc')
+  // The stars next to the selection in a merged run are still its own mark: Bold toggles them off again.
+  const once = formatDocument('**a**b', 5, 6, 'bold')
+  expect(once.text).toBe('**a****b**')
+  expect(formatDocument(once.text, once.start, once.end, 'bold').text).toBe('**a**b')
+  const middle = formatDocument('**a****b****c**', 7, 8, 'bold')
+  expect(middle.text).toBe('**a**b**c**')
+  expect(formatDocument(middle.text, middle.start, middle.end, 'bold').text).toBe('**a****b****c**')
+  // The same round trips for Italic and for a run that closes a different mark than it opens.
+  const italicOnce = formatDocument('*a*b', 3, 4, 'italic')
+  expect(italicOnce.text).toBe('*a**b*')
+  expect(formatDocument(italicOnce.text, italicOnce.start, italicOnce.end, 'italic').text).toBe('*a*b')
+  const cross = formatDocument('*a***b**', 5, 6, 'bold')
+  expect(cross.text).toBe('*a*b')
+  expect(formatDocument(cross.text, cross.start, cross.end, 'bold').text).toBe('*a***b**')
+  // A literal star inside the phrase doesn't stop Bold from taking the phrase out.
+  expect(at('**a*b**', 'a*b', 'bold')).toBe('a*b')
+  expect(at('**a*b*c**', 'a*b*c', 'bold')).toBe('a*b*c')
+  expect(at('**file*.txt**', 'file*.txt', 'bold')).toBe('file*.txt')
+  expect(at('**a*b**c', 'a*b', 'bold')).toBe('a*bc')
+})
