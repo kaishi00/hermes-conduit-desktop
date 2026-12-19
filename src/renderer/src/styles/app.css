@@ -21659,3 +21659,49 @@ html[data-window='pet'][data-platform='linux'] body {
   flex: 1;
   min-width: 0;
 }
+
+/* Resume is available from Code even before opening a chat. */
+.bench.code-resume-page {
+  width: auto;
+  flex: 1;
+  margin-left: var(--shell-gap);
+  overflow: hidden;
+}
+
+.code-resume-list {
+  overflow: auto;
+  padding: 16px;
+}
+
+.code-resume-list h2 {
+  margin: 0 0 12px;
+}
+
+.code-resume-list ul {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 36rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.code-resume-list button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+}
+
+.code-resume-list button > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.code-resume-terminal {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}

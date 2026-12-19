@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { t } from '@shared/i18n'
+import type { LiveSocketEvent } from '@shared/ipc'
 import { gateway, shownHostHttp } from '../gateway'
 import {
   CLOSE_GONE,
@@ -319,7 +320,7 @@ export function TerminalDrawer({
         ) : null}
 
         {all.map(row => (
-          <TerminalView code={code} key={row.id} row={row} profile={profile} clients={clients}
+          <TerminalView code={code} key={row.id} row={row} profile={profile} dashboard={hostKey ?? undefined} clients={clients}
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
             font={code ? font : 12.5} onFocus={() => pick(row.id)}
@@ -347,10 +348,11 @@ function theme(): Record<string, string> {
   }
 }
 
-function TerminalView({
+export function TerminalView({
   code,
   row,
   profile,
+  dashboard,
   shown,
   focused,
   clients,
@@ -358,11 +360,13 @@ function TerminalView({
   font,
   onFocus,
   onEnded,
-  onGone
+  onGone,
+  onDisconnected
 }: {
   code: boolean
   row: TerminalRow
   profile?: string
+  dashboard?: string
   shown: boolean
   focused: boolean
   clients: Map<string, Terminal>
@@ -371,13 +375,15 @@ function TerminalView({
   onFocus: () => void
   onEnded: (code: number | null) => void
   onGone: () => void
+  /** A resumed shell waits for the person to reconnect rather than retrying. */
+  onDisconnected?: () => void
 }) {
   const paneAway = useContext(PaneAway)
   const away = code && paneAway
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<{ term: Terminal; fit: FitAddon } | null>(null)
-  const callbacks = useRef({ onEnded, onGone })
-  callbacks.current = { onEnded, onGone }
+  const callbacks = useRef({ onEnded, onGone, onDisconnected })
+  callbacks.current = { onEnded, onGone, onDisconnected }
 
   useEffect(() => {
     if (!host.current) return
@@ -396,6 +402,12 @@ function TerminalView({
     clients.set(row.id, term)
     const drawn = new Drawn()
     let socket: string | null = null
+    // Main can deliver the initial replay before the Electron invoke resolves.
+    // Buffer only during that small interval and only within bounded memory.
+    // The host retains a 256 KiB replay, under 512 KiB encoded.
+    let early: LiveSocketEvent[] | null = null
+    let earlySize = 0
+    let lostEarlyFrames = false
     let exited = false
     let attempt = 0
     let retry = 0
@@ -404,19 +416,31 @@ function TerminalView({
       if (socket) window.conduit.liveSend(socket, data)
     }
     const open = async () => {
-      const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile))
+      early = []
+      earlySize = 0
+      lostEarlyFrames = false
+      const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
+        .catch(() => ({ ok: false } as const))
       if (disposed) {
         if (opened.ok) window.conduit.liveClose(opened.id)
         return
       }
+      const pending = early
+      early = null
       if (!opened.ok) return later()
+      if (lostEarlyFrames) {
+        window.conduit.liveClose(opened.id)
+        return later()
+      }
       socket = opened.id
+      for (const event of pending ?? []) handle(event)
     }
     const later = () => {
+      if (callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
       window.clearTimeout(retry)
       retry = window.setTimeout(() => !disposed && void open(), reconnectDelayMs(attempt++))
     }
-    const off = window.conduit.onLive(event => {
+    const handle = (event: LiveSocketEvent) => {
       if (event.id !== socket) return
       if (event.type === 'open') {
         attempt = 0
@@ -435,8 +459,18 @@ function TerminalView({
       } else if (event.type === 'close') {
         socket = null
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
+        if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
         if (reconnects(event.code, exited)) later()
       }
+    }
+    const off = window.conduit.onLive(event => {
+      if (early !== null && (event.type === 'open' || event.type === 'message' || event.type === 'close')) {
+        earlySize += event.type === 'message' ? event.data.length : 0
+        if (early.length < 512 && earlySize <= 1024 * 1024) early.push(event)
+        else lostEarlyFrames = true
+        return
+      }
+      handle(event)
     })
     const typed = term.onData(data => { if (!exited) send(inputFrame(data)) })
     const resized = term.onResize(({ cols, rows }) => send(resizeFrame(cols, rows)))
@@ -463,7 +497,7 @@ function TerminalView({
       term.dispose()
       view.current = null
     }
-  }, [row.id, profile, clients])
+  }, [row.id, profile, dashboard, clients])
 
   useEffect(() => {
     const current = view.current

@@ -23,6 +23,22 @@ there, type `claude` to start it.
 To leave a shell running, switch away from Code. **Close Tab → End terminal**
 stops the shell and its running processes on the host.
 
+## Pick up a running shell on another device
+
+Start the shell on the shared Hermes host (for example, the Mac Studio),
+then leave it running. In **Code** on the other computer, choose **Resume
+terminal** and pick the existing shell by name and folder. If no chat
+folder is selected, Code shows the running terminals directly. The
+devices must be connected to the same dashboard and profile. The list
+comes from the host, not from another computer's tab layout.
+
+Choose **Running terminals** or leave Code to detach without stopping the
+shell. If the connection drops, choose **Reconnect** to check that the same
+shell still exists. If it ended, choose a different shell or return to
+folder Code to start one on purpose. To take over from another device,
+leave its terminal view before typing here. Device-local tab ordering
+and unsent input do not follow the shell.
+
 ## Keyboard controls
 
 | Action | Mac | Windows and Linux |
