@@ -59,72 +59,39 @@ it('keeps the one blank line already after the selection in a CRLF file (desktop
   expect(edit.text).toBe('line1\r\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\r\nline2')
 })
 
-it('unmarks just the selected part of an already marked phrase instead of nesting marks (desktop#2096)', () => {
-  const bold = '**hello world**'
-  const world = formatDocument(bold, 8, 13, 'bold')
-  expect(world.text).toBe('**hello** world')
-  expect(world.text.slice(world.start, world.end)).toBe('world')
-  const hell = formatDocument('**hello**', 2, 6, 'bold')
-  expect(hell.text).toBe('hell**o**')
-  expect(hell.text.slice(hell.start, hell.end)).toBe('hell')
-  const word = formatDocument('*hello world*', 7, 12, 'italic')
-  expect(word.text).toBe('*hello* world')
-  expect(word.text.slice(word.start, word.end)).toBe('world')
-})
-
-it('moves spaces out of the marks when the unmarked part ends beside one', () => {
-  const hello = formatDocument('**hello world**', 2, 8, 'bold')
-  expect(hello.text).toBe('hello **world**')
-  expect(hello.text.slice(hello.start, hello.end)).toBe('hello ')
-})
-
-it('leaves a selection alone when its marks are not a single clean pair', () => {
-  const nested = '**hello *world***'
-  const edit = formatDocument(nested, 9, 14, 'bold')
-  expect(edit.text).toBe(nested)
-  expect({ start: edit.start, end: edit.end }).toEqual({ start: 9, end: 14 })
-  const triple = '***hello***'
-  expect(formatDocument(triple, 3, 7, 'bold').text).toBe(triple)
-})
-
-it('still nests a different mark inside an existing one', () => {
-  const italic = formatDocument('**hello world**', 8, 13, 'italic')
-  expect(italic.text).toBe('**hello *world***')
-  expect(italic.text.slice(italic.start, italic.end)).toBe('world')
-  expect(formatDocument('*word*', 1, 5, 'bold').text).toBe('***word***')
-})
-
-it('wraps plain text between two marked phrases instead of merging them (desktop#2096 review)', () => {
-  const spaced = '**a** x mid y **z**'
-  const wrapped = formatDocument(spaced, 6, 13, 'bold')
-  expect(wrapped.text).toBe('**a** **x mid y** **z**')
-  expect(wrapped.text.slice(wrapped.start, wrapped.end)).toBe('x mid y')
-  const touching = '**a**x**z**'
-  expect(formatDocument(touching, 5, 6, 'bold').text).toBe('**a****x****z**')
-  const after = formatDocument('**a**b', 5, 6, 'bold')
-  expect(after.text).toBe('**a****b**')
-  const before = formatDocument('a**b**', 0, 1, 'bold')
-  expect(before.text).toBe('**a****b**')
-  const punctuated = '**a!** mid **z**'
-  expect(formatDocument(punctuated, 7, 10, 'bold').text).toBe('**a!** **mid** **z**')
-  const intrawordItalic = formatDocument('a*b*c', 2, 3, 'italic')
-  expect(intrawordItalic.text).toBe('abc')
-  const intrawordBold = formatDocument('a**b**c', 3, 4, 'bold')
-  expect(intrawordBold.text).toBe('abc')
-  expect(formatDocument('x**word** more', 3, 7, 'bold').text).toBe('xword more')
-})
-
-it('toggles and unmarks emphasis that spans a soft line break (desktop#2096 review)', () => {
-  const across = '**a\nb**'
-  expect(formatDocument(across, 2, 5, 'bold').text).toBe('a\nb')
-  const part = '**a\nbc**'
-  expect(formatDocument(part, 2, 6, 'bold').text).toBe('a\nbc')
-  expect(formatDocument(part, 4, 6, 'bold').text).toBe('**a**\nbc')
-  expect(formatDocument(part, 2, 3, 'bold').text).toBe('a\n**bc**')
-})
-
-it('leaves a selection alone when its star runs close one span and open the next (desktop#2096 review)', () => {
-  const mixed = '*a**b**c*'
-  expect(formatDocument(mixed, 4, 5, 'italic').text).toBe(mixed)
-  expect(formatDocument(mixed, 4, 5, 'bold').text).toBe(mixed)
+it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  expect(at('**hello world**', 'world', 'bold')).toBe('**hello** world')
+  expect(at('**hello world**', 'hello', 'bold')).toBe('hello **world**')
+  expect(at('say **hello big world** now', 'big', 'bold')).toBe('say **hello** big **world** now')
+  expect(at('*hello world*', 'world', 'italic')).toBe('*hello* world')
+  // Bold and italic together: each button takes out only its own mark.
+  expect(at('***word here***', 'here', 'italic')).toBe('***word* here**')
+  expect(at('***word here***', 'word', 'bold')).toBe('*word **here***')
+  // The run's leftover star pairs with the closing one: here stays italic, word stays bold and italic
+  expect(at('***word here***', 'here', 'bold')).toBe('***word** here*')
+  // Outside any phrase, or across lines, it still wraps the selection.
+  expect(at('**hello** world', 'world', 'bold')).toBe('**hello** **world**')
+  expect(at('**a\nb c**', 'b', 'bold')).toBe('**a\n**b** c**')
+  // A phrase holding other marks, a selection across two phrases and escaped stars aren't split (phone #4957's review).
+  expect(at('**hello *big world* now**', 'world', 'bold')).toBe('**hello *big **world*** now**')
+  expect(at('**one two** plain **three four**', 'two** plain **three', 'bold')).toBe('**one **two** plain **three** four**')
+  expect(at('\\*hello world\\*', 'world', 'italic')).toBe('\\*hello *world*\\*')
+  // A mark the split would write where it can't count (before a comma or an escaped star, after a
+  // backslash), or stars that aren't marks (2 * 3), wrap the selection as before.
+  expect(at('**ab\\*c**', 'ab', 'bold')).toBe('****ab**\\*c**')
+  expect(at('**hello, world**', 'hello', 'bold')).toBe('****hello**, world**')
+  expect(at('**hello\\ world**', 'world', 'bold')).toBe('**hello\\ **world****')
+  expect(at('2 * 3 * 4', '3', 'italic')).toBe('2 * *3* * 4')
+  // A line with a code span, or a phrase holding an underscore mark, wraps; an emoji beside a moved mark is a
+  // symbol, so the mark wouldn't count there either.
+  expect(at('`**hello world**`', 'world', 'bold')).toBe('`**hello **world****`')
+  expect(at('**hello _big tall world_ now**', 'tall', 'bold')).toBe('**hello _big **tall** world_ now**')
+  expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
+  expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
 })

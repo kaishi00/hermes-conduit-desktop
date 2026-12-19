@@ -90,6 +90,21 @@ describe('live dictation over transcribe-stream', () => {
     await expect(words).resolves.toBe('ok')
   })
 
+  it('its open and close find room after 64 other sockets each buffered words first (desktop#2101)', async () => {
+    const { bridge, live, answer, emit } = rig()
+    for (let i = 0; i < 64; i++) emit({ id: `other-${i}`, type: 'message', data: '{}' })
+    emit({ id: opened.id, type: 'open' })
+    for (let i = 0; i < 70; i++) emit(wire({ type: 'partial', text: 'x' }))
+    emit({ id: opened.id, type: 'close', code: 1006, reason: '' })
+    const words = live.end()
+    answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(bridge.liveSend).toHaveBeenCalledWith(opened.id, `{"sample_rate":${LIVE_SAMPLE_RATE}}`)
+    // The close held behind its own words still ends it at once, without the finish timeout.
+    await expect(words).resolves.toBeNull()
+  })
+
   it('sends PCM16, little-endian', () => {
     expect(Array.from(pcm16(new Float32Array([0.25, -1, 1])))).toEqual([0, 32, 0, 128, 255, 127])
   })

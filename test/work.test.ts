@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { doing, parseItem, parseWork, sections, sideWorkstreams, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss } from '../src/renderer/src/state/work'
+import { doing, parseItem, parseWork, sections, sideWorkstreams, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
 
 const answer = {
   policy: 'on',
@@ -194,6 +194,17 @@ describe('questions that wait past their turn', () => {
     expect(goingAheadText(question)).toBe('Going ahead unless you say no')
   })
 
+  it('takes the user’s own words when the plugin lists words, past the choices or a yes or no', () => {
+    // hermes-conduit issue 4965: a question with choices took only one of them.
+    expect(canAnswerInOwnWords(parseQuestions([card({ actions: ['answer', 'dismiss'], choices: ['A', 'B'] })])[0])).toBe(false)
+    const picked = parseQuestions([card({ actions: ['answer', 'words', 'dismiss'], choices: ['A', 'B'] })])[0]
+    expect(canAnswerInOwnWords(picked)).toBe(true)
+    expect(questionButtons(picked).map(b => b.label)).toEqual(['A', 'B'])
+    const yesNo = parseQuestions([card({ actions: ['approve', 'decline', 'words', 'dismiss'] })])[0]
+    expect(canAnswerInOwnWords(yesNo)).toBe(true)
+    expect(answerRequest({ kind: 'words', text: 'B, but another payee' })).toEqual({ action: 'words', body: { text: 'B, but another payee' } })
+  })
+
   it('offers Dismiss when the plugin lists it, which answers nothing', () => {
     // hermes-conduit issue 3105: clearing a kept question by answering it fed the bot a made-up answer.
     expect(canDismiss(parseQuestions([card({})])[0])).toBe(false)
@@ -259,5 +270,75 @@ describe('workMenuItems', () => {
       manage: []
     })!
     expect(workMenuItems(closedAsk, 'Infra')).toEqual([])
+  })
+})
+
+describe('the workstream chats list (notifier issue 1732)', () => {
+  const W = '/api/plugins/conduit_push/workstreams'
+  it('asks for it only when it changed since the list held, and puts the held one back', async () => {
+    forgetHeldSessions()
+    const asked: string[] = []
+    const answers: unknown[] = []
+    const get = async (path: string) => {
+      asked.push(path)
+      return answers.shift()
+    }
+    answers.push({ work: [], workstream_sessions: ['s1', 's2'], workstream_sessions_rev: 'abc' })
+    expect(parseWork(await readWork('h\u0000p', W, get)).sessionIds).toEqual(['s1', 's2'])
+    expect(asked.at(-1)).toBe(W)
+    answers.push({ work: [], workstream_sessions_rev: 'abc' })
+    expect(parseWork(await readWork('h\u0000p', W, get)).sessionIds).toEqual(['s1', 's2'])
+    expect(asked.at(-1)).toBe(`${W}?sessions_rev=abc`)
+    // Another bot's route holds its own.
+    answers.push({ work: [], workstream_sessions: ['n1'], workstream_sessions_rev: 'nah' })
+    await readWork('h\u0000q', `${W}?conduit_profile=nahida`, get)
+    expect(asked.at(-1)).toBe(`${W}?conduit_profile=nahida`)
+    answers.push({ work: [], workstream_sessions_rev: 'nah' })
+    expect(parseWork(await readWork('h\u0000q', `${W}?conduit_profile=nahida`, get)).sessionIds).toEqual(['n1'])
+    expect(asked.at(-1)).toBe(`${W}?conduit_profile=nahida&sessions_rev=nah`)
+    // A changed list comes whole and is held instead.
+    answers.push({ work: [], workstream_sessions: ['s1', 's2', 's3'], workstream_sessions_rev: 'def' })
+    expect(parseWork(await readWork('h\u0000p', W, get)).sessionIds).toEqual(['s1', 's2', 's3'])
+    answers.push({ work: [], workstream_sessions_rev: 'def' })
+    await readWork('h\u0000p', W, get)
+    expect(asked.at(-1)).toBe(`${W}?sessions_rev=def`)
+  })
+
+  it('asks plainly again for a list left out that it does not hold, and refuses one left out twice', async () => {
+    forgetHeldSessions()
+    const asked: string[] = []
+    const answers: unknown[] = [
+      { work: [], workstream_sessions: ['s1'], workstream_sessions_rev: 'abc' },
+      { work: [], workstream_sessions_rev: 'zzz' },
+      { work: [], workstream_sessions: ['s1', 's2'], workstream_sessions_rev: 'zzz' },
+      { work: [], workstream_sessions_rev: 'nope' },
+      { work: [], workstream_sessions: ['s1'] }
+    ]
+    const get = async (path: string) => {
+      asked.push(path)
+      return answers.shift()
+    }
+    await readWork('k', W, get)
+    expect(parseWork(await readWork('k', W, get)).sessionIds).toEqual(['s1', 's2'])
+    expect(asked).toEqual([W, `${W}?sessions_rev=abc`, W])
+    // Nothing held now for 'j': a plain ask that leaves it out is refused.
+    await expect(readWork('j', W, get)).rejects.toThrow()
+    // A plugin before the revision: the list every time, nothing held.
+    expect(parseWork(await readWork('j', W, get)).sessionIds).toEqual(['s1'])
+    expect(asked.slice(3)).toEqual([W, W])
+  })
+
+  it('holds a bounded number of lists', async () => {
+    forgetHeldSessions()
+    const asked: string[] = []
+    const get = async (path: string) => {
+      asked.push(path)
+      return { work: [], workstream_sessions: ['s'], workstream_sessions_rev: 'r' }
+    }
+    for (let i = 0; i <= HELD_SESSIONS_MAX; i++) await readWork(`k${i}`, W, get)
+    await readWork('k0', W, get)
+    expect(asked.at(-1)).toBe(W)
+    await readWork(`k${HELD_SESSIONS_MAX}`, W, get)
+    expect(asked.at(-1)).toBe(`${W}?sessions_rev=r`)
   })
 })

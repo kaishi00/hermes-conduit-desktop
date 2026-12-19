@@ -111,7 +111,7 @@ const electron = vi.hoisted(() => {
   }
 })
 vi.mock('electron', () => electron)
-const drive = vi.hoisted(() => ({ path: null as string | null, forget: vi.fn(), runs: [] as { action: string; done: (result?: Record<string, unknown> | Error) => void }[] }))
+const drive = vi.hoisted(() => ({ path: null as string | null, forget: vi.fn(), runs: [] as { action: string; done: (result?: Record<string, unknown> | Error) => void; confirm?: (box: null, what: string, app: string) => Promise<string> }[] }))
 vi.mock('../src/main/pcDriver', () => ({
   artifactFor: () => null,
   deleteDriver: vi.fn(),
@@ -123,17 +123,18 @@ vi.mock('../src/main/pcDriver', () => ({
 vi.mock('../src/main/pcExecutor', () => ({
   OWN_TITLES: ['Conduit control'],
   Executor: class {
-    run(_session: string, step: { action: string }) {
+    run(_session: string, step: { action: string }, confirm?: (box: null, what: string, app: string) => Promise<string>) {
       return new Promise((resolve, reject) =>
-        drive.runs.push({ action: step.action, done: result => (result instanceof Error ? reject(result) : resolve(result ?? { ok: true })) })
+        drive.runs.push({ action: step.action, confirm, done: result => (result instanceof Error ? reject(result) : resolve(result ?? { ok: true })) })
       )
     }
     forget(session?: string) { drive.forget(session) }
   }
 }))
+const pcBots = vi.hoisted(() => ({ list: ['https://a.example\ndefault'] }))
 vi.mock('../src/main/settings', () => ({
   choosePcControl: vi.fn(() => true),
-  pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
+  pcControlSettings: () => ({ on: true, name: '', bots: pcBots.list, id: 'computer-1' })
 }))
 
 import { driver, stopDriver } from '../src/main/pcDriver'
@@ -338,6 +339,124 @@ describe('more than one ask', () => {
     windows[0].navigate('conduit-ask://deny')
     await ask
     await expect(run).resolves.toMatchObject({ ok: false, code: 'unavailable' })
+  })
+})
+
+describe('a click’s ask (Show me where)', () => {
+  it('shows once nothing else runs, holds other actions, names its own bot, and Stop is a stop', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const first = runPcRequest(request('c1', { needs_ok: false, bot: 'Nahida', action: 'click' }))
+    const other = runPcRequest(request('c2', { needs_ok: false, bot: 'Furina' }))
+    await tick()
+    expect(drive.runs).toHaveLength(2)
+    const before = windows.length
+    const answer = drive.runs[0].confirm!(null, '“Send”', 'Mail')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    // Furina's action still runs: no card yet.
+    expect(windows.length).toBe(before)
+    drive.runs[1].done()
+    await other
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const card = windows.at(-1)!
+    expect(decodeURIComponent(card.url)).toContain('Nahida')
+    expect(decodeURIComponent(card.url)).toContain('Click “Send”?')
+    // Another action waits while it's up.
+    let ran = false
+    const held = runPcRequest(request('c3', { needs_ok: false })).then(result => ((ran = true), result))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(ran).toBe(false)
+    stopControl(false)
+    await expect(answer).resolves.toBe('stopped')
+    await expect(held).resolves.toMatchObject({ ok: false, code: 'stopped' })
+    drive.runs[0].done()
+    await first
+  })
+
+  it('is a no on Don’t Click and a yes on Click', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const run = runPcRequest(request('c4', { needs_ok: false, action: 'click' }))
+    await tick()
+    const no = drive.runs[0].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    windows.at(-1)!.navigate('conduit-ask://deny')
+    await expect(no).resolves.toBe('no')
+    const yes = drive.runs[0].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    windows.at(-1)!.navigate('conduit-ask://allow')
+    await expect(yes).resolves.toBe('yes')
+    drive.runs[0].done()
+    await run
+  })
+
+  it('takes two chats’ clicks one after the other, neither waiting on the other forever', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const one = runPcRequest(request('c5', { needs_ok: false, bot: 'Nahida', action: 'click' }))
+    const two = runPcRequest(request('c6', { needs_ok: false, bot: 'Furina', action: 'click' }))
+    await tick()
+    const before = windows.length
+    // Both ask at once: the second waits for the first's card, and the first doesn't wait for the second.
+    const first = drive.runs[0].confirm!(null, '“Send”', 'Mail')
+    const second = drive.runs[1].confirm!(null, '“Delete”', 'Mail')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(windows.length).toBe(before + 1)
+    expect(decodeURIComponent(windows.at(-1)!.url)).toContain('Nahida')
+    windows.at(-1)!.navigate('conduit-ask://allow')
+    await expect(first).resolves.toBe('yes')
+    drive.runs[0].done()
+    await one
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(decodeURIComponent(windows.at(-1)!.url)).toContain('Furina')
+    windows.at(-1)!.navigate('conduit-ask://deny')
+    await expect(second).resolves.toBe('no')
+    drive.runs[1].done()
+    await two
+  })
+
+  it('unticking a bot closes its click’s ask, up or still waiting its turn', async () => {
+    stopControl(false)
+    const tickBots = (bots: string[]) => {
+      pcBots.list = bots
+      setPcControl({ bots })
+    }
+    tickBots(['https://a.example\ndefault', 'https://a.example\nzhongli'])
+    drive.path = '/driver'
+    drive.runs.length = 0
+    const one = runPcRequest(request('c7', { needs_ok: false, action: 'click' }))
+    const two = runPcRequest(request('c8', { needs_ok: false, profile: 'zhongli', bot: 'Zhongli', action: 'click' }))
+    await tick()
+    const first = drive.runs[0].confirm!(null, '', '')
+    const waiting = drive.runs[1].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const card = windows.at(-1)!
+    // Zhongli unticked while its ask waits behind Furina's: it never shows.
+    tickBots(['https://a.example\ndefault'])
+    expect(card.destroyed).toBe(false)
+    card.navigate('conduit-ask://deny')
+    await expect(first).resolves.toBe('no')
+    await expect(waiting).resolves.toBe('no')
+    expect(windows.at(-1)).toBe(card)
+    drive.runs[0].done()
+    drive.runs[1].done()
+    await Promise.all([one, two])
+    // And with its card up: unticking closes it.
+    tickBots(['https://a.example\ndefault', 'https://a.example\nzhongli'])
+    const three = runPcRequest(request('c9', { needs_ok: false, profile: 'zhongli', bot: 'Zhongli', action: 'click' }))
+    await tick()
+    const up = drive.runs[2].confirm!(null, '', '')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const upCard = windows.at(-1)!
+    expect(decodeURIComponent(upCard.url)).toContain('Zhongli')
+    tickBots(['https://a.example\ndefault'])
+    await expect(up).resolves.toBe('no')
+    expect(upCard.destroyed).toBe(true)
+    drive.runs[2].done()
+    await three
   })
 })
 
@@ -649,7 +768,7 @@ describe('the bar for Run on this computer', () => {
       expect(screenStopped).toHaveBeenLastCalledWith([])
       clock.mockRestore()
       // Refused without acting on the screen: not named.
-      for (const code of ['no_target', 'stale', 'unsupported_action']) {
+      for (const code of ['no_target', 'stale', 'unsupported_action', 'no_frame']) {
         const refused = runPcRequest(request(`s42-${code}`, { needs_ok: false }))
         await tick()
         drive.runs.at(-1)!.done({ ok: false, code })

@@ -37,7 +37,7 @@ keepStorageBackedUp()
 setLanguage(window.conduit.language.resolved)
 document.documentElement.lang = window.conduit.language.resolved
 document.documentElement.dataset.platform = window.conduit.platform
-// macOS 27's larger traffic lights take more room above the rail (desktop issue 1576).
+// From macOS 26 the larger traffic lights take more room above the rail (desktop issue 1576).
 const buttons = windowButtons(window.conduit.platform, window.conduit.systemVersion)
 if (buttons) document.documentElement.dataset.windowButtons = buttons
 applyStoredAppearance()

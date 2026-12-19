@@ -1,7 +1,8 @@
 export type DocumentFormat = 'heading' | 'bold' | 'italic' | 'link' | 'list' | 'table'
 type Edit = { text: string; start: number; end: number }
 
-/** Format only the explicit selection. Keep everything else in the document byte-for-byte unchanged. */
+/** Format only the explicit selection. Keep everything else in the document byte-for-byte unchanged, except that
+ *  Bold or Italic on part of a phrase in that mark moves the phrase's own marks to the words kept in it (#2096). */
 export function formatDocument(text: string, start: number, end: number, format: DocumentFormat): Edit {
   const left = Math.max(0, Math.min(start, end, text.length))
   const right = Math.max(left, Math.min(Math.max(start, end), text.length))
@@ -12,109 +13,30 @@ export function formatDocument(text: string, start: number, end: number, format:
   if (format === 'bold' || format === 'italic') {
     const mark = format === 'bold' ? '**' : '*'
     // Two stars mean bold. Only an odd paired run includes italic.
-    const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
-    // A star run opens or closes a span only where CommonMark pairs it: no space on the side
-    // facing the text, and the nearest unmatched opener in the same paragraph decides whether the
-    // run closes that opener or starts its own. Scanning the paragraph's runs left to right answers
-    // that, so `a**b**c` still toggles while the closing run of `**a**` is not taken for the opener
-    // around `x` in `**a**x**z**`. The scan spans soft line breaks (`**a\nb**`) and stops at the
-    // paragraph break, because CommonMark pairs emphasis inside one paragraph only.
-    const isSpace = (ch: string | undefined) => ch === undefined || /\s/.test(ch)
-    const isPunct = (ch: string | undefined) => ch !== undefined && /[\p{P}\p{S}]/u.test(ch)
-    const paragraphStart = (index: number): number => {
-      let lineStart = index > 0 ? text.lastIndexOf('\n', index - 1) + 1 : 0
-      while (lineStart > 0) {
-        const prevEnd = lineStart - 1
-        const prevStart = prevEnd > 0 ? text.lastIndexOf('\n', prevEnd - 1) + 1 : 0
-        if (/^[ \t\r]*$/.test(text.slice(prevStart, prevEnd))) return lineStart
-        lineStart = prevStart
-      }
-      return 0
-    }
-    const runRole = (from: number, to: number) => {
-      if ((from > 0 && text[from - 1] === '*') || text[to] === '*') return { opens: false, closes: false }
-      const stack: number[] = []
-      let closed = false
-      let opened = false
-      for (let at = paragraphStart(from); at < to; ) {
-        if (text[at] !== '*') { at++; continue }
-        const start = at
-        while (at < to && text[at] === '*') at++
-        const before = text[start - 1]
-        const after = text[at]
-        const leftFlank = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
-        const rightFlank = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
-        let length = at - start
-        let closedHere = false
-        while (rightFlank && stack.length > 0 && length > 0) {
-          const used = Math.min(stack[stack.length - 1], length)
-          stack[stack.length - 1] -= used
-          length -= used
-          closedHere = true
-          if (stack[stack.length - 1] === 0) stack.pop()
-        }
-        const openedHere = leftFlank && length > 0
-        if (openedHere) stack.push(length)
-        if (start === from) { closed = closedHere; opened = openedHere }
-      }
-      return { opens: opened, closes: closed }
-    }
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    // A run that both closes an earlier opener and opens around the selection (`*a**b**c*`) is not
-    // a clean pair: only a run whose sole role is opening (or closing) may toggle or unmark.
-    const pureOpener = (run: { opens: boolean; closes: boolean }) => run.opens && !run.closes
-    const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !run.opens
-    if (selected && holds(pairs) && pureOpener(runRole(left - pairs, left)) && pureCloser(runRole(right, right + pairs)))
+    if (selected && (format === 'bold' ? pairs >= 2 : pairs % 2 === 1))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
-    if (selected) {
-      // The nearest star runs flanking the selection; their text is the flat span around it.
-      let open = left
-      while (open > 0 && text[open - 1] !== '*') open--
-      let openStart = open
-      while (openStart > 0 && text[openStart - 1] === '*') openStart--
-      let close = right
-      while (close < text.length && text[close] !== '*') close++
-      let closeEnd = close
-      while (closeEnd < text.length && text[closeEnd] === '*') closeEnd++
-      const openLen = open - openStart
-      const closeLen = closeEnd - close
-      const content = text.slice(open, close)
-      const openRun = openLen > 0 ? runRole(openStart, open) : { opens: false, closes: false }
-      const closeRun = closeLen > 0 ? runRole(close, closeEnd) : { opens: false, closes: false }
-      const opener = pureOpener(openRun)
-      const closer = pureCloser(closeRun)
-      // One run of the same length on both sides, no marks inside, and the two runs really open
-      // and close it: the selection sits in a flat span. A span of this mark is never wrapped
-      // again; a single clean pair is unmarked around the selection, anything else (a triple run,
-      // another mark inside) stays as it is.
-      if (opener && closer && openLen === closeLen && !content.includes('*')) {
-        if (holds(openLen)) {
-          if (openLen !== mark.length) return { text, start: left, end: right }
-          // Spaces next to the selection leave the marks too: closing marks cannot follow one.
-          const before = content.slice(0, left - open)
-          const after = content.slice(right - open)
-          const head = before.replace(/\s+$/, '')
-          const tail = after.replace(/^\s+/, '')
-          const gapBefore = before.slice(head.length)
-          const gapAfter = after.slice(0, after.length - tail.length)
-          const marked = (part: string) => (part ? mark + part + mark : '')
-          const headValue = marked(head) + gapBefore
-          const value = headValue + selected + gapAfter + marked(tail)
-          return replace(openStart, closeEnd, value, headValue.length, headValue.length + selected.length)
-        }
-        // Another mark's flat span (`**hello world**` with Italic): this mark nests safely inside it.
-      } else if (
-        (opener && open === left && holds(openLen)) ||
-        (closer && close === right && holds(closeLen)) ||
-        (open === left && openRun.opens && openRun.closes) ||
-        (close === right && closeRun.opens && closeRun.closes)
-      ) {
-        // A mark of this format that really opens or closes a span and touches the selection
-        // outside a flat span, or a run that plays both roles (`*a**b**c*`): do not nest a second
-        // one.
-        return { text, start: left, end: right }
-      }
+    // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
+    const span = selected ? markedSpan(text, left, right, format) : null
+    if (span) {
+      const before = text.slice(span.open, left)
+      const after = text.slice(right, span.close)
+      const kept = before.trimEnd()
+      const space = before.slice(kept.length)
+      const rest = after.trimStart()
+      const lead = after.slice(0, after.length - rest.length)
+      // A closing mark goes before the blank and an opening one after it, so both still count.
+      const head = (kept ? mark + kept + mark : '') + space
+      const value = head + selected + lead + (rest ? mark + rest + mark : '')
+      const from = span.open - mark.length
+      const edit = replace(from, span.close + mark.length, value, head.length, head.length + selected.length)
+      // Each mark the split writes must still count where it lands (not after a comma or a backslash);
+      // where one wouldn't, the selection is wrapped as before
+      const closes = from + mark.length + kept.length
+      const opens = from + head.length + selected.length + lead.length
+      if ((!kept || canClose(edit.text, closes, closes + mark.length)) && (!rest || canOpen(edit.text, opens, opens + mark.length)))
+        return edit
     }
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
@@ -148,4 +70,67 @@ export function formatDocument(text: string, start: number, end: number, format:
     return line.startsWith(marker) ? line : marker + line
   }).join('\n')
   return replace(from, limit, value, marker.length, value.length)
+}
+
+/** The phrase in `format` around a one-line selection that sits inside it, not at its marks: from the end
+ *  of its opening run to the start of its closing one. Star runs read as the editor's buttons write them:
+ *  two stars toggle bold, an odd run toggles italic. */
+function markedSpan(text: string, left: number, right: number, format: 'bold' | 'italic'): { open: number; close: number } | null {
+  // A selection ending in a backslash would escape the mark put after it
+  if (text.slice(left, right).includes('\n') || text[right - 1] === '\\') return null
+  const lineStart = left === 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1
+  const lineEnd = text.indexOf('\n', right) < 0 ? text.length : text.indexOf('\n', right)
+  // Stars in a code span are code, so a line with one is wrapped as before
+  if (text.slice(lineStart, lineEnd).includes('`')) return null
+  const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
+  let on = false
+  let open = -1
+  for (let i = lineStart; i < left;) {
+    // An escaped star is a literal one
+    if (text[i] === '\\') { i += 2; continue }
+    if (text[i] !== '*') { i++; continue }
+    let run = 0
+    while (text[i + run] === '*') run++
+    if (i + run > left) return null
+    // A run that can't open (or close) emphasis where it stands, like the stars in 2 * 3, is literal
+    if (toggles(run) && (on ? canClose(text, i, i + run) : canOpen(text, i, i + run))) { on = !on; open = i + run }
+    i += run
+  }
+  if (!on) return null
+  for (let i = right; i < lineEnd;) {
+    if (text[i] === '\\') { i += 2; continue }
+    if (text[i] !== '*') { i++; continue }
+    let run = 0
+    while (text[i + run] === '*') run++
+    // Its mark is the run's first stars, the ones that close the phrase
+    if (toggles(run) && canClose(text, i, i + run)) {
+      // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
+      // inside the selection is wrapped as before, since splitting it would cross those marks. Underscores
+      // count as marks too; an escaped star is no mark.
+      return /[*_]/.test(text.slice(open, i).replace(/\\./g, '')) ? null : { open, close: i }
+    }
+    i += run
+  }
+  return null
+}
+
+
+/** The whole character (an emoji's both halves) at, or just before, a UTF-16 index. */
+const charAt = (text: string, at: number) => { const code = text.codePointAt(at); return code === undefined ? undefined : String.fromCodePoint(code) }
+const charBefore = (text: string, at: number) =>
+  at >= 2 && /[\uDC00-\uDFFF]/.test(text[at - 1]) && /[\uD800-\uDBFF]/.test(text[at - 2]) ? text.slice(at - 2, at) : text[at - 1]
+const blank = (c: string | undefined) => c === undefined || /\s/.test(c)
+const punctuation = (c: string | undefined) => c !== undefined && /[\p{P}\p{S}]/u.test(c)
+
+/** CommonMark's flanking rules for the star run at [from, to): whether it can open emphasis. A run after a
+ *  backslash is escaped. */
+function canOpen(text: string, from: number, to: number): boolean {
+  const before = charBefore(text, from), after = charAt(text, to)
+  return before !== '\\' && !blank(after) && (!punctuation(after) || blank(before) || punctuation(before))
+}
+
+/** Whether the star run at [from, to) can close emphasis. */
+function canClose(text: string, from: number, to: number): boolean {
+  const before = charBefore(text, from), after = charAt(text, to)
+  return before !== '\\' && !blank(before) && (!punctuation(before) || blank(after) || punctuation(after))
 }

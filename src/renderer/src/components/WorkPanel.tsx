@@ -5,6 +5,7 @@ import {
   WORK,
   actionTitle,
   answerRequest,
+  canAnswerInOwnWords,
   canDismiss,
   goingAheadText,
   questionButtons,
@@ -361,6 +362,11 @@ export function QuestionCard({
   const going = goingAheadText(question)
   // No button to answer with (words only, or an action this app doesn't know): it's answered in its chat.
   const buttons = questionButtons(question)
+  // The user's own words (issue 4965): Other… opens the field; one with nothing to tap shows it at once.
+  const ownWords = canAnswerInOwnWords(question)
+  const [wordsOpen, setWordsOpen] = useState(false)
+  const [words, setWords] = useState('')
+  const showWords = ownWords && (wordsOpen || buttons.length === 0)
 
   const answer = async (given: QuestionAnswer) => {
     const { action, body } = answerRequest(given)
@@ -391,9 +397,9 @@ export function QuestionCard({
         </div>
       ) : null}
       {going ? <div className="meta work-question-state">{going}</div> : null}
-      {buttons.length === 0 ? (
+      {buttons.length === 0 && !ownWords ? (
         <div className="meta">{inChat ? t('Answer it below, in your own words.') : t('Answer it in its chat, in your own words.')}</div>
-      ) : (
+      ) : buttons.length ? (
         <div className="pset-actions work-question-answers">
           {buttons.map((button, index) => (
             <button
@@ -406,8 +412,35 @@ export function QuestionCard({
               {button.label}
             </button>
           ))}
+          {ownWords && !showWords ? (
+            <button className="secondary" title={t('Answer in your own words')} disabled={busy} onClick={() => setWordsOpen(true)}>
+              {t('Other…')}
+            </button>
+          ) : null}
         </div>
-      )}
+      ) : null}
+      {showWords ? (
+        <form
+          className="work-reply work-question-words"
+          onSubmit={e => {
+            e.preventDefault()
+            if (words.trim()) void answer({ kind: 'words', text: words.trim() })
+          }}
+        >
+          <input
+            value={words}
+            onChange={e => setWords(e.target.value)}
+            placeholder={t('Your answer…')}
+            aria-label={t('Your answer…')}
+            // Opened with Other…: the field takes the keyboard; one shown at once leaves it where it is.
+            autoFocus={wordsOpen}
+            disabled={busy}
+          />
+          <button type="submit" className="round send" aria-label={t('Send your answer')} disabled={busy || !words.trim()}>
+            <Icon name="send" />
+          </button>
+        </form>
+      ) : null}
       {canDismiss(question) ? (
         <button
           className="link work-question-dismiss"

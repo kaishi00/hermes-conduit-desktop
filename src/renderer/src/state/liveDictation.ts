@@ -25,6 +25,10 @@ export const FINISH_TIMEOUT_MS = 10_000
 /** Audio held while the socket opens: past this the dictation goes to the upload, not to a socket that never opened. */
 export const OPENING_BACKLOG_S = 30
 
+/** Events held for one socket before liveOpen names it, and the sockets held for (their open, close and error get room past both). */
+const EARLY_EVENTS = 64
+const EARLY_SOCKETS = 64
+
 /** What Hermes sends on the socket. */
 type Frame = { type?: unknown; text?: unknown; transcript?: unknown }
 
@@ -111,8 +115,13 @@ export function liveDictation(options: {
     if (done) return
     if (id === null) {
       // The open may come before liveOpen answers with the socket's id.
+      // Its open, close and error always find room, past other sockets' words (desktop#2101): a dropped open
+      // would hold the audio, a dropped close the end, until the timeouts.
       const held = early.get(event.id) ?? []
-      if (held.length < 64 && (held.length || early.size < 64)) early.set(event.id, [...held, event])
+      const lifecycle = event.type === 'open' || event.type === 'close' || event.type === 'error'
+      const words = held.filter(item => item.type !== 'open' && item.type !== 'close' && item.type !== 'error').length
+      const room = held.length ? (lifecycle ? held.length < EARLY_EVENTS + 4 : words < EARLY_EVENTS) : early.size < (lifecycle ? EARLY_SOCKETS * 2 : EARLY_SOCKETS)
+      if (room) early.set(event.id, [...held, event])
       return
     }
     if (event.id !== id) return
