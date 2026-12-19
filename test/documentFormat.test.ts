@@ -139,6 +139,7 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   expect(at('~~~\ncode\n    ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\ncode\n    ~~~\n**hello **world****\n~~~')
   expect(at('  ~~~\ncode\n    ~~~\n**hello world**\n  ~~~', 'world', 'bold')).toBe('  ~~~\ncode\n    ~~~\n**hello **world****\n  ~~~')
   expect(at('~~~\n\t~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n\t~~~\n**hello **world****\n~~~')
+  expect(at('> ~~~\n\t> ~~~\n> **hello world**\n> ~~~', 'world', 'bold')).toBe('> ~~~\n\t> ~~~\n> **hello **world****\n> ~~~')
   // A heading or a list item in a blockquote, or a heading in a list item, ends the paragraph too.
   expect(at('># `code`\n**hello world**', 'world', 'bold')).toBe('># `code`\n**hello** world')
   expect(at('- # `code`\n**hello world**', 'world', 'bold')).toBe('- # `code`\n**hello** world')

@@ -225,7 +225,7 @@ const fenceIn = (line: string) => {
   const base = markers && markers < prefix.length ? markers + 1 : markers
   const body = line.slice(prefix.length)
   const fence = FENCE.exec(body)
-  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, tab: prefix.slice(markers).includes('\t'), base, item: /[-+*\d]/.test(prefix) } : null
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, indent: prefix.length, tab: prefix.includes('\t'), base, item: /[-+*\d]/.test(prefix) } : null
 }
 /** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
 function fenceOpened(line: string): Fence | null {
@@ -235,7 +235,7 @@ function fenceOpened(line: string): Fence | null {
 /** Whether a line closes the fence: the same character, at least as many, and nothing after, in the
  *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code, and
  *  indented at most three spaces in that container, whatever the opener's own indent, so a `    ~~~` in the
- *  block is too. A tab in that indent reaches column 4, so a closer indented with one stays code. */
+ *  block is too. A tab reaches column 4, so a closer with one anywhere before its fence stays code. */
 function fenceClosed(line: string, open: Fence): boolean {
   const close = fenceIn(line)
   return !!close && !close.item && close.quotes === open.quotes && !close.tab && close.indent <= open.base + 3 && close.fence[0] === open.fence[0] &&
