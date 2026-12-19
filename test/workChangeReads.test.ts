@@ -10,6 +10,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 }))
 
 afterEach(() => {
+  delete (window as unknown as { conduit?: unknown }).conduit
   http.mockReset()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -51,8 +52,14 @@ describe("a bot's Work read on changes", () => {
       expect(http).toHaveBeenCalledTimes(2)
       await probe.emit('approval.request', CHANGE_READ_GAP_MS)
       expect(http).toHaveBeenCalledTimes(3)
-      await probe.emit('session.title', CHANGE_READ_GAP_MS)
+      // A subscribed event inside the gap waits out the rest of it, not read early.
+      await probe.emit('message.complete', 1000)
       expect(http).toHaveBeenCalledTimes(3)
+      await probe.emit('approval.request', CHANGE_READ_GAP_MS - 1000)
+      expect(http).toHaveBeenCalledTimes(4)
+      // An event it doesn't subscribe to reads nothing.
+      await probe.emit('session.title', CHANGE_READ_GAP_MS)
+      expect(http).toHaveBeenCalledTimes(4)
     } finally {
       act(() => probe.root.unmount())
     }

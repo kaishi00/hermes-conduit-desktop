@@ -53,11 +53,12 @@ describe('reads asked for by change events (issue 2102)', () => {
     }
   }
   function setup(state: DocumentVisibilityState = 'visible', focused = true) {
-    vi.useFakeTimers()
+    // `performance.now` is deliberately not faked: the read takes the clock it is given.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const doc = Object.assign(fakeDocument(state), { focused, hasFocus: () => doc.focused })
     const win = fakeWindow(doc)
     const read = vi.fn()
-    const reads = readOnChanges(read, 400, doc as unknown as Document, win as unknown as Window)
+    const reads = readOnChanges(read, 400, doc as unknown as Document, win as unknown as Window, () => Date.now())
     return { doc, win, read, reads }
   }
 
@@ -118,6 +119,24 @@ describe('reads asked for by change events (issue 2102)', () => {
     vi.advanceTimersByTime(1000)
     win.focus(true)
     vi.advanceTimersByTime(0)
+    expect(read).toHaveBeenCalledTimes(2)
+    reads.stop()
+  })
+
+  it('keeps a returned change unread when focus is lost before its read runs, then waits the away gap', () => {
+    const { win, read, reads } = setup('visible', false)
+    reads.changed()
+    vi.advanceTimersByTime(400)
+    expect(read).toHaveBeenCalledTimes(1)
+    reads.changed()
+    vi.advanceTimersByTime(1000)
+    win.focus(true)
+    win.focus(false)
+    vi.advanceTimersByTime(0)
+    expect(read).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(AWAY_READ_GAP_MS - 1001)
+    expect(read).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
     expect(read).toHaveBeenCalledTimes(2)
     reads.stop()
   })

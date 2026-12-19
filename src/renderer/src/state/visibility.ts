@@ -72,6 +72,11 @@ export function readOnChanges(
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
+      // Focus can leave again before this runs; then the change waits like any other while away.
+      if (away()) {
+        schedule(delay)
+        return
+      }
       pending = false
       last = now()
       read()
