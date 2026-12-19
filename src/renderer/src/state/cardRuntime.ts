@@ -297,7 +297,10 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
-      if (!drawnBy(answer)) return failed()
+      if (!drawnBy(answer)) {
+        running.stop()
+        return failed()
+      }
       setDrawn(checkedCard(card, answer.card))
     }, failed)
     return () => {
