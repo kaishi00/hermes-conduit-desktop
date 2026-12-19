@@ -124,7 +124,7 @@ describe('reads asked for by change events (issue 2102)', () => {
   })
 
   it('keeps a returned change unread when focus is lost before its read runs, then waits the away gap', () => {
-    const { win, read, reads } = setup('visible', false)
+    const { doc, win, read, reads } = setup('visible', false)
     reads.changed()
     vi.advanceTimersByTime(400)
     expect(read).toHaveBeenCalledTimes(1)
@@ -139,6 +139,8 @@ describe('reads asked for by change events (issue 2102)', () => {
     vi.advanceTimersByTime(1)
     expect(read).toHaveBeenCalledTimes(2)
     reads.stop()
+    expect(doc.listeners.size).toBe(0)
+    expect(win.listeners.size).toBe(0)
   })
 
   it('stop drops a read that was waiting, and later changes read nothing', () => {

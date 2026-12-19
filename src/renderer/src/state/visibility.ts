@@ -36,7 +36,9 @@ type FocusWindow = Pick<Window, 'addEventListener' | 'removeEventListener'>
  * while the window has focus, and every `AWAY_READ_GAP_MS` while it doesn't,
  * so a burst of events never keeps a read waiting past the gap, nor makes one
  * read each. A change left unread when the window comes back to the front is
- * read at once. `stop` cancels what's waiting, and later changes read nothing.
+ * read at once, unless focus leaves again before that read runs, when it waits
+ * out the away gap like any other read while away. `stop` cancels what's
+ * waiting, and later changes read nothing.
  */
 export function readOnChanges(
   read: () => void,
