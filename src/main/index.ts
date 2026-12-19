@@ -2340,7 +2340,8 @@ function registerIpc(): void {
       if (!matches()) throw hostNotShown()
       const socket = await through.openSocket(path, params)
       if (typeof host === 'string' && (!matches() || through !== connectionOf(event.sender.id))) {
-        socket.close()
+        // The connecting WS emits an error when its handshake is cancelled.
+        endSocket(socket, PAGE_RELOADED)
         throw hostNotShown()
       }
       return { ok: true, id: keepLive(event.sender, socket, false, path === TRANSCRIBE_SOCKET_PATH) }
