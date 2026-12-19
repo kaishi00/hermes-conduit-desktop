@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { doing, parseItem, parseWork, sections, sideWorkstreams, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
+import { doing, parseItem, parseWork, sections, sideWorkstreams, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
 
 const answer = {
   policy: 'on',
@@ -192,6 +192,17 @@ describe('questions that wait past their turn', () => {
     expect(answersInWords(question)).toBe(true)
     expect(questionButtons(question)).toEqual([])
     expect(goingAheadText(question)).toBe('Going ahead unless you say no')
+  })
+
+  it('takes the user’s own words when the plugin lists words, past the choices or a yes or no', () => {
+    // hermes-conduit issue 4965: a question with choices took only one of them.
+    expect(canAnswerInOwnWords(parseQuestions([card({ actions: ['answer', 'dismiss'], choices: ['A', 'B'] })])[0])).toBe(false)
+    const picked = parseQuestions([card({ actions: ['answer', 'words', 'dismiss'], choices: ['A', 'B'] })])[0]
+    expect(canAnswerInOwnWords(picked)).toBe(true)
+    expect(questionButtons(picked).map(b => b.label)).toEqual(['A', 'B'])
+    const yesNo = parseQuestions([card({ actions: ['approve', 'decline', 'words', 'dismiss'] })])[0]
+    expect(canAnswerInOwnWords(yesNo)).toBe(true)
+    expect(answerRequest({ kind: 'words', text: 'B, but another payee' })).toEqual({ action: 'words', body: { text: 'B, but another payee' } })
   })
 
   it('offers Dismiss when the plugin lists it, which answers nothing', () => {
