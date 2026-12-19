@@ -179,6 +179,22 @@ describe("a card's saves (CardStateSaver)", () => {
     expect(h.saved).toEqual(['b', 'c'])
   })
 
+  it('saves nothing more when the state goes back to what the host keeps while a save is on its way', async () => {
+    const h = host()
+    h.hold()
+    const saver = new CardStateSaver(h.post, 'a')
+    saver.want('b', 'b')
+    saver.flush()
+    saver.want('a', 'a')
+    saver.flush()
+    await settle()
+    h.release()
+    await settle()
+    await settle()
+    // The save on its way (b) lands, so a goes after it: the host ends with what the card shows.
+    expect(h.saved).toEqual(['b', 'a'])
+  })
+
   it('sends a failed save again on the next flush, not in a loop', async () => {
     const h = host([false])
     const saver = new CardStateSaver(h.post, 'a')

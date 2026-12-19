@@ -315,7 +315,7 @@ export class CardStateSaver {
     this.waiting = null
     this.due = false
     this.inFlight = true
-    void this.post(next.state).then(saved => {
+    void this.post(next.state).catch(() => false).then(saved => {
       this.inFlight = false
       let requeued = false
       if (saved) this.kept = next.written
