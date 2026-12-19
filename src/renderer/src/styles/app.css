@@ -13754,6 +13754,35 @@ button.secondary.danger {
   color: var(--accent);
 }
 
+/* A composed card's fields and its destructive buttons (components/CardActions.tsx). */
+.shown-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.shown-field input[type='text'],
+.shown-field textarea,
+.shown-field select {
+  width: 100%;
+  max-width: 420px;
+}
+.shown-composed-row .shown-field {
+  width: 160px;
+}
+.shown-field-toggle,
+.shown-field-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shown-person-actions button.destructive {
+  color: var(--danger);
+}
+.shown-person-actions button:disabled {
+  opacity: 0.5;
+}
+
 /* Pinned replies: the bar over the chat, and the list. */
 .pinned-bar {
   display: flex;

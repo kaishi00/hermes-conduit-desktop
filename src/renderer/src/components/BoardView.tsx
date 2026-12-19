@@ -1,8 +1,10 @@
-import { memo, useState } from 'react'
+import { memo, useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { dialable, drawnButton, drawnImage, list, mailtoLink, number, people, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person } from '../state/boards'
+import { dialable, drawnImage, list, mailtoLink, number, people, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { CardButtons, CardField } from './CardActions'
+import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
 import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
@@ -61,58 +63,61 @@ function CardView({ card, titled }: { card: Card; titled: boolean }) {
   return (
     <section className={`shown-card kind-${card.type}`}>
       {titled && card.title ? <h4>{card.title}</h4> : null}
-      <CardBody card={card} />
-      <CardButtons buttons={list(card.actions)} />
+      {card.type === 'composed' ? (
+        <Composed card={card} />
+      ) : (
+        <>
+          <CardBody card={card} />
+          <CardButtons card={card} buttons={list(card.actions)} />
+        </>
+      )}
       <CardSource card={card} />
     </section>
-  )
-}
-
-/**
- * A card's buttons this app answers, after the phone's: Open opens the link,
- * Copy puts its text on the clipboard. A tap or a send isn't drawn here
- * (`drawnCard` shows such a composed card's Markdown instead).
- */
-function CardButtons({ buttons }: { buttons: Record<string, unknown>[] }) {
-  const [copied, setCopied] = useState<number | null>(null)
-  const shown = buttons.filter(drawnButton)
-  if (!shown.length) return null
-  return (
-    <div className="shown-person-actions shown-card-actions">
-      {shown.map((button, index) => (
-        <button
-          key={index}
-          className={button.style === 'primary' ? 'primary' : undefined}
-          onClick={() => {
-            const target = text(button.target)
-            if (button.action === 'open') window.open(target, '_blank', 'noopener')
-            else void navigator.clipboard.writeText(target).then(() => setCopied(index), () => undefined)
-          }}
-        >
-          {copied === index ? t('Copied') : text(button.label)}
-        </button>
-      ))}
-    </div>
   )
 }
 
 const TONES: Record<string, string> = { good: 'good', bad: 'bad', warning: 'warning', accent: 'accent' }
 const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
 
-/** A composed card, after the phone's: its sections of elements, each section's buttons under them. */
+/**
+ * A composed card, after the phone's: its sections of elements, each section's buttons under them, and the card's
+ * own buttons at its foot. The fields' values are kept for the chat while the window is open, so a board's tab
+ * switched back to keeps what was typed (a changed card starts over).
+ */
 function Composed({ card }: { card: Card }) {
+  const chat = useContext(CardChatContext)?.chat ?? null
+  const [values, setValues] = useState<Record<string, string>>(() => keptFieldValues(card, chat) ?? {})
+  // Another chat's card in this place starts from that chat's values.
+  const [shownFor, setShownFor] = useState(chat)
+  if (shownFor !== chat) {
+    setShownFor(chat)
+    setValues(keptFieldValues(card, chat) ?? {})
+  }
+  useEffect(() => keepFieldValues(card, chat, values), [card, chat, values])
+  const set = (id: string, value: string) => setValues(current => ({ ...current, [id]: value }))
   return (
-    <div className="shown-composed">
-      {list(card.sections).map((section, index) => {
-        const items = list(section.items)
-        return (
-          <div key={index} className={section.layout === 'row' ? 'shown-composed-row' : 'shown-composed-section'}>
-            {items.filter(item => item.kind !== 'button').map((item, at) => <ComposedElement key={at} element={item} />)}
-            <CardButtons buttons={items.filter(item => item.kind === 'button')} />
-          </div>
-        )
-      })}
-    </div>
+    <>
+      <div className="shown-composed">
+        {list(card.sections).map((section, index) => {
+          const items = list(section.items)
+          return (
+            <div key={index} className={section.layout === 'row' ? 'shown-composed-row' : 'shown-composed-section'}>
+              {items
+                .filter(item => item.kind !== 'button')
+                .map((item, at) =>
+                  item.kind === 'field' ? (
+                    <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(text(item.id), value)} />
+                  ) : (
+                    <ComposedElement key={at} element={item} />
+                  )
+                )}
+              <CardButtons card={card} buttons={items.filter(item => item.kind === 'button')} values={values} />
+            </div>
+          )
+        })}
+      </div>
+      <CardButtons card={card} buttons={list(card.actions)} values={values} />
+    </>
   )
 }
 
@@ -155,8 +160,6 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
 
 function CardBody({ card }: { card: Card }) {
   switch (card.type) {
-    case 'composed':
-      return <Composed card={card} />
     case 'chart':
       return <ChartCard card={card} />
     case 'weather':
