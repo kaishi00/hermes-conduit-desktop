@@ -115,4 +115,11 @@ it('leaves the text alone where a run of the same mark or a mixed run already to
   expect(at('**a**b', 'b', 'bold')).toBe('**a****b**')
   expect(at('a*b*c', 'b', 'italic')).toBe('abc')
   expect(at('a**b**c', 'b', 'bold')).toBe('abc')
+  // The stars next to the selection in a merged run are still its own mark: Bold toggles them off again.
+  const once = formatDocument('**a**b', 5, 6, 'bold')
+  expect(once.text).toBe('**a****b**')
+  expect(formatDocument(once.text, once.start, once.end, 'bold').text).toBe('**a**b')
+  const middle = formatDocument('**a****b****c**', 7, 8, 'bold')
+  expect(middle.text).toBe('**a**b**c**')
+  expect(formatDocument(middle.text, middle.start, middle.end, 'bold').text).toBe('**a****b****c**')
 })

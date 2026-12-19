@@ -16,10 +16,19 @@ export function formatDocument(text: string, start: number, end: number, format:
     const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    // A run that closes one phrase and opens the next (`**a**x**z**`) only looks like a pair around
-    // the selection: it must really open on the left and close on the right to toggle the mark off.
-    if (selected && holds(pairs) && pureOpener(runRole(text, left - pairs, left)) && pureCloser(runRole(text, right, right + pairs)))
-      return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    // The stars next to the selection may be part of a longer run that also closes an earlier phrase
+    // and opens the next (`**a****b**`): they must still be the stars that open the phrase on the left
+    // and close it on the right, or toggling off would eat another phrase's marks (`**a**x**z**`).
+    if (selected && holds(pairs)) {
+      let leftStart = left
+      while (leftStart > 0 && text[leftStart - 1] === '*') leftStart--
+      let rightEnd = right
+      while (rightEnd < text.length && text[rightEnd] === '*') rightEnd++
+      const openStars = runRole(text, leftStart, left).openStars
+      const closeStars = runRole(text, right, rightEnd).closeStars
+      if (openStars >= mark.length && closeStars >= mark.length)
+        return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    }
     // Part of a phrase already in this mark: that part leaves it, the rest keeps it (desktop#2096).
     const span = selected ? markedSpan(text, left, right, format) : null
     if (span && span !== 'marks') {
@@ -148,15 +157,17 @@ const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !
 
 /** Which role the star run at [from, to) plays among the runs of its line: whether it opens a phrase,
  *  closes one, or both (a run with stars left after closing the earlier phrase, like the `**` between
- *  `*a` and `b**c*`). Runs pair left to right the way CommonMark pairs them, so the closing run of
- *  `**a**` is not taken for the opener around `x` in `**a**x**z**`. */
-function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean } {
-  const none = { opens: false, closes: false }
+ *  `*a` and `b**c*`), and how many of its stars do each. Runs pair left to right the way CommonMark
+ *  pairs them, so the closing run of `**a**` is not taken for the opener around `x` in `**a**x**z**`. */
+function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
+  const none = { opens: false, closes: false, openStars: 0, closeStars: 0 }
   if (to <= from || (from > 0 && text[from - 1] === '*') || text[to] === '*') return none
   const lineStart = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1
   const stack: number[] = []
   let opens = false
   let closes = false
+  let openStars = 0
+  let closeStars = 0
   for (let at = lineStart; at < to;) {
     if (text[at] === '\\') { at += 2; continue }
     if (text[at] !== '*') { at++; continue }
@@ -165,19 +176,24 @@ function runRole(text: string, from: number, to: number): { opens: boolean; clos
     const canO = canOpen(text, start, at)
     const canC = canClose(text, start, at)
     let length = at - start
-    let closed = false
+    let closed = 0
     while (canC && stack.length > 0 && length > 0) {
       const used = Math.min(stack[stack.length - 1], length)
       stack[stack.length - 1] -= used
       length -= used
-      closed = true
+      closed += used
       if (stack[stack.length - 1] === 0) stack.pop()
     }
     const opened = canO && length > 0
     if (opened) stack.push(length)
-    if (start === from) { opens = opened; closes = closed }
+    if (start === from) {
+      opens = opened
+      closes = closed > 0
+      openStars = opened ? length : 0
+      closeStars = closed
+    }
   }
-  return { opens, closes }
+  return { opens, closes, openStars, closeStars }
 }
 
 
