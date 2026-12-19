@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
+import type { GuestTurnRow } from '../src/shared/guestTypes'
 import {
-  authorName, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines,
+  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines,
   revokedTitle, sharingTitle, startedBy,
 } from '../src/renderer/src/state/guestCopy'
 
@@ -91,5 +92,24 @@ describe('guest copy', () => {
   it('revoked copy for one and many bots', () => {
     expect(revokedTitle({ owner: 'i', ownerName: 'Eric', bots: ['Furina'] })).toBe('Eric stopped sharing Furina')
     expect(revokedTitle({ owner: 'i', ownerName: 'Eric', bots: ['Furina', 'Zhongli'] })).toBe('Eric stopped sharing their bots with you')
+  })
+
+  it('a chat draws every turn this computer sent to it, from any window, until the page holds it', () => {
+    const row = (turn: string, over: Partial<GuestTurnRow> = {}): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 1, retryOf: null, gone: false, snapshot: { ...snap({ kind: 'arriving' }), turn }, ...over })
+    const turns = new Map([
+      ['t3', row('t3', { sentAt: 3, text: 'Again' })],
+      ['t1', row('t1', { snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 't1' } })],
+      ['t2', row('t2', { sentAt: 2, chat: 'c_2' })],
+      ['t4', row('t4', { sentAt: 4, chat: 'new' })],
+      ['t5', row('t5', { sentAt: 5, chat: 'new', bot: 'zhongli' })],
+    ])
+    expect(chatTurns(turns, 'c_1', 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t1', 't3'])
+    // The page now holds t1's message and reply: shown from the page.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi']).map((r) => r.snapshot.turn)).toEqual(['t3'])
+    // A running turn stays even when the page has its words.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Again']).map((r) => r.snapshot.turn)).toEqual(['t3'])
+    // A new chat: this bot's turns whose accept hasn't named it yet.
+    expect(chatTurns(turns, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t4'])
   })
 })

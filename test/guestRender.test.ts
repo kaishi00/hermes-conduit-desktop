@@ -50,7 +50,7 @@ describe('guest screens', () => {
     const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
     const snapshot = { turn: 't', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'lost', tools: [{ name: 'send_email', state: 'unknown' }] } }
     const html = renderToStaticMarkup(createElement(GuestTurn as never, {
-      row: { id: 't', text: 'Email Ana', sentAt: 0, retried: false }, bot: { id: 'f', name: 'Furina' }, entry: { snapshot }, now: 0,
+      row: { chat: 'c', bot: 'f', text: 'Email Ana', sentAt: 0, retryOf: null, gone: false, snapshot }, bot: { id: 'f', name: 'Furina' }, now: 0, retried: false,
       onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
     }))
     expect(html).toContain("This reply didn&#x27;t finish.")

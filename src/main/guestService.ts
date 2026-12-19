@@ -4,8 +4,7 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestTurnSnapshot } from '../shared/guestTranscript'
-import type { GuestOutcome, GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestInvitePreview } from '../shared/guestTypes'
+import type { GuestOutcome, GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite } from './guestInvite'
 import { finishJoin, GuestJoinError, joinAsGuest, realClock, type JoinClock } from './guestJoin'
@@ -121,7 +120,7 @@ export class GuestService {
     const session = new GuestSession(access, this.options.store, this.options.mailboxFor(access.mailbox), {
       now: () => this.clock.now(),
       requestWait: this.options.requestWait,
-      onTurn: (owner, snapshot, chat) => this.options.onTurn({ owner, chat, snapshot }),
+      onTurn: (owner, snapshot, meta) => this.options.onTurn({ owner, ...meta, snapshot }),
       onRevoked: (revoked) => this.revoked(revoked),
     })
     this.sessions.set(access.ownerInbox, session)
@@ -151,10 +150,8 @@ export class GuestService {
   }
 
   /** Every turn this computer is still placing for an owner, for a window that opens late. */
-  turns(owner: string): { chat: string | null; snapshot: GuestTurnSnapshot }[] {
-    const session = this.sessions.get(owner)
-    if (!session) return []
-    return [...session.transcripts.values()].map((t) => ({ chat: session.chatOfTurn.get(t.turn) ?? null, snapshot: t.snapshot() }))
+  turns(owner: string): GuestTurnRow[] {
+    return this.sessions.get(owner)?.turnRows() ?? []
   }
 
   bots(owner: string) {

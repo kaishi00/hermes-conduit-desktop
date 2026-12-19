@@ -15,7 +15,14 @@ export interface GuestMessageRow { id: number; role: string; text: string; at: n
 export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
 
 /** A turn's reply changed. `chat` null until the owner's accept names it. */
-export interface GuestTurnEvent { owner: string; chat: string | null; snapshot: GuestTurnSnapshot }
+/**
+ * One of this computer's turns, as every window draws it: the words sent, the chat it runs in
+ * (`new` until the owner's accept names a new chat), and its reply so far. `gone`: the send was
+ * refused, so no window shows it.
+ */
+export interface GuestTurnMeta { chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean }
+export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
+export interface GuestTurnEvent extends GuestTurnRow { owner: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
 
 /** A guest call's answer: the value, or a refusal's code (guestSession's and guestJoin's codes). */
@@ -26,7 +33,7 @@ export interface GuestApi {
   owners(): Promise<GuestOwner[]>
   readInvite(text: string): Promise<GuestInvitePreview | null>
   join(text: string): Promise<GuestOutcome<GuestOwner>>
-  turns(owner: string): Promise<{ chat: string | null; snapshot: GuestTurnSnapshot }[]>
+  turns(owner: string): Promise<GuestTurnRow[]>
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>

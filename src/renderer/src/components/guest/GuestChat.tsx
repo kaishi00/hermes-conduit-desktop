@@ -6,16 +6,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '@shared/i18n'
-import type { GuestPrompt, GuestTurnSnapshot } from '@shared/guestTranscript'
+import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
-import type { GuestBotRow, GuestMessageRow, GuestOwner } from '@shared/guestTypes'
-import { authorName, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS } from '../../state/guestCopy'
+import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestTurnRow } from '@shared/guestTypes'
+import { authorName, chatTurns, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS } from '../../state/guestCopy'
 import { useGuestTurns } from '../../state/guestApp'
 import { ask } from '../../state/dialogs'
 import { Markdown, StreamingMarkdown } from '../Markdown'
 import { Icon } from '../icons'
 
-interface SentTurn { id: string; text: string; sentAt: number; retried: boolean }
 
 export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed }: {
   owner: GuestOwner
@@ -31,7 +30,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const [chat, setChat] = useState(openedChat)
   const [messages, setMessages] = useState<GuestMessageRow[]>([])
   const [more, setMore] = useState(false)
-  const [sent, setSent] = useState<SentTurn[]>([])
+  const [sending, setSending] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -50,15 +49,15 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if (!page.ok) return take(page.code)
     setMessages(page.value.messages)
     setMore(page.value.more)
-    // A turn of ours the page now holds is shown from the page.
-    const texts = new Set(page.value.messages.filter((m) => m.role === 'user').map((m) => m.text))
-    setSent((rows) => rows.filter((row) => {
-      const entry = turns.get(row.id)
-      return !(entry && isClosed(entry.snapshot.state) && texts.has(row.text))
-    }))
-  }, [api, inbox, chat, take, turns])
+  }, [api, inbox, chat, take])
 
-  useEffect(() => { void load() }, [chat]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
+  const pageUserTexts = useMemo(() => messages.filter((m) => m.role === 'user').map((m) => m.text), [messages])
+  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts), [turns, chat, bot.id, pageUserTexts])
+  // A reply that finishes is read back from the page, so the chat shows what the owner keeps.
+  const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
+
+  useEffect(() => { void load() }, [chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!shared || !chat) return
     const timer = setInterval(() => void load(), SHARED_REFRESH_MS)
@@ -70,27 +69,35 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     return () => clearInterval(timer)
   }, [])
 
-  const running = useMemo(() => [...sent].reverse().find((row) => {
-    const entry = turns.get(row.id)
-    return !entry || !isClosed(entry.snapshot.state)
-  })?.id ?? null, [sent, turns])
+  const running = useMemo(() => [...rows].reverse().find((row) => !isClosed(row.snapshot.state))?.snapshot.turn ?? null, [rows])
+  const retried = useMemo(() => new Set([...turns.values()].flatMap((row) => (row.retryOf ? [row.retryOf] : []))), [turns])
 
-  async function send(text: string, retryOf: string | null = null) {
+  /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
+  async function send(text: string, retryOf: string | null = null): Promise<boolean> {
     setNotice(null)
-    const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf)
-    if (!outcome.ok) return take(outcome.code)
-    if (outcome.value.chat !== 'new' && outcome.value.chat !== chat) {
-      setChat(outcome.value.chat)
-      onChat?.(outcome.value.chat)
+    setSending(true)
+    try {
+      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf)
+      if (!outcome.ok) {
+        take(outcome.code)
+        return false
+      }
+      if (outcome.value.chat !== 'new' && outcome.value.chat !== chat) {
+        setChat(outcome.value.chat)
+        onChat?.(outcome.value.chat)
+      }
+      return true
+    } finally {
+      setSending(false)
     }
-    setSent((rows) => [...rows, { id: outcome.value.turn, text, sentAt: Date.now(), retried: false }])
   }
 
-  function submit() {
+  async function submit() {
     const text = draft.trim()
-    if (!text || running) return
+    if (!text || running || sending) return
     setDraft('')
-    void send(text)
+    // Refused (busy, too long, unavailable): the words go back in the box to send again.
+    if (!(await send(text))) setDraft((now) => (now ? now : text))
   }
 
   async function stop() {
@@ -99,12 +106,11 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if (!outcome.ok) take(outcome.code)
   }
 
-  async function retry(row: SentTurn) {
-    if (row.retried) return
-    const lines = retryToolLines(turns.get(row.id)?.snapshot, bot.name)
+  async function retry(row: GuestTurnRow) {
+    if (retried.has(row.snapshot.turn)) return
+    const lines = retryToolLines(row.snapshot, bot.name)
     if (lines.length && !(await ask([t('Try again anyway?'), ...lines].join('\n'), { confirm: t('Retry') }))) return
-    setSent((rows) => rows.map((r) => (r.id === row.id ? { ...r, retried: true } : r)))
-    await send(row.text, row.id)
+    await send(row.text, row.snapshot.turn)
   }
 
   async function answer(turn: string, prompt: GuestPrompt, choice: string) {
@@ -122,12 +128,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }
 
   const bottom = useRef<HTMLDivElement>(null)
-  useEffect(() => bottom.current?.scrollIntoView?.({ block: 'end' }), [messages.length, sent.length, turns])
+  useEffect(() => bottom.current?.scrollIntoView?.({ block: 'end' }), [messages.length, rows])
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      submit()
+      void submit()
     }
   }
 
@@ -140,10 +146,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       <div className="guest-chat-body">
         {more ? <button className="link-button" type="button" onClick={() => void earlier()}>{t('Show earlier messages')}</button> : null}
         {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} />)}
-        {sent.map((row) => (
-          <GuestTurn key={row.id} row={row} bot={bot} entry={turns.get(row.id)} now={now}
-            onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.id, after)}
-            onAnswer={(prompt, choice) => void answer(row.id, prompt, choice)} />
+        {rows.map((row) => (
+          <GuestTurn key={row.snapshot.turn} row={row} bot={bot} now={now} retried={retried.has(row.snapshot.turn)}
+            onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
+            onAnswer={(prompt, choice) => void answer(row.snapshot.turn, prompt, choice)} />
         ))}
         {notice ? <div className="error-text" role="alert">{notice}</div> : null}
         <div ref={bottom} />
@@ -154,7 +160,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {running ? (
           <button type="button" className="guest-send" onClick={() => void stop()} aria-label={t('Stop')} title={t('Stop')}><Icon name="stop" /></button>
         ) : (
-          <button type="button" className="guest-send" onClick={submit} disabled={!draft.trim()} aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
+          <button type="button" className="guest-send" onClick={() => void submit()} disabled={!draft.trim() || sending} aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
         )}
       </div>
     </div>
@@ -172,17 +178,19 @@ function GuestMessage({ message, owner }: { message: GuestMessageRow; owner: Gue
   )
 }
 
-export function GuestTurn({ row, bot, entry, now, onRetry, onCheckAgain, onAnswer }: {
-  row: SentTurn
+export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAnswer }: {
+  row: GuestTurnRow
   bot: GuestBotRow
-  entry: { snapshot: GuestTurnSnapshot } | undefined
   now: number
+  /** A retry of this turn was sent already: no second Retry. */
+  retried: boolean
   onRetry: () => void
   onCheckAgain: (after: number) => void
   onAnswer: (prompt: GuestPrompt, choice: string) => void
 }) {
-  const view = replyView(entry?.snapshot, row.sentAt, now, bot.name)
-  const prompt = entry?.snapshot.openPrompt ?? null
+  // Main's clock is in seconds.
+  const view = replyView(row.snapshot, row.sentAt * 1000, now, bot.name)
+  const prompt = row.snapshot.openPrompt ?? null
   return (
     <>
       <div className="guest-message user">
@@ -197,7 +205,7 @@ export function GuestTurn({ row, bot, entry, now, onRetry, onCheckAgain, onAnswe
             {view.text ? <Markdown text={view.text} /> : null}
             <p className="hint">
               {t('Checking on this reply…')}{' '}
-              <button className="link-button" type="button" onClick={() => onCheckAgain(entry?.snapshot.lastContiguous ?? -1)}>{t('Check again')}</button>
+              <button className="link-button" type="button" onClick={() => onCheckAgain(row.snapshot.lastContiguous)}>{t('Check again')}</button>
             </p>
           </>
         ) : null}
@@ -207,7 +215,7 @@ export function GuestTurn({ row, bot, entry, now, onRetry, onCheckAgain, onAnswe
             {view.text ? <Markdown text={view.text} /> : null}
             <p className="hint">{t("This reply didn't finish.")}</p>
             {view.tools.map((line) => <p key={line} className="hint">{line}</p>)}
-            {!row.retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}
+            {!retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}
           </>
         ) : null}
         {view.kind === 'refused' ? <p className="hint">{view.words}</p> : null}

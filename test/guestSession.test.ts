@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
-import { GuestSession } from '../src/main/guestSession'
+import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
 import { guestInbox } from '../src/main/roomEnvelope'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
@@ -24,7 +24,8 @@ function access(over: Partial<GuestAccess> = {}): GuestAccess {
 
 const ok = (o: OpenedEnvelope, data: Record<string, unknown>): [string, Record<string, unknown>][] => [['guest.reply', { req: o.body.req, ok: true, data }]]
 
-function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown>][] = () => [], openTurns: GuestOpenTurn[] = [], over: Partial<GuestAccess> = {}) {
+function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown>][] = () => [], openTurns: GuestOpenTurn[] = [], over: Partial<GuestAccess> = {},
+  onTurn?: GuestSessionOptions['onTurn']) {
   const clock = new TestClock()
   const a = access({ openTurns, ...over })
   const store = new GuestAccessStore(memoryVault())
@@ -32,7 +33,7 @@ function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown
   const mailbox = new FakeOwnerMailbox(clock, a.keys)
   mailbox.respond = respond
   const revoked: string[] = []
-  const session = new GuestSession(a, store, mailbox, { now: () => clock.now(), requestWait: 0.05, onRevoked: (x) => revoked.push(x.ownerInbox) })
+  const session = new GuestSession(a, store, mailbox, { now: () => clock.now(), requestWait: 0.05, onTurn, onRevoked: (x) => revoked.push(x.ownerInbox) })
   return { clock, store, mailbox, session, revoked }
 }
 
@@ -148,6 +149,36 @@ describe('guest session', () => {
       expect(session.snapshot(sent.turn)!.text).toBe('Hello')
       await until(() => store.access(OWNER.inbox)!.openTurns.length === 0)
     } finally { session.stop() }
+  })
+
+  it('a sent turn is told to every window at once, with its words, chat and bot', async () => {
+    const events: { chat: string; text: string; bot: string; gone: boolean }[] = []
+    const { session } = fixture((o) => o.kind === 'guest.send' ? ok(o, { turn: o.body.turn, chat: 'c_1' }) : [], [], {},
+      (_o, _s, meta) => events.push({ chat: meta.chat, text: meta.text, bot: meta.bot, gone: meta.gone }))
+    session.start()
+    try {
+      const sending = session.send('c_1', 'furina', 'Hi Furina')
+      // Before the owner's accept: the message already shows.
+      expect(events[0]).toEqual({ chat: 'c_1', text: 'Hi Furina', bot: 'furina', gone: false })
+      await sending
+    } finally { session.stop() }
+  })
+
+  it('a refused send tells windows the turn is gone', async () => {
+    const events: { turn: string; gone: boolean }[] = []
+    const { session } = fixture((o) => o.kind === 'guest.send' ? [['guest.reply', { req: o.body.req, ok: false, code: 'busy' }]] : [], [], {},
+      (_o, snap, meta) => events.push({ turn: snap.turn, gone: meta.gone }))
+    session.start()
+    try {
+      await expect(session.send('c_1', 'furina', 'Hi')).rejects.toMatchObject({ code: 'busy' })
+      expect(events.at(-1)).toMatchObject({ gone: true })
+      expect(session.turnRows()).toEqual([])
+    } finally { session.stop() }
+  })
+
+  it('a turn open from before a relaunch keeps its words for the windows', () => {
+    const { session } = fixture(() => [], [open({ text: 'Still there?' })])
+    expect(session.turnRows()).toEqual([expect.objectContaining({ chat: 'c_1', text: 'Still there?', bot: 'furina', sentAt: START - 10, retryOf: null })])
   })
 
   it('leave removes the record even with no answer', async () => {

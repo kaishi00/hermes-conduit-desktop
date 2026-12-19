@@ -11,6 +11,7 @@ import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { openFromOwner, randomId, sealToOwner } from './guestJoin'
 import type { GuestBot } from './guestInvite'
+import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
 export const LEAVE_WAIT_S = 5
@@ -38,7 +39,7 @@ export interface GuestSessionOptions {
   now?: () => number
   requestWait?: number
   /** A turn's reply changed. */
-  onTurn?: (ownerInbox: string, snapshot: GuestTurnSnapshot, chat: string | null) => void
+  onTurn?: (ownerInbox: string, snapshot: GuestTurnSnapshot, meta: GuestTurnMeta) => void
   /** The owner revoked this guest (not on Leave). */
   onRevoked?: (access: GuestAccess) => void
 }
@@ -51,6 +52,8 @@ export class GuestSession {
   readonly transcripts = new Map<string, GuestTranscript>()
   /** The chat each of this computer's turns runs in, from the send's accept. */
   readonly chatOfTurn = new Map<string, string>()
+  /** What each turn sent, kept after it closes so a window opened later still draws it. */
+  private readonly sentTurns = new Map<string, Omit<GuestTurnMeta, 'gone'>>()
   revoked = false
 
   private readonly now: () => number
@@ -75,6 +78,7 @@ export class GuestSession {
     this.requestWait = options.requestWait ?? REQUEST_WAIT_S
     for (const open of access.openTurns) {
       this.transcripts.set(open.turn, new GuestTranscript(open.turn))
+      this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf })
       if (open.chat !== 'new') this.chatOfTurn.set(open.turn, open.chat)
     }
   }
@@ -254,6 +258,7 @@ export class GuestSession {
     const turn = 't' + randomId(21)
     this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf })
     this.transcripts.set(turn, new GuestTranscript(turn))
+    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf })
     this.persist()
     this.changed(turn)
     try {
@@ -300,9 +305,21 @@ export class GuestSession {
 
   // Helpers
 
-  private changed(turn: string) {
+  private changed(turn: string, gone = false) {
+    const row = this.row(turn)
+    if (row) this.options.onTurn?.(this.access.ownerInbox, row.snapshot, { ...row, gone })
+  }
+
+  private row(turn: string): (GuestTurnMeta & { snapshot: GuestTurnSnapshot }) | null {
     const transcript = this.transcripts.get(turn)
-    if (transcript) this.options.onTurn?.(this.access.ownerInbox, transcript.snapshot(), this.chatOfTurn.get(turn) ?? null)
+    const sent = this.sentTurns.get(turn)
+    if (!transcript || !sent) return null
+    return { ...sent, chat: this.chatOfTurn.get(turn) ?? sent.chat, gone: false, snapshot: transcript.snapshot() }
+  }
+
+  /** Every turn this session is placing or placed, with what it sent, for a window that opens late. */
+  turnRows(): (GuestTurnMeta & { snapshot: GuestTurnSnapshot })[] {
+    return [...this.transcripts.keys()].flatMap((turn) => this.row(turn) ?? [])
   }
 
   private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null): Promise<Json> {
@@ -380,7 +397,9 @@ export class GuestSession {
   }
 
   private forget(turn: string) {
+    this.changed(turn, true)
     this.transcripts.delete(turn)
+    this.sentTurns.delete(turn)
     this.closed(turn)
   }
 

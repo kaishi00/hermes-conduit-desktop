@@ -6,7 +6,8 @@
  */
 import { t } from '../../../shared/i18n'
 import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
-import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice } from '../../../shared/guestTypes'
+import { isClosed } from '../../../shared/guestTranscript'
+import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
 export const MOMENT_AFTER_MS = 4000
@@ -131,3 +132,23 @@ export const leaveTitle = (owner: string | null) => t("Leave {owner}'s bots", { 
 export const leaveQuestion = (owner: string | null) => t("Leave {owner}'s bots?", { owner: ownerLabel(owner) })
 export const leaveNote = (owner: string | null) =>
   t("Leaving signs you out of {owner}'s bots on this computer; your chats stay with {owner}.", { owner: ownerLabel(owner) })
+
+/**
+ * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
+ * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
+ * A finished turn whose message the page now holds is drawn from the page, once per copy of its words.
+ */
+export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[]): GuestTurnRow[] {
+  const rows = [...turns.values()]
+    .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat : row.chat === 'new' && row.bot === bot))
+    .sort((a, b) => a.sentAt - b.sentAt)
+  const onPage = new Map<string, number>()
+  for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
+  return rows.filter((row) => {
+    if (!isClosed(row.snapshot.state)) return true
+    const left = onPage.get(row.text) ?? 0
+    if (!left) return true
+    onPage.set(row.text, left - 1)
+    return false
+  })
+}

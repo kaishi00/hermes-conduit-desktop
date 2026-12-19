@@ -5,13 +5,12 @@
  * approval shows in each.
  */
 import { useEffect, useSyncExternalStore } from 'react'
-import type { GuestTurnSnapshot } from '../../../shared/guestTranscript'
-import type { GuestOwner, GuestRevokedNotice, GuestTurnEvent } from '../../../shared/guestTypes'
+import type { GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** Settings > Multiplayer > Shared with you: the guest app over the full app (App.tsx listens). */
 export const OPEN_GUEST_APP_EVENT = 'conduit:open-guest-app'
 
-export interface GuestTurnEntry { chat: string | null; snapshot: GuestTurnSnapshot }
+export type GuestTurnEntry = GuestTurnRow
 
 type Listener = () => void
 
@@ -49,10 +48,11 @@ class GuestState {
 
   /** One turn's snapshot, from the main process. Exported through `takeTurn` for the tests. */
   take(event: GuestTurnEvent) {
-    const turns = this.turns.get(event.owner) ?? new Map<string, GuestTurnEntry>()
-    const before = turns.get(event.snapshot.turn)
-    turns.set(event.snapshot.turn, { chat: event.chat ?? before?.chat ?? null, snapshot: event.snapshot })
-    this.turns.set(event.owner, new Map(turns))
+    const turns = new Map(this.turns.get(event.owner) ?? [])
+    const { owner: _owner, ...row } = event
+    if (event.gone) turns.delete(event.snapshot.turn)
+    else turns.set(event.snapshot.turn, row)
+    this.turns.set(event.owner, turns)
     this.versions.set(event.owner, (this.versions.get(event.owner) ?? 0) + 1)
     this.notify()
   }
