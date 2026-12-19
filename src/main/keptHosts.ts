@@ -126,6 +126,25 @@ export function keptPinWritable(method: string, path: string, body: unknown): bo
   return false
 }
 /**
+ * Whether a change is a card tap's drop on another dashboard: `DELETE /boards/taps?id=` alone, which forgets a tap
+ * whose message couldn't go after a dashboard switch (desktop#2146), so no later message there hears it. Any window
+ * may send it: a chat window's card taps too. Never a new tap: that goes only to the shown dashboard.
+ */
+export function keptTapDropWritable(method: string, path: string): boolean {
+  if (method !== 'DELETE' || /\.\.|%2e/i.test(path)) return false
+  try {
+    const url = new URL(path, 'http://kept.invalid')
+    const keys = [...url.searchParams.keys()]
+    return (
+      url.pathname === '/api/plugins/conduit_push/boards/taps' &&
+      /^[0-9a-f]{1,64}$/.test(url.searchParams.get('id') ?? '') &&
+      keys.every(key => key === 'id' || key === 'profile' || key === 'conduit_profile')
+    )
+  } catch {
+    return false
+  }
+}
+/**
  * Whether a window's request pinned to `asked` (a host's URL) may go through the connection that now serves
  * `through`: one that names no host goes wherever the window's requests go, one that names a host goes only there.
  * A send queued before a dashboard switch would otherwise land on the dashboard shown after it (issue 1024).
@@ -249,7 +268,7 @@ export class KeptHosts {
    * what Tasks changes in place there (KEPT_WRITE_PATHS); the rest opens through a switch.
    */
   async http<T>(url: string, path: string, method = 'GET', body?: unknown, timeoutMs?: number): Promise<T> {
-    if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) && !keptPinWritable(method, path, body))
+    if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) && !keptPinWritable(method, path, body) && !keptTapDropWritable(method, path))
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
     if (!kept || kept.state !== 'live') throw notConnected()
