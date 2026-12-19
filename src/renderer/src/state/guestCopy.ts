@@ -6,7 +6,6 @@
  */
 import { t } from '../../../shared/i18n'
 import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
-import { isClosed } from '../../../shared/guestTranscript'
 import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
@@ -137,7 +136,8 @@ export const leaveNote = (owner: string | null) =>
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
  * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
- * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds).
+ * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
+ * a failed or lost one stays, with its notice and Retry.
  */
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
   pageNewestAt = 0): GuestTurnRow[] {
@@ -147,7 +147,8 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   const onPage = new Map<string, number>()
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
   return rows.filter((row) => {
-    if (!isClosed(row.snapshot.state)) return true
+    // Only a reply that finished is left to the page: a failed or lost one keeps its notice and Retry.
+    if (row.snapshot.state.kind !== 'done') return true
     // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
     if (row.sentAt < pageNewestAt) return false
     const left = onPage.get(row.text) ?? 0

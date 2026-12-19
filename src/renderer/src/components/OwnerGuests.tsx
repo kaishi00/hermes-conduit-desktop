@@ -6,7 +6,7 @@
  * invite they paste or open. Every change is a PATCH that puts the old value
  * back, with the refusal's words, when it fails.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode'
 import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
@@ -30,6 +30,8 @@ export function useOwnerGuests(client: GuestsClient = defaultClient) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [stillStopping, setStillStopping] = useState<Record<string, string>>({})
   const [working, setWorking] = useState<Set<string>>(new Set())
+  // What a "still stopping" notice's Try again repeats: the revoke, or the device removal, it came from.
+  const again = useRef(new Map<string, () => Promise<boolean>>())
 
   const load = useCallback(async () => {
     try {
@@ -69,11 +71,13 @@ export function useOwnerGuests(client: GuestsClient = defaultClient) {
     try {
       await run()
       done()
+      again.current.delete(id)
       setStillStopping((all) => ({ ...all, [id]: '' }))
       setError(id, null)
       return true
     } catch (error) {
       if (guestsCode(error) === 'run_still_going') {
+        again.current.set(id, () => ending(id, run, done))
         setStillStopping((all) => ({ ...all, [id]: guestsMessage(error, name) }))
         setError(id, null)
       } else setError(id, guestsMessage(error, name))
@@ -102,6 +106,8 @@ export function useOwnerGuests(client: GuestsClient = defaultClient) {
       change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
     revoke: (id: string, deletePrivateChats: boolean) =>
       ending(id, () => client.revoke(id, deletePrivateChats), () => setGuests((all) => all.filter((g) => g.id !== id))),
+    /** Try again on a "still stopping" notice. */
+    stopAgain: (id: string) => again.current.get(id)?.() ?? Promise.resolve(false),
     removeDevice: (id: string, device: string) =>
       ending(id, () => client.removeDevice(id, device), () => setGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))),
   }
@@ -200,7 +206,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
     <Sheet title={guest.name} working={working} done onClose={onClose}>
       {model.errors[id] ? <p className="error-text">{model.errors[id]}</p> : null}
       {stopping ? (
-        <p className="error-text">{stopping} <button type="button" className="link" onClick={() => void revoke()}>{t('Try again')}</button></p>
+        <p className="error-text">{stopping} <button type="button" className="link" onClick={() => void model.stopAgain(id)}>{t('Try again')}</button></p>
       ) : null}
       <h3>{t('Name')}</h3>
       <input className="input-ask-field" value={name} maxLength={MAX_GUEST_NAME} placeholder={t("Guest's name")} aria-label={t("Guest's name")}

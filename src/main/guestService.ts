@@ -6,7 +6,7 @@
  */
 import type { GuestOutcome, GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
-import { inviteExpired, parseGuestInvite } from './guestInvite'
+import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
 import { finishJoin, GuestJoinError, joinAsGuest, realClock, type JoinClock } from './guestJoin'
 import type { GuestMailboxing } from './guestMailbox'
 import { GuestRequestError, GuestSession, type GuestChatRow, type GuestPage } from './guestSession'
@@ -154,8 +154,11 @@ export class GuestService {
     return this.sessions.get(owner)?.turnRows() ?? []
   }
 
-  bots(owner: string) {
-    return this.session(owner).bots()
+  /** The owner's current bots, kept; every window's list is read again when they changed. */
+  async bots(owner: string): Promise<GuestBot[]> {
+    const session = this.session(owner)
+    if (await session.refreshBots()) this.options.onOwners()
+    return session.access.bots
   }
 
   chats(owner: string, bot: string): Promise<GuestChatRow[]> {

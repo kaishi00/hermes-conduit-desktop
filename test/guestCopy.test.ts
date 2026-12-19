@@ -120,4 +120,14 @@ describe('guest copy', () => {
     const turns = new Map([['t1', row('t1', 100, 'done')], ['t2', row('t2', 300, 'done')], ['t3', row('t3', 150, 'arriving')]])
     expect(chatTurns(turns, 'c_1', 'furina', [], 200).map((r) => r.snapshot.turn)).toEqual(['t3', 't2'])
   })
+
+  it('a failed or lost turn stays, with its notice and Retry, when the page holds its words and newer messages', () => {
+    const row = (turn: string, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 100, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const turns = new Map([
+      ['t1', row('t1', { kind: 'failed', code: 'turn_failed', tools: null })],
+      ['t2', row('t2', { kind: 'lost', tools: [] })],
+    ])
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Hi'], 200).map((r) => r.snapshot.turn)).toEqual(['t1', 't2'])
+  })
 })

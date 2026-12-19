@@ -88,15 +88,30 @@ function GuestOwnerGroup({ owner, open, onOpen }: {
   const [failed, setFailed] = useState<string | null>(null)
   const openChat = open?.kind === 'chat' && open.owner === owner.inbox ? open.chat : undefined
 
-  const load = useCallback(async () => {
-    if (!bot) return
-    const outcome = await window.conduit.guest.chats(owner.inbox, bot.id)
+  // The owner's bots now, so one they add or take back shows without another invite (main tells every window).
+  useEffect(() => { void window.conduit.guest.bots(owner.inbox) }, [owner.inbox])
+
+  const botId = bot?.id
+  const botName = bot?.name ?? ''
+  useEffect(() => {
+    // Another bot: the last one's chats go at once, and a list still on its way for it is dropped.
+    setChats([])
+    setFailed(null)
+  }, [botId])
+  const load = useCallback(async (current: { stale: boolean }) => {
+    if (!botId) return
+    const outcome = await window.conduit.guest.chats(owner.inbox, botId)
+    if (current.stale) return
     if (outcome.ok) {
       setChats(outcome.value)
       setFailed(null)
-    } else setFailed(requestErrorMessage(outcome.code, bot.name, owner.ownerName))
-  }, [owner.inbox, owner.ownerName, bot])
-  useEffect(() => { void load() }, [load, openChat])
+    } else setFailed(requestErrorMessage(outcome.code, botName, owner.ownerName))
+  }, [owner.inbox, owner.ownerName, botId, botName])
+  useEffect(() => {
+    const current = { stale: false }
+    void load(current)
+    return () => { current.stale = true }
+  }, [load, openChat])
 
   return (
     <div className="guest-owner">

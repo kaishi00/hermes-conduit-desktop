@@ -130,4 +130,31 @@ describe('owner guests', () => {
     expect(hook.result().guests).toEqual([])
     hook.unmount()
   })
+
+  it('try again on a device removal still stopping removes the device again, not the guest', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; removeDevice: (id: string, device: string) => Promise<boolean>; stopAgain: (id: string) => Promise<boolean>
+      stillStopping: Record<string, string>; guests: { devices: unknown[] }[] } }
+    let refuse = true
+    const { calls, client } = recorder((method) => {
+      if (method === 'GET') return { guests: [row()] }
+      if (refuse) throw new Error('run_still_going: still stopping')
+      return { ok: true }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    expect(await hook.result().removeDevice('g_mei', 'd1')).toBe(false)
+    await settle()
+    expect(hook.result().stillStopping.g_mei).toBeTruthy()
+    refuse = false
+    expect(await hook.result().stopAgain('g_mei')).toBe(true)
+    await settle()
+    expect(calls.at(-1)!.method).toBe('DELETE')
+    expect(calls.at(-1)!.path).toBe('/api/plugins/conduit_push/guests/g_mei/devices/d1')
+    expect(hook.result().guests).toHaveLength(1)
+    expect(hook.result().guests[0]!.devices).toEqual([])
+    expect(hook.result().stillStopping.g_mei).toBeFalsy()
+    hook.unmount()
+  })
 })

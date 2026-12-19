@@ -51,6 +51,17 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it("refreshing bots keeps the owner's current bots for the next launch", async () => {
+    const { session, store } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [{ id: 'nahida', name: 'Nahida' }] }) : [])
+    session.start()
+    try {
+      expect(await session.refreshBots()).toBe(true)
+      expect(session.access.bots).toEqual([{ id: 'nahida', name: 'Nahida' }])
+      expect(store.access(session.access.ownerInbox)?.bots).toEqual([{ id: 'nahida', name: 'Nahida' }])
+      expect(await session.refreshBots()).toBe(false)
+    } finally { session.stop() }
+  })
+
   it('a resent request keeps its req and takes one answer', async () => {
     let asked = 0
     const { session, mailbox } = fixture((o) => (asked++ === 0 ? [] : ok(o, { bots: [] })))

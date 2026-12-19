@@ -218,6 +218,16 @@ export class GuestSession {
     })
   }
 
+  /** Asks the owner which bots they share now and keeps the answer, so a bot added or taken back
+   * shows without another invite; true when it changed. */
+  async refreshBots(): Promise<boolean> {
+    const bots = await this.bots()
+    if (JSON.stringify(bots) === JSON.stringify(this.access.bots)) return false
+    this.access.bots = bots
+    this.persist()
+    return true
+  }
+
   async chats(bot: string): Promise<GuestChatRow[]> {
     const data = await this.request('guest.chats', { bot })
     return (Array.isArray(data.chats) ? data.chats : []).flatMap((row: unknown) => {
