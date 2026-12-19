@@ -92,14 +92,20 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
       })
     }
     read(0)
-    // A plugin updated on the host says so the next time anything reads its status.
-    const stop = onPluginStatusRead(status =>
-      setServed({ host, taps: status.capabilities.includes(TAPS_CAPABILITY), drops: status.capabilities.includes(TAP_DROP_CAPABILITY) })
-    )
+    // A plugin updated on this host is asked about again once it loads (another dashboard's reads go elsewhere).
+    let loaded: string | null = null
+    const stop = onPluginStatusRead(status => {
+      if (!live || status.loadedVersion === loaded) return
+      loaded = status.loadedVersion
+      window.clearTimeout(timer)
+      read(0)
+    })
     return () => {
       live = false
       window.clearTimeout(timer)
       stop()
+      // A dropped connection asks again when it's back.
+      setServed(null)
     }
   }, [connected, host])
   return served && served.host === host ? { taps: served.taps, drops: served.drops } : { taps: false, drops: false }

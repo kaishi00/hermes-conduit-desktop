@@ -8,6 +8,7 @@ import type { ChatDisplay } from '../state/display'
 import { useBusyMode } from '../state/busyMode'
 import { prefillRequest, Transcript } from './Transcript'
 import { ReviewChatContext } from './ReviewChanges'
+import { CardChatContext, useCardChat, useCardTapCapabilities } from '../state/cardActions'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
 import { Icon } from './icons'
@@ -20,7 +21,7 @@ import { useCommands } from '../state/useCommands'
 import { approvalMark } from '../state/approvalMode'
 import { chatDraft, draftStoreKey } from '../state/composerDrafts'
 import { giveBackQueueWords } from '../state/queueReturn'
-import { looksLikeSlashCommand } from '../state/slash'
+import { looksLikeSlashCommand, sendDidNotGo } from '../state/slash'
 import { useBots } from '../state/useBots'
 import { usePredictions } from '../state/usePredictions'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from '../state/botMentions'
@@ -204,6 +205,15 @@ export function BesideChatPane({
     },
     [command, commands, notice, send, author, roster.bots, profile]
   )
+  // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
+  const [drafting, setDrafting] = useState(false)
+  const cardTaps = useCardTapCapabilities(connected, host)
+  const cardSend = useCallback(async (text: string) => !sendDidNotGo(await onSend(text)), [onSend])
+  const cardChat = useCardChat(
+    reviewChatIds.length
+      ? { host, profile: chat.profile || 'default', sessionIds: [...new Set(reviewChatIds)], canSend: connected && !transcript.running && !drafting, ...cardTaps, send: cardSend }
+      : null
+  )
 
   // The mouse's back button goes back to the work list, as Back elsewhere.
   useMouseBack(onBack)
@@ -250,6 +260,7 @@ export function BesideChatPane({
       </div>
       <div className="beside-rows">
         <ReviewChatContext.Provider value={reviewChat}>
+        <CardChatContext.Provider value={cardChat}>
         <Transcript
           state={shown}
           loading={loading}
@@ -261,6 +272,7 @@ export function BesideChatPane({
           sessionId={open.liveId ?? undefined}
           replySpeeds={replySpeeds.rows}
         />
+        </CardChatContext.Provider>
         </ReviewChatContext.Provider>
       </div>
       <PlanDock plan={chatPlan(work, transcript.plan)} running={transcript.running} chatKey={`beside-${chat.id}`} />
@@ -310,6 +322,7 @@ export function BesideChatPane({
         replies={predictions.replies}
         onDraftPause={predictions.askDraft}
         onSuggestion={text => void onSend(text, [])}
+        onDrafting={setDrafting}
         onStop={() => void stop()}
         fieldId="beside-composer-input"
         focusKey={`beside-${chat.id}`}

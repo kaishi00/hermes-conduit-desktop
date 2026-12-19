@@ -754,8 +754,8 @@ export function Composer({
   const trayShownAt = useRef(0)
   const askedDraft = useRef<string | null>(null)
   const latestText = useRef(text)
-  // Words, or a file, reference or quote staged: a card's send or a follow-up would go in the draft's place and take them along.
-  const drafting = !!text.trim() || attachments.length > 0 || references.length > 0 || quotes.length > 0
+  // Words, or a file, reference or quote staged (or one on its way, or words being dictated): a card's send or a follow-up would go in the draft's place and take them along.
+  const drafting = !!text.trim() || attachments.length > 0 || references.length > 0 || quotes.length > 0 || staging > 0 || recorder.recording || transcribing
   useEffect(() => onDrafting?.(drafting), [drafting, onDrafting])
   latestText.current = text
   useEffect(() => {
