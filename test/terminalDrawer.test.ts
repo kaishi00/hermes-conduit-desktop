@@ -57,6 +57,12 @@ beforeEach(() => {
 const row = (id: string) => ({ id, root: '/r', title: id, end: 0 })
 const list = (...ids: string[]) => ({ available: true, terminals: ids.map(row) })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(res => { resolve = res })
+  return { promise, resolve }
+}
+
 async function mount(code = false) {
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = (await import(/* @vite-ignore */ path)) as { TerminalDrawer: (props: unknown) => null }
@@ -322,6 +328,120 @@ describe('Code terminal controls', () => {
     expect(key(shell, 'd', { metaKey: true })).toBe(true)
     await settle()
     expect(panes(host)).toHaveLength(2)
+    act(() => root.unmount())
+  })
+
+  const typeInto = (input: HTMLInputElement, value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const submit = (host: HTMLElement) => {
+    act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  }
+
+  it('joins a split beside the tab shown when the new shell comes back, not the one at the click', async () => {
+    const create = deferred<{ terminal: ReturnType<typeof row> }>()
+    http.mockImplementation((method: string) => {
+      if (method === 'GET') return Promise.resolve(list('one', 'two'))
+      if (method === 'POST') return create.promise
+      return Promise.resolve({})
+    })
+    const { host, root } = await mount(true)
+    // The initial active tab is the last one ('two'); split from 'one'.
+    act(() => tabs(host)[0]!.click())
+    act(() => control(host, 'Split right').click())
+    // While the shell is starting, show the other tab.
+    act(() => tabs(host)[1]!.click())
+    create.resolve({ terminal: row('three') })
+    await settle()
+    // DOM order follows the list: one, two, three.
+    const shown = [...host.querySelectorAll<HTMLElement>('.bench-terminal')].map(el => !el.hasAttribute('hidden'))
+    expect(shown).toEqual([false, true, true])
+    act(() => root.unmount())
+  })
+
+  it('a late rename leaves another tab alone and moves no focus', async () => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const { host, root } = await mount(true)
+    const answer = deferred<{ terminal: unknown }>()
+    http.mockReturnValueOnce(answer.promise)
+    act(() => tabs(host)[0]!.click())
+    act(() => { tabs(host)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    typeInto(host.querySelector<HTMLInputElement>('input[aria-label=Rename]')!, 'renamed')
+    submit(host)
+    // Picked another tab while the rename was out. (Open rename turns the strip into a group, so no role=tab.)
+    act(() => host.querySelector<HTMLButtonElement>('.ws-tab button[title="two"]')!.click())
+    await settle()
+    focus.mockClear()
+    answer.resolve({ terminal: { ...row('one'), title: 'renamed' } })
+    await settle()
+    expect(tabs(host)[0]!.textContent).toBe('renamed')
+    expect(host.querySelector('input[aria-label=Rename]')).toBeNull()
+    expect(focus).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
+  it('a late rename does not close a new rename form opened on the same tab meanwhile', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    const first = deferred<{ terminal: unknown }>()
+    http.mockReturnValueOnce(first.promise)
+    act(() => { tabs(host)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    typeInto(host.querySelector<HTMLInputElement>('input[aria-label=Rename]')!, 'first')
+    submit(host)
+    // Cancel and open a fresh rename form on the same tab while the first answer is out.
+    act(() => { host.querySelector<HTMLButtonElement>('button[aria-label=Cancel]')!.click() })
+    act(() => { tabs(host)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    typeInto(host.querySelector<HTMLInputElement>('input[aria-label=Rename]')!, 'second')
+    first.resolve({ terminal: { ...row('one'), title: 'first' } })
+    await settle()
+    const form = host.querySelector<HTMLInputElement>('input[aria-label=Rename]')
+    expect(form).not.toBeNull()
+    expect(form!.value).toBe('second')
+    http.mockResolvedValueOnce({ terminal: { ...row('one'), title: 'second' } })
+    submit(host)
+    await settle()
+    expect(host.querySelector('input[aria-label=Rename]')).toBeNull()
+    expect(tabs(host)[0]!.textContent).toBe('second')
+    act(() => root.unmount())
+  })
+
+  it('a late rename does not move focus out of a Search panel opened on the same tab meanwhile', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    const answer = deferred<{ terminal: unknown }>()
+    http.mockReturnValueOnce(answer.promise)
+    act(() => { tabs(host)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    typeInto(host.querySelector<HTMLInputElement>('input[aria-label=Rename]')!, 'renamed')
+    submit(host)
+    act(() => control(host, 'Search').click())
+    expect(host.querySelector('input[type=search]')).not.toBeNull()
+    focus.mockClear()
+    answer.resolve({ terminal: { ...row('one'), title: 'renamed' } })
+    await settle()
+    expect(host.querySelector('input[type=search]')).not.toBeNull()
+    expect(focus).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
+  it('a middle click on the tab close button closes the tab like the tab itself', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    const close = host.querySelector<HTMLButtonElement>('.ws-tab-close')!
+    const down = new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true })
+    act(() => { close.dispatchEvent(down) })
+    expect(down.defaultPrevented).toBe(true)
+    const aux = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true })
+    act(() => { close.dispatchEvent(aux) })
+    expect(aux.defaultPrevented).toBe(true)
+    expect(host.querySelector('[role=alertdialog]')).not.toBeNull()
+    http.mockResolvedValueOnce({}).mockResolvedValueOnce(list())
+    act(() => buttons(host, 'End terminal')[0]!.click())
+    await settle()
+    expect(http.mock.calls.at(-2)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
+    expect(host.querySelector('[role=alertdialog]')).toBeNull()
     act(() => root.unmount())
   })
 })

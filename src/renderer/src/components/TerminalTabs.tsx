@@ -34,7 +34,11 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   pick, order, rename, close, start, detach, zoom, resize }: Props) {
   const away = useContext(PaneAway)
   type Panel = 'rename' | 'search' | 'close'
-  const [pending, setPending] = useState<{ id: string; kind: Panel } | null>(null)
+  const [pending, setPending] = useState<{ id: string; kind: Panel; token?: number } | null>(null)
+  // Each rename form has its own token, so a late answer only closes the form it came from.
+  const formToken = useRef(0)
+  const pendingRef = useRef(pending)
+  pendingRef.current = pending
   // A focus change must never redirect a destructive action or a rename.
   const panel = pending?.id === active ? pending.kind : null
   const setPanel = (kind: Panel | null, id = active) => setPending(kind ? { kind, id } : null)
@@ -78,7 +82,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     dismiss()
     pick(row.id)
     setName(row.title)
-    setPanel('rename', row.id)
+    setPending({ id: row.id, kind: 'rename', token: ++formToken.current })
   }
   function requestClose(row: TerminalRow) {
     if (busy) return
@@ -198,9 +202,12 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
               onContextMenu={(x, y) => showMenu(row.id, x, y)}>
               {on && panel === 'rename' ? <form onSubmit={async e => {
                 e.preventDefault()
+                const token = pending?.token
                 if (busy || !name.trim() || !await rename(row, name.trim())) return
-                // Leave a panel or tab picked while the rename was out alone.
-                setPending(open => (open?.id === row.id && open.kind === 'rename' ? null : open))
+                // Leave a panel or tab picked while the rename was out alone: only this form closes.
+                const open = pendingRef.current
+                if (open?.id !== row.id || open.kind !== 'rename' || open.token !== token) return
+                setPending(null)
                 if (activeRef.current === row.id) clients.get(row.id)?.focus()
               }}>
                 <input aria-label={t('Rename')} autoFocus value={name} onFocus={e => e.target.select()}
@@ -229,7 +236,9 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
                   }}>
                   <Icon name="terminal" /><span className="ws-tab-title">{row.title}</span>
                 </button>
-                <button className="ws-tab-close" tabIndex={-1} aria-hidden="true" title={t('Close Tab')} onClick={() => requestClose(row)}>×</button>
+                <button className="ws-tab-close" tabIndex={-1} aria-hidden="true" title={t('Close Tab')} onClick={() => requestClose(row)}
+                  onMouseDown={e => { if (e.button === 1) e.preventDefault() }}
+                  onAuxClick={e => { if (e.button === 1) { e.preventDefault(); requestClose(row) } }}>×</button>
               </>}
             </SortableTab>
           })}

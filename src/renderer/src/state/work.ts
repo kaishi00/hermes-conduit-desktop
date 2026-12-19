@@ -87,15 +87,15 @@ export interface WorkSnapshot {
 
 /** An open question the bot asked, as the plugin's question_card draws it (notifier 0.189.0). */
 export interface WorkQuestion {
-  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline or answer. */
+  /** Its id (P7): the answer goes to /workstreams/<id>/approve, decline, answer, words or dismiss. */
   id: string
   refs: string[]
   /** The titles of the workstreams it's about, joined. */
   title: string
   text: string
   at: number
-  /** Approve and Decline, or one button per choice; none when it's answered in its chat in words. */
-  actions: ('approve' | 'decline' | 'answer' | 'dismiss')[]
+  /** Approve and Decline, or one button per choice; words when its card takes the user's own answer (plugin 0.306.0+). */
+  actions: ('approve' | 'decline' | 'answer' | 'words' | 'dismiss')[]
   choices: string[]
   recommended: string
   /** Auto coordination: the bot goes ahead on its recommendation unless the user picks another. */
@@ -106,7 +106,13 @@ export interface WorkQuestion {
 
 /** How the user answers a question: the route's action and its body. */
 /** Dismiss takes a question off the list with no answer (plugin 0.195.0+, hermes-conduit issue 3105). */
-export type QuestionAnswer = { kind: 'approve' } | { kind: 'decline' } | { kind: 'dismiss' } | { kind: 'choice'; choice: string }
+/** Words: the user's own answer past its choices or its yes or no (plugin 0.306.0+, hermes-conduit issue 4965). */
+export type QuestionAnswer =
+  | { kind: 'approve' }
+  | { kind: 'decline' }
+  | { kind: 'dismiss' }
+  | { kind: 'choice'; choice: string }
+  | { kind: 'words'; text: string }
 
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -170,7 +176,7 @@ export function parseItem(row: Row): WorkItem | null {
   }
 }
 
-const QUESTION_ACTIONS = ['approve', 'decline', 'answer', 'dismiss'] as const
+const QUESTION_ACTIONS = ['approve', 'decline', 'answer', 'words', 'dismiss'] as const
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '') : [])
 
 /** A question card's row, or null when it isn't an open question. */
@@ -208,7 +214,11 @@ export function parseQuestions(list: unknown): WorkQuestion[] {
   return out
 }
 
-/** Answered in its chat in words: a kept clarify question with no choices offers its card no buttons. */
+/**
+ * A kept clarify question with no choices: it offers its card no buttons, so
+ * its answer is words, on the card when the plugin lists "words" (0.306.0+),
+ * otherwise in its chat.
+ */
 export const answersInWords = (question: WorkQuestion) =>
   question.actions.includes('answer') && question.choices.length === 0
 
@@ -224,6 +234,15 @@ export function questionButtons(question: WorkQuestion): { answer: QuestionAnswe
   return []
 }
 
+/**
+ * Whether an open question takes the user's own words on its card, past its
+ * choices or its yes or no, like the "Other" of Hermes' clarify: the plugin
+ * lists "words" among its actions (0.306.0+, hermes-conduit issue 4965).
+ */
+export function canAnswerInOwnWords(question: WorkQuestion): boolean {
+  return question.actions.includes('words')
+}
+
 /** Whether an open question offers Dismiss: the plugin lists it among the question's actions (0.195.0+). */
 export function canDismiss(question: WorkQuestion): boolean {
   return question.actions.includes('dismiss')
@@ -231,7 +250,9 @@ export function canDismiss(question: WorkQuestion): boolean {
 
 /** The route's action and body for an answer. */
 export function answerRequest(answer: QuestionAnswer): { action: string; body: Record<string, unknown> } {
-  return answer.kind === 'choice' ? { action: 'answer', body: { choice: answer.choice } } : { action: answer.kind, body: {} }
+  if (answer.kind === 'choice') return { action: 'answer', body: { choice: answer.choice } }
+  if (answer.kind === 'words') return { action: 'words', body: { text: answer.text } }
+  return { action: answer.kind, body: {} }
 }
 
 /** The card's headline: what it's about, as the phone's. */
@@ -245,6 +266,58 @@ export function goingAheadText(question: WorkQuestion): string | null {
   return question.recommended
     ? t('Going ahead with “{choice}” unless you pick another', { choice: question.recommended })
     : t('Going ahead unless you say no')
+}
+
+/**
+ * The workstream chats each route last listed, with the revision the plugin
+ * named the list with. The list names every workstream the bot ever started,
+ * so a read echoes the revision and the plugin leaves the list out while it's
+ * unchanged (notifier issue 1732). Most recently read last.
+ */
+const heldSessions = new Map<string, { rev: string; ids: unknown[] }>()
+export const HELD_SESSIONS_MAX = 64
+
+/**
+ * Reads a bot's work list at `path` (`key`: whose it is, a host and the path),
+ * asking for its workstream chats only if they changed since the list held,
+ * and answers with that list put back. An answer that leaves out a list this
+ * app doesn't hold is never read as none (its workstreams would show in the
+ * Chats list): the list is asked for again plainly, and refused if that
+ * answer leaves it out too.
+ */
+export async function readWork(key: string, path: string, get: (path: string) => Promise<unknown>): Promise<unknown> {
+  const held = heldSessions.get(key)
+  const asked = held ? `${path}${path.includes('?') ? '&' : '?'}sessions_rev=${encodeURIComponent(held.rev)}` : path
+  const answer = await get(asked)
+  if (!answer || typeof answer !== 'object') return answer
+  const o = answer as Row
+  const rev = str(o.workstream_sessions_rev)
+  if (Array.isArray(o.workstream_sessions) || !rev) {
+    heldSessions.delete(key)
+    if (rev && Array.isArray(o.workstream_sessions)) {
+      heldSessions.set(key, { rev, ids: o.workstream_sessions })
+      for (const old of heldSessions.keys()) {
+        if (heldSessions.size <= HELD_SESSIONS_MAX) break
+        heldSessions.delete(old)
+      }
+    }
+    return answer
+  }
+  if (held?.rev === rev) {
+    heldSessions.delete(key)
+    heldSessions.set(key, held)
+    return { ...o, workstream_sessions: held.ids }
+  }
+  // Left out a list this app doesn't hold: asked again plainly, once, so the
+  // panel shows no error for it.
+  heldSessions.delete(key)
+  if (asked !== path) return readWork(key, path, get)
+  throw new Error('The work list left out workstream chats this app doesn’t hold')
+}
+
+/** Forgets every held list (tests). */
+export function forgetHeldSessions(): void {
+  heldSessions.clear()
 }
 
 export function parseWork(raw: unknown): WorkSnapshot {

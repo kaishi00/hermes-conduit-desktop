@@ -22,7 +22,7 @@ import { PREFS_PATH } from './pinnedOrder'
 import { COPIES_PATH, parseCopies, type RoomCopy } from './roomCopies'
 import { keptCopies } from './useRoomCopies'
 import { keptOwnRooms } from './useGroups'
-import { WORK, botDoing, parseWork } from './work'
+import { WORK, botDoing, parseWork, readWork } from './work'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
 import type { BotWork } from './useWork'
@@ -800,9 +800,15 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
             bots
               .filter(b => b.host === host)
               .map(async b => {
-                const outcome = await window.conduit.keptHttp(host, keptWorkPath(b.name, dashboardProfiles))
-                if (stopped || !outcome.ok) return
-                const answer = parseWork(outcome.result)
+                const path = keptWorkPath(b.name, dashboardProfiles)
+                // Its workstream chats only when they changed (readWork, notifier issue 1732).
+                const result = await readWork(`${host}\u0000${path}`, path, async asked => {
+                  const outcome = await window.conduit.keptHttp(host, asked)
+                  if (!outcome.ok) throw new Error('unread')
+                  return outcome.result
+                }).catch(() => undefined)
+                if (stopped || result === undefined) return
+                const answer = parseWork(result)
                 byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
               })
           )

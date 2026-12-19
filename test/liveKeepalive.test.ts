@@ -1,175 +1,129 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { KEEPALIVE_INTERVAL_MS, PingWatchdog, keepSocketAlive } from '../src/main/liveKeepalive'
+import { LIVE_KEEPALIVE_MS, keepAlive } from '../src/main/liveKeepalive'
 
 /**
- * A socket like ws's: `ping()` writes the frame at once and its callback is
- * write completion (called even for a path that is dead), never the pong. A
- * pong arrives separately as the `'pong'` event carrying the ping's payload.
+ * A socket like ws's: `ping(payload)` writes the frame out at once, and a pong arrives separately as the
+ * `'pong'` event carrying the ping's payload (ws's ping callback is write completion, not the pong).
  */
-class Socket {
-  pings: string[] = []
-  throwPing = false
-  private failNext?: Error
-  private listeners = new Set<(payload: unknown) => void>()
-
-  ping(payload: string, done?: (error?: Error | null) => void): void {
-    if (this.throwPing) throw new Error('WebSocket is not open: readyState 0 (CONNECTING)')
-    this.pings.push(payload)
-    const error = this.failNext
-    this.failNext = undefined
-    done?.(error ?? null)
-  }
-  /** The next ping's write fails: ws calls its callback with the error. */
-  failWrite(error = new Error('socket closed')): void {
-    this.failNext = error
-  }
-  on(event: 'pong', listener: (payload: unknown) => void): void {
-    if (event === 'pong') this.listeners.add(listener)
-  }
-  off(event: 'pong', listener: (payload: unknown) => void): void {
-    if (event === 'pong') this.listeners.delete(listener)
-  }
-  /** A pong for the payload of the ping sent last, unless another payload is given. */
-  pong(payload = this.pings.at(-1) ?? ''): void {
-    for (const listener of [...this.listeners]) listener(Buffer.from(payload))
+function socket(readyState = 1) {
+  let pong: ((payload?: unknown) => void) | undefined
+  let last: string | undefined
+  return {
+    readyState,
+    ping: vi.fn((payload?: string) => {
+      last = payload
+    }),
+    on: vi.fn((_event: 'pong', listener: (payload?: unknown) => void) => (pong = listener)),
+    off: vi.fn(),
+    /** A pong for the payload of the ping sent last, as a Buffer like ws's, unless another payload is given. */
+    answer: (payload: unknown = Buffer.from(last ?? '')) => pong?.(payload)
   }
 }
 
-describe('transcribe socket keepalive', () => {
+describe('live dictation keepalive (desktop#2101, as the phone’s VoiceSocketKeepalive)', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('pings a quiet socket after the interval, and a pong keeps it alive', () => {
-    const socket = new Socket()
+  it('pings a quiet socket, and ends it after two intervals with a ping unanswered', () => {
+    const ws = socket()
     const silent = vi.fn()
-    keepSocketAlive(socket, { onSilent: silent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    socket.pong()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(2)
-    socket.pong()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(3)
+    keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
     expect(silent).not.toHaveBeenCalled()
-  })
-
-  it('counts a written ping with no pong as a miss, since ws calls the callback on write', () => {
-    const socket = new Socket()
-    const silent = vi.fn()
-    keepSocketAlive(socket, { onSilent: silent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).toHaveBeenCalledOnce()
+    expect(ws.off).toHaveBeenCalled()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS * 5)
     expect(silent).toHaveBeenCalledOnce()
   })
 
-  it('only a pong carrying the ping\'s own payload answers it', () => {
-    const socket = new Socket()
+  it('an answered ping or any frame keeps it, and a frame means no ping that interval', () => {
+    const ws = socket()
     const silent = vi.fn()
-    keepSocketAlive(socket, { onSilent: silent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    socket.pong('another-ping')
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(2)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(silent).toHaveBeenCalledOnce()
-  })
-
-  it('a frame from Hermes is proof of life: a busy socket is not pinged and its count resets', () => {
-    const socket = new Socket()
-    const silent = vi.fn()
-    const keepalive = keepSocketAlive(socket, { onSilent: silent })
-    for (let i = 0; i < 4; i++) {
-      keepalive.heard()
-      vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
+    const alive = keepAlive(ws, silent)
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+      ws.answer()
     }
-    expect(socket.pings).toHaveLength(0)
-    expect(silent).not.toHaveBeenCalled()
-
-    // One unanswered ping, then a frame: the next quiet interval starts fresh.
-    keepalive.heard()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    keepalive.heard()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(2)
+    const pings = ws.ping.mock.calls.length
+    for (let i = 0; i < 6; i++) {
+      alive.heard()
+      vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    }
+    expect(ws.ping.mock.calls.length).toBe(pings)
     expect(silent).not.toHaveBeenCalled()
   })
 
-  it('two unanswered pings in a row mean the socket is dead, and the check stops', () => {
-    const socket = new Socket()
+  it('only a pong carrying the ping’s own keepalive payload answers it', () => {
+    const ws = socket()
     const silent = vi.fn()
-    keepSocketAlive(socket, { onSilent: silent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(2)
+    keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenLastCalledWith('keepalive-1')
+    ws.answer('another-ping')
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenLastCalledWith('keepalive-2')
     expect(silent).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(silent).toHaveBeenCalledOnce()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS * 5)
-    expect(socket.pings).toHaveLength(2)
+    ws.answer('keepalive-1')
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
     expect(silent).toHaveBeenCalledOnce()
   })
 
-  it('a ping that failed to write, or one on a socket not open yet, counts as a miss', () => {
-    const failed = new Socket()
-    const failedSilent = vi.fn()
-    keepSocketAlive(failed, { onSilent: failedSilent })
-    failed.failWrite()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(failedSilent).not.toHaveBeenCalled()
-    failed.failWrite()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(failedSilent).toHaveBeenCalledOnce()
-
-    const unopened = new Socket()
-    unopened.throwPing = true
-    const unopenedSilent = vi.fn()
-    keepSocketAlive(unopened, { onSilent: unopenedSilent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(unopenedSilent).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(unopenedSilent).toHaveBeenCalledOnce()
-  })
-
-  it('stop() ends the pings and ignores a late answer', () => {
-    const socket = new Socket()
+  it('a late pong for a superseded ping does not answer the next one', () => {
+    const ws = socket()
     const silent = vi.fn()
-    const keepalive = keepSocketAlive(socket, { onSilent: silent })
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
-    expect(socket.pings).toHaveLength(1)
-    keepalive.stop()
-    socket.pong()
-    keepalive.heard()
-    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS * 5)
-    expect(socket.pings).toHaveLength(1)
-    expect(silent).not.toHaveBeenCalled()
+    keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenLastCalledWith('keepalive-1')
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenLastCalledWith('keepalive-2')
+    ws.answer('keepalive-1')
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).toHaveBeenCalledOnce()
   })
 
-  it('the watchdog counts a ping still outstanding when the next is due, and two misses in a row', () => {
-    const silent = new PingWatchdog()
-    expect(silent.pingDue()).toBe(false)
-    expect(silent.pingDue()).toBe(false)
-    expect(silent.pingDue()).toBe(true)
+  it('a socket that opens between ticks gets two intervals for its first ping', () => {
+    const ws = socket(0)
+    const silent = vi.fn()
+    keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    ws.readyState = 1
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(silent).toHaveBeenCalledOnce()
+  })
 
-    const failed = new PingWatchdog()
-    expect(failed.pingDue()).toBe(false)
-    expect(failed.answered(false)).toBe(false)
-    expect(failed.pingDue()).toBe(false)
-    expect(failed.answered(false)).toBe(true)
+  it('a socket still opening owes its open, and stop ends the pings', () => {
+    const opening = socket(0)
+    const silent = vi.fn()
+    keepAlive(opening, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS * 3)
+    expect(opening.ping).not.toHaveBeenCalled()
+    expect(silent).toHaveBeenCalledOnce()
+    const ws = socket()
+    const later = vi.fn()
+    keepAlive(ws, later).stop()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS * 5)
+    expect(ws.ping).not.toHaveBeenCalled()
+    expect(later).not.toHaveBeenCalled()
+  })
 
-    const answered = new PingWatchdog()
-    expect(answered.pingDue()).toBe(false)
-    expect(answered.pingDue()).toBe(false)
-    expect(answered.answered(true)).toBe(false)
-    expect(answered.pingDue()).toBe(false)
-    expect(answered.pingDue()).toBe(false)
-    expect(answered.pingDue()).toBe(true)
+  it('stop() ignores a late pong and a late frame', () => {
+    const ws = socket()
+    const silent = vi.fn()
+    const alive = keepAlive(ws, silent)
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS)
+    expect(ws.ping).toHaveBeenCalledOnce()
+    alive.stop()
+    ws.answer()
+    alive.heard()
+    vi.advanceTimersByTime(LIVE_KEEPALIVE_MS * 5)
+    expect(ws.ping).toHaveBeenCalledOnce()
+    expect(silent).not.toHaveBeenCalled()
   })
 })

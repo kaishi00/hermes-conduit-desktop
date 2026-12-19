@@ -98,17 +98,63 @@ export function withPrelude(html: string, prelude: string): string {
 
 /** Elements whose content is text up to their own closing tag. */
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'])
+/** Elements whose content the parser reads as SVG or MathML, where a `title` or a `style` is no raw text. */
+const FOREIGN = new Set(['svg', 'math'])
+/** Elements inside SVG or MathML whose content is HTML again (the parser's integration points). */
+const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
+/**
+ * HTML tags that end SVG or MathML content where they stand (the parser's breakout tags). A start tag
+ * always does. Of end tags, `</p>`, `</br>` and `</body>` always do; another does only when it closes an
+ * HTML element of its name open outside the SVG, and the parser ignores one that closes nothing, so the
+ * SVG stays open (phone issue 4973).
+ */
+const BREAKOUT = new Set(
+  'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
+)
+/** Breakout end tags the parser takes out of SVG whatever is open. */
+const ALWAYS_OPEN = new Set(['p', 'br', 'body'])
+/** Breakout elements that never stay open. */
+const VOID = new Set(['br', 'embed', 'hr', 'img', 'meta'])
 const SPACE = /[\t\n\f\r ]/
+
+/** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
+function endsName(html: string, at: number): boolean {
+  return at >= html.length || SPACE.test(html[at]) || html[at] === '/' || html[at] === '>'
+}
+
+/** Whether `<name` (or `</name` when `closing`) starts at `at`, the name ending there. */
+function tagAt(html: string, at: number, name: string, closing: boolean): boolean {
+  const open = closing ? '</' : '<'
+  const length = open.length + name.length
+  return html.slice(at, at + length).toLowerCase() === open + name && endsName(html, at + length)
+}
 
 /**
  * Where the first `<head>` and `<html>` tags end, as the HTML parser finds them: outside comments, raw
- * text (a script's or a style's source, a title's or a textarea's text) and quoted attribute values. A
- * `<head>` written inside one of those is text, and a prelude put there would land in the page's own
- * script or show as text (phone issue 4902, `Conduit/Views/Components/HTMLTagScan.swift`).
+ * text (a script's or a style's source, a title's or a textarea's text), quoted attribute values and a
+ * `<template>`'s content. A `<head>` written inside one of those is text, and a prelude put there would
+ * land in the page's own script or show as text (phone issue 4902, `Conduit/Views/Components/HTMLTagScan.swift`).
+ * Nothing after a `<plaintext>` is a tag.
  */
 export function scanTags(html: string): { head: number | null; html: number | null } {
   const found: { head: number | null; html: number | null } = { head: null, html: null }
   const count = html.length
+  let template = 0
+  // the open SVG, MathML and integration-point elements, innermost last: the top says whether content is HTML
+  const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
+  // how many of each name are on it, so a closing tag that matches none never searches it
+  const nested = new Map<string, number>()
+  const pop = (depth: number) => {
+    for (const entry of nesting.slice(depth)) nested.set(entry.name, (nested.get(entry.name) ?? 1) - 1)
+    nesting.length = depth
+  }
+  const push = (name: string, space: 'svg' | 'math' | 'html') => {
+    nesting.push({ name, space })
+    nested.set(name, (nested.get(name) ?? 0) + 1)
+  }
+  const inForeign = () => nesting.length > 0 && nesting[nesting.length - 1].space !== 'html'
+  // how many HTML elements of each breakout name are open outside SVG and MathML
+  const openHTML = new Map<string, number>()
   let at = 0
   while (at < count) {
     at = html.indexOf('<', at)
@@ -117,6 +163,13 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       const end = commentEnd(html, at)
       if (end === null) break
       at = end
+      continue
+    }
+    // in SVG or MathML a CDATA section is text up to its ]]>
+    if (inForeign() && html.startsWith('<![CDATA[', at)) {
+      const close = html.indexOf(']]>', at + 9)
+      if (close < 0) break
+      at = close + 3
       continue
     }
     if (html[at + 1] === '!' || html[at + 1] === '?') {
@@ -133,40 +186,132 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       continue
     }
     const nameStart = cursor
-    while (cursor < count && !SPACE.test(html[cursor]) && html[cursor] !== '/' && html[cursor] !== '>') cursor++
+    while (!endsName(html, cursor)) cursor++
     const name = html.slice(nameStart, cursor).toLowerCase()
-    // The tag runs to the first `>` outside a quoted value; a quote opens a value only right after its `=`.
-    let quote: string | null = null
-    let previous = ''
-    while (cursor < count) {
-      const char = html[cursor]
-      if (quote) {
-        if (char === quote) quote = null
-      } else if (char === '>') {
-        break
-      } else if ((char === '"' || char === "'") && previous === '=') {
-        quote = char
-      }
-      if (!SPACE.test(char)) previous = char
-      cursor++
+    const tagged = tagEnd(html, cursor)
+    if (tagged === null) break
+    const { end, selfClosing } = tagged
+    if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
+    // a breakout tag ends the SVG or MathML it stands in, an end tag that closes an open HTML element too
+    // (<p><svg>…</p> leaves it at </p>, <svg></span> stays in it)
+    if (BREAKOUT.has(name) && inForeign() && (!closing || ALWAYS_OPEN.has(name) || (openHTML.get(name) ?? 0) > 0)) {
+      pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
     }
-    if (cursor >= count) break
-    const end = cursor + 1
-    if (!closing && name === 'head' && found.head === null) found.head = end
-    if (!closing && name === 'html' && found.html === null) found.html = end
+    // the element's own space decides raw text; its content's goes on the stack
+    const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
+    const foreign = space !== 'html'
+    if (!foreign && BREAKOUT.has(name) && !VOID.has(name)) {
+      if (closing) openHTML.set(name, Math.max(0, (openHTML.get(name) ?? 0) - 1))
+      else if (!selfClosing) openHTML.set(name, (openHTML.get(name) ?? 0) + 1)
+    }
+    if (closing) {
+      if ((nested.get(name) ?? 0) > 0) pop(nesting.map(entry => entry.name).lastIndexOf(name))
+    } else if (!selfClosing) {
+      if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
+      else if (foreign && INTEGRATION[space].has(name)) push(name, 'html')
+    }
+    if (!closing && template === 0 && !foreign && nesting.length === 0) {
+      if (name === 'head' && found.head === null) found.head = end
+      if (name === 'html' && found.html === null) found.html = end
+    }
     if (found.head !== null) break
-    if (!closing && RAW_TEXT.has(name)) {
-      // Text up to its own closing tag (`</script>`, not `</scripts`); one never closed runs to the end.
-      const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />]|$)`, 'gi')
-      close.lastIndex = end
-      const match = close.exec(html)
-      if (!match) break
-      at = match.index
+    if (!closing && !foreign && name === 'plaintext') break
+    if (!closing && !foreign && RAW_TEXT.has(name)) {
+      const close = name === 'script' ? scriptEnd(html, end) : rawTextEnd(html, end, name)
+      if (close === null) break
+      at = close
       continue
     }
     at = end
   }
   return found
+}
+
+/**
+ * Where a tag whose name ends at `from` ends, past its `>`, as the parser reads its attributes: a quote
+ * opens a value only as the value's first character, so `a='` in an unquoted value is text. `null` when
+ * the tag is never closed.
+ */
+function tagEnd(html: string, from: number): { end: number; selfClosing: boolean } | null {
+  // 'tag': names and the space between; 'value': past an `=`, before the value; 'unquoted': inside one
+  let state: 'tag' | 'value' | 'unquoted' = 'tag'
+  for (let cursor = from; cursor < html.length; cursor++) {
+    const char = html[cursor]
+    if (state === 'value') {
+      if (SPACE.test(char)) continue
+      if (char === '"' || char === "'") {
+        const close = html.indexOf(char, cursor + 1)
+        if (close < 0) return null
+        cursor = close
+        state = 'tag'
+        continue
+      }
+      if (char === '>') return { end: cursor + 1, selfClosing: false }
+      state = 'unquoted'
+      continue
+    }
+    // a / right before the > outside a value closes the tag itself (x=a/> doesn't)
+    if (char === '>') return { end: cursor + 1, selfClosing: state === 'tag' && cursor > from && html[cursor - 1] === '/' }
+    if (state === 'unquoted') {
+      if (SPACE.test(char)) state = 'tag'
+    } else if (char === '=') {
+      state = 'value'
+    }
+  }
+  return null
+}
+
+/** Where an element's raw text that starts at `from` ends: its own closing tag (`</style>`, not `</styles`). */
+function rawTextEnd(html: string, from: number, name: string): number | null {
+  for (let at = html.indexOf('<', from); at >= 0; at = html.indexOf('<', at + 1)) {
+    if (tagAt(html, at, name, true)) return at
+  }
+  return null
+}
+
+/**
+ * Where a script's text that starts at `from` ends, as the parser's script states read it: after a
+ * `<!--`, a `<script` starts a stretch where `</script>` only ends that stretch, until `-->` ends the
+ * escape (the old way of hiding a `document.write('<script>…</script>')` from browsers without scripts).
+ */
+function scriptEnd(html: string, from: number): number | null {
+  let state: 'data' | 'escaped' | 'double' = 'data'
+  let dashes = 0
+  for (let at = from; at < html.length; at++) {
+    const char = html[at]
+    if (state === 'data') {
+      if (char !== '<') continue
+      if (tagAt(html, at, 'script', true)) return at
+      if (html.startsWith('<!--', at)) {
+        state = 'escaped'
+        dashes = 2
+        at += 3
+      }
+      continue
+    }
+    if (char === '-') {
+      dashes++
+      continue
+    }
+    if (char === '>' && dashes >= 2) {
+      state = 'data'
+      dashes = 0
+      continue
+    }
+    dashes = 0
+    if (char !== '<') continue
+    if (state === 'escaped') {
+      if (tagAt(html, at, 'script', true)) return at
+      if (tagAt(html, at, 'script', false)) {
+        state = 'double'
+        at += 'script'.length
+      }
+    } else if (tagAt(html, at, 'script', true)) {
+      state = 'escaped'
+      at += '/script'.length
+    }
+  }
+  return null
 }
 
 /** Where a comment opened at `start` ends, as the parser closes it: `<!-->` and `<!--->` at once, else at the first `-->` or `--!>`. */
@@ -181,10 +326,36 @@ function commentEnd(html: string, start: number): number | null {
 }
 
 /**
- * Only a byte order mark, HTML whitespace and comments may precede the doctype; one after them still
- * leads, and a prelude put before it would turn a standards-mode page into a quirks-mode one (phone issue 4903).
+ * Where a leading doctype ends. Only a byte order mark, HTML whitespace and comments (bogus ones such as
+ * `<?xml …?>` too) may precede it, read as `scanTags` reads them; a doctype after them still leads, and a
+ * prelude put before it would turn a standards-mode page into a quirks-mode one (phone issue 4903). The
+ * doctype ends at its first `>`, as the parser ends it even inside a quoted identifier.
  */
 function doctypeEnd(html: string): number | null {
-  const match = /^\uFEFF?(?:[\t\n\f\r ]|<!--(?!-?>)(?:(?!--!?>)[\s\S])*--!?>)*<!doctype[^>]*>/i.exec(html)
-  return match ? match[0].length : null
+  let at = html.startsWith('\uFEFF') ? 1 : 0
+  while (at < html.length) {
+    if (SPACE.test(html[at])) {
+      at++
+      continue
+    }
+    if (html[at] !== '<') return null
+    if (html.slice(at, at + 9).toLowerCase() === '<!doctype') {
+      const close = html.indexOf('>', at + 9)
+      return close < 0 ? null : close + 1
+    }
+    if (html.startsWith('<!--', at)) {
+      const end = commentEnd(html, at)
+      if (end === null) return null
+      at = end
+      continue
+    }
+    if (html[at + 1] === '!' || html[at + 1] === '?') {
+      const close = html.indexOf('>', at + 2)
+      if (close < 0) return null
+      at = close + 1
+      continue
+    }
+    return null
+  }
+  return null
 }

@@ -20,7 +20,8 @@ import { randomBytes } from 'node:crypto'
 import { t } from '../shared/i18n'
 import type { PcControlSettings, PcControlState, PcRequest } from '../shared/ipc'
 import { artifactFor, deleteDriver, driver, driverPath, installDriver, stopDriver } from './pcDriver'
-import { Executor, OWN_TITLES } from './pcExecutor'
+import { Executor, OWN_TITLES, type Box } from './pcExecutor'
+import { askPlace, outlineWhileAsking, screenOutline } from './pcPoint'
 import { choosePcControl, pcControlSettings } from './settings'
 import { adoptBareBots, pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../shared/pcControl'
 
@@ -250,11 +251,15 @@ function askWindow(
   while (pos < room && used.has(pos)) pos++
   entry.pos = pos % room
   const cascade = entry.pos * ASK_CASCADE
+  return cardWindow(askPage(request), { x: left + cascade, y: top + cascade }, answer, close)
+}
+
+/** A card window on top of every other, out of screenshots, answered by its links, Esc or closing as a no. */
+function cardWindow(page: string, at: { x: number; y: number }, answer: (value: 'allowed' | 'denied' | 'closed') => void, close: AbortController): BrowserWindow {
   const win = new BrowserWindow({
     width: ASK_WIDTH,
     height: ASK_HEIGHT,
-    x: left + cascade,
-    y: top + cascade,
+    ...at,
     frame: false,
     // Linux draws transparent windows unreliably (Quick Ask stays opaque there too), so
     // the window takes the card's own colour instead (desktop issue 1394). Elsewhere the
@@ -291,21 +296,103 @@ function askWindow(
     win.focus()
     win.flashFrame(true)
   })
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(askPage(request))).catch(() => answer('denied'))
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page)).catch(() => answer('denied'))
   return win
+}
+
+/** How long a click's ask waits for the user before it's a no (the plugin waits two minutes). */
+const CONFIRM_MS = 100_000
+/**
+ * The click asks open or about to open, which Stop (or unticking their bot) takes away, and their answers,
+ * which other actions wait for.
+ */
+const confirming = new Map<AbortController, { asked: Promise<unknown>; allowKey: string }>()
+/** Running actions whose click is waiting for another's ask to end: they aren't on the screen meanwhile. */
+let waitingToConfirm = 0
+
+/**
+ * Show me where's ask before a click the bot was told to confirm: the target outlined, and beside it
+ * Click or Don't Click, Don't Click focused; Esc, closing it, Stop and no answer in time are a no.
+ */
+export async function confirmClick(request: PcRequest, box: Box | null, what: string, app: string, stopsAtStart: number): Promise<'yes' | 'no' | 'stopped'> {
+  // One click's ask at a time. Waiting here doesn't count as running, or two chats' asks would each wait for the other.
+  waitingToConfirm++
+  try {
+    while (confirming.size) await Promise.allSettled([...confirming.values()].map(open => open.asked))
+  } finally {
+    waitingToConfirm--
+  }
+  if (stops !== stopsAtStart) return 'stopped'
+  // Its bot unticked while it waited: closeAsks couldn't reach an ask that wasn't up yet.
+  if (!pcAllowed(pcControlSettings().bots, request.host, request.profile)) return 'no'
+  const close = new AbortController()
+  let shown: () => void = () => undefined
+  const ready = new Promise<void>(resolve => (shown = resolve))
+  const entry = { asked: ready as Promise<unknown>, allowKey: pcAllowKey(request.host, request.profile) }
+  // Held from here, so no other action starts; and shown once those already running (this one aside) end,
+  // so none of them captures the card or clicks on it (Linux can't keep it out of a capture).
+  confirming.set(close, entry)
+  while (running - waitingToConfirm > 1 && !close.signal.aborted && stops === stopsAtStart) await new Promise(resolve => setTimeout(resolve, 50))
+  if (close.signal.aborted || stops !== stopsAtStart) {
+    confirming.delete(close)
+    shown()
+    return 'stopped'
+  }
+  // An outline that can't be drawn still leaves the ask, so the hold above always ends.
+  let unoutline = () => {}
+  try {
+    unoutline = outlineWhileAsking(box)
+  } catch {
+    // Asked without the outline.
+  }
+  const asked = new Promise<'yes' | 'no' | 'stopped'>(resolve => {
+    let win: BrowserWindow | null = null
+    const timer = setTimeout(() => close.abort(), CONFIRM_MS)
+    const answer = (value: 'allowed' | 'denied' | 'closed') => {
+      clearTimeout(timer)
+      resolve(stops !== stopsAtStart ? 'stopped' : value === 'allowed' ? 'yes' : 'no')
+      if (win && !win.isDestroyed()) win.destroy()
+    }
+    close.signal.addEventListener('abort', () => answer('closed'))
+    try {
+      win = cardWindow(confirmPage(request, what, app), askPlace(box, { width: ASK_WIDTH, height: ASK_HEIGHT }), answer, close)
+    } catch {
+      answer('denied')
+    }
+  }).finally(() => {
+    confirming.delete(close)
+    unoutline()
+    shown()
+  })
+  entry.asked = asked
+  return asked
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** The ask's page, in Conduit's colors (theme.css) for the system's light or dark. */
 export function askPage(request: PcRequest): string {
-  const initial = esc((request.bot.trim()[0] ?? '?').toUpperCase())
   const lines = [
     request.hostName ? `<p class="chat">${esc(t('Hermes: {host}', { host: request.hostName }))}</p>` : '',
     request.chat ? `<p class="chat">${esc(t('Chat: {chat}', { chat: request.chat }))}</p>` : '',
     request.takes_over ? `<p>${esc(t('This takes over from “{chat}”.', { chat: request.takes_over }))}</p>` : '',
     `<p>${esc(t('It can see your screen, click and type until you press Stop ({keys}).', { keys: stopLabel() }))}</p>`
   ].join('')
+  return cardPage(request.bot, t('Allow {bot} to control this computer?', { bot: request.bot }), lines, t('Don’t Allow'), t('Allow'))
+}
+
+/** A click's ask: the bot, what it would click and where, Don't Click with the focus. */
+export function confirmPage(request: PcRequest, what: string, app: string): string {
+  const lines = [
+    request.chat ? `<p class="chat">${esc(t('Chat: {chat}', { chat: request.chat }))}</p>` : '',
+    `<p>${esc(app ? t('{bot} wants to click the outlined control in {app}.', { bot: request.bot, app }) : t('{bot} wants to click the outlined control.', { bot: request.bot }))}</p>`
+  ].join('')
+  return cardPage(request.bot, what ? t('Click {control}?', { control: what }) : t('Click here?'), lines, t('Don’t Click'), t('Click'))
+}
+
+/** Control from Hermes' small card: who asks, the question, its lines, and No (focused) and Yes. */
+function cardPage(bot: string, title: string, lines: string, no: string, yes: string): string {
+  const initial = esc((bot.trim()[0] ?? '?').toUpperCase())
   return `<!doctype html><meta charset="utf-8"><title>${OWN_TITLES[0]}</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
@@ -324,12 +411,13 @@ a{text-decoration:none;padding:7px 16px;border-radius:10px;font-weight:600}
 a.no{color:var(--text);background:var(--soft);border:1px solid var(--line)}
 a.yes{color:var(--ink);background:var(--accent)}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Control from Hermes'))}</p><h1>${esc(t('Allow {bot} to control this computer?', { bot: request.bot }))}</h1></div></div><div class="body">${lines}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="yes" href="${ASK_URL}allow">${esc(t('Allow'))}</a></div></div>`
+</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Control from Hermes'))}</p><h1>${esc(title)}</h1></div></div><div class="body">${lines}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(no)}</a><a class="yes" href="${ASK_URL}allow">${esc(yes)}</a></div></div>`
 }
 
 /** Takes away the asks of bots that may no longer ask (all of them once it's off or stopped). */
 function closeAsks(keep: (allowKey: string) => boolean = () => false) {
   for (const entry of asking.values()) if (!keep(entry.allowKey)) entry.close.abort()
+  for (const [close, entry] of confirming) if (!keep(entry.allowKey)) close.abort()
 }
 
 /** The phone answered a chat's ask first: its dialog goes. */
@@ -340,7 +428,7 @@ export function closePcAsk(session: string) {
 const stopLabel = () => (process.platform === 'darwin' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S')
 
 /** Refusal codes for an action that didn't act on the screen. */
-const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action'])
+const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action', 'no_frame'])
 
 /** Runs one action the plugin handed over. The renderer asked first (askPc, and the phone) when it needed asking. */
 export async function runPcRequest(request: PcRequest): Promise<Record<string, unknown>> {
@@ -349,7 +437,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   if (stops !== stopsAtStart) return { ok: false, code: 'stopped' }
   // No action runs while an ask is up: the ask is out of the bot's screenshots, so a
   // click meant for what it saw could land on Allow (desktop#721 review).
-  while (asking.size) await Promise.allSettled([...asking.values()].map(open => open.shown))
+  // Nor while a click's ask is up: on Linux it can't be kept out of a capture, and another chat's click could land on it.
+  while (asking.size || confirming.size) await Promise.allSettled([...[...asking.values()].map(open => open.shown), ...[...confirming.values()].map(open => open.asked)])
   // Stop pressed while it waited: it doesn't run after it.
   if (stops !== stopsAtStart) return { ok: false, code: 'stopped' }
   const settings = pcControlSettings()
@@ -371,12 +460,16 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     if (stops !== stopsAtStart) return { ok: false, ...(grant ? { grant } : {}), code: 'stopped' }
     // Linux can't keep the bar out of a whole-screen capture, so it steps aside for one (issue 1394).
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
+    // Show me where: the outline, and a click's ask naming this request's bot.
+    executor.outline = screenOutline
     // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
     const key = pcAllowKey(request.host, request.profile)
     const before = controlUsed.get(key)
     const stamped = Date.now()
     controlUsed.set(key, stamped)
-    const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
+    const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} }, (box, what, app) =>
+      confirmClick(request, box, what, app, stopsAtStart)
+    )
     // Refused without acting on the screen (no capture yet, a stale element, an action this computer lacks): not
     // counted, unless another action for this bot marked it meanwhile.
     if (!result.ok && LOCAL_REFUSALS.has(String(result.code)) && controlUsed.get(key) === stamped) {
@@ -418,7 +511,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   if (!text.trim()) return { ok: false, code: 'empty', message: t('Say what to do.') }
   if (!pcControlSettings().on) return { ok: false, code: 'off', message: t('Turn on Control from Hermes in Settings first.') }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: t('The driver isn’t downloaded on this computer yet.') }
-  if (asking.size) return { ok: false, code: 'busy', message: t('A bot is waiting for your answer.') }
+  if (asking.size || confirming.size) return { ok: false, code: 'busy', message: t('A bot is waiting for your answer.') }
   if (talkInFlight) return { ok: false, code: 'busy', message: t('Another voice command is in progress.') }
   const command = new AbortController()
   talkInFlight = command
@@ -480,6 +573,8 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
 export function stopControl(tell = true) {
   stops++
   talkInFlight?.abort()
+  // Show me where's outline goes, and a click's ask is a no.
+  screenOutline.clear()
   // Stop takes away the asks too: a no, as the phone's answer closing one is.
   closeAsks()
   active = null

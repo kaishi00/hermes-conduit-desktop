@@ -76,6 +76,44 @@ describe('the look a drawn page is told, after the phone', () => {
     expect(withPrelude('<!--><p>x</p>--><!doctype html><p>y</p>', 'P')).toBe('P<!--><p>x</p>--><!doctype html><p>y</p>')
   })
 
+  it('reads the page as the parser does where it differs from a plain scan (review of phone #4945)', () => {
+    const tail = '<html><head></head><body>x</body></html>'
+    for (const sample of [
+      // a script hiding a document.write from old browsers: its first </script> is still script text
+      '<script><!--\nvar a = "<script></script>";\nvar b = "<head>";\n// --></script>',
+      // a head inside a template's content is the template's
+      '<template><head></head></template>',
+      // a quote inside an unquoted value is text, so the tag ends at its >
+      "<p data-x=a='>y</p>",
+      // a title in SVG is no raw text
+      '<svg><title/></svg>',
+      // a script in an SVG foreignObject is HTML again, so its text is raw text
+      '<svg><foreignObject><div><script>var s = "</svg><head>";</script></div></foreignObject></svg>',
+      // a / ending an unquoted value doesn't close the tag
+      '<svg><foreignObject x=a/><script>var s = "</svg><head>";</script></foreignObject></svg>',
+      // a CDATA section in SVG is text up to its ]]>
+      '<svg><script><![CDATA[/* > */ var s = "</svg><head>";]]></script></svg>',
+      // a <p> ends the SVG, so the script after it is HTML again
+      '<svg><g><p><script>var s = "</svg><head>";</script></p></g></svg>',
+      // an end tag that breaks out leaves the SVG too, so the script after it is raw text (phone issue 4973)
+      '<p><svg width="16"><path d="M0 0"/></p><script>var s = "<head>";</script>',
+      '<svg><g></br><script>var s = "<head>";</script>',
+      '<div><svg><g></div><script>var s = "<head>";</script>',
+      // an end tag that closes nothing is ignored: the SVG stays open and its CDATA is text
+      '<svg></span><![CDATA[x > <head>]]></svg>'
+    ]) {
+      expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
+    }
+    // the escape ends at -->, so the script's own </script> after it closes it
+    expect(withPrelude('<!doctype html><script><!-- a --></script><head></head>', 'P')).toBe('<!doctype html><script><!-- a --></script><head>P</head>')
+    // after <plaintext> nothing is a tag
+    expect(withPrelude('<!doctype html><plaintext><head></head>', 'P')).toBe('<!doctype html>P<plaintext><head></head>')
+    // comments the parser closes at once, and bogus ones, still let a doctype lead
+    for (const lead of ['<!-->', '<!--->', '<!---->', '<?xml version="1.0"?>\n', '<!x>']) {
+      expect(withPrelude(`${lead}<!doctype html><p>x</p>`, 'P')).toBe(`${lead}<!doctype html>P<p>x</p>`)
+    }
+  })
+
   it('is added when the page is served with a look, and the address without one serves it as it was', async () => {
     servePages()
     const url = pageUrl('<html><head></head><body>page</body></html>')!

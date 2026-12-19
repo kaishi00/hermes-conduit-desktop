@@ -42,6 +42,19 @@ function film(): string {
   return f
 }
 
+/**
+ * Moves the fake clock a second at a time until `done`, letting the real file I/O a move does run between ticks. It
+ * stops after ten seconds of real time, not a count of ticks: a busy machine's disk can take longer than two thousand
+ * turns of the event loop, which pass in a few milliseconds.
+ */
+async function tickUntil(done: () => boolean): Promise<void> {
+  const until = performance.now() + 10_000
+  while (!done() && performance.now() < until) {
+    await vi.advanceTimersByTimeAsync(1000)
+    await new Promise(r => setImmediate(r))
+  }
+}
+
 describe('moving a film', () => {
   it('takes its folder without tools’ files, the phone’s small copies or where its copy for the phone went', () => {
     expect(filmFiles(film()).map(f => f.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
@@ -359,10 +372,7 @@ describe('moving a film', () => {
       let said: string | undefined
       void silent.sent.then(() => (said = 'moved'), (e: Error) => (said = e.message))
       // the files are read for real meanwhile, so each tick lets that I/O run too
-      for (let i = 0; said === undefined && i < 2000; i++) {
-        await vi.advanceTimersByTimeAsync(1000)
-        await new Promise(r => setImmediate(r))
-      }
+      await tickUntil(() => said !== undefined)
       expect(said).toBe('socket closed')
     } finally {
       vi.useRealTimers()
@@ -371,12 +381,7 @@ describe('moving a film', () => {
 
   it('waits out a host that says it has had too many requests, sending and bringing back, and gives up after a while', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
-    const tick = async (done: () => boolean) => {
-      for (let i = 0; !done() && i < 2000; i++) {
-        await vi.advanceTimersByTimeAsync(1000)
-        await new Promise(r => setImmediate(r))
-      }
-    }
+    const tick = tickUntil
     const busy = () => Object.assign(new Error('Too many Studio requests; try again shortly'), { code: 429 })
     try {
       // a send: the host turns two files away, then takes them

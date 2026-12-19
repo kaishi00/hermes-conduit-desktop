@@ -1,74 +1,33 @@
 /**
- * Keepalive pings on a dictation's transcribe socket, after the phone's
- * VoiceSocketKeepalive (issue 2101): Tailscale relays, carrier NATs and
- * proxies drop an idle connection without a close, and a dead socket's
- * receive never fails: nothing comes back while the speaker pauses, so the
- * dictation only found out 10 s after the end of speech, when the upload
- * went instead.
+ * Keepalive pings on the live dictation socket (`/api/audio/transcribe-stream`), as the phone's
+ * VoiceSocketKeepalive: Tailscale relays, carrier NATs and proxies drop an idle connection without a close,
+ * and nothing comes back on it while the speaker pauses, so a dead path was found only at the 10 seconds
+ * after the end of speech (feature map Hermes live dictation, desktop#2101).
  *
- * Like the phone's, it pings only a quiet socket: any frame from Hermes is
- * proof of life, so a socket busy streaming audio (whose pong may queue
- * behind seconds of PCM on a slow path) is never judged by its pings. Two
- * misses in a row (about three quiet intervals) run `onSilent` once. The
- * first ping can go out before a slow upgrade completes; a handshake that
- * takes that long gets the same fallback as a refused one.
+ * Only a quiet socket is pinged: any frame from Hermes is proof of life, so a socket busy with words is never
+ * judged by its pings. Two quiet intervals with a ping unanswered (about three intervals) end it once. A
+ * socket still opening counts as one that owes an answer, so a handshake that takes that long ends the same way.
  *
- * A ping is answered only by the matching `'pong'` event: ws's ping callback
- * runs when the frame was written out, which is also true of a path that is
- * already dead, so it says nothing about the peer having heard us.
+ * A ping is answered only by the `'pong'` event carrying the ping's own `keepalive-N` payload: ws's ping
+ * callback runs when the frame was written out, which is also true of a path that is already dead, so it
+ * says nothing about the peer having heard us.
  */
 
-/** The phone's interval (VoiceSocketKeepalive.interval). */
-export const KEEPALIVE_INTERVAL_MS = 10_000
+/** The phone's interval. */
+export const LIVE_KEEPALIVE_MS = 10_000
 
-/** One miss can be a late pong after a suspension; two in a row is a dead socket. */
-export const MISS_LIMIT = 2
-
-/**
- * The socket's ping (`ws`) and its `'pong'` event. `onError` runs when the
- * frame could not be written, not when the pong returns; only a `'pong'`
- * carrying the ping's own payload proves the peer heard us.
- */
-export interface PingSocket {
-  ping(payload: string, onError?: (error?: Error | null) => void): void
-  on(event: 'pong', listener: (payload: unknown) => void): void
-  off(event: 'pong', listener: (payload: unknown) => void): void
-}
-
-/**
- * A quiet socket's pings, after the phone's WatchPingWatchdog: a ping still
- * unanswered when the next is due, or one that failed, is a miss.
- */
-export class PingWatchdog {
-  private misses = 0
-  private outstanding = false
-
-  /** A ping is due. True when the socket is dead; otherwise send one. */
-  pingDue(): boolean {
-    if (this.outstanding) {
-      this.misses += 1
-      if (this.misses >= MISS_LIMIT) return true
-    }
-    this.outstanding = true
-    return false
-  }
-
-  /** A ping's answer. True when the socket is dead. */
-  answered(ok: boolean): boolean {
-    this.outstanding = false
-    if (ok) {
-      this.misses = 0
-      return false
-    }
-    this.misses += 1
-    return this.misses >= MISS_LIMIT
-  }
+/** What the `ws` library's socket offers for pings. */
+export interface Pingable {
+  readyState: number
+  ping?(payload?: string): void
+  on?(event: 'pong', listener: (payload?: unknown) => void): unknown
+  off?(event: 'pong', listener: (payload?: unknown) => void): unknown
 }
 
 export interface Keepalive {
-  /** A frame arrived from Hermes: the socket is alive, and owes no answer to a ping. */
+  /** A frame arrived: the socket is alive and owes no answer. */
   heard(): void
-  /** The socket is over, or was closed: no more pings, and a late answer changes nothing. */
+  /** The socket ended: no more pings, and a late answer changes nothing. */
   stop(): void
 }
 
@@ -80,66 +39,59 @@ const pongText = (payload: unknown): string =>
       ? Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength).toString('utf8')
       : String(payload)
 
-export function keepSocketAlive(socket: PingSocket, options: { intervalMs?: number; onSilent: () => void }): Keepalive {
-  const intervalMs = options.intervalMs ?? KEEPALIVE_INTERVAL_MS
-  let pings = new PingWatchdog()
+export function keepAlive(socket: Pingable, onSilent: () => void, intervalMs = LIVE_KEEPALIVE_MS): Keepalive {
+  if (typeof socket.ping !== 'function' || typeof socket.on !== 'function') return { heard() {}, stop() {} }
   let heardSinceTick = false
+  let owed = false
+  let misses = 0
   let stopped = false
-  let timer: ReturnType<typeof setInterval> | undefined
+  let opening = false
   /** The payload of the ping awaiting its pong, when one is. */
   let sent: string | undefined
   let pingsSent = 0
-
-  function stop(): void {
+  const answered = () => {
+    owed = false
+    misses = 0
+    sent = undefined
+  }
+  const onPong = (payload?: unknown) => {
+    if (stopped || sent === undefined || pongText(payload) !== sent) return
+    answered()
+  }
+  const stop = () => {
     if (stopped) return
     stopped = true
-    socket.off('pong', onPong)
-    if (timer !== undefined) clearInterval(timer)
-    timer = undefined
+    clearInterval(timer)
+    socket.off?.('pong', onPong)
   }
   const silent = () => {
-    if (stopped) return
     stop()
-    options.onSilent()
-  }
-  const answered = (ok: boolean) => {
-    if (stopped) return
-    if (pings.answered(ok)) silent()
-  }
-  const onPong = (payload: unknown) => {
-    if (stopped || sent === undefined || pongText(payload) !== sent) return
-    sent = undefined
-    answered(true)
+    onSilent()
   }
   socket.on('pong', onPong)
-
-  const pingIfQuiet = () => {
-    if (stopped) return
+  const timer = setInterval(() => {
     if (heardSinceTick) {
       heardSinceTick = false
-      sent = undefined
-      pings = new PingWatchdog()
+      answered()
       return
     }
-    if (pings.pingDue()) return silent()
+    // The open answers what an opening socket owed, so its first ping gets the same two intervals as any
+    if (opening && socket.readyState === 1) answered()
+    opening = socket.readyState !== 1
+    if (owed && ++misses >= 2) return silent()
+    owed = true
+    if (opening) return // still opening: it owes the open
     const payload = `keepalive-${++pingsSent}`
     sent = payload
-    const writeFailed = (error?: Error | null) => {
-      if (!error || stopped || sent !== payload) return
-      sent = undefined
-      answered(false)
-    }
     try {
-      socket.ping(payload, writeFailed)
+      socket.ping?.(payload)
     } catch {
-      // Not open yet (a handshake that took this long): the same fallback as a refused one.
-      writeFailed(new Error('WebSocket is not open'))
+      silent()
     }
-  }
-  timer = setInterval(pingIfQuiet, intervalMs)
+  }, intervalMs)
   return {
     heard() {
-      if (!stopped) heardSinceTick = true
+      heardSinceTick = true
     },
     stop
   }

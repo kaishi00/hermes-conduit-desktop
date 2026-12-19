@@ -25,6 +25,10 @@ export const FINISH_TIMEOUT_MS = 10_000
 /** Audio held while the socket opens: past this the dictation goes to the upload, not to a socket that never opened. */
 export const OPENING_BACKLOG_S = 30
 
+/** Events held for one socket before liveOpen names it, and the sockets held for (their open, close and error get room past both). */
+const EARLY_EVENTS = 64
+const EARLY_SOCKETS = 64
+
 /** What Hermes sends on the socket. */
 type Frame = { type?: unknown; text?: unknown; transcript?: unknown }
 
@@ -59,9 +63,6 @@ export function pcm16(samples: Float32Array): Uint8Array {
   return out
 }
 
-/** A frame on the wire (an audio answer, not a socket's own open, close or error). */
-const isFrame = (event: LiveSocketEvent) => event.type === 'message' || event.type === 'binary'
-
 export interface LiveDictation {
   /** The microphone's samples at LIVE_SAMPLE_RATE. */
   push(samples: Float32Array): void
@@ -90,10 +91,7 @@ export function liveDictation(options: {
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Uint8Array[] = []
   // Events that came before liveOpen named this socket, by socket: the window's other sockets can't crowd out its own.
-  // Message frames are bounded (64 sockets, 64 frames each); open, close and error stay outside that budget, since
-  // 64 busy sockets must not drop the open or close that already came for this one (issue 2101).
   let early = new Map<string, LiveSocketEvent[]>()
-  let earlyMessageIds = new Set<string>()
   let settle!: (words: string | null) => void
   const final = new Promise<string | null>(resolve => (settle = resolve))
   const finish = (words: string | null) => {
@@ -102,7 +100,6 @@ export function liveDictation(options: {
     clearTimeout(timer)
     queue = []
     early = new Map()
-    earlyMessageIds = new Set()
     stopListening()
     if (id) bridge.liveClose(id)
     // Hermes' own clients upload a recording whose live words came back empty: a whole-file pass can still fill it.
@@ -118,12 +115,13 @@ export function liveDictation(options: {
     if (done) return
     if (id === null) {
       // The open may come before liveOpen answers with the socket's id.
+      // Its open, close and error always find room, past other sockets' words (desktop#2101): a dropped open
+      // would hold the audio, a dropped close the end, until the timeouts.
       const held = early.get(event.id) ?? []
-      if (isFrame(event)) {
-        if (held.filter(isFrame).length >= 64 || (!earlyMessageIds.has(event.id) && earlyMessageIds.size >= 64)) return
-        earlyMessageIds.add(event.id)
-      }
-      early.set(event.id, [...held, event])
+      const lifecycle = event.type === 'open' || event.type === 'close' || event.type === 'error'
+      const words = held.filter(item => item.type !== 'open' && item.type !== 'close' && item.type !== 'error').length
+      const room = held.length ? (lifecycle ? held.length < EARLY_EVENTS + 4 : words < EARLY_EVENTS) : early.size < (lifecycle ? EARLY_SOCKETS * 2 : EARLY_SOCKETS)
+      if (room) early.set(event.id, [...held, event])
       return
     }
     if (event.id !== id) return
@@ -169,7 +167,6 @@ export function liveDictation(options: {
       id = opened.id
       const pending = early.get(opened.id) ?? []
       early = new Map()
-      earlyMessageIds = new Set()
       for (const event of pending) handle(event)
     })
     .catch(() => finish(null))

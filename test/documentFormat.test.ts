@@ -58,3 +58,40 @@ it('keeps the one blank line already after the selection in a CRLF file (desktop
   const edit = formatDocument('line1\r\n\r\nline2', 0, 5, 'table')
   expect(edit.text).toBe('line1\r\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\r\nline2')
 })
+
+it('takes part of a bold or italic phrase out of it, the rest kept (desktop#2096)', () => {
+  const at = (text: string, part: string, format: 'bold' | 'italic') => {
+    const start = text.indexOf(part)
+    const edit = formatDocument(text, start, start + part.length, format)
+    expect(edit.text.slice(edit.start, edit.end)).toBe(part)
+    return edit.text
+  }
+  expect(at('**hello world**', 'world', 'bold')).toBe('**hello** world')
+  expect(at('**hello world**', 'hello', 'bold')).toBe('hello **world**')
+  expect(at('say **hello big world** now', 'big', 'bold')).toBe('say **hello** big **world** now')
+  expect(at('*hello world*', 'world', 'italic')).toBe('*hello* world')
+  // Bold and italic together: each button takes out only its own mark.
+  expect(at('***word here***', 'here', 'italic')).toBe('***word* here**')
+  expect(at('***word here***', 'word', 'bold')).toBe('*word **here***')
+  // The run's leftover star pairs with the closing one: here stays italic, word stays bold and italic
+  expect(at('***word here***', 'here', 'bold')).toBe('***word** here*')
+  // Outside any phrase, or across lines, it still wraps the selection.
+  expect(at('**hello** world', 'world', 'bold')).toBe('**hello** **world**')
+  expect(at('**a\nb c**', 'b', 'bold')).toBe('**a\n**b** c**')
+  // A phrase holding other marks, a selection across two phrases and escaped stars aren't split (phone #4957's review).
+  expect(at('**hello *big world* now**', 'world', 'bold')).toBe('**hello *big **world*** now**')
+  expect(at('**one two** plain **three four**', 'two** plain **three', 'bold')).toBe('**one **two** plain **three** four**')
+  expect(at('\\*hello world\\*', 'world', 'italic')).toBe('\\*hello *world*\\*')
+  // A mark the split would write where it can't count (before a comma or an escaped star, after a
+  // backslash), or stars that aren't marks (2 * 3), wrap the selection as before.
+  expect(at('**ab\\*c**', 'ab', 'bold')).toBe('****ab**\\*c**')
+  expect(at('**hello, world**', 'hello', 'bold')).toBe('****hello**, world**')
+  expect(at('**hello\\ world**', 'world', 'bold')).toBe('**hello\\ **world****')
+  expect(at('2 * 3 * 4', '3', 'italic')).toBe('2 * *3* * 4')
+  // A line with a code span, or a phrase holding an underscore mark, wraps; an emoji beside a moved mark is a
+  // symbol, so the mark wouldn't count there either.
+  expect(at('`**hello world**`', 'world', 'bold')).toBe('`**hello **world****`')
+  expect(at('**hello _big tall world_ now**', 'tall', 'bold')).toBe('**hello _big **tall** world_ now**')
+  expect(at('**hello🙂world**', 'world', 'bold')).toBe('**hello🙂**world****')
+  expect(at('**hello world\\\nnext**', 'hello', 'bold')).toBe('****hello** world\\\nnext**')
+})

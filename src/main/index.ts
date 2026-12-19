@@ -44,7 +44,8 @@ import {
   type ThemeChoice,
   type AppIconChoice,
   type HotkeyName,
-  type PcRequest
+  type PcRequest,
+  TRANSCRIBE_SOCKET_PATH
 } from '../shared/ipc'
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
@@ -160,10 +161,10 @@ function rpcFailure(error: unknown): RpcOutcome {
     ...(typeof detail === 'string' ? { detail } : {})
   }
 }
-import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, TRANSCRIBE_SOCKET_PATH, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
+import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
-import { keepSocketAlive, type Keepalive, type PingSocket } from './liveKeepalive'
+import { keepAlive, type Keepalive, type Pingable } from './liveKeepalive'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
@@ -2253,7 +2254,7 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
-  /** A dictation socket's quiet-time pings, while it has them (liveKeepalive.ts). */
+  /** The live dictation sockets' keepalive pings (liveKeepalive.ts). */
   const liveKeepalives = new Map<string, Keepalive>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
   const binaryFrame = (data: unknown): Uint8Array =>
@@ -2294,13 +2295,11 @@ function registerIpc(): void {
       for (const id of liveOwners.take(owner)) endLive(id, PAGE_CLOSED)
     })
   }
-  const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false, ping = false): string => {
+  const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false, pinged = false): string => {
     const id = `live-${++liveCount}`
     liveSockets.set(id, socket)
     liveOwners.add(sender.id, id)
     watchPage(sender)
-    // A dictation's transcribe socket pings while quiet, so a path that died without a close falls back to the upload at once (issue 2101).
-    if (ping) liveKeepalives.set(id, keepSocketAlive(socket as unknown as PingSocket, { onSilent: () => liveStalls.get(id)?.() }))
     const report = (payload: LiveSocketEvent) => {
       if (!sender.isDestroyed()) sender.send(IPC.liveEvent, payload)
     }
@@ -2325,6 +2324,8 @@ function registerIpc(): void {
       socket.close(STALLED_CLOSE_CODE, STALLED_REASON)
       report({ id, type: 'close', code: STALLED_CLOSE_CODE, reason: STALLED_REASON })
     })
+    // A path that died without a close: the dictation hears it closed and uploads its recording.
+    if (pinged) liveKeepalives.set(id, keepAlive(socket as unknown as Pingable, () => liveStalls.get(id)?.()))
     return id
   }
   ipcMain.handle(IPC.liveOpen, async (event, path: unknown, query: unknown) => {
