@@ -12,10 +12,48 @@ export function formatDocument(text: string, start: number, end: number, format:
   if (format === 'bold' || format === 'italic') {
     const mark = format === 'bold' ? '**' : '*'
     // Two stars mean bold. Only an odd paired run includes italic.
+    const holds = (run: number) => (format === 'bold' ? run >= 2 : run % 2 === 1)
     let pairs = 0
     while (text[left - pairs - 1] === '*' && text[right + pairs] === '*') pairs++
-    if (selected && (format === 'bold' ? pairs >= 2 : pairs % 2 === 1))
+    if (selected && holds(pairs))
       return replace(left - mark.length, right + mark.length, selected, 0, selected.length)
+    if (selected) {
+      // The nearest star runs flanking the selection; their text is the flat span around it.
+      let open = left
+      while (open > 0 && text[open - 1] !== '*') open--
+      let openStart = open
+      while (openStart > 0 && text[openStart - 1] === '*') openStart--
+      let close = right
+      while (close < text.length && text[close] !== '*') close++
+      let closeEnd = close
+      while (closeEnd < text.length && text[closeEnd] === '*') closeEnd++
+      const openLen = open - openStart
+      const closeLen = closeEnd - close
+      const content = text.slice(open, close)
+      // One run of the same length on both sides and no marks inside: the selection sits in a
+      // flat span. A span of this mark is never wrapped again; a single clean pair is unmarked
+      // around the selection, anything else (a triple run, another mark inside) stays as it is.
+      if (openLen > 0 && openLen === closeLen && !content.includes('*')) {
+        if (holds(openLen)) {
+          if (openLen !== mark.length) return { text, start: left, end: right }
+          // Spaces next to the selection leave the marks too: closing marks cannot follow one.
+          const before = content.slice(0, left - open)
+          const after = content.slice(right - open)
+          const head = before.replace(/\s+$/, '')
+          const tail = after.replace(/^\s+/, '')
+          const gapBefore = before.slice(head.length)
+          const gapAfter = after.slice(0, after.length - tail.length)
+          const marked = (part: string) => (part ? mark + part + mark : '')
+          const headValue = marked(head) + gapBefore
+          const value = headValue + selected + gapAfter + marked(tail)
+          return replace(openStart, closeEnd, value, headValue.length, headValue.length + selected.length)
+        }
+        // Another mark's flat span (`**hello world**` with Italic): this mark nests safely inside it.
+      } else if ((openLen > 0 && open === left && holds(openLen)) || (closeLen > 0 && close === right && holds(closeLen))) {
+        // A mark of this format touches the selection outside a flat span: do not nest a second one.
+        return { text, start: left, end: right }
+      }
+    }
     const words = selected || 'text'
     return replace(left, right, mark + words + mark, mark.length, mark.length + words.length)
   }

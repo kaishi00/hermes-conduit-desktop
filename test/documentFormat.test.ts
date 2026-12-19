@@ -58,3 +58,38 @@ it('keeps the one blank line already after the selection in a CRLF file (desktop
   const edit = formatDocument('line1\r\n\r\nline2', 0, 5, 'table')
   expect(edit.text).toBe('line1\r\n\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n\r\nline2')
 })
+
+it('unmarks just the selected part of an already marked phrase instead of nesting marks (desktop#2096)', () => {
+  const bold = '**hello world**'
+  const world = formatDocument(bold, 8, 13, 'bold')
+  expect(world.text).toBe('**hello** world')
+  expect(world.text.slice(world.start, world.end)).toBe('world')
+  const hell = formatDocument('**hello**', 2, 6, 'bold')
+  expect(hell.text).toBe('hell**o**')
+  expect(hell.text.slice(hell.start, hell.end)).toBe('hell')
+  const word = formatDocument('*hello world*', 7, 12, 'italic')
+  expect(word.text).toBe('*hello* world')
+  expect(word.text.slice(word.start, word.end)).toBe('world')
+})
+
+it('moves spaces out of the marks when the unmarked part ends beside one', () => {
+  const hello = formatDocument('**hello world**', 2, 8, 'bold')
+  expect(hello.text).toBe('hello **world**')
+  expect(hello.text.slice(hello.start, hello.end)).toBe('hello ')
+})
+
+it('leaves a selection alone when its marks are not a single clean pair', () => {
+  const nested = '**hello *world***'
+  const edit = formatDocument(nested, 9, 14, 'bold')
+  expect(edit.text).toBe(nested)
+  expect({ start: edit.start, end: edit.end }).toEqual({ start: 9, end: 14 })
+  const triple = '***hello***'
+  expect(formatDocument(triple, 3, 7, 'bold').text).toBe(triple)
+})
+
+it('still nests a different mark inside an existing one', () => {
+  const italic = formatDocument('**hello world**', 8, 13, 'italic')
+  expect(italic.text).toBe('**hello *world***')
+  expect(italic.text.slice(italic.start, italic.end)).toBe('world')
+  expect(formatDocument('*word*', 1, 5, 'bold').text).toBe('***word***')
+})
