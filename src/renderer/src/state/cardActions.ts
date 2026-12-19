@@ -245,17 +245,15 @@ export const DROP_RETRY_MS = [500, 1000, 2000, 4000, 8000]
  * exactly this change through, keptTapDropWritable), tried again while that connection is still opening.
  */
 async function dropTap(host: string, path: string, waits: readonly number[] = DROP_RETRY_MS): Promise<void> {
-  try {
-    return void (await shownHostHttp(host)('DELETE', path))
-  } catch {
-    // Another dashboard is shown now.
-  }
   for (const wait of [0, ...waits]) {
     if (wait) await new Promise(resolve => setTimeout(resolve, wait))
-    try {
-      return void (await keptGateway(host).http('DELETE', path))
-    } catch {
-      // Not connected yet: the kept connection opens just after the switch.
+    // Shown again, or never switched away (a failure that passed): the pinned call; else the kept connection.
+    for (const http of [shownHostHttp(host), keptGateway(host).http]) {
+      try {
+        return void (await http('DELETE', path))
+      } catch {
+        // Another dashboard is shown, or the kept connection is still opening.
+      }
     }
   }
 }

@@ -175,13 +175,32 @@ describe("a composed card's fields, sends and taps on desktop", () => {
   it('keeps trying the drop while the tap’s dashboard’s kept connection is still opening after a switch', async () => {
     vi.useFakeTimers()
     try {
-      gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap5' }).mockRejectedValueOnce(new Error('another dashboard is shown'))
+      gatewayHttp.mockResolvedValueOnce({ ok: true, id: 'tap5' }).mockRejectedValue(new Error('another dashboard is shown'))
       keptHttp.mockRejectedValueOnce(new Error('not connected')).mockRejectedValueOnce(new Error('not connected')).mockResolvedValueOnce({ ok: true })
       const context = chat({ send: vi.fn(async () => false) })
       const done = sendTap(context, booking, 'book', {}, 'Book it').catch((e: unknown) => e)
       await vi.advanceTimersByTimeAsync(2000)
       expect(await done).toBeInstanceOf(cardActions.TapNotSent)
       expect(keptHttp).toHaveBeenCalledTimes(3)
+      // Each round tried the pinned call first: back on the tap's dashboard it goes there.
+      expect(gatewayHttp).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops through the pinned call once the tap’s dashboard is shown again, though it is no longer kept', async () => {
+    vi.useFakeTimers()
+    try {
+      gatewayHttp
+        .mockResolvedValueOnce({ ok: true, id: 'tap6' })
+        .mockRejectedValueOnce(new Error('another dashboard is shown'))
+        .mockResolvedValueOnce({ ok: true })
+      keptHttp.mockRejectedValue(new Error('not connected'))
+      const done = sendTap(chat({ send: vi.fn(async () => false) }), booking, 'book', {}, 'Book it').catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(600)
+      expect(await done).toBeInstanceOf(cardActions.TapNotSent)
+      expect(gatewayHttp.mock.calls[2]!.slice(0, 2)).toEqual(['https://a', 'DELETE'])
     } finally {
       vi.useRealTimers()
     }
