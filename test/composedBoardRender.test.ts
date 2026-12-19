@@ -65,25 +65,23 @@ describe('composed cards on desktop', () => {
     expect(html.match(/<button[^>]*>Copy<\/button>/g)).toHaveLength(1)
   })
 
-  it('draws fields, taps and sends, and shows the Markdown whole for app links, run buttons, state, code and binds', () => {
+  it('draws fields, taps, sends, run buttons, state, code and binds, and shows the Markdown whole for app links', () => {
     const drawn = [
       { kind: 'field', id: 'when', input: 'date' },
       { kind: 'field', id: 'n', input: 'slider', min: 1, max: 9 },
       { kind: 'field', id: 's', input: 'stepper', step: 0.5 },
       { kind: 'field', id: 'size', input: 'segmented', options: ['S', 'M', 'L'] },
       { kind: 'button', label: 'Book', action: 'tap', id: 'book' },
-      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' }
+      { kind: 'button', label: 'Ask', action: 'send', target: 'Book it' },
+      { kind: 'button', label: 'Go', action: 'run', on: 'go' },
+      { kind: 'text', text: 'Hi', bind: [{ to: 'text', expr: 'n' }] }
     ]
     for (const item of drawn) {
-      const card = { type: 'composed', sections: [{ items: [{ kind: 'text', text: 'Hi' }, item] }] }
+      const card = { type: 'composed', state: [{ name: 'n', number: 1 }], code: 'function go() {}', sections: [{ items: [{ kind: 'text', text: 'Hi' }, item] }] }
       expect(boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)?.cards).toHaveLength(1)
     }
     const waiting = [
       { sections: [{ items: [{ kind: 'text', text: 'Hi' }, { kind: 'button', label: 'Map', action: 'open', target: 'maps:?q=Cafe' }] }] },
-      { sections: [{ items: [{ kind: 'button', label: 'Go', action: 'run', on: 'go' }] }] },
-      { state: [{ name: 'n', number: 1 }], sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
-      { code: 'function go() {}', sections: [{ items: [{ kind: 'text', text: 'Hi' }] }] },
-      { sections: [{ items: [{ kind: 'text', text: 'Hi', bind: [{ to: 'text', expr: 'n' }] }] }] }
     ]
     for (const shape of waiting) {
       const card = { type: 'composed', ...shape }

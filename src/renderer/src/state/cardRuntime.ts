@@ -1,0 +1,305 @@
+/**
+ * An interactive card's code (hermes-conduit: Cards Hermes shows, stage 1b): a composed card with state and code
+ * runs in the notifier's card runtime, one worker per card, inside a sandboxed frame that reaches nothing
+ * (main/cardRuntime.ts). Each change the user makes goes to the card's worker, which answers the card as it should
+ * now show; a worker that takes too long is stopped, and the card shows as it came, with its code off. What it
+ * answers is untrusted: only the values its binds may set are taken, at the places they were, checked as the host
+ * checks a card. The card's state is saved on the host once the user stops (a second after the last change), so
+ * every Conduit draws the card as they left it and Hermes hears it at the next turn; never a save per frame
+ * (Eric, 2026-12-19).
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { shownHostHttp } from '../gateway'
+import { list, plainMessage, text, type Card } from './boards'
+import { CARD_STATE_PATH, type CardChat } from './cardActions'
+
+export const CARD_FRAME_URL = 'conduit-card://runtime/frame.html'
+/** How long a card's worker may take to start and draw it, and to answer one change. */
+export const LOAD_MS = 2000
+export const EVENT_MS = 500
+/** How long after the last change a card's state is saved on the host. */
+export const SAVE_AFTER_MS = 1000
+
+/** A card with state or code runs in the runtime; any other is drawn as it came. */
+export const runsCode = (card: Card): boolean => 'state' in card || 'code' in card
+
+// --- The frame --------------------------------------------------------------------------------------------------
+
+type Reply = { answer?: Record<string, unknown>; failed?: boolean }
+let frame: { window: Promise<Window> } | null = null
+const replies = new Map<string, (reply: Reply) => void>()
+
+/** The frame's answers: each to its card's worker. The frame says once that it's ready. */
+function listen(source: () => Window | null, ready: (target: Window) => void) {
+  window.addEventListener('message', event => {
+    const target = source()
+    if (!target || event.source !== target) return
+    const data = event.data as { conduitCardReady?: unknown; conduitCardAnswer?: { card?: unknown } & Reply } | null
+    if (data?.conduitCardReady === true) ready(target)
+    const answer = data?.conduitCardAnswer
+    if (answer && typeof answer.card === 'string') replies.get(answer.card)?.(answer)
+  })
+}
+
+function runtimeWindow(): Promise<Window> {
+  if (frame) return frame.window
+  const element = document.createElement('iframe')
+  element.setAttribute('sandbox', 'allow-scripts')
+  element.setAttribute('aria-hidden', 'true')
+  element.tabIndex = -1
+  element.style.display = 'none'
+  element.src = CARD_FRAME_URL
+  frame = { window: new Promise<Window>(resolve => listen(() => element.contentWindow, resolve)) }
+  document.body.appendChild(element)
+  return frame.window
+}
+
+/** Tests play the frame themselves: a page here can't load it. */
+export function useCardFrameForTests(target: Window) {
+  frame = { window: Promise.resolve(target) }
+  listen(() => target, () => undefined)
+}
+
+class Stopped extends Error {}
+
+/** One card's worker: asked one thing at a time, in order; stopped when it takes too long or fails. */
+class CardWorker {
+  private readonly card = crypto.randomUUID()
+  private next = 0
+  private queue: Promise<unknown> = Promise.resolve()
+  stopped = false
+
+  ask(message: Record<string, unknown>, ms: number): Promise<Record<string, unknown>> {
+    const run = async () => {
+      if (this.stopped) throw new Stopped()
+      const target = await runtimeWindow()
+      const id = ++this.next
+      return new Promise<Record<string, unknown>>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          this.stop()
+          reject(new Stopped())
+        }, ms)
+        replies.set(this.card, reply => {
+          if (reply.failed) {
+            window.clearTimeout(timer)
+            this.stopped = true
+            replies.delete(this.card)
+            return reject(new Stopped())
+          }
+          if (reply.answer?.id !== id) return
+          window.clearTimeout(timer)
+          resolve(reply.answer)
+        })
+        target.postMessage({ conduitCard: { card: this.card, message: { ...message, id } } }, '*')
+      })
+    }
+    const answer = this.queue.then(run, run)
+    this.queue = answer.catch(() => undefined)
+    return answer
+  }
+
+  stop() {
+    if (this.stopped) return
+    this.stopped = true
+    replies.delete(this.card)
+    void frame?.window.then(target => target.postMessage({ conduitCard: { card: this.card, op: 'stop' } }, '*'))
+  }
+}
+
+// --- What the runtime may change --------------------------------------------------------------------------------
+
+const LIMITS: Record<string, number> = { text: 500, value: 2000, change: 40, label: 80, target: 1000 }
+const TONES = new Set(['neutral', 'accent', 'good', 'warning', 'bad'])
+const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/g
+
+/** card_schema.clean_text: control characters become spaces, the hidden ones go. */
+// eslint-disable-next-line no-control-regex
+export const cleanText = (words: string): string => words.replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ').replace(HIDDEN, '')
+
+/** An element as the runtime drew it, keeping only what the card's binds (and a field's value) may change, checked. */
+function checkedElement(original: Record<string, unknown>, drawn: unknown): Record<string, unknown> {
+  if (!drawn || typeof drawn !== 'object') return original
+  const answer = drawn as Record<string, unknown>
+  const out = { ...original }
+  const bound = new Set(list(original.bind).map(bind => text(bind.to)))
+  if (original.kind === 'field') bound.add('value')
+  for (const key of bound) {
+    const value = answer[key]
+    if (key === 'progress') {
+      if (typeof value === 'number' && Number.isFinite(value)) out.progress = Math.min(1, Math.max(0, value))
+    } else if (key === 'tone') {
+      if (typeof value === 'string' && TONES.has(value)) out.tone = value
+    } else if (key in LIMITS && typeof value === 'string') {
+      const words = cleanText(value).slice(0, LIMITS[key]).trim()
+      if (!words && key !== 'value') continue
+      // A send's message and a tap's label are the user's own words: never a command, as the host checks.
+      if (((key === 'target' && original.action === 'send') || (key === 'label' && original.action === 'tap')) && !plainMessage(words)) continue
+      out[key] = words
+    }
+  }
+  return out
+}
+
+/** The card as its code drew it: the card as it came, with each element's bound values from the runtime's answer. */
+export function checkedCard(card: Card, drawn: unknown): Card {
+  const answer = (drawn && typeof drawn === 'object' ? drawn : {}) as { sections?: unknown; actions?: unknown }
+  const sections = Array.isArray(answer.sections) ? answer.sections : []
+  const actions = Array.isArray(answer.actions) ? answer.actions : []
+  const out: Card = { ...card }
+  if (Array.isArray(card.sections)) {
+    out.sections = list(card.sections).map((section, s) => {
+      const items = list((sections[s] as { items?: unknown } | undefined)?.items)
+      return { ...section, items: list(section.items).map((item, i) => checkedElement(item, items[i])) }
+    })
+  }
+  if (Array.isArray(card.actions)) out.actions = list(card.actions).map((button, a) => checkedElement(button, actions[a]))
+  return out
+}
+
+// --- The card's state on the host -------------------------------------------------------------------------------
+
+const STATE_TYPES = ['number', 'text', 'on', 'numbers', 'texts'] as const
+
+/** card_state_store.card_key: its live name, else its title, else "card", as the host keeps it. */
+export function cardStateKey(card: Card): string {
+  for (const field of ['live', 'title'] as const) {
+    const value = card[field]
+    if (typeof value === 'string' && value.trim()) return cleanText(value).trim().slice(0, 80).trimEnd().toLowerCase()
+  }
+  return 'card'
+}
+
+/** The card's declared state values and their types, in its order. */
+const stateTypes = (card: Card): [string, string][] =>
+  list(card.state).flatMap(entry => {
+    const type = STATE_TYPES.find(name => name in entry)
+    return typeof entry.name === 'string' && type ? [[entry.name, type] as [string, string]] : []
+  })
+
+/** The runtime's state in the card's own shape, as the host keeps it: `[{name, number|text|on|numbers|texts}]`. */
+export function stateEntries(card: Card, state: unknown): Record<string, unknown>[] {
+  const values = (state && typeof state === 'object' ? state : {}) as Record<string, unknown>
+  return stateTypes(card).flatMap(([name, type]) => (name in values ? [{ name, [type]: values[name] }] : []))
+}
+
+/** A state the host kept, as the runtime takes it: by name. */
+export function savedState(entries: unknown): Record<string, unknown> {
+  const saved: Record<string, unknown> = {}
+  for (const entry of list(entries)) {
+    const type = STATE_TYPES.find(name => name in entry)
+    if (typeof entry.name === 'string' && type) saved[entry.name] = entry[type]
+  }
+  return saved
+}
+
+const query = (chat: CardChat) => {
+  const params = new URLSearchParams({ profile: chat.profile })
+  for (const id of chat.sessionIds.slice(0, 4)) params.append('session', id)
+  return `${CARD_STATE_PATH}?${params.toString()}`
+}
+
+async function readSaved(card: Card, chat: CardChat | null): Promise<Record<string, unknown> | undefined> {
+  if (!chat?.states) return undefined
+  try {
+    const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: Record<string, unknown> } | null
+    const kept = answer?.states?.[cardStateKey(card)]
+    return kept === undefined ? undefined : savedState(kept)
+  } catch {
+    // The card starts from its own values; the next save keeps them.
+    return undefined
+  }
+}
+
+function save(card: Card, chat: CardChat, state: unknown) {
+  const body = { sessions: chat.sessionIds.slice(0, 4), key: cardStateKey(card), title: text(card.title), state: stateEntries(card, state) }
+  void shownHostHttp(chat.host)('POST', `${CARD_STATE_PATH}?${new URLSearchParams({ profile: chat.profile }).toString()}`, body).catch(() => undefined)
+}
+
+// --- A card on screen -------------------------------------------------------------------------------------------
+
+export interface CardProgram {
+  /** The card as its code draws it now; null while it starts. */
+  drawn: Card | null
+  /** The code stopped (it took too long, or failed): the card shows as it came, its run buttons off. */
+  stopped: boolean
+  /** A field's new value, at its place in the card ("sections.0.items.1"); done once the card answered it. */
+  change: (path: string, value: string) => Promise<void>
+  /** A run button tapped, at its place ("actions.0"). */
+  run: (path: string) => Promise<void>
+}
+
+/** Runs a card's code while it's on screen, in this chat, saving its state on the chat's dashboard. */
+export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
+  const [drawn, setDrawn] = useState<Card | null>(null)
+  const [stopped, setStopped] = useState(false)
+  const worker = useRef<CardWorker | null>(null)
+  const saving = useRef<{ timer: number; state: unknown; chat: CardChat } | null>(null)
+  const lastSaved = useRef<string | null>(null)
+  const chatKey = chat ? `${chat.chat}\u0000${chat.states}` : null
+
+  useEffect(() => {
+    let live = true
+    const running = new CardWorker()
+    worker.current = running
+    setDrawn(null)
+    setStopped(false)
+    const failed = () => {
+      if (!live) return
+      setStopped(true)
+      setDrawn(card)
+    }
+    void readSaved(card, chat).then(saved => {
+      if (!live) return
+      lastSaved.current = saved === undefined ? null : JSON.stringify(stateEntries(card, saved))
+      running.ask({ op: 'load', card, saved }, LOAD_MS).then(answer => void (live && setDrawn(checkedCard(card, answer.card))), failed)
+    })
+    return () => {
+      live = false
+      running.stop()
+      const pending = saving.current
+      if (pending) {
+        window.clearTimeout(pending.timer)
+        save(card, pending.chat, pending.state)
+        saving.current = null
+      }
+    }
+    // The chat's context changes as Hermes works; the card starts again only when it or the chat does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card, chatKey])
+
+  return useMemo(() => {
+    const answered = (answer: Record<string, unknown>) => {
+      setDrawn(checkedCard(card, answer.card))
+      if (!chat?.states) return
+      const entries = JSON.stringify(stateEntries(card, answer.state))
+      if (entries === lastSaved.current) return
+      if (saving.current) window.clearTimeout(saving.current.timer)
+      const state = answer.state
+      saving.current = {
+        state,
+        chat,
+        timer: window.setTimeout(() => {
+          saving.current = null
+          lastSaved.current = entries
+          save(card, chat, state)
+        }, SAVE_AFTER_MS)
+      }
+    }
+    const send = async (event: Record<string, unknown>) => {
+      const running = worker.current
+      if (!running || running.stopped) return
+      await running.ask({ op: 'event', event }, EVENT_MS).then(answered, () => {
+        if (worker.current !== running) return
+        setStopped(true)
+        setDrawn(card)
+      })
+    }
+    return {
+      drawn,
+      stopped,
+      change: (path, value) => send({ path, value }),
+      run: path => send({ path })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card, chatKey, drawn, stopped])
+}

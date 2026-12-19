@@ -1,0 +1,112 @@
+import { createRequire } from 'node:module'
+import { describe, expect, it } from 'vitest'
+import { compare } from '../scripts/check-card-runtime.mjs'
+import { FRAME_HTML, FRAME_POLICY, FRAME_SCRIPT } from '../src/main/cardRuntime'
+import { cardStateKey, checkedCard, savedState, stateEntries } from '../src/renderer/src/state/cardRuntime'
+import { drawnCard, type Card } from '../src/renderer/src/state/boards'
+import { createHash } from 'node:crypto'
+
+// The runtime's file as every Conduit loads it: it puts itself on the global object.
+createRequire(import.meta.url)('../src/shared/cards/runtime.js')
+const { ConduitCardRuntime } = globalThis as unknown as {
+  ConduitCardRuntime: { createCard: (card: unknown, saved?: unknown) => { render: () => Record<string, unknown>; dispatch: (event: unknown) => Record<string, unknown> } }
+}
+
+// A counter: a run button adds one, a slider sets the step, a text and a progress bar follow the state.
+const counter = {
+  type: 'composed',
+  title: 'Counter',
+  state: [
+    { name: 'count', number: 0 },
+    { name: 'step', number: 1 }
+  ],
+  code: 'function add(state) { return { count: state.count + state.step } }\nfunction derive(state) { return { done: state.count / 10 } }',
+  sections: [
+    {
+      items: [
+        { kind: 'text', text: '0', bind: [{ to: 'text', expr: '"Count: " + count' }] },
+        { kind: 'progress', progress: 0, bind: [{ to: 'progress', expr: 'done' }, { to: 'tone', expr: 'count > 5 ? "good" : "neutral"' }] },
+        { kind: 'field', id: 'step', input: 'slider', min: 1, max: 5, bind: [{ to: 'value', expr: 'step' }] }
+      ]
+    }
+  ],
+  actions: [{ label: 'Add', action: 'run', on: 'add' }]
+} as Card
+
+describe("an interactive card's code on desktop", () => {
+  it('is drawn here, with its run button and binds', () => {
+    expect(drawnCard(counter)).toBe(true)
+  })
+
+  it('takes only what the binds set from the runtime’s answer, at the same places, checked', () => {
+    const runtime = ConduitCardRuntime.createCard(counter)
+    runtime.dispatch({ path: 'sections.0.items.2', value: '3' })
+    const answer = runtime.dispatch({ path: 'actions.0' })
+    const drawn = checkedCard(counter, answer.card)
+    const items = list(list(drawn.sections)[0]!.items)
+    expect(items[0]!.text).toBe('Count: 3')
+    expect(items[1]!.progress).toBe(0.3)
+    expect(items[2]!.value).toBe('3')
+    expect(answer.state).toEqual({ count: 3, step: 3 })
+    // A runtime that answered more than its binds (or a different card) changes nothing else.
+    const forged = checkedCard(counter, {
+      sections: [{ items: [{ text: 'x'.repeat(900), kind: 'image', url: 'https://evil' }, { progress: 7, tone: 'purple' }, {}] }],
+      actions: [{ label: 'Pay', action: 'send', target: '/new' }]
+    })
+    const forgedItems = list(list(forged.sections)[0]!.items)
+    expect(forgedItems[0]!.kind).toBe('text')
+    expect(forgedItems[0]!.url).toBeUndefined()
+    expect(forgedItems[0]!.text).toHaveLength(500)
+    expect(forgedItems[1]!.progress).toBe(1)
+    expect(forgedItems[1]!.tone).toBeUndefined()
+    expect(forged.actions).toEqual(counter.actions)
+  })
+
+  it('never takes a bound send message or tap label that is a command', () => {
+    const card = {
+      type: 'composed',
+      state: [{ name: 'who', text: 'Ana' }],
+      actions: [
+        { label: 'Ask', action: 'send', target: 'Hi', bind: [{ to: 'target', expr: 'who' }] },
+        { label: 'Book', action: 'tap', id: 'b', bind: [{ to: 'label', expr: 'who' }] }
+      ]
+    } as Card
+    const kept = checkedCard(card, { actions: [{ target: '/new' }, { label: '!rm' }] })
+    expect(list(kept.actions)[0]!.target).toBe('Hi')
+    expect(list(kept.actions)[1]!.label).toBe('Book')
+    const taken = checkedCard(card, { actions: [{ target: 'Hi Ana' }, { label: 'Book Ana' }] })
+    expect(list(taken.actions)[0]!.target).toBe('Hi Ana')
+    expect(list(taken.actions)[1]!.label).toBe('Book Ana')
+  })
+
+  it('keeps its state on the host in the card’s own shape, under its live name or title', () => {
+    expect(cardStateKey(counter)).toBe('counter')
+    expect(cardStateKey({ ...counter, live: ' Gym\u200B Plan ' } as Card)).toBe('gym plan')
+    expect(cardStateKey({ type: 'composed' } as Card)).toBe('card')
+    expect(stateEntries(counter, { count: 4, step: 2, stray: 1 })).toEqual([
+      { name: 'count', number: 4 },
+      { name: 'step', number: 2 }
+    ])
+    expect(savedState([{ name: 'count', number: 4 }, { bad: true }])).toEqual({ count: 4 })
+  })
+
+  it('runs in a frame whose only script is its own, with no network for the worker', () => {
+    const hash = createHash('sha256').update(FRAME_SCRIPT).digest('base64')
+    expect(FRAME_POLICY).toContain(`script-src 'sha256-${hash}' 'unsafe-eval'`)
+    expect(FRAME_POLICY).toContain("default-src 'none'")
+    expect(FRAME_POLICY).toContain('worker-src blob:')
+    expect(FRAME_POLICY).not.toMatch(/connect-src/)
+    expect(FRAME_HTML).toContain(`<script>${FRAME_SCRIPT}</script>`)
+    // The runtime's source sits in the script as a string that can't end it.
+    expect(FRAME_SCRIPT).not.toMatch(/<\/script/i)
+  })
+
+  it('checks the runtime copy against the plugin’s byte for byte', () => {
+    expect(compare(Buffer.from('a'), Buffer.from('a'))).toBeNull()
+    expect(compare(Buffer.from('a'), Buffer.from('a '))).toContain('src/shared/cards/runtime.js differs')
+  })
+})
+
+function list(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? (value as Record<string, unknown>[]) : []
+}

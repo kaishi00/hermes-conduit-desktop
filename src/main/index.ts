@@ -50,6 +50,7 @@ import {
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
+import { CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
 import { browserKey } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
@@ -2450,7 +2451,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())
   app.setAppUserModelId('dev.conduit.desktop')
-  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES)
+  registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES, CARD_SCHEME_PRIVILEGES)
   // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).
   applyGraphicsChoice()
   watchGraphics(() => send(IPC.graphicsChanged, null))
@@ -2458,6 +2459,7 @@ if (!app.requestSingleInstanceLock()) {
   trustSystemRoots()
   void app.whenReady().then(() => {
     servePages()
+    serveCardRuntime()
     serveViewedFiles()
     // The workbench's host pages go to the Hermes their tab was opened on: the one on screen, or a window's own.
     serveHostPages(key => hostPageDashboard(key))

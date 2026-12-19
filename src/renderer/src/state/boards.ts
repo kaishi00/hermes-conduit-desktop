@@ -125,13 +125,18 @@ export const drawnButton = (button: Record<string, unknown>): boolean =>
   (button.action === 'copy' || (button.action === 'open' && OPENED.test(button.target)))
 
 /**
- * A button drawn on a composed card: open and copy, and a send or a tap, which speak for the user and so are drawn
- * only in a chat that can send (components/CardButtons.tsx), as on the phone. A run button waits on the card runtime.
+ * A button drawn on a composed card: open and copy; a send or a tap, which speak for the user and so are drawn only
+ * in a chat that can send (components/CardActions.tsx), as on the phone; and a run button, which calls the card's
+ * own code (state/cardRuntime.ts).
  */
 export const composedButton = (button: Record<string, unknown>): boolean =>
   drawnButton(button) ||
+  runButton(button) ||
   (typeof button.label === 'string' &&
     ((button.action === 'send' && typeof button.target === 'string') || (button.action === 'tap' && typeof button.id === 'string')))
+
+/** A run button: it calls the function its `on` names in the card's code. */
+export const runButton = (button: Record<string, unknown>): boolean => typeof button.label === 'string' && button.action === 'run' && typeof button.on === 'string'
 
 const MENTION = /@[\p{L}\p{N}_/.~]/u
 
@@ -151,25 +156,23 @@ const drawnField = (item: Record<string, unknown>) => typeof item.id === 'string
  */
 export function drawnCard(card: Card): boolean {
   if (card.type !== 'composed') return DRAWN.has(card.type)
-  // A card with state or code waits on the card runtime and shows its Markdown.
-  if ('state' in card || 'code' in card) return false
   const actions = list(card.actions)
   if (!actions.every(composedButton)) return false
   const sections = list(card.sections)
   const items = sections.flatMap(section => list(section.items))
   if (
     !items.every(
-      item => DRAWN_ELEMENTS.has(text(item.kind)) && !('bind' in item) && (item.kind !== 'button' || composedButton(item)) && (item.kind !== 'field' || drawnField(item))
+      item => DRAWN_ELEMENTS.has(text(item.kind)) && (item.kind !== 'button' || composedButton(item)) && (item.kind !== 'field' || drawnField(item))
     )
   )
     return false
   // Never blank: something on the card must show, or its Markdown, which had the words, stays.
   // A send of a command or a tap labeled as one is dropped, as on the phone, so it doesn't count.
-  return actions.some(button => drawnButton(button) || speaks(button)) || items.some(shows)
+  return actions.some(button => drawnButton(button) || runButton(button) || speaks(button)) || items.some(shows)
 }
 
 /** A composed card's section with the sections that sit inside it (`in`), after its own elements. */
-export type SectionNode = { section: Record<string, unknown>; inside: SectionNode[] }
+export type SectionNode = { section: Record<string, unknown>; index: number; inside: SectionNode[] }
 
 /**
  * A composed card's sections as the tree they nest in: each one whose `in` names an earlier section's `id` goes inside
@@ -179,8 +182,8 @@ export type SectionNode = { section: Record<string, unknown>; inside: SectionNod
 export function sectionTree(card: Card): SectionNode[] {
   const top: SectionNode[] = []
   const named = new Map<string, SectionNode>()
-  for (const section of list(card.sections)) {
-    const node: SectionNode = { section, inside: [] }
+  for (const [index, section] of list(card.sections).entries()) {
+    const node: SectionNode = { section, index, inside: [] }
     const parent = typeof section.in === 'string' ? named.get(section.in) : undefined
     ;(parent ? parent.inside : top).push(node)
     if (typeof section.id === 'string' && !named.has(section.id)) named.set(section.id, node)
@@ -202,7 +205,7 @@ function shows(item: Record<string, unknown>): boolean {
     case 'image':
       return drawnImage(item.url)
     case 'button':
-      return drawnButton(item) || speaks(item)
+      return drawnButton(item) || runButton(item) || speaks(item)
     case 'progress':
     case 'field':
       return true

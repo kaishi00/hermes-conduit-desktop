@@ -50,6 +50,7 @@ function chat(over: Partial<CardChat> = {}): CardChat {
     canSend: true,
     taps: true,
     drops: true,
+    states: true,
     send: vi.fn(async () => true),
     latest: () => ({ chat: value.chat, canSend: value.canSend }),
     ...over

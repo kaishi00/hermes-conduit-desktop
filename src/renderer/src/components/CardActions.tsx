@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { drawnButton, text, type Card } from '../state/boards'
+import { drawnButton, runButton, text, type Card } from '../state/boards'
 import {
   CardChatContext,
   MAX_FIELD_TEXT,
@@ -26,7 +26,18 @@ import { usePageDialogs } from '../state/dialogs'
  * waits while a number field is out of range, shows its spinner on the way and Sent once it went. A button with
  * `confirm` (or a destructive tap) asks first, and the answer is checked again before it goes.
  */
-export function CardButtons({ card, buttons, values = {} }: { card: Card; buttons: Record<string, unknown>[]; values?: Record<string, string> }) {
+export function CardButtons({
+  card,
+  buttons,
+  values = {},
+  onRun
+}: {
+  card: Card
+  buttons: Record<string, unknown>[]
+  values?: Record<string, string>
+  /** A run button tapped (its place in `buttons`): the card's code runs it. Without it, run buttons are off. */
+  onRun?: (index: number) => void
+}) {
   const context = useContext(CardChatContext)
   const dialogs = usePageDialogs()
   const [copied, setCopied] = useState<number | null>(null)
@@ -41,6 +52,7 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
   const shown = buttons.filter(
     button =>
       drawnButton(button) ||
+      runButton(button) ||
       // As the phone's schema: a card never sends a command, a reference or a shell line as the user's message.
       (context && typeof button.label === 'string' && button.action === 'send' && typeof button.target === 'string' && plainMessage(button.target)) ||
       (context?.taps && typeof button.label === 'string' && plainMessage(button.label) && button.action === 'tap' && typeof button.id === 'string')
@@ -51,12 +63,15 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
     context && button.action === 'tap' ? tapState(tapKey(card, text(button.id), context.chat)) : null
   const disabled = (button: Record<string, unknown>) => {
     if (button.action === 'open' || button.action === 'copy') return false
+    // A run button changes only the card, here: it waits on nothing but the card's code.
+    if (button.action === 'run') return !onRun
     if (!context?.canSend) return true
     return button.action === 'tap' && (stateOf(button) !== null || !fit)
   }
   const run = (button: Record<string, unknown>, index: number) => {
     if (button.action === 'open') return void window.open(text(button.target), '_blank', 'noopener')
     if (button.action === 'copy') return void navigator.clipboard.writeText(text(button.target)).then(() => setCopied(index), () => undefined)
+    if (button.action === 'run') return void onRun?.(buttons.indexOf(button))
     // Asked first, the chat may have turned busy or a draft been typed meanwhile: checked again.
     const now = context?.latest()
     if (!context || !now || now.chat !== context.chat || !now.canSend) return

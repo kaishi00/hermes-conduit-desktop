@@ -1,10 +1,11 @@
-import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { CardButtons, CardField } from './CardActions'
 import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
+import { runsCode, useCardProgram } from '../state/cardRuntime'
 import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
@@ -85,6 +86,11 @@ const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
  * switched back to keeps what was typed (a changed card starts over).
  */
 function Composed({ card }: { card: Card }) {
+  return runsCode(card) ? <ComposedWithCode card={card} /> : <ComposedPlain card={card} />
+}
+
+/** A composed card with no code: its fields keep what the user put in them for the chat, while the window is open. */
+function ComposedPlain({ card }: { card: Card }) {
   const chat = useContext(CardChatContext)?.chat ?? null
   const [values, setValues] = useState<Record<string, string>>(() => keptFieldValues(card, chat) ?? {})
   // Another chat's card in this place starts from that chat's values.
@@ -94,15 +100,63 @@ function Composed({ card }: { card: Card }) {
     setValues(keptFieldValues(card, chat) ?? {})
   }
   useEffect(() => keepFieldValues(card, chat, values), [card, chat, values])
-  const set = (id: string, value: string) => setValues(current => ({ ...current, [id]: value }))
+  const set = (_path: string, id: string, value: string) => setValues(current => ({ ...current, [id]: value }))
+  return <ComposedLayout card={card} values={values} set={set} />
+}
+
+/**
+ * A composed card with state or code: drawn as its code answers (state/cardRuntime.ts). A field shows what the
+ * user put in it until the code has answered that change; a run button calls the code. Stopped code leaves the card
+ * as it came, its run buttons off, and says so.
+ */
+function ComposedWithCode({ card }: { card: Card }) {
+  const context = useContext(CardChatContext)
+  const program = useCardProgram(card, context)
+  const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
+  const count = useRef(0)
+  const shown = program.drawn ?? card
+  const values = Object.fromEntries(Object.entries(typed).map(([id, entry]) => [id, entry.value]))
+  const set = (path: string, id: string, value: string) => {
+    const at = ++count.current
+    setTyped(current => ({ ...current, [id]: { value, at } }))
+    // Once the code answered the newest change to the field, the field shows what the code drew.
+    void program.change(path, value).then(() =>
+      setTyped(current => {
+        if (current[id]?.at !== at) return current
+        const { [id]: _answered, ...rest } = current
+        return rest
+      })
+    )
+  }
+  const run = program.stopped || !program.drawn ? undefined : (path: string) => void program.run(path)
+  return (
+    <>
+      <ComposedLayout card={shown} values={values} set={set} run={run} />
+      {program.stopped ? <div className="meta">{t("This card's code stopped, so it shows as it came.")}</div> : null}
+    </>
+  )
+}
+
+/** A composed card's sections, nested as they ask, and its actions. */
+function ComposedLayout({
+  card,
+  values,
+  set,
+  run
+}: {
+  card: Card
+  values: Record<string, string>
+  set: (path: string, id: string, value: string) => void
+  run?: (path: string) => void
+}) {
   return (
     <>
       <div className="shown-composed">
         {sectionTree(card).map((node, index) => (
-          <ComposedSection key={index} card={card} node={node} values={values} set={set} />
+          <ComposedSection key={index} card={card} node={node} values={values} set={set} run={run} />
         ))}
       </div>
-      <CardButtons card={card} buttons={list(card.actions)} values={values} />
+      <CardButtons card={card} buttons={list(card.actions)} values={values} onRun={run && (index => run(`actions.${index}`))} />
     </>
   )
 }
@@ -114,27 +168,40 @@ function ComposedSection({
   card,
   node,
   values,
-  set
+  set,
+  run
 }: {
   card: Card
   node: SectionNode
   values: Record<string, string>
-  set: (id: string, value: string) => void
+  set: (path: string, id: string, value: string) => void
+  run?: (path: string) => void
 }) {
-  const { section, inside } = node
+  const { section, index: place, inside } = node
   const layout = text(section.layout)
   const items = list(section.items)
-  const own = items
-    .filter(item => item.kind !== 'button')
-    .map((item, at) =>
-      item.kind === 'field' ? (
-        <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(text(item.id), value)} />
-      ) : (
-        <ComposedElement key={at} element={item} />
-      )
-    )
-  const buttons = <CardButtons card={card} buttons={items.filter(item => item.kind === 'button')} values={values} />
-  const nested = (child: SectionNode, index: number) => <ComposedSection key={`in-${index}`} card={card} node={child} values={values} set={set} />
+  const path = (at: number) => `sections.${place}.items.${at}`
+  const own = items.flatMap((item, at) =>
+    item.kind === 'button'
+      ? []
+      : [
+          item.kind === 'field' ? (
+            <CardField key={at} field={item} value={values[text(item.id)] ?? startingValue(item)} onChange={value => set(path(at), text(item.id), value)} />
+          ) : (
+            <ComposedElement key={at} element={item} />
+          )
+        ]
+  )
+  const sectionButtons = items.flatMap((item, at) => (item.kind === 'button' ? [{ item, at }] : []))
+  const buttons = (
+    <CardButtons
+      card={card}
+      buttons={sectionButtons.map(entry => entry.item)}
+      values={values}
+      onRun={run && (index => run(path(sectionButtons[index]!.at)))}
+    />
+  )
+  const nested = (child: SectionNode, index: number) => <ComposedSection key={`in-${index}`} card={card} node={child} values={values} set={set} run={run} />
   if (layout === 'tabs') {
     return (
       <div className="shown-composed-section">
