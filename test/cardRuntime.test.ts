@@ -39,6 +39,7 @@ describe("an interactive card's code on desktop", () => {
     // A run button with no code to call keeps the card's Markdown.
     const { code: _code, ...noCode } = counter
     expect(drawnCard(noCode as Card)).toBe(false)
+    expect(drawnCard({ ...counter, code: '  ' } as Card)).toBe(false)
   })
 
   it('takes only what the binds set from the runtime’s answer, at the same places, checked', () => {

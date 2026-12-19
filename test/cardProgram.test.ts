@@ -53,6 +53,8 @@ const frameWindow = {
     if (op === 'stop') return void cards.delete(card)
     queueMicrotask(() => {
       if (message.op === 'load') {
+        // A card whose code the runtime couldn't load answers with errors only.
+        if ((message.card as Card).title === 'Broken') return answer(card, { errors: ['x'], id: message.id })
         cards.set(card, runtime.createCard(message.card, message.saved))
         return answer(card, { ...cards.get(card)!.render(), id: message.id })
       }
@@ -139,6 +141,19 @@ describe("an interactive card's program", () => {
     expect(shownText(hook.result().drawn)).toBe('4')
     await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
     expect(http.mock.calls.filter(call => call[1] === 'POST')).toEqual([])
+    hook.unmount()
+  })
+
+  it('stops a card whose load answered with errors only, and asks it nothing more', async () => {
+    const broken = { ...counter, title: 'Broken' } as Card
+    const hook = renderHook(() => useCardProgram(broken, null), undefined)
+    await settle()
+    expect(hook.result().stopped).toBe(true)
+    expect(hook.result().drawn).toBe(broken)
+    const posted = vi.spyOn(frameWindow, 'postMessage')
+    await act(async () => void (await hook.result().run('actions.0')))
+    expect(posted).not.toHaveBeenCalled()
+    posted.mockRestore()
     hook.unmount()
   })
 
