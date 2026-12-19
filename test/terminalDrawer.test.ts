@@ -9,6 +9,7 @@ const http = vi.fn()
 type MockTerminal = {
   buffer: { active: { type: 'normal' | 'alternate' } }
   scrollPages: ReturnType<typeof vi.fn>
+  element?: HTMLElement
 }
 let terminals: MockTerminal[] = []
 const sent = vi.fn()
@@ -27,7 +28,8 @@ vi.mock('@xterm/xterm', () => ({
     send: ((data: string) => void) | undefined
     input(data: string) { this.send?.(data) }
     loadAddon() {}
-    open() { terminals.push(this) }
+    element?: HTMLElement
+    open(element: HTMLElement) { this.element = element; terminals.push(this) }
     write() {}
     hasSelection() { return false }
     focus() { focus() }
@@ -196,6 +198,42 @@ describe('Code and the Workbench share the terminal drawer', () => {
     expect(sent).not.toHaveBeenCalled()
     expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
     act(() => root.unmount())
+  })
+
+  it('preserves focus only for primary-button paging from the selected terminal', async () => {
+    http.mockResolvedValue(list('first', 'second'))
+    const { host, root } = await mount(true)
+    document.body.append(host)
+    try {
+      const focusTerminal = (index: number) => {
+        const input = document.createElement('textarea')
+        input.setAttribute('aria-label', 'Terminal input')
+        terminals[index]!.element!.append(input)
+        act(() => input.focus())
+        expect(document.activeElement).toBe(input)
+      }
+      const down = (label: string, button = 0) => {
+        const control = host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${label}"]`)!
+        const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button })
+        act(() => { control.dispatchEvent(event) })
+        return event.defaultPrevented
+      }
+
+      focusTerminal(1)
+      expect(down('up')).toBe(true)
+      expect(down('down')).toBe(true)
+      expect(down('up', 1)).toBe(false)
+      const control = host.querySelector<HTMLButtonElement>('[aria-label="Scroll up"]')!
+      act(() => control.focus())
+      expect(down('up')).toBe(false)
+      act(() => control.click())
+      expect(document.activeElement).toBe(control)
+      expect(terminals[1]!.scrollPages).toHaveBeenCalledWith(-1)
+      expect(sent).not.toHaveBeenCalled()
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
   })
 
   it('shows the host refusal without a start button or a connection', async () => {
