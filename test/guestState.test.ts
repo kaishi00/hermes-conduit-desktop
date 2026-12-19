@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 
-let owners: unknown[] = []
+let owners: unknown[] | null = []
 ;(window as unknown as { conduit: unknown }).conduit = {
   guest: {
     onTurn: () => () => undefined,
@@ -23,5 +23,14 @@ describe('guest state', () => {
     owners = []
     await guestState.refresh()
     expect(guestState.turnsOf('i_eric').size).toBe(0)
+  })
+
+  it('a read that answers no list (the website demo) keeps what was known', async () => {
+    const { guestState } = await import('../src/renderer/src/state/guestApp')
+    owners = []
+    await guestState.refresh()
+    owners = null
+    await expect(guestState.refresh()).resolves.toBeUndefined()
+    expect(guestState.owners).toEqual([])
   })
 })

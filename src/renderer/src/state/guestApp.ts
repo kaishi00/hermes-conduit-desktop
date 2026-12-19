@@ -42,7 +42,9 @@ class GuestState {
   }
 
   async refresh(): Promise<void> {
-    this.owners = await window.conduit.guest.owners().catch(() => this.owners ?? [])
+    const read = await window.conduit.guest.owners().catch(() => null)
+    // A failed read (or a stand-in with no guest access, as in the website demo) keeps what was known.
+    this.owners = Array.isArray(read) ? read : (this.owners ?? [])
     // An owner left or revoked takes its turns with it, so joining again starts clean.
     const joined = new Set(this.owners.filter((o) => o.joined).map((o) => o.inbox))
     for (const owner of [...this.turns.keys(), ...this.hydrated]) {

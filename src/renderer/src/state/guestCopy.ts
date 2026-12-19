@@ -137,23 +137,29 @@ export const leaveNote = (owner: string | null) =>
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
  * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
  * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
- * a failed or lost one stays, with its notice and Retry.
+ * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
  */
+/** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
+export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
+
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
-  pageNewestAt = 0): GuestTurnRow[] {
+  pageNewestAt = 0): ChatTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat : row.chat === 'new' && row.bot === bot))
     .sort((a, b) => a.sentAt - b.sentAt)
   const onPage = new Map<string, number>()
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
-  return rows.filter((row) => {
-    // Only a reply that finished is left to the page: a failed or lost one keeps its notice and Retry.
-    if (row.snapshot.state.kind !== 'done') return true
+  const take = (text: string) => {
+    const left = onPage.get(text) ?? 0
+    if (left) onPage.set(text, left - 1)
+    return left > 0
+  }
+  return rows.flatMap((row) => {
+    // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
+    // notice and Retry, and draws its message only while the page doesn't hold it.
+    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: take(row.text) }]
     // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
-    if (row.sentAt < pageNewestAt) return false
-    const left = onPage.get(row.text) ?? 0
-    if (!left) return true
-    onPage.set(row.text, left - 1)
-    return false
+    if (row.sentAt < pageNewestAt) return []
+    return take(row.text) ? [] : [{ ...row, wordsOnPage: false }]
   })
 }

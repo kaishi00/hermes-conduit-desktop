@@ -129,5 +129,7 @@ describe('guest copy', () => {
       ['t2', row('t2', { kind: 'lost', tools: [] })],
     ])
     expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Hi'], 200).map((r) => r.snapshot.turn)).toEqual(['t1', 't2'])
+    // The page already shows their messages: only the replies are drawn, so nothing shows twice.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 200).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
 })

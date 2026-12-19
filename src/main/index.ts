@@ -1913,7 +1913,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))
   ipcMain.handle(IPC.guestSync, (_event, owner: string, turn: string, after: number) => outcome(() => guests.sync(owner, turn, after)))
-  ipcMain.handle(IPC.guestLeave, (_event, owner: string) => guests.leave(owner))
+  ipcMain.handle(IPC.guestLeave, (_event, owner: string) => outcome(() => guests.leave(owner)))
   ipcMain.handle(IPC.guestTakeInvite, () => {
     const invite = pendingGuestInvite
     pendingGuestInvite = null

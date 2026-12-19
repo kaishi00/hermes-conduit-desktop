@@ -149,9 +149,13 @@ export function GuestSettings({ owners, insideFullApp, onConnectOwn, onJoinAnoth
   onJoinAnother: () => void
 }) {
   const theme = useValue($themeChoice)
+  const [leaveFailed, setLeaveFailed] = useState<string | null>(null)
   async function leave(owner: GuestOwner) {
     if (!(await ask(leaveQuestion(owner.ownerName), { confirm: t('Leave'), destructive: true }))) return
-    await window.conduit.guest.leave(owner.inbox)
+    setLeaveFailed(null)
+    // This computer couldn't forget the record (its file is locked, say): the row stays, and says so.
+    const outcome = await window.conduit.guest.leave(owner.inbox).catch(() => ({ ok: false as const, code: 'unavailable' }))
+    if (!outcome.ok) setLeaveFailed(owner.inbox)
   }
   return (
     <div className="guest-settings">
@@ -176,6 +180,7 @@ export function GuestSettings({ owners, insideFullApp, onConnectOwn, onJoinAnoth
             </div>
             <button className="secondary danger" type="button" onClick={() => void leave(owner)}>{leaveTitle(owner.ownerName)}</button>
             <p className="hint">{leaveNote(owner.ownerName)}</p>
+            {leaveFailed === owner.inbox ? <p className="error-text">{t('Couldn’t save that change. Try again.')}</p> : null}
           </div>
         ))}
       </section>

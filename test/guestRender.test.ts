@@ -56,6 +56,14 @@ describe('guest screens', () => {
     expect(html).toContain("This reply didn&#x27;t finish.")
     expect(html).toContain('Furina started send_email.')
     expect(html).toContain('>Retry<')
+    expect(html).toContain('Email Ana')
+    // The page above already shows the message: only the reply is drawn.
+    const below = renderToStaticMarkup(createElement(GuestTurn as never, {
+      row: { chat: 'c', bot: 'f', text: 'Email Ana', sentAt: 0, retryOf: null, gone: false, snapshot, wordsOnPage: true }, bot: { id: 'f', name: 'Furina' }, now: 0, retried: false,
+      onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
+    }))
+    expect(below).not.toContain('Email Ana')
+    expect(below).toContain('>Retry<')
   })
 
   it("a reply from the owner's Hermes is drawn as an outside sender's text: nothing fetched", async () => {

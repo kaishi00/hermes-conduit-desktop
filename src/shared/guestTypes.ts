@@ -41,7 +41,7 @@ export interface GuestApi {
   stop(owner: string, turn: string): Promise<GuestOutcome<void>>
   answer(owner: string, turn: string, prompt: string, choice: string): Promise<GuestOutcome<void>>
   sync(owner: string, turn: string, after: number): Promise<GuestOutcome<void>>
-  leave(owner: string): Promise<void>
+  leave(owner: string): Promise<GuestOutcome<void>>
   /** A `conduit://guest#…` link the OS opened that no window has taken yet. */
   takeInvite(): Promise<string | null>
   takeRevoked(): Promise<GuestRevokedNotice[]>

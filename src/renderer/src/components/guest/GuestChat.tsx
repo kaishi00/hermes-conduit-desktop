@@ -192,7 +192,8 @@ function GuestMessage({ message, owner }: { message: GuestMessageRow; owner: Gue
 }
 
 export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAnswer }: {
-  row: GuestTurnRow
+  /** `wordsOnPage`: the page above already shows the message, so only the reply is drawn. */
+  row: GuestTurnRow & { wordsOnPage?: boolean }
   bot: GuestBotRow
   now: number
   /** A retry of this turn was sent already: no second Retry. */
@@ -206,10 +207,12 @@ export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAns
   const prompt = row.snapshot.openPrompt ?? null
   return (
     <>
-      <div className="guest-message user">
-        <div className="guest-author">{t('You')}</div>
-        <Markdown text={row.text} sent />
-      </div>
+      {row.wordsOnPage ? null : (
+        <div className="guest-message user">
+          <div className="guest-author">{t('You')}</div>
+          <Markdown text={row.text} sent />
+        </div>
+      )}
       <div className="guest-message bot">
         {view.kind === 'moment' ? <p className="hint">{t('{bot} is taking a moment…', { bot: bot.name })}</p> : null}
         {view.kind === 'arriving' ? (view.text ? <StreamingMarkdown text={view.text} sent /> : <span className="guest-dots" aria-hidden>…</span>) : null}
