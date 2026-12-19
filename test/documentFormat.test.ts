@@ -107,4 +107,9 @@ it('wraps plain text between two marked phrases instead of merging them (desktop
   expect(before.text).toBe('**a****b**')
   const punctuated = '**a!** mid **z**'
   expect(formatDocument(punctuated, 7, 10, 'bold').text).toBe('**a!** **mid** **z**')
+  const intrawordItalic = formatDocument('a*b*c', 2, 3, 'italic')
+  expect(intrawordItalic.text).toBe('abc')
+  const intrawordBold = formatDocument('a**b**c', 3, 4, 'bold')
+  expect(intrawordBold.text).toBe('abc')
+  expect(formatDocument('x**word** more', 3, 7, 'bold').text).toBe('xword more')
 })
