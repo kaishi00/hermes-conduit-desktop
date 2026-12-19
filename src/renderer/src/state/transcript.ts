@@ -1557,18 +1557,20 @@ export function joinBatched(state: TranscriptState, rows: QueuedPrompt[]): Trans
       base: batch?.base,
       followers: [...(batch?.followers ?? []), { admission: row.admissionId, sequence: row.sequence, item, own: true, ...(isAutomated(head) || isAutomated(row) ? { apart: true as const } : {}) }]
     })
+    // After the turn's end, at the chat's end unless one of its batch Hermes ran later is drawn already.
     const turnFrom = next.turnFrom
-    if (turnFrom === undefined) {
-      next = { ...releaseHeld(next, row.admissionId), batches: withBatch(next.batches, own(held.item)) }
-      continue
-    }
+    const from = turnFrom ?? 0
     const later = (batch?.followers ?? [])
       .filter(f => f.own && f.sequence > row.sequence)
       .map(f => next.items.findIndex(i => i.kind === 'user' && i.key === f.item.key))
-      .filter(i => i >= turnFrom)
+      .filter(i => i >= from)
+    if (turnFrom === undefined && !later.length) {
+      next = { ...releaseHeld(next, row.admissionId), batches: withBatch(next.batches, own(held.item)) }
+      continue
+    }
     const below = later.length
       ? Math.min(...later)
-      : Math.max(next.items.findLastIndex((item, i) => item.kind === 'user' && i >= turnFrom) + 1, turnFrom)
+      : Math.max(next.items.findLastIndex((item, i) => item.kind === 'user' && i >= from) + 1, from)
     const item: UserItem = { ...held.item, at: Date.now() }
     next = {
       ...next,

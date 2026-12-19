@@ -125,6 +125,23 @@ describe("a batched turn's messages that came late (hermes-conduit 4884)", () =>
     expect(users(state)).toEqual(['First\n\nSecond'])
   })
 
+  it('puts later messages brought back after their turn ended in Hermes’ run order, whichever push came first', () => {
+    let state = applyEvent(emptyTranscript, { type: 'message.start', admission_id: 'adm-0' })
+    state = addPendingUser(state, 'First', [], 'k1')
+    state = addPendingUser(state, 'Second', [], 'k2')
+    state = holdSent(state, 'k2', 'adm-2')
+    state = addPendingUser(state, 'Third', [], 'k3')
+    state = holdSent(state, 'k3', 'adm-3')
+    state = applyEvent(state, { type: 'message.complete', payload: {} })
+    state = applyEvent(state, { type: 'message.start', admission_id: 'adm-1' })
+    state = applyEvent(state, { type: 'message.complete', payload: { text: 'All done.' } })
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-3', 4, 'started', 7)))
+    state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7), row('adm-3', 4, 'started', 7)))
+    expect(users(state)).toEqual(['First', 'Second', 'Third'])
+    state = holdSent(state, 'k1', 'adm-1')
+    expect(users(state)).toEqual(['First\n\nSecond\n\nThird'])
+  })
+
   it('keeps the tapback the agent put on a later message’s own bubble when the first’s late receipt joins it', () => {
     let state = applyEvent(firstUnconfirmed(), { type: 'message.start', admission_id: 'adm-1' })
     state = joinBatched(state, rows(row('adm-1', 2, 'started', 7), row('adm-2', 3, 'started', 7)))
