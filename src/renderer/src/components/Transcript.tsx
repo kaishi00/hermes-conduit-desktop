@@ -46,7 +46,15 @@ import { Elapsed, useElapsed } from './Elapsed'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
 import { followedUpKeys } from '../state/predictive'
-import { replySpeedFor, replySpeedLabel, replySpeedSpoken, type ReplySpeeds } from '../state/replySpeeds'
+import {
+  replyProviderLabel,
+  replyProviderSpoken,
+  replyProvidersFor,
+  replySpeedFor,
+  replySpeedLabel,
+  replySpeedSpoken,
+  type ReplySpeeds
+} from '../state/replySpeeds'
 import { ConnectionCardView } from './ConnectionCardView'
 import { PinnedReplyBar, type PinControls } from './PinnedReplies'
 import { barOrder, pinFor, pinForPassage, pinnedWhole, refreshed, resolved } from '../state/pinnedReplies'
@@ -830,6 +838,8 @@ interface ItemProps {
   newest?: boolean
   /** Settings > Chat > Show reply speed: this reply's tokens per second, beside its time. */
   speed?: number
+  /** Settings > Chat > Show provider: who an aggregator such as OpenRouter sent it to, after its speed. */
+  servedBy?: string
   /** This reply answers a turn Hermes took on its own (Predictive follow-ups). */
   followedUp?: boolean
   item: TranscriptItem
@@ -1126,6 +1136,7 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     a.face === b.face &&
     a.newest === b.newest &&
     a.speed === b.speed &&
+    a.servedBy === b.servedBy &&
     sameBoards(a.boards, b.boards) &&
     a.followUps === b.followUps &&
     sameTeammates(a.teammates, b.teammates) &&
@@ -1166,7 +1177,8 @@ const Item = memo(function Item({
   repliedTo,
   onReact,
   onBranch,
-  speed
+  speed,
+  servedBy
 }: ItemProps) {
   // A thought or a tool card opened or closed by hand stays so for the chat (foldChoices).
   const foldChat = useFoldChat()
@@ -1217,11 +1229,16 @@ const Item = memo(function Item({
     case 'assistant': {
       // How fast it was written and when it was sent, at the end of the reply where the reading ends, as under your own message (issue 1205).
       const stamp =
-        item.at || speed ? (
+        item.at || speed || servedBy ? (
           <>
             {speed ? (
               <span className="time reply-speed" title={replySpeedSpoken(speed)} aria-label={replySpeedSpoken(speed)}>
                 {replySpeedLabel(speed)}
+              </span>
+            ) : null}
+            {servedBy ? (
+              <span className="time reply-provider" title={replyProviderSpoken(servedBy)} aria-label={replyProviderSpoken(servedBy)}>
+                {replyProviderLabel(servedBy)}
               </span>
             ) : null}
             {item.at ? <span className="time">{clock(item.at)}</span> : null}
@@ -2154,6 +2171,7 @@ export function Transcript({
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
       speed={item.kind === 'assistant' && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
+      servedBy={item.kind === 'assistant' && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
       repliedTo={repliesToTeammates.get(item.key)}
       onReact={onReact && reactable(item) ? forItem(item.key).react : undefined}
       onBranch={onBranch && item.kind === 'assistant' && !item.streaming ? forItem(item.key).branch : undefined}
