@@ -88,6 +88,23 @@ describe("a composed card's fields, sends and taps on desktop", () => {
     expect(old).toContain('>Ask<')
   })
 
+  it('draws no Send whose message is a command or a reference, nor a tap whose label is one, as the phone drops them', async () => {
+    const card = {
+      ...booking,
+      actions: [
+        { label: 'Reset', action: 'send', target: '/new' },
+        { label: 'Ask Ana', action: 'send', target: 'ask @ana' },
+        { label: '/undo', action: 'tap', id: 'undo' },
+        { label: 'Ask', action: 'send', target: 'What else is open?' }
+      ]
+    } as Card
+    const html = await draw(card, chat())
+    expect(html).not.toContain('>Reset<')
+    expect(html).not.toContain('Ask Ana')
+    expect(html).not.toContain('/undo')
+    expect(html).toContain('>Ask<')
+  })
+
   it('turns Send and the tap off while Hermes is busy or a draft is typed, never Copy', async () => {
     const html = await draw(booking, chat({ canSend: false }))
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Book it<\/button>/)

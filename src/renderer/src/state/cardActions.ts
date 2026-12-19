@@ -83,17 +83,19 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
     if (!connected) return
     let live = true
     let timer: number | undefined
+    // The version this host's plugin had when last asked: a read reporting another one asks again.
+    let loaded: string | null = null
     const read = (attempt: number) => {
       void askPluginStatus(() => gateway.http('GET', STATUS_PATH)).then(status => {
         if (!live) return
         if (!status) return void (timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt)))
+        loaded = status.state === 'reported' ? status.loadedVersion : null
         const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
         setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY) })
       })
     }
     read(0)
     // A plugin updated on this host is asked about again once it loads (another dashboard's reads go elsewhere).
-    let loaded: string | null = null
     const stop = onPluginStatusRead(status => {
       if (!live || status.loadedVersion === loaded) return
       loaded = status.loadedVersion

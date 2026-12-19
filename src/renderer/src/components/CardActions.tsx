@@ -8,6 +8,7 @@ import {
   numberRange,
   numberText,
   numbersFit,
+  plainMessage,
   sendTap,
   setTapState,
   tapKey,
@@ -40,8 +41,9 @@ export function CardButtons({ card, buttons, values = {} }: { card: Card; button
   const shown = buttons.filter(
     button =>
       drawnButton(button) ||
-      (context && typeof button.label === 'string' && button.action === 'send' && typeof button.target === 'string') ||
-      (context?.taps && typeof button.label === 'string' && button.action === 'tap' && typeof button.id === 'string')
+      // As the phone's schema: a card never sends a command, a reference or a shell line as the user's message.
+      (context && typeof button.label === 'string' && button.action === 'send' && typeof button.target === 'string' && plainMessage(button.target)) ||
+      (context?.taps && typeof button.label === 'string' && plainMessage(button.label) && button.action === 'tap' && typeof button.id === 'string')
   )
   if (!shown.length) return null
   const fit = numbersFit(card, values)
