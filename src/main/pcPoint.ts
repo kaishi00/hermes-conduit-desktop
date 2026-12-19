@@ -109,8 +109,11 @@ function clearOutline() {
   pieces = []
 }
 
-/** Draws the outline on `box` (the driver's coordinates) for `seconds`, or until cleared when `seconds` is 0. */
-function showOutline(box: Box, label: string, seconds: number) {
+/**
+ * Draws the outline on `box` (the driver's coordinates) for `seconds`, or until cleared when `seconds` is 0.
+ * `escape`: Escape takes it away; not while a click's ask is up, whose own Esc must reach it as a no.
+ */
+function showOutline(box: Box, label: string, seconds: number, escape = true) {
   clearOutline()
   const at = onScreen(box)
   const area = screen.getDisplayMatching(round(at)).workArea
@@ -147,7 +150,7 @@ function showOutline(box: Box, label: string, seconds: number) {
     pieces.push(win)
   }
   // Escape takes it away while it shows, unless another shortcut holds Escape.
-  if (!globalShortcut.isRegistered('Escape')) ownEscape = globalShortcut.register('Escape', clearOutline)
+  if (escape && !globalShortcut.isRegistered('Escape')) ownEscape = globalShortcut.register('Escape', clearOutline)
   if (seconds > 0) fade = setTimeout(clearOutline, seconds * 1000)
 }
 
@@ -172,7 +175,7 @@ export const screenOutline: Outline = {
 export function outlineWhileAsking(box: Box | null) {
   if (!box) return () => undefined
   watchPower()
-  showOutline(box, '', 0)
+  showOutline(box, '', 0, false)
   return clearOutline
 }
 

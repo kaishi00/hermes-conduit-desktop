@@ -302,8 +302,8 @@ function cardWindow(page: string, at: { x: number; y: number }, answer: (value: 
 
 /** How long a click's ask waits for the user before it's a no (the plugin waits two minutes). */
 const CONFIRM_MS = 100_000
-/** The click asks open now, which Stop takes away. */
-const confirming = new Set<AbortController>()
+/** The click asks open now, which Stop takes away, and their answers, which other actions wait for. */
+const confirming = new Map<AbortController, Promise<unknown>>()
 
 /**
  * Show me where's ask before a click the bot was told to confirm: the target outlined, and beside it
@@ -312,9 +312,8 @@ const confirming = new Set<AbortController>()
 export function confirmClick(request: PcRequest, box: Box | null, what: string, app: string, stopsAtStart: number): Promise<'yes' | 'no' | 'stopped'> {
   if (stops !== stopsAtStart) return Promise.resolve('stopped')
   const close = new AbortController()
-  confirming.add(close)
   const unoutline = outlineWhileAsking(box)
-  return new Promise<'yes' | 'no' | 'stopped'>(resolve => {
+  const asked = new Promise<'yes' | 'no' | 'stopped'>(resolve => {
     let win: BrowserWindow | null = null
     const timer = setTimeout(() => close.abort(), CONFIRM_MS)
     const answer = (value: 'allowed' | 'denied' | 'closed') => {
@@ -332,6 +331,8 @@ export function confirmClick(request: PcRequest, box: Box | null, what: string, 
     confirming.delete(close)
     unoutline()
   })
+  confirming.set(close, asked)
+  return asked
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -393,7 +394,7 @@ export function closePcAsk(session: string) {
 const stopLabel = () => (process.platform === 'darwin' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S')
 
 /** Refusal codes for an action that didn't act on the screen. */
-const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action'])
+const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action', 'no_frame'])
 
 /** Runs one action the plugin handed over. The renderer asked first (askPc, and the phone) when it needed asking. */
 export async function runPcRequest(request: PcRequest): Promise<Record<string, unknown>> {
@@ -402,7 +403,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   if (stops !== stopsAtStart) return { ok: false, code: 'stopped' }
   // No action runs while an ask is up: the ask is out of the bot's screenshots, so a
   // click meant for what it saw could land on Allow (desktop#721 review).
-  while (asking.size) await Promise.allSettled([...asking.values()].map(open => open.shown))
+  // Nor while a click's ask is up: on Linux it can't be kept out of a capture, and another chat's click could land on it.
+  while (asking.size || confirming.size) await Promise.allSettled([...[...asking.values()].map(open => open.shown), ...confirming.values()])
   // Stop pressed while it waited: it doesn't run after it.
   if (stops !== stopsAtStart) return { ok: false, code: 'stopped' }
   const settings = pcControlSettings()
@@ -474,7 +476,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   if (!text.trim()) return { ok: false, code: 'empty', message: t('Say what to do.') }
   if (!pcControlSettings().on) return { ok: false, code: 'off', message: t('Turn on Control from Hermes in Settings first.') }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: t('The driver isn’t downloaded on this computer yet.') }
-  if (asking.size) return { ok: false, code: 'busy', message: t('A bot is waiting for your answer.') }
+  if (asking.size || confirming.size) return { ok: false, code: 'busy', message: t('A bot is waiting for your answer.') }
   if (talkInFlight) return { ok: false, code: 'busy', message: t('Another voice command is in progress.') }
   const command = new AbortController()
   talkInFlight = command
@@ -538,7 +540,7 @@ export function stopControl(tell = true) {
   talkInFlight?.abort()
   // Show me where's outline goes, and a click's ask is a no.
   screenOutline.clear()
-  for (const close of confirming) close.abort()
+  for (const close of confirming.keys()) close.abort()
   // Stop takes away the asks too: a no, as the phone's answer closing one is.
   closeAsks()
   active = null
