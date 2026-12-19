@@ -160,9 +160,10 @@ function rpcFailure(error: unknown): RpcOutcome {
     ...(typeof detail === 'string' ? { detail } : {})
   }
 }
-import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
+import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, TRANSCRIBE_SOCKET_PATH, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
 import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
+import { keepSocketAlive, type Keepalive, type PingSocket } from './liveKeepalive'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
@@ -2252,6 +2253,8 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
+  /** A dictation socket's quiet-time pings, while it has them (liveKeepalive.ts). */
+  const liveKeepalives = new Map<string, Keepalive>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
   const binaryFrame = (data: unknown): Uint8Array =>
     Array.isArray(data)
@@ -2266,6 +2269,8 @@ function registerIpc(): void {
   const forgetLive = (id: string) => {
     liveSockets.delete(id)
     liveStalls.delete(id)
+    liveKeepalives.get(id)?.stop()
+    liveKeepalives.delete(id)
     liveOwners.remove(id)
   }
   /** Ends a socket whose page went: nothing more reaches that window from it. */
@@ -2289,21 +2294,25 @@ function registerIpc(): void {
       for (const id of liveOwners.take(owner)) endLive(id, PAGE_CLOSED)
     })
   }
-  const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false): string => {
+  const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false, ping = false): string => {
     const id = `live-${++liveCount}`
     liveSockets.set(id, socket)
     liveOwners.add(sender.id, id)
     watchPage(sender)
+    // A dictation's transcribe socket pings while quiet, so a path that died without a close falls back to the upload at once (issue 2101).
+    if (ping) liveKeepalives.set(id, keepSocketAlive(socket as unknown as PingSocket, { onSilent: () => liveStalls.get(id)?.() }))
     const report = (payload: LiveSocketEvent) => {
       if (!sender.isDestroyed()) sender.send(IPC.liveEvent, payload)
     }
     socket.onopen = () => report({ id, type: 'open' })
-    socket.onmessage = message =>
+    socket.onmessage = message => {
+      liveKeepalives.get(id)?.heard()
       report(
         binary && typeof message.data !== 'string'
           ? { id, type: 'binary', data: binaryFrame(message.data) }
           : { id, type: 'message', data: typeof message.data === 'string' ? message.data : String(message.data) }
       )
+    }
     socket.onerror = error => report({ id, type: 'error', message: (error as { message?: string }).message ?? 'Socket error' })
     socket.onclose = close => {
       forgetLive(id)
@@ -2326,7 +2335,7 @@ function registerIpc(): void {
       // A docked far chat's call opens its sockets on its own dashboard.
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
-      return { ok: true, id: keepLive(event.sender, await through.openSocket(path, params)) }
+      return { ok: true, id: keepLive(event.sender, await through.openSocket(path, params), false, path === TRANSCRIBE_SOCKET_PATH) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

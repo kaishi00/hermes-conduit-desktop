@@ -90,6 +90,37 @@ describe('live dictation over transcribe-stream', () => {
     await expect(words).resolves.toBe('ok')
   })
 
+  it('keeps this socket’s open and close even when 64 other sockets filled the message buffer first', async () => {
+    const openedRun = rig()
+    for (let i = 0; i < 64; i++) openedRun.emit({ id: `other-${i}`, type: 'message', data: '{}' })
+    openedRun.emit({ id: opened.id, type: 'open' })
+    openedRun.answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(openedRun.bridge.liveSend).toHaveBeenCalledWith(opened.id, `{"sample_rate":${LIVE_SAMPLE_RATE}}`)
+    const words = openedRun.live.end()
+    openedRun.emit(wire({ type: 'final', transcript: 'ok' }))
+    await expect(words).resolves.toBe('ok')
+
+    const closedRun = rig()
+    for (let i = 0; i < 64; i++) closedRun.emit({ id: `other-${i}`, type: 'message', data: '{}' })
+    closedRun.emit({ id: opened.id, type: 'close', code: 1006, reason: '' })
+    closedRun.answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    await expect(closedRun.live.end()).resolves.toBeNull()
+    expect(closedRun.bridge.liveClose).toHaveBeenCalledOnce()
+
+    const erroredRun = rig()
+    for (let i = 0; i < 64; i++) erroredRun.emit({ id: `other-${i}`, type: 'message', data: '{}' })
+    erroredRun.emit({ id: opened.id, type: 'error', message: 'boom' })
+    erroredRun.answer(opened)
+    await Promise.resolve()
+    await Promise.resolve()
+    await expect(erroredRun.live.end()).resolves.toBeNull()
+    expect(erroredRun.bridge.liveClose).toHaveBeenCalledOnce()
+  })
+
   it('sends PCM16, little-endian', () => {
     expect(Array.from(pcm16(new Float32Array([0.25, -1, 1])))).toEqual([0, 32, 0, 128, 255, 127])
   })

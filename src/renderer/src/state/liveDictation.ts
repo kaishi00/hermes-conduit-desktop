@@ -59,6 +59,9 @@ export function pcm16(samples: Float32Array): Uint8Array {
   return out
 }
 
+/** A frame on the wire (an audio answer, not a socket's own open, close or error). */
+const isFrame = (event: LiveSocketEvent) => event.type === 'message' || event.type === 'binary'
+
 export interface LiveDictation {
   /** The microphone's samples at LIVE_SAMPLE_RATE. */
   push(samples: Float32Array): void
@@ -87,7 +90,10 @@ export function liveDictation(options: {
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Uint8Array[] = []
   // Events that came before liveOpen named this socket, by socket: the window's other sockets can't crowd out its own.
+  // Message frames are bounded (64 sockets, 64 frames each); open, close and error stay outside that budget, since
+  // 64 busy sockets must not drop the open or close that already came for this one (issue 2101).
   let early = new Map<string, LiveSocketEvent[]>()
+  let earlyMessageIds = new Set<string>()
   let settle!: (words: string | null) => void
   const final = new Promise<string | null>(resolve => (settle = resolve))
   const finish = (words: string | null) => {
@@ -96,6 +102,7 @@ export function liveDictation(options: {
     clearTimeout(timer)
     queue = []
     early = new Map()
+    earlyMessageIds = new Set()
     stopListening()
     if (id) bridge.liveClose(id)
     // Hermes' own clients upload a recording whose live words came back empty: a whole-file pass can still fill it.
@@ -112,7 +119,11 @@ export function liveDictation(options: {
     if (id === null) {
       // The open may come before liveOpen answers with the socket's id.
       const held = early.get(event.id) ?? []
-      if (held.length < 64 && (held.length || early.size < 64)) early.set(event.id, [...held, event])
+      if (isFrame(event)) {
+        if (held.filter(isFrame).length >= 64 || (!earlyMessageIds.has(event.id) && earlyMessageIds.size >= 64)) return
+        earlyMessageIds.add(event.id)
+      }
+      early.set(event.id, [...held, event])
       return
     }
     if (event.id !== id) return
@@ -158,6 +169,7 @@ export function liveDictation(options: {
       id = opened.id
       const pending = early.get(opened.id) ?? []
       early = new Map()
+      earlyMessageIds = new Set()
       for (const event of pending) handle(event)
     })
     .catch(() => finish(null))
