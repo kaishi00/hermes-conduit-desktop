@@ -132,6 +132,11 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   expect(at('- `code`\n- **hello world**', 'world', 'bold')).toBe('- `code`\n- **hello** world')
   expect(at('# `code`\n**hello world**', 'world', 'bold')).toBe('# `code`\n**hello** world')
   expect(at('`code`\n> **hello world**', 'world', 'bold')).toBe('`code`\n> **hello** world')
+  // A fence-like line in another container doesn't close a fence, so the lines after it are still code.
+  expect(at('~~~\n> ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n> ~~~\n**hello **world****\n~~~')
+  expect(at('~~~\n- ~~~\n**hello world**\n~~~', 'world', 'bold')).toBe('~~~\n- ~~~\n**hello **world****\n~~~')
+  // An empty list item can't interrupt a paragraph, so a code span runs on across it.
+  expect(at('`a\n*\n**hello world**`', 'world', 'bold')).toBe('`a\n*\n**hello **world****`')
   // A lazy continuation line is still the item's paragraph, so its code span may cross into it.
   expect(at('- `a\n**hello world**`', 'world', 'bold')).toBe('- `a\n**hello **world****`')
 })

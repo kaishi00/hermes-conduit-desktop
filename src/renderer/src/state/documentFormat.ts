@@ -216,24 +216,29 @@ function endOfLine(text: string, at: number): number {
 // skipped first. An indented code block's line then reads as a fence too, which only wraps more.
 const CONTAINER = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/
 const FENCE = /^(`{3,}|~{3,})/
+type Fence = { fence: string; quotes: number }
 const fenceIn = (line: string) => {
-  const body = line.slice(CONTAINER.exec(line)![0].length)
+  const prefix = CONTAINER.exec(line)![0]
+  const body = line.slice(prefix.length)
   const fence = FENCE.exec(body)
-  return fence ? { fence: fence[1], rest: body.slice(fence[0].length) } : null
+  return fence ? { fence: fence[1], rest: body.slice(fence[0].length), quotes: prefix.split('>').length - 1, item: /[-+*\d]/.test(prefix) } : null
 }
 /** The fence a line opens, if it opens one: a backtick fence's info string can't hold a backtick. */
-function fenceOpened(line: string): string {
+function fenceOpened(line: string): Fence | null {
   const open = fenceIn(line)
-  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? open.fence : ''
+  return open && !(open.fence[0] === '`' && open.rest.includes('`')) ? { fence: open.fence, quotes: open.quotes } : null
 }
-/** Whether a line closes the fence: the same character, at least as many, and nothing after. */
-function fenceClosed(line: string, fence: string): boolean {
+/** Whether a line closes the fence: the same character, at least as many, and nothing after, in the
+ *  fence's own blockquote and not a new list item, so `> ~~~` in a top-level block is still code. */
+function fenceClosed(line: string, open: Fence): boolean {
   const close = fenceIn(line)
-  return !!close && close.fence[0] === fence[0] && close.fence.length >= fence.length && !close.rest.trim()
+  return !!close && !close.item && close.quotes === open.quotes && close.fence[0] === open.fence[0] &&
+    close.fence.length >= open.fence.length && !close.rest.trim()
 }
 
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
-const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/
+// An empty list item can't interrupt a paragraph, so only an item with text after its marker ends one
+const ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/
 const QUOTE = /^ {0,3}>/
 /** Whether a paragraph ends between two lines, so a code span can't run across them: a blank line, a
  *  heading on either, or a list item, blockquote or fence starting the second. A plain line after a quote
@@ -258,11 +263,11 @@ function inCode(text: string, lineStart: number): boolean {
   if (index < 0) return true
   // Which lines before this one are a fenced block's, its fences included
   const fenced: boolean[] = []
-  let fence = ''
+  let fence: Fence | null = null
   for (let k = 0; k <= index; k++) {
     const line = lines[k].line
     if (fence) {
-      if (fenceClosed(line, fence)) fence = ''
+      if (fenceClosed(line, fence)) fence = null
       if (k === index) return true
       fenced[k] = true
       continue
