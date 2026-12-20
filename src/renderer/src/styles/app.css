@@ -10530,7 +10530,8 @@ div.agent-tool {
   width: min(440px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  background: var(--composer);
+  /* The composer tint over the page color: opaque, so the chat behind doesn't show through. */
+  background: linear-gradient(var(--composer), var(--composer)), var(--backdrop);
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   padding: 14px 18px 18px;
@@ -15071,6 +15072,12 @@ button.secondary.danger {
 }
 .link-sheet header {
   justify-content: space-between;
+}
+/* A sheet's captions (how a guest shares a bot, what the invite does) wrap:
+   .meta alone cuts them to one line. */
+.link-sheet p.meta {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .link-sheet header > :last-child {
   min-width: 48px;
