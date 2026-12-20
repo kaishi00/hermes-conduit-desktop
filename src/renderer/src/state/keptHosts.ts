@@ -544,7 +544,12 @@ export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): Reado
       } catch {
         outcome = { ok: false, error: '' }
       }
-      if (!outcome.ok) return { url, final: outcome.code === 404, can: null as boolean | null }
+      if (!outcome.ok) {
+        // A Hermes with no status route (404) doesn't keep guests; anything else (a timeout, a dropped kept
+        // socket) is asked again later.
+        if (outcome.code === 404) return { url, final: true, can: false }
+        return { url, final: false, can: null as boolean | null }
+      }
       const status = pluginStatus(outcome.result)
       return { url, final: true, can: status.state === 'reported' && status.capabilities.includes(GUESTS_CAPABILITY) }
     }
@@ -553,8 +558,9 @@ export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): Reado
       setHosts(before => {
         const after = new Set(
           urls.filter(url => {
+            // A host this narrowed pass didn't ask, or whose last read failed, keeps what it showed before.
             const f = found.find(r => r.url === url)
-            return f?.can === null ? before.has(url) : !!f?.can
+            return f?.final ? !!f.can : before.has(url)
           })
         )
         return after.size === before.size && [...after].every(url => before.has(url)) ? before : after

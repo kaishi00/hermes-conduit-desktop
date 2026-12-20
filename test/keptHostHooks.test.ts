@@ -323,3 +323,28 @@ describe('Share with a guest on another combined dashboard’s bots (far-host me
     hook.unmount()
   })
 })
+
+describe('Share with a guest across a narrowed retry', () => {
+  it('keeps a host that answered guests when another host is asked again alone', async () => {
+    vi.useFakeTimers()
+    const A = 'https://a.example'
+    const B = 'https://b.example'
+    let bFails = true
+    ;(window as unknown as { conduit: { keptHttp: unknown } }).conduit.keptHttp = async (url: string, path: string) => {
+      if (path !== STATUS_PATH) return { ok: false, error: 'not served' }
+      if (url === A) return { ok: true, result: { capabilities: ['guests'] } }
+      return bFails ? { ok: false, error: 'down' } : { ok: true, result: { capabilities: [] } }
+    }
+    const both: KeptHost[] = [
+      { url: A, state: 'live' },
+      { url: B, state: 'live' }
+    ]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptGuestHosts(kept, true), { kept: both })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect([...hook.result()]).toEqual([A])
+    bFails = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect([...hook.result()]).toEqual([A])
+    hook.unmount()
+  })
+})
