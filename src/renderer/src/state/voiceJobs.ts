@@ -63,18 +63,22 @@ export async function adoptJob(
   chat?: string | null,
   call?: string | null
 ): Promise<boolean> {
-  const status = await gateway.http('GET', workPath(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
-  if (!status || !serves(status, [ADOPT_CAPABILITY])) return false
   const body: Record<string, unknown> = { session_id: sessionId, title, via: 'phone', goal: goal.slice(0, 2_000) }
   if (chat) body.chat = chat
   if (call) body.call = call
   for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      await gateway.http('POST', workPath(ADOPT_PATH, profile), body, 15_000)
-      return true
-    } catch {
-      if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
+    const status = await gateway.http('GET', workPath(STATUS_PATH, profile), undefined, 15_000)
+      .then(pluginStatus, () => null)
+    if (status && !serves(status, [ADOPT_CAPABILITY])) return false
+    if (status) {
+      try {
+        await gateway.http('POST', workPath(ADOPT_PATH, profile), body, 15_000)
+        return true
+      } catch {
+        // One more try below, after ~3 s.
+      }
     }
+    if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
   }
   return false
 }

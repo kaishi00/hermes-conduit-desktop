@@ -164,9 +164,10 @@ describe('a live mode on a workstream call routes requests through the workstrea
     const path = '../src/renderer/src/components/GptLiveCall'
     const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
     const results = [
-      { message: 'Sent to this workstream.', passedOn: true },
-      { message: "Hermes couldn't pass that to this workstream just now.", passedOn: false },
-      { message: 'Hermes didn’t answer whether this workstream got that.', passedOn: true }
+      { message: 'Sent to this workstream.', passedOn: true, text: 'Please start the work on W3' },
+      { message: "Hermes couldn't pass that to this workstream just now.", passedOn: false, text: 'Please start the work on W3' },
+      { message: 'Hermes didn’t answer whether this workstream got that.', passedOn: true, text: 'Please start the work on W3' },
+      { message: 'Sent to this workstream.', passedOn: true, text: 'Please do that in the background' }
     ]
     for (const result of results) {
       channels.length = 0
@@ -194,9 +195,9 @@ describe('a live mode on a workstream call routes requests through the workstrea
       )
       for (let i = 0; i < 6; i++) await settle()
       deliver(channels[0]!, { type: 'session.started' })
-      delegate(channels[0]!, 'd1', 'Please start the work on W3')
+      delegate(channels[0]!, 'd1', result.text)
       for (let i = 0; i < 8; i++) await settle()
-      expect(calls.join(' ')).toContain('start the work on W3')
+      expect(calls.join(' ')).toContain(result.text.includes('background') ? 'background' : 'start the work on W3')
       expect(appends(channels[0]!, 'd1').join(' ')).toContain(result.message)
       expect(rpcCalls.filter(call => call[0] === 'session.create' || call[0] === 'prompt.submit')).toEqual([])
       expect(onSay).not.toHaveBeenCalled()
@@ -254,5 +255,54 @@ describe('a live mode on a workstream call routes requests through the workstrea
       expect(onSay).not.toHaveBeenCalled()
       act(() => root.unmount())
     }
+  })
+})
+
+describe('Local Live on a workstream or Bot Chat call', () => {
+  it('routes a non-agent request while the chat is busy, speaks the outcome, and does not mark non-agent reports spoken', async () => {
+    const path = '../src/renderer/src/components/LocalLiveCall.tsx'
+    const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
+    const calls: string[] = []
+    const onSay = vi.fn()
+    const onReportSpoken = vi.fn()
+    const frames: string[] = []
+    ;(window as unknown as { conduit: Record<string, unknown> }).conduit.liveSend = (_id: string, frame: string) => frames.push(frame)
+    const root = createRoot(document.createElement('div'))
+    act(() =>
+      root.render(
+        createElement(mod.LocalLiveCall as never, {
+          profile: 'default',
+          chatId: 'c1',
+          items: [],
+          onSay,
+          running: true,
+          turnsDone: 0,
+          lastReply: '',
+          onEnd: () => {},
+          requests: [],
+          reports: [{ id: 'r1', text: 'W3 finished.' }],
+          onReportSpoken,
+          sendToCallWorkstream: async (request: string) => {
+            calls.push(request)
+            return { message: 'Sent to this workstream.', passedOn: true }
+          }
+        })
+      )
+    )
+    for (let i = 0; i < 6; i++) await settle()
+    expect(onReportSpoken).not.toHaveBeenCalled()
+    await act(async () => {
+      listener?.({
+        id: 'live-1',
+        type: 'message',
+        data: JSON.stringify({ type: 'conduit.turn', turn_id: 't1', text: 'start W3' })
+      })
+    })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(calls).toContain('start W3')
+    expect(onSay).not.toHaveBeenCalled()
+    expect(frames.join('')).toContain('Sent to this workstream')
+    expect(onReportSpoken).not.toHaveBeenCalled()
+    act(() => root.unmount())
   })
 })

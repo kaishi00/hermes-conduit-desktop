@@ -74,7 +74,13 @@ export async function sendWorkstreamRequest(
   try {
     await gateway.http('POST', workPath(`${WORK}/${encodeURIComponent(ref)}/send`, profile), { text: words }, 15_000)
   } catch (error) {
-    if (workstreamSendMayHaveLanded(error)) return { message: WORKSTREAM_CALL_UNKNOWN, passedOn: true }
+    if (workstreamSendMayHaveLanded(error)) {
+      return {
+        message: WORKSTREAM_CALL_UNKNOWN + (leftPicture ? ` ${WORKSTREAM_CALL_LEFT_PICTURE}` : ''),
+        passedOn: true,
+        ...(leftPicture ? { leftPicture: true } : {})
+      }
+    }
     return { message: WORKSTREAM_CALL_REFUSED, passedOn: false }
   }
   return {
@@ -88,7 +94,7 @@ export function workstreamSpokenLine(result: WorkstreamSendResult): string {
   const lines = [
     !result.passedOn
       ? t("This message didn't reach the bot. Retry to send it again.")
-      : result.message === WORKSTREAM_CALL_UNKNOWN
+      : result.message.startsWith(WORKSTREAM_CALL_UNKNOWN)
         ? t('Hermes didn’t say whether that reached the workstream, and it may have. Check its chat in the Work panel before sending it again.')
         : t('Sent to this workstream; its reply will show in its chat in the Work panel, not here.')
   ]

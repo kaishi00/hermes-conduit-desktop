@@ -9,6 +9,7 @@ vi.mock('../src/renderer/src/gateway', async original => {
 import { GatewayError } from '../src/renderer/src/gateway'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 import {
+  ADOPT_CAPABILITY,
   ADOPT_PATH,
   CALL_ENDED_CAPABILITY,
   CALL_ENDED_PATH,
@@ -56,6 +57,29 @@ describe('adopting a voice job with its chat and call', () => {
     http.mockImplementation(async () => status(['work-call-ended']))
     expect(await adoptJob(undefined, 'stored1', 'Job', 'job', 'chat', 'call')).toBe(false)
     expect(postCalls()).toEqual([])
+  })
+
+  it('retries the capability read after about 3 s when it fails', async () => {
+    vi.useFakeTimers()
+    let reads = 0
+    http.mockImplementation(async (method: string) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) throw new Error('temporarily offline')
+        return status([ADOPT_CAPABILITY])
+      }
+      return { ok: true }
+    })
+    const done = adoptJob(undefined, 'stored1', 'Job', 'job')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(reads).toBe(1)
+    expect(postCalls()).toEqual([])
+    await vi.advanceTimersByTimeAsync(3_000)
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(await done).toBe(true)
+    expect(reads).toBe(2)
+    expect(postCalls()).toHaveLength(1)
+    vi.useRealTimers()
   })
 
   it('names a secondary bot with conduit_profile when the plugin reads dashboard profiles', async () => {

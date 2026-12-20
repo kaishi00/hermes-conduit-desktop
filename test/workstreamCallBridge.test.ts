@@ -30,14 +30,17 @@ type ClassicProps = {
 }
 type LiveProps = {
   onSay: (words: string) => void
-  sendToCallWorkstream?: (request: string) => Promise<{ message: string; passedOn: boolean } | null>
+  sendToCallWorkstream?: (request: string) => Promise<{ message: string; passedOn: boolean; leftPicture?: boolean } | null>
   callId?: string
   keepChatId?: string | null
+  pictureControls?: ReactElement<{ onPick: (file: File) => void; waiting: unknown }>
 }
 let classicDrawn: ClassicProps | null = null
 let pickPicture: ((file: File) => void) | null = null
 let waitingPicture: unknown = null
 let gptDrawn: LiveProps | null = null
+let gptPick: ((file: File) => void) | null = null
+let gptWaiting: unknown = null
 vi.mock('../src/renderer/src/components/VoiceCall', () => ({
   VoiceCall: (props: ClassicProps) => {
     classicDrawn = props
@@ -49,6 +52,8 @@ vi.mock('../src/renderer/src/components/VoiceCall', () => ({
 vi.mock('../src/renderer/src/components/GptLiveCall', () => ({
   GptLiveCall: (props: LiveProps) => {
     gptDrawn = props
+    gptPick = props.pictureControls?.props.onPick ?? null
+    gptWaiting = props.pictureControls?.props.waiting
     return null
   }
 }))
@@ -141,6 +146,8 @@ beforeEach(() => {
   pickPicture = null
   waitingPicture = null
   gptDrawn = null
+  gptPick = null
+  gptWaiting = null
   homeSends.length = 0
   notices.length = 0
   localStorage.clear()
@@ -262,6 +269,31 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     postError = new GatewayError('busy', 409)
     expect(await gptDrawn!.sendToCallWorkstream!('retry?')).toEqual({ message: WORKSTREAM_CALL_REFUSED, passedOn: false })
     expect(WORKSTREAM_CALL_LEFT_PICTURE).toContain('screenshot or photo')
+    view.unmount()
+  })
+
+  it('clears the staged picture and tells a live model it didn’t go when the send may have landed', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    postError = new GatewayError('Request timed out')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    await act(async () => {
+      gptPick!(new File(['x'], 'one.png', { type: 'image/png' }))
+    })
+    expect(gptWaiting).toBeTruthy()
+    let result = null as { message: string; passedOn: boolean; leftPicture?: boolean } | null
+    await act(async () => {
+      result = await gptDrawn!.sendToCallWorkstream!('use the staging database')
+    })
+    await settle()
+    const outcome = result as { message: string; passedOn: boolean; leftPicture?: boolean } | null
+    expect(outcome?.passedOn).toBe(true)
+    expect(outcome?.leftPicture).toBe(true)
+    expect(outcome?.message).toContain('may have')
+    expect(outcome?.message).toContain('screenshot or photo')
+    expect(gptWaiting).toBeFalsy()
     view.unmount()
   })
 

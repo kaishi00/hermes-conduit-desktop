@@ -137,6 +137,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const keepChatNow = useRef<string | null>(null)
   // Reports the Bot Chat drew during the call, for the live model to relay once quiet.
   const [reports, setReports] = useState<ChatReport[]>([])
+  const [reportEpoch, setReportEpoch] = useState(0)
   const reportTracker = useRef<ChatReportTracker | null>(null)
   // The call id whose end was told to the plugin, so a hang-up tells it once.
   const endedCall = useRef<string | null>(null)
@@ -437,7 +438,13 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const side = typeof sent === 'string' ? sent : sideIdNow.current
     if ((sent === true || typeof sent === 'string') && side && !own && chatId && sideDecision.current === decision && sideAdopted.current !== side) {
       sideAdopted.current = side
-      void adoptJob(profile, side, jobTitle(words), words, chatId, callId.current).catch(() => false)
+      void adoptJob(profile, side, jobTitle(words), words, chatId, callId.current)
+        .catch(() => false)
+        .then(ok => {
+          // A failed adoption (a capability read or POST that never got through) is tried again on the next
+          // request in this side chat, not given up for the whole call.
+          if (!ok && sideAdopted.current === side) sideAdopted.current = null
+        })
     }
     return sent
   }
@@ -458,6 +465,10 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         void callEndedJob(profile, endedChat, endedId).catch(() => false)
       })
     }
+    // The new mode starts a fresh report baseline; nothing the old mode held is relayed by the new one.
+    setReports([])
+    reportTracker.current = null
+    setReportEpoch(n => n + 1)
     setCallMode(mode)
     // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's stays in
     // the chat; a scheduled run's call takes a new chat in any mode).
@@ -541,12 +552,16 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       const on = await decision.decided.catch(() => false)
       if (on || sideNow.current.side) return null
     }
-    const hadPicture = !!waitingPicture.current
-    const result = await sendWorkstreamRequest(profile, found.ref, words, hadPicture)
-    // A workstream takes only words: a picture waiting on a request that went is consumed and explained.
-    // A refusal leaves it staged for the retry.
-    if (result.passedOn && hadPicture) {
-      removeCallPicture()
+    const picture = waitingPicture.current
+    const result = await sendWorkstreamRequest(profile, found.ref, words, !!picture)
+    // A workstream takes only words: a picture that waited on a request that went is consumed without the
+    // user-removal note and explained; a refusal leaves it staged for the retry. Only the picture this request
+    // carried is cleared if the user stages another while the send is out.
+    if (result.passedOn && picture) {
+      if (waitingPicture.current === picture) {
+        waitingPicture.current = null
+        setCallPicture(null)
+      }
       return { ...result, leftPicture: true }
     }
     return result
@@ -563,7 +578,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       if (callSent.current !== fromCall) return false
       if (routed) {
         // Classic hears the outcome from callSay; after-call sends are only told when something needs saying.
-        if (!routed.passedOn || routed.message === WORKSTREAM_CALL_UNKNOWN || routed.leftPicture)
+        if (!routed.passedOn || routed.message.startsWith(WORKSTREAM_CALL_UNKNOWN) || routed.leftPicture)
           tell(workstreamSpokenLine(routed))
         return routed.passedOn
       }
@@ -685,7 +700,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const items = useTranscriptValue(store, state => (calling ? state.items : null)) ?? NO_ITEMS
   const homeReply = useTranscriptValue(store, state => (calling ? lastReplyOf(state.items) : null))
   // While a live call is kept with the Bot Chat, the hidden work-update turns it draws are queued for the model.
-  const reportsActive = calling && botChat && !scheduled && !sideOwn && !!chatId
+  const reportsActive = calling && callMode !== 'classic' && botChat && !scheduled && !sideOwn && !!chatId
   useEffect(() => {
     if (!reportsActive || chatLoading) {
       reportTracker.current = null
@@ -695,7 +710,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!reportTracker.current) reportTracker.current = new ChatReportTracker(store.get().items)
     const fresh = reportTracker.current.push(store.get().items)
     if (fresh.length) setReports(current => [...current, ...fresh].slice(-MAX_REPORTS))
-  }, [reportsActive, chatLoading, items, store])
+  }, [reportsActive, chatLoading, reportEpoch, items, store])
   // A side chat call hears its replies from the side chat, and starts knowing its home.
   const sideStore = sideData?.store ?? EMPTY_SIDE_STORE
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS

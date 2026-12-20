@@ -157,15 +157,25 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       const from = turnsDone
       const outcome = onSay(words)
       if (outcome && typeof (outcome as Promise<string | null | void>).then === 'function') {
-        void (outcome as Promise<string | null | void>).then(line => {
-          if (ended.current) return
-          if (typeof line === 'string' && line) {
-            sayLine(line)
-            return
-          }
-          waitingFrom.current = from
-          setPhase('thinking')
-        })
+        // A workstream's send may wait on the plugin: thinking shows its Stop controls; no chat reply is awaited
+        // until the promise says the send took the ordinary chat path.
+        waitingFrom.current = null
+        setPhase('thinking')
+        void (outcome as Promise<string | null | void>)
+          .then(line => {
+            if (ended.current) return
+            if (typeof line === 'string' && line) {
+              sayLine(line)
+              return
+            }
+            waitingFrom.current = from
+            setPhase('thinking')
+          })
+          .catch(e => {
+            if (ended.current) return
+            setProblem(e instanceof Error ? e.message : String(e))
+            setPhase('failed')
+          })
         return
       }
       if (typeof outcome === 'string' && outcome) {

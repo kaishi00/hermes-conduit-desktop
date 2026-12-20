@@ -194,6 +194,39 @@ describe('a Bot Chat call’s side chat is adopted with its home and call', () =
     view.unmount()
   })
 
+  it('tries adopting the side chat again on a later request after a failed adoption', async () => {
+    vi.useFakeTimers()
+    let adoptPosts = 0
+    http.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET') return { version: '0.331.0', capabilities: ['work-adopt', 'work-call-ended', 'voice-side-chat-recap'] }
+      if (method === 'POST' && String(path).includes('/adopt')) {
+        adoptPosts += 1
+        if (adoptPosts <= 2) throw new Error('temporarily offline')
+      }
+      return { ok: true }
+    })
+    try {
+      const view = mount()
+      act(() => view.call().start())
+      await settle()
+      act(() => void liveDrawn?.onSay('Book the dentist'))
+      await settle()
+      expect(adoptPosts).toBe(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000)
+      })
+      await settle()
+      expect(adoptPosts).toBe(2)
+      act(() => void liveDrawn?.onSay('Check the logs'))
+      await settle()
+      expect(adoptPosts).toBe(3)
+      expect(adoptBodies().at(-1)).toMatchObject({ session_id: 'side-1', chat: 'bot-chat', call: liveDrawn!.callId })
+      view.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('tells call-ended with the home chat, not the side chat', async () => {
     const view = mount()
     act(() => view.call().start())
