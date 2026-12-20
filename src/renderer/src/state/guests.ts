@@ -2,19 +2,19 @@
  * Settings > Multiplayer > Guests, after the phone's GuestsClient.swift: the
  * people this Hermes shares bots with, over the plugin's `/guests` routes
  * (notifier dashboard/api/guests.py), shown while the plugin reports the
- * `guests` capability. An invite is a `conduit://guest#…` link the guest
- * pastes or opens; it carries a one-time secret, so it's never logged.
+ * `guests` capability. An invite is an `https://hermesconduit.app/join#…` link
+ * (or the older `conduit://guest#…`) the guest pastes or opens; it carries a
+ * one-time secret, so it's never logged.
  */
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
+import { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX } from '../../../shared/guestTypes'
 
 export const GUESTS_CAPABILITY = 'guests'
 export const GUESTS_PATH = '/api/plugins/conduit_push/guests'
 /** Past the plugin's own 50 s for a call that waits on the mailbox. */
 export const GUESTS_MAILBOX_TIMEOUT_MS = 55_000
-export const GUEST_INVITE_PREFIX = 'conduit://guest#'
-/** The https invite the plugin makes now; the older conduit:// one still reads. */
-export const GUEST_WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
+export { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX }
 /** The daily limits offered, `null` for off (the phone's). */
 export const DAILY_LIMITS: (number | null)[] = [null, 10, 25, 50, 100]
 export const MAX_GUEST_NAME = 64

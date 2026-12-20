@@ -8,10 +8,10 @@ import { fromB64u, inboxId } from './pairCrypto'
 import { isToken } from './guestMailbox'
 
 import type { GuestAvatar } from '../shared/guestFiles'
+import { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX } from '../shared/guestTypes'
 
-export const INVITE_PREFIX = 'conduit://guest#'
-/** The link the plugin makes: tappable anywhere, and the invite after `#` never reaches the site. */
-export const WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
+export const INVITE_PREFIX = GUEST_INVITE_PREFIX
+export const WEB_INVITE_PREFIX = GUEST_WEB_INVITE_PREFIX
 const escape = (prefix: string) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 const INVITE_PATTERN = new RegExp(`(?:${[WEB_INVITE_PREFIX, INVITE_PREFIX].map(escape).join('|')})([A-Za-z0-9_-]*)`, 'i')
 const MAX_LENGTH = 4096
