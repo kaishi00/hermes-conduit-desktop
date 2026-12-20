@@ -289,7 +289,7 @@ import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { ringMissedWhileBusy, declineOnHost, useRings, type Ring, type RingHost } from './state/rings'
-import { ringChatTarget } from './state/ringAnswer'
+import { ringChatTarget, sameProfile } from './state/ringAnswer'
 import { ringBrief } from './state/callBrief'
 import { heldTestRingLine, isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
@@ -763,11 +763,14 @@ function Shell({
   // doesn't render it again while another section shows, so it couldn't tell the frame itself.
   const dockedFrame = useRef<DockedFrame | null>(null)
   const dockedShown = useRef(true)
-  const closeDocked = useCallback(() => setDocked(null), [])
   // A call in the docked chat, which runs it in its page on its own dashboard (Eric, 2026-11-22).
   const [dockedCalling, setDockedCalling] = useState(false)
   // A ring answered on a kept dashboard's chat: its docked page starts the call once it is on that chat.
-  const [dockedRingCall, setDockedRingCall] = useState<{ host: string; id: string; profile?: string; title?: string; start: DockedCallStart } | null>(null)
+  const [dockedRingCall, setDockedRingCall] = useState<{ host: string; id: string; profile?: string; title?: string; start: DockedCallStart; at: number } | null>(null)
+  const closeDocked = useCallback(() => {
+    setDocked(null)
+    setDockedRingCall(null)
+  }, [])
   dockedShown.current = section === 'chats'
   const dockedHost = dockedChat?.host
   useEffect(() => {
@@ -4033,7 +4036,6 @@ function Shell({
   }, [])
   // A phrase heard: voice on its profile, in a new chat or the one it continues, once that chat is open.
   const wakeCall = useRef<{ id: string | null; profile: string } | null>(null)
-  const sameProfile = (a?: string, b?: string) => (a || 'default') === (b || 'default')
   useEffect(() => {
     const pending = wakeCall.current
     if (!pending || section !== 'chats' || selected.id !== pending.id || !sameProfile(selected.profile, pending.profile)) return
@@ -4070,14 +4072,18 @@ function Shell({
       setDockedRingCall(null)
       return
     }
-    if (!dockedChat) return
+    // The answer's 15 s window counts from the answer, even while the chat is not docked yet.
+    const startedAt = dockedRingCall.at
+    if (!dockedChat) {
+      if (Date.now() - startedAt > 15_000) setDockedRingCall(null)
+      return
+    }
     if (dockedChat.host !== dockedRingCall.host || dockedChat.id !== dockedRingCall.id || !sameProfile(dockedChat.profile, dockedRingCall.profile)) {
       setDockedRingCall(null)
       return
     }
     let stopped = false
     let timer: number | undefined
-    const startedAt = Date.now()
     const attempt = () => {
       if (stopped) return
       if (Date.now() - startedAt > 15_000) {
@@ -4133,7 +4139,8 @@ function Shell({
         id: target.id,
         profile: target.profile,
         title: target.title,
-        start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call) }
+        start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call) },
+        at: Date.now()
       })
       return
     }
@@ -4166,6 +4173,7 @@ function Shell({
   useEffect(() => {
     if (missedRing) missBusyRing.current(missedRing)
   }, [missedRing?.id])
+  const answerRingChatRef = useRef<(call: Ring) => void>(() => undefined)
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
@@ -4181,7 +4189,7 @@ function Shell({
       trackNotification(n, { tag: `missed-${call.id}`, kind: 'other', sessionIds: call.sessionIds, shownAt: Date.now() })
       n.onclick = () => {
         window.conduit.window.show()
-        answerRingChat(call)
+        answerRingChatRef.current(call)
       }
     }
   }
@@ -4195,6 +4203,7 @@ function Shell({
     setSelected({ id: target.id, profile: target.profile, title: target.title })
     setSection('chats')
   }
+  answerRingChatRef.current = answerRingChat
   // While an update started here has Hermes away, the banner follows it instead of a bare "reconnecting".
   const hostUpdate = useHostActions(status.url ?? '').update
   // A downloaded Conduit update waits for a restart: Settings' rail button says so with a dot.

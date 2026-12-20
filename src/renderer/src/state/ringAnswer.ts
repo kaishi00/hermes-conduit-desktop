@@ -17,7 +17,7 @@ export interface RingChatTarget {
   title: string
 }
 
-const sameProfile = (a?: string, b?: string) =>
+export const sameProfile = (a?: string, b?: string) =>
   (!a || a.toLowerCase() === 'default' ? 'default' : a.toLowerCase()) === (!b || b.toLowerCase() === 'default' ? 'default' : b.toLowerCase())
 
 /**
