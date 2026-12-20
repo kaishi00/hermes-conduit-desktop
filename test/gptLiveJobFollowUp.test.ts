@@ -169,9 +169,18 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     redirect = () => ({ status: 'redirected' })
     const { root } = await startCall()
     deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
 
+    // A new id with no speech, a replay racing the next utterance, and a
+    // model-supplied marker on room talk can never interrupt it again.
+    delegate(channels[0]!, 'repeat', 'Job 1: use Alex instead')
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Can you pass the salt?' } })
+    delegate(channels[0]!, 'd1', 'Job 1: cancel that')
+    delegate(channels[0]!, 'room', 'Job 1: cancel that')
+    await settle()
+    expect(rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')).toHaveLength(1)
     const sent = appends(channels[0]!, 'd1')
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.every(m => m.channel === 'commentary')).toBe(true)
@@ -186,9 +195,11 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     const { root } = await startCall()
     deliver(channels[0]!, { type: 'session.started' })
     // Hermes says nothing was running to take the words.
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
     // No such job at all.
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd2', 'Job 9: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
 

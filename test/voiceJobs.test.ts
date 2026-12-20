@@ -23,7 +23,7 @@ import {
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 
-function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 'redirected', correctionError?: Error) {
+function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 'redirected', correctionError?: Error, deferSpeech = false) {
   const corrected: [string, string, string | undefined][] = []
   const adopted: [string | undefined, string, string, string][] = []
   const adoptedCalls: [string | null | undefined, string | null | undefined][] = []
@@ -36,7 +36,10 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
   const jobs = new VoiceJobs(
     'work',
     list => changes.push(list),
-    notice => told.push(notice),
+    notice => {
+      told.push(notice)
+      if (deferSpeech) return false
+    },
     async (method, params) => {
       calls.push([method, params])
       if (fail && method === 'prompt.submit') throw new Error('HTTP 500')
@@ -71,6 +74,19 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
 }
 
 describe('background jobs from a call', () => {
+  it('does not finish or restore a job with the cut-off correction marker', async () => {
+    const { jobs, emit, told } = setup()
+    await jobs.start('Estimate the route')
+    const text = '[This response was interrupted by a user correction.]'
+    emit({ type: 'message.delta', session_id: 's1', payload: { text: 'Partial' } })
+    emit({ type: 'message.complete', session_id: 's1', payload: { text, status: 'interrupted' } })
+    expect(told).toEqual([])
+    expect(replyAfter({ messages: [{ role: 'assistant', text, timestamp: 20 }] }, 10000)).toBeNull()
+    emit({ type: 'message.delta', session_id: 's1', payload: { text: 'Six hours.' } })
+    emit({ type: 'message.complete', session_id: 's1', payload: {} })
+    expect(told).toEqual([completionPrompt('Estimate the route', 'Six hours.')])
+  })
+
   it('starts a job in a chat of its own and tells its reply', async () => {
     const { jobs, calls, told, adopted, surfaced, emit } = setup()
     const started = await jobs.start('Research the best GPU for training')
@@ -245,6 +261,29 @@ describe('jobs kept past their call', () => {
     let saved = initial
     return { store: { read: () => saved, write: (jobs: SavedJob[]) => (saved = jobs) } as LedgerStore, get: () => saved }
   }
+
+  it('keeps a GPT-Live result past interrupted output until the next call confirms speech', async () => {
+    const ledger = memory()
+    const first = setup(false, 'redirected', undefined, true)
+    first.jobs.keepWith('chat-a', null, ledger.store)
+    await first.jobs.start('Route time')
+    first.jobs.confirmTold('job-1') // still running
+    const event = { type: 'message.complete', session_id: 's1', payload: { text: 'About five hours.' } }
+    first.emit(event)
+    first.emit(event)
+    expect(first.told).toHaveLength(1)
+    first.jobs.dispose()
+    first.jobs.confirmTold('job-1') // a stale callback cannot acknowledge the new call
+    expect(ledger.get()).toMatchObject([{ status: 'done', reply: 'About five hours.' }])
+    const next = setup(false, 'redirected', undefined, true)
+    next.jobs.keepWith('chat-a', null, ledger.store)
+    expect(next.told).toEqual(first.told)
+    next.jobs.confirmTold('job-2')
+    expect(ledger.get()).toHaveLength(1)
+    next.jobs.confirmTold('job-1')
+    next.jobs.dispose()
+    expect(ledger.get()).toEqual([])
+  })
 
   it('keeps a running job for the next call in the chat, which reads its reply from the chat', async () => {
     const ledger = memory()

@@ -153,6 +153,11 @@ const fail = (peer: Peer) =>
     peer.connectionState = 'failed'
     peer.onconnectionstatechange?.()
   })
+// The first reconnect runs on a zero-delay timer, not a microtask. Wait
+// for the next session before delivering speech or checking its refusal.
+const nextSession = async () => {
+  await act(async () => { await vi.waitFor(() => expect(bodies).toHaveLength(2), { interval: 5 }) })
+}
 const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.parse(text)))
 
 const GptLiveCallRef: { current: unknown } = { current: null }
@@ -206,7 +211,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
       // GA delegations carry no text: the request is the user's own words, here the ones said meanwhile.
@@ -227,7 +232,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { host, root } = await startCall()
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       expect(FakeMediaRecorder.made).toBe(1)
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -251,7 +256,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
 
     fail(peers[0]!)
     expect(peers[0]!.closed).toBe(true)
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(host.textContent).toContain('Reconnecting')
     expect(bodies).toHaveLength(2)
     const history = JSON.stringify(bodies[1]!.history)
@@ -311,7 +316,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       // The new session starts while Hermes is still transcribing what was said during the drop.
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -373,7 +378,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     // Hermes asks for an OK mid-reconnect: it waits for the new session, after the rejoin note.
     const request = { id: 'r1', method: 'approval', sessionId: 's1', params: { description: 'Delete the build folder' }, receivedAt: 1 }
     act(() => root.render(createElement(GptLiveCallRef.current as never, { ...props, requests: [request] })))
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(said(channels[1]!).join('\n')).not.toContain('Delete the build folder')
     deliver(channels[1]!, { type: 'session.started' })
     const sent = said(channels[1]!).join('\n')
@@ -411,7 +416,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     deliver(channels[0]!, { type: 'session.started' })
     answerNo = true
     fail(peers[0]!)
-    for (let i = 0; i < 20 && !host.textContent?.includes('GPT-Live is off on this host.'); i++) await settle()
+    await nextSession()
     expect(bodies).toHaveLength(2)
     expect(host.textContent).toContain('GPT-Live is off on this host.')
     act(() => root.unmount())

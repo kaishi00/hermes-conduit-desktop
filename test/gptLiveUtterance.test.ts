@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+import { DelegatedTurn, directedJobChange, type Dialect } from '../src/renderer/src/state/gptLive'
+
+// Mirror the call's provider boundary: a replay must not even flush an
+// open turn; a new id must still reserve fresh words before dispatch.
+function call(dialect: Dialect) {
+  const turn = new DelegatedTurn()
+  const words = { done: '', open: '' }
+  return {
+    turn,
+    input(text: string, at = 0) {
+      if (!turn.input(dialect, at)) words.open += text
+    },
+    finish(text: string) {
+      if (!turn.userDone()) {
+        words.done = [words.done, text || words.open].join(' ').trim()
+        words.open = ''
+      }
+    },
+    delegate(id: string, at = 0) {
+      return turn.receiveDelegation(id) ? turn.take(words, dialect, at) : null
+    }
+  }
+}
+
+describe('GPT-Live utterance reservations', () => {
+  it('reserves all parts before dispatch and rejects fresh ids even long after completion', () => {
+    const live = call('frameless')
+    live.finish('Which format?')
+    live.input('How long is the route?')
+    expect(live.delegate('one')).toBe('Which format? How long is the route?')
+    live.turn.output('frameless')
+    live.input(' Please.', 4_000)
+    live.finish('How long is the route? Please.')
+    expect(live.delegate('rephrased', 17_000)).toBeNull()
+    expect(live.delegate('another', 31_000)).toBeNull()
+    live.turn.reset()
+    live.input('Which format? How long is the route?')
+    expect(live.delegate('one')).toBeNull()
+    expect(live.delegate('repeat')).toBe('Which format? How long is the route?')
+  })
+
+  it('excludes GA tails, but admits an intentional identical new utterance', () => {
+    const live = call('ga')
+    live.input('Compare them')
+    live.finish('Compare them')
+    expect(live.delegate('a')).toBe('Compare them')
+    live.input(' now', 150)
+    live.finish(' now')
+    expect(live.delegate('b')).toBeNull()
+    live.turn.output('ga')
+    expect(live.delegate('c')).toBeNull()
+    live.input('Compare them', 500)
+    live.finish('Compare them')
+    expect(live.delegate('d')).toBe('Compare them')
+  })
+
+  it('does not let a model-supplied target redirect incidental speech', () => {
+    for (const words of ['', 'Can you pass the salt?', 'Sam said cancel that', 'Do not cancel that', 'Cancel job 3', 'Job 2 is still running?']) {
+      expect(directedJobChange(words, 'job-2', false)).toBe(false)
+    }
+    expect(directedJobChange('Cancel job 2.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('Wait, make it for Alex.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('Also ask for a quiet table', 'job-2', true)).toBe(true)
+  })
+})

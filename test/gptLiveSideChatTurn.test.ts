@@ -144,10 +144,12 @@ async function startCall(over: Partial<Props> = {}) {
 
 describe('a request sent while the side chat is being decided (issue 1501)', () => {
   it('is matched against the side chat it went into, and tells its reply', async () => {
+    vi.useFakeTimers()
     const asked: string[] = []
     // The home chat had five finished turns while the side chat was still being decided: the call sees its count.
     const { root, draw } = await startCall({ requestChatId: null, turnsDone: 5, onSay: text => asked.push(text) })
     deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Book a table for two.' } })
     deliver(channels[0]!, {
       type: 'delegation.created',
       item: { type: 'delegation', target: 'client', id: 'd1', content: [{ type: 'input_text', text: 'Book a table for two.' }] }
@@ -173,6 +175,7 @@ describe('a request sent while the side chat is being decided (issue 1501)', () 
     draw({ requestChatId: 'side-1', sideChatId: 'side-1', running: false, turnsDone: 1, lastReply: 'Booked for eight, a table for two.' })
     for (let i = 0; i < 6; i++) await settle()
 
+    act(() => { vi.advanceTimersByTime(2500) })
     const sent = said(channels[0]!).join('\n')
     // The reply's text, whole across the 500-byte pieces it went in.
     const told = channels[0]!.sent.map(text => (JSON.parse(text) as { content?: { text?: string }[] }).content?.[0]?.text ?? '').join('')

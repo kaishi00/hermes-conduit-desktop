@@ -1,0 +1,89 @@
+/** Transcript evidence, not an audio-playback receipt. Match only answer data,
+ * never the surrounding instructions, title or user's question. */
+function tokens(text: string) {
+  return new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+}
+
+export function saidAnswer(answer: string, transcript: string): boolean {
+  const said = tokens(transcript)
+  const words = [...tokens(answer)]
+  if (!words.length) return false
+  // A denial that merely echoes the subject is not an answer.
+  const negates = (word: string) => /^(not|never|don|haven|doesn|isn|pas|nicht)$/.test(word)
+  if ([...said].some(negates) !== words.some(negates)) return false
+  const numbers = words.filter(word => /^\p{N}+$/u.test(word))
+  if (numbers.length && !numbers.some(word => said.has(word))) return false
+  const units = words.filter(word => /^(minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)$/.test(word))
+  if (numbers.length && units.length) return units.some(word => said.has(word))
+  const anchors = words.filter(word => !/^(a|i|it|an|the|is|are|of|in|at|to|and|for|on|you|your|this|that|with|from|as|was|will|be|have|has|all)$/.test(word))
+  const evidence = anchors.length ? anchors : words
+  return evidence.filter(word => said.has(word)).length >= Math.min(3, evidence.length)
+}
+
+interface Answer {
+  prompt: string
+  data: string
+  delegation: string | null
+  heard?: () => void
+  attempts: number
+  exposed: boolean
+  due: number
+}
+
+/** Owned by one call. A reconnect invalidates a delegation, not the answer.
+ * No timer can submit a request: the only retry is the model context. */
+export class GptLiveAnswers {
+  private answers: Answer[] = []
+  private userUntil = 0
+  private modelUntil = 0
+  private output = ''
+  private interrupted = false
+
+  add(prompt: string, data: string, delegation: string | null, heard?: () => void, now = Date.now()) {
+    // Allow a coincident input delta to arrive before asking for speech.
+    this.answers.push({ prompt, data: data.slice(0, 6000), delegation, heard, attempts: 0, exposed: false, due: now + 500 })
+  }
+
+  input(final: boolean, now = Date.now()) {
+    this.userUntil = now + (final ? 2000 : 6000)
+    this.interrupted = true
+    this.output = ''
+  }
+
+  outputDelta(text: string, now = Date.now()) {
+    if (now >= this.userUntil && !this.output) this.interrupted = false
+    this.modelUntil = now + 6000
+    this.output += text
+  }
+
+  finished(text: string, now = Date.now()) {
+    this.modelUntil = now + 1000
+    const words = text.trim() || this.output
+    this.output = ''
+    if (this.interrupted) return
+    const index = this.answers.findIndex(item => item.exposed && saidAnswer(item.data, words))
+    if (index >= 0) this.answers.splice(index, 1)[0]!.heard?.()
+  }
+
+  reconnect() {
+    this.interrupted = true
+    this.output = ''
+    for (const item of this.answers) item.delegation = null
+  }
+
+  flush(send: (text: string, delegation: string | null) => boolean, now = Date.now()) {
+    if (now < this.userUntil || now < this.modelUntil) return
+    const next = this.answers.find(item => item.attempts < 2)
+    if (!next || now < next.due) return
+    // A failed write may already have appended part of a chunked result.
+    // Back off rather than repeating that prefix on every polling tick.
+    const sent = send(next.prompt, next.attempts ? null : next.delegation)
+    next.attempts++
+    next.due = now + 6000
+    if (!sent) return
+    next.exposed = true
+    this.modelUntil = next.due
+    this.output = ''
+    this.interrupted = false
+  }
+}

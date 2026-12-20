@@ -222,7 +222,7 @@ export interface VoiceJob {
   sentAt?: number
   reply?: string
   error?: string
-  /** Its outcome was handed to a live call. */
+  /** Its outcome was acknowledged by the call (for GPT-Live, only after matching speech). */
   told?: boolean
   /** Brought back from the saved ledger: an earlier call started it. */
   restored?: boolean
@@ -324,6 +324,10 @@ export function mergeLedger(ledger: SavedJob[], mine: SavedJob[], dropped: strin
 export const restoredFor = (ledger: SavedJob[], profile: string | undefined, chat: string, now: number) =>
   ledger.filter(job => job.profile === (profile ?? '') && job.chat === chat && now - job.sentAt <= SAVED_JOB_MAX_AGE_MS)
 
+// Hermes inserts this standalone scaffold on a correction (agent/conversation_loop.py).
+// Like the phone's MessageNormalizer, never mistake the cut-off step for the requested answer.
+const correctionNotice = (text: string) => text.trim().toLowerCase() === '[this response was interrupted by a user correction.]'
+
 /**
  * A restored running job's reply, read from a page of its chat's messages:
  * the newest row, when it's an assistant reply with text and no tool calls
@@ -344,7 +348,7 @@ export function replyAfter(page: unknown, sentAt: number): string | null {
         : Array.isArray(last.content)
           ? (last.content as { text?: unknown }[]).map(part => (typeof part?.text === 'string' ? part.text : '')).join('')
           : ''
-  return text.trim() || null
+  return correctionNotice(text) ? null : text.trim() || null
 }
 
 /** A job's title: its task's first words, one line. */
@@ -414,7 +418,8 @@ export class VoiceJobs {
   constructor(
     private profile: string | undefined,
     private onChange: (jobs: VoiceJob[]) => void,
-    private onOutcome: (notice: string, job: VoiceJob) => void,
+    // Returning false defers the ledger receipt until confirmTold (GPT-Live).
+    private onOutcome: (notice: string, job: VoiceJob) => unknown,
     private rpc: Rpc = (method, params) => gateway.rpc(method, params),
     listen: (handler: (event: { type: string; session_id?: string; payload?: unknown }) => void) => () => void = handler => window.conduit.onEvent(handler),
     private correct: (sessionId: string, text: string, profile?: string) => Promise<Correction> = correctTurn,
@@ -508,18 +513,21 @@ export class VoiceJobs {
     }
   }
 
-  /** Hands a settled job's notice to the call, once. */
+  /** A model context append need not produce speech. Keep the result across hang-up until acknowledged. */
+  confirmTold(id: string) {
+    const job = this.jobs.find(j => j.id === id)
+    if (!this.unsubscribe || !job || job.told || (job.status !== 'done' && job.status !== 'failed')) return
+    this.update(id, { told: true })
+  }
+
   private tell(job: VoiceJob) {
-    if (job.told) return
-    this.update(job.id, { told: true })
-    if (job.status === 'failed') this.onOutcome(failurePrompt(job.title, job.error ?? 'the turn failed'), job)
-    else if (job.status === 'done')
-      this.onOutcome(
-        job.reply
-          ? completionPrompt(job.title, job.reply)
-          : `[Background job "${job.title}" finished without a written reply. Tell the user in one short sentence that it's done and its chat shows what happened.]`,
-        job
-      )
+    if (job.told || (job.status !== 'failed' && job.status !== 'done')) return
+    const notice = job.status === 'failed'
+      ? failurePrompt(job.title, job.error ?? 'the turn failed')
+      : job.reply
+        ? completionPrompt(job.title, job.reply)
+        : `[Background job "${job.title}" finished without a written reply. Tell the user in one short sentence that it's done and its chat shows what happened.]`
+    if (this.onOutcome(notice, job) !== false) this.confirmTold(job.id)
   }
 
   /** Writes this call's jobs into the ledger, under its chat. */
@@ -650,6 +658,10 @@ export class VoiceJobs {
     }
     if (event.type !== 'message.complete') return
     const status = str(payload.status)
+    if (status !== 'error' && correctionNotice(str(payload.text) ?? str(payload.rendered) ?? this.text.get(job.id) ?? '')) {
+      this.text.delete(job.id)
+      return
+    }
     if (status === 'interrupted') return this.update(job.id, { status: 'cancelled' })
     if (status === 'error') {
       const error = str(payload.error) ?? str(payload.failure_reason) ?? job.error ?? 'the turn failed'

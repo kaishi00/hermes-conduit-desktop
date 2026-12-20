@@ -1462,9 +1462,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
         // send, and `hermes dashboard` applies the mode to the send itself (except explicit /steer or /queue overrides).
         // Files always wait their turn.
+        // A call's ordinary request is the NEXT turn. A turn that started while the mic was open
+        // must not inherit a typed composer's steer/interrupt setting. Explicit job controls are separate.
+        const sendMode = options.busyMode ?? (options.spoken ? 'queue' : undefined)
         const busyCandidate = transcriptRef.current.running || hadInFlightTurn
+        // The TUI gateway itself applies busy mode, including when its start event is still in flight.
+        if (!sessionAuthority && options.spoken && sendMode === 'queue') params.queued = true
         if (sessionAuthority && !createdStoredId && !attachments.length && busyCandidate && !lostRows(queueRef.current).length) {
-          const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, options.busyMode)
+          const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, sendMode)
           if (taken === 'steer' || taken === 'redirect' || taken === 'stopped') {
             dispatch({ type: 'corrected', key, steer: taken === 'steer' })
             setTakeover(null)
@@ -1472,10 +1477,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           }
           if (taken === 'interrupted' || taken === 'idle') joinsRunningTurn = false
         } else if (!sessionAuthority && !createdStoredId && !attachments.length && busyCandidate) {
-          if (options.busyMode === 'queue') {
+          if (sendMode === 'queue') {
             params.queued = true
-          } else if (options.busyMode === 'steer' || options.busyMode === 'interrupt') {
-            const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, options.busyMode, false)
+          } else if (sendMode === 'steer' || sendMode === 'interrupt') {
+            const taken = await sendIntoRunningTurn(sendRpc, path => sendHttp('GET', path), sid, params.text as string, profile, sendMode, false)
             if (taken === 'steer' || taken === 'redirect' || taken === 'stopped') {
               dispatch({ type: 'corrected', key, steer: taken === 'steer' })
               setTakeover(null)
@@ -1501,6 +1506,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
               delete params.title_preview
               receipt = await sendRpc('prompt.submit', params)
             } else if ('queued' in params && refusesUnknownParam(e, 'queued')) {
+              // A legacy host may otherwise turn an ordinary call request into an interrupt.
+              if (options.spoken && (busyCandidate || transcriptRef.current.running)) throw e
               delete params.queued
               receipt = await sendRpc('prompt.submit', params)
             } else {

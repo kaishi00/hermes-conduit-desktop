@@ -303,11 +303,33 @@ export class TurnAssembler {
  * other speaker starting closes a turn on the phone.
  */
 export class DelegatedTurn {
+  // Call lifetime, unlike open speech state which resets on reconnect.
+  private readonly seen = new Set<string>()
+
+  /** Check before the GA assembler can close a *different* user turn on a replay. */
+  receiveDelegation(id: string): boolean {
+    if (this.seen.has(id)) return false
+    this.seen.add(id)
+    return true
+  }
+
   static readonly TAIL_MS = 2000
   private spent = false
   private tail = false
   private userOpen = false
   private at = 0
+
+  /** Reserve before routing (including async work). The open + finished,
+   * as-yet-unspent transcript is the generation. Context, model output and
+   * new delegation ids never replenish it. */
+  take(words: { done: string; open: string }, dialect: Dialect, now = Date.now()): string | null {
+    const said = [words.done, words.open].join(' ').trim()
+    if (!said) return null
+    words.done = ''
+    words.open = ''
+    this.delegated(dialect, now)
+    return said
+  }
 
   /** A delegation was made on the user's words so far. */
   delegated(dialect: Dialect, now = Date.now()): void {
@@ -538,7 +560,7 @@ Answer yourself, without delegating: greetings and small talk, repeating or reph
 ${READ_BACK_RULE}
 ${DELEGATED_REQUESTS_RULE}
 ${DELEGATED_FIND_CHAT_RULE}
-${DELEGATED_JOBS_RULE} ${DELEGATED_JOB_FOLLOW_UPS}
+${DELEGATED_JOBS_RULE} Delegate all parts of a request together once. Never delegate overheard speech or treat unrelated words as a change. ${DELEGATED_JOB_FOLLOW_UPS}
 ${CALL_ME_RULE.trim()}
 Only say you'll do, check or look into something in a turn where you delegate it: saying so starts nothing, only the delegation does.
 ${DELEGATED_ASK_FIRST_RULE}
@@ -571,6 +593,20 @@ export function personaText(response: unknown): string {
 }
 
 // MARK: Delegations
+
+/** A model-supplied job number alone is not permission to interrupt it. */
+export function directedJobChange(said: string, jobId: string, addition: boolean): boolean {
+  const words = said.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/[,\s]+/g, ' ').replace(/^(?:hermes |please )+/, '')
+  const numbered = /^(?:(?:for|add to|change|stop|pause|cancel|update) )?job #?(\d+)\b/.exec(words)
+  if (numbered) {
+    if (jobId !== `job-${Number(numbered[1])}`) return false
+    // Naming a job in a status question isn't a change.
+    if (addition ? /^add to job /.test(words) : /^(?:change|stop|pause|cancel|update) job /.test(words)) return true
+    return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
+  }
+  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+/.test(words)
+  return /^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|no wait .+|(?:(?:wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
+}
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)
 export const isReadBack = (text: string) => /^\s*read[ -]?back\s*:/i.test(text)

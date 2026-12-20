@@ -168,8 +168,11 @@ describe('a live call in a dev build (desktop#669)', () => {
     })
     try {
       gptSent.length = 0
+      vi.useFakeTimers()
       act(() => root.render(draw(true, 0)))
       for (let i = 0; i < 6; i++) await settle()
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'session.started' }) }))
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'turn.done', turn: { role: 'user', transcript: 'Check the calendar' } }) }))
       act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'delegation.created', item: {
         id: 'd1', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: 'Check the calendar' }]
       } }) }))
@@ -188,11 +191,18 @@ describe('a live call in a dev build (desktop#669)', () => {
       act(() => root.render(draw(false, 1, 'The calendar is clear')))
       act(() => root.render(draw(false, 2, 'The calendar is clear')))
       await settle()
-      expect(gptSent.some(text => text.includes('The calendar is clear'))).toBe(true)
+      const replies = () => gptSent.filter(text => text.includes('The calendar is clear'))
+      expect(replies()).toHaveLength(0)
+      act(() => { vi.advanceTimersByTime(2500) })
+      expect(replies()).toHaveLength(1)
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'turn.done', turn: { role: 'assistant', transcript: 'The calendar is clear' } }) }))
+      act(() => { vi.advanceTimersByTime(12000) })
+      expect(replies()).toHaveLength(1)
       expect(told()).toEqual([])
       expect(onSay).toHaveBeenCalledOnce()
     } finally {
       act(() => root.unmount())
+      vi.useRealTimers()
     }
   })
 
@@ -207,6 +217,8 @@ describe('a live call in a dev build (desktop#669)', () => {
     try {
       act(() => root.render(draw(true)))
       for (let i = 0; i < 6; i++) await settle()
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'session.started' }) }))
+      act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'turn.done', turn: { role: 'user', transcript: 'Check the weather' } }) }))
       act(() => gptChannel.onmessage!({ data: JSON.stringify({ type: 'delegation.created', item: {
         id: 'd2', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: 'Check the weather' }]
       } }) }))

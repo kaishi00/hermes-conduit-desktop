@@ -8,7 +8,7 @@ import { MAX_TURN_S, callStep, type CallPhase } from '../state/call'
 import { CallLevelBars } from './CallLevelBars'
 import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
-import { afterReply, continuousConversation, pushToTalk } from '../state/classicVoice'
+import { afterReply, continuousConversation, isClassicEndCommand, pushToTalk } from '../state/classicVoice'
 import { spokenBrief, type CallBrief } from '../state/callBrief'
 import { Icon } from './icons'
 
@@ -58,6 +58,9 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   /** Stops this computer's voice while it speaks a reply. */
   const stopComputer = useRef<(() => void) | null>(null)
   const ended = useRef(false)
+  // All finish paths (mic opening after release, release itself and the
+  // length cap) must claim the same recording before awaiting stop().
+  const capture = useRef<{ claimed: boolean } | null>(null)
   const waitingFrom = useRef<number | null>(null)
   const voice = useRef({ heard: false, loudAt: 0, quietSince: 0 })
   // Read as the call starts: a change in Settings applies to the next call.
@@ -69,11 +72,20 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const briefOwed = useRef(false)
 
   const listen = async () => {
-    if (ended.current) return
+    if (ended.current || (capture.current && !capture.current.claimed)) return
+    const turn = { claimed: false }
+    capture.current = turn
     voice.current = { heard: false, loudAt: 0, quietSince: performance.now() }
     setPhase('listening')
     // Each turn streams to Hermes as it's said, its words shown as they come; the recording goes up when they don't.
-    if (!(await recorder.start({ live: { host, profile, onPartial: words => !ended.current && setHeard(words) } }))) return setPhase('failed')
+    const opened = await recorder.start({ live: { host, profile, onPartial: words => {
+      if (capture.current === turn && !turn.claimed) setHeard(words)
+    } } })
+    if (capture.current !== turn || turn.claimed) return
+    if (!opened) {
+      capture.current = null
+      return setPhase('failed')
+    }
     // Let go before the microphone opened: that's the whole turn.
     if (holdToTalk && !holding.current && !ended.current) void finishTurn()
   }
@@ -102,6 +114,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     else void listen()
     return () => {
       ended.current = true
+      capture.current = null
       recorder.cancel()
       audio.current?.pause()
       stopComputer.current?.()
@@ -124,15 +137,15 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   finishNow.current = finishTurn
   useEffect(() => {
     if (phase !== 'listening' || !recorder.recording) return
-    let finished = false
+    const turn = capture.current
+    if (!turn) return
     const unsubscribe = recorder.onLevel(level => {
+      if (capture.current !== turn || turn.claimed) return
       micLevel.current = level
-      if (finished) return
       const step = callStep(voice.current, level, performance.now(), elapsedNow.current)
       voice.current = step.state
       // Held down, a pause never ends the turn; letting go does (or the longest turn).
       if (step.done && (!holdToTalk || elapsedNow.current >= MAX_TURN_S)) {
-        finished = true
         void finishNow.current()
       }
     })
@@ -143,13 +156,25 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   }, [phase, recorder.recording, recorder.onLevel])
 
   async function finishTurn() {
+    const turn = capture.current
+    if (!turn || turn.claimed || ended.current) return
+    turn.claimed = true
+    const capped = elapsedNow.current >= MAX_TURN_S
     setPhase('hearing')
     const recording = await recorder.stop()
-    if (ended.current) return
+    if (capture.current !== turn) return
     if (!recording) return next()
     try {
-      const words = await heardWords(recording.live, async () => transcribe(await blobToBase64(recording.blob), recording.mime, profile))
-      if (ended.current) return
+      // A vocabulary correction alone must never authorize a hang-up.
+      let askedToEnd = false
+      const checkFinal = (raw: string) => { askedToEnd = isClassicEndCommand(raw) }
+      const words = await heardWords(recording.live, async () =>
+        transcribe(await blobToBase64(recording.blob), recording.mime, profile, undefined, checkFinal), checkFinal)
+      if (capture.current !== turn) return
+      if (!capped && recording.duration < MAX_TURN_S && askedToEnd && isClassicEndCommand(words)) {
+        endCall()
+        return
+      }
       // Quiet audio, or Hermes heard nothing: listen again, or wait (push to talk, Continuous Conversation off).
       if (!words) return next()
       setHeard(words)
@@ -163,7 +188,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
         setPhase('thinking')
         void (outcome as Promise<string | null | void>)
           .then(line => {
-            if (ended.current) return
+            if (capture.current !== turn) return
             if (typeof line === 'string' && line) {
               sayLine(line)
               return
@@ -172,7 +197,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
             setPhase('thinking')
           })
           .catch(e => {
-            if (ended.current) return
+            if (capture.current !== turn) return
             setProblem(e instanceof Error ? e.message : String(e))
             setPhase('failed')
           })
@@ -185,7 +210,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       waitingFrom.current = from
       setPhase('thinking')
     } catch (e) {
-      if (ended.current) return
+      if (capture.current !== turn) return
       setProblem(t("Hermes couldn't transcribe that: {error}", { error: e instanceof Error ? e.message : String(e) }))
       setPhase('failed')
     }
@@ -267,6 +292,13 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     }
   }
 
+  const endCall = () => {
+    if (ended.current) return
+    ended.current = true
+    capture.current = null
+    onEnd()
+  }
+
   const toggleMute = () => {
     if (muted) {
       setMuted(false)
@@ -277,6 +309,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     setMuted(true)
     mutedNow.current = true
     if (phase === 'listening' || phase === 'ready') {
+      capture.current = null
       recorder.cancel()
       setPhase('muted')
     }
@@ -305,6 +338,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     if (!holding.current) return
     holding.current = false
     if (phase === 'listening') {
+      capture.current = null
       recorder.cancel()
       setPhase('ready')
     }
@@ -413,7 +447,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
         >
           <Icon name={muted ? 'micOff' : 'mic'} />
         </button>
-        <button className="voice-call-round end" aria-label={t('End call')} title={t('End call')} onClick={onEnd}>
+        <button className="voice-call-round end" aria-label={t('End call')} title={t('End call')} onClick={endCall}>
           <Icon name="phoneDown" />
         </button>
       </div>
