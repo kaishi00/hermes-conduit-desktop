@@ -9992,6 +9992,15 @@ button.cap-row-text {
 .cap-row-block.off .cap-row-text strong {
   opacity: 0.6;
 }
+/* An app's tool rows in Skills & tools > Connectors: a hosted app can bring
+   100+ tools, so rows off screen skip layout and paint until they scroll in
+   (content-visibility: auto, the web's lazy stack). The DOM, switches,
+   accessibility tree and find-in-page stay as they were; the intrinsic size
+   is the height a one-line row takes, kept per row once it has rendered. */
+.app-tool-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
 .cap-badge {
   font-size: 11px;
   padding: 1px 7px;
