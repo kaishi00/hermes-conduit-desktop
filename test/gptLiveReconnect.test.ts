@@ -659,6 +659,29 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
   const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
 
+  it.each([false, true])('keeps local controls out of recall before a late delegation (GA: %s)', async ga => {
+    gaEvents = ga
+    owner.set('automatic')
+    const { root, dc } = await start()
+    for (const words of ['Job 2: hold that', 'hold that', 'never mind', 'Read chat: 2', 'Find chat: GPU', 'Call me:', 'call me when it is done', 'Mode: ask first']) {
+      if (ga) deliver(dc, { type: 'session.input_transcript.delta', delta: words })
+      else final(dc, words)
+      await advance(3500)
+      expect(queries()).toEqual([])
+    }
+    act(() => root.unmount())
+  })
+
+  it.each(['Job 2: hold that', 'Read chat: 2', 'Find chat: GPU', 'Call me:'])('drops a pending lookup on the local marker %s', async marker => {
+    owner.set('automatic')
+    const { root, dc } = await start()
+    final(dc, 'the second one')
+    deliver(dc, { type: 'delegation.created', item: { id: 'local', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: marker }] } })
+    await advance(400)
+    expect(queries()).toEqual([])
+    act(() => root.unmount())
+  })
+
   it('never searches a cumulative final or archive correction across opt-in; no submit or speech', async () => {
     localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [{ heard: 'weather in Boston', written: 'Boston weather' }] }))
     const { root, asked, dc } = await start()

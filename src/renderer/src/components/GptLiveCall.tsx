@@ -1,5 +1,6 @@
 import { micStep, startCallTrace, type CallTrace } from '../state/callTrace'
 import { CallLines } from './CallLines'
+import { localControl } from '../state/gptLiveRecall'
 import { CallMemory } from '../state/gptLiveMemory'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CallBacks, callMeMarker, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
@@ -859,7 +860,7 @@ export function GptLiveCall({
     const observer = memory.current?.recall
     if (event.type === 'turnDone' && event.role === 'user') observer?.finish(event.transcript, !!askFirst.current.draft || !!live.current.requests.length)
     if (event.type === 'delegation') {
-      if (askFirst.current.draft || live.current.requests.length || isReadBack(event.text) || isEndCall(event.text) || isApprove(event.text) || isDeny(event.text) || answerWords(event.text) !== null) observer?.skip()
+      if (askFirst.current.draft || live.current.requests.length || localControl(event.text) || markedPhoneRead(event.text, phoneRef.current.tools)) observer?.skip()
       else if (dialect.current === 'ga') observer?.delegated()
     }
     // GA closes the assistant turn before emitting the interrupting input.

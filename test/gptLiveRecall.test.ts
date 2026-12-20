@@ -95,6 +95,20 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     expect(queries()).toEqual(['what is my email?'])
   })
 
+  it('retires the old GA quiet timer before collecting consented fragments', async () => {
+    const { recall, queries } = harness()
+    recall.configure(false)
+    const before = vi.getTimerCount()
+    recall.input('private', true)
+    recall.configure(true, Promise.resolve(context))
+    expect(vi.getTimerCount()).toBe(before)
+    await wait(TurnAssembler.USER_QUIET_MS + 1)
+    recall.input(' new question', true)
+    recall.finish('private new question')
+    await wait()
+    expect(queries()).toEqual(['new question'])
+  })
+
   it('omits a late cumulative final alone, including after overflow or speech start without words', async () => {
     const { recall, queries } = harness()
     for (const fragment of ['secret', 'x'.repeat(2001), '']) {

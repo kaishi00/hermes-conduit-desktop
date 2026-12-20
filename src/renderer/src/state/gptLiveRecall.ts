@@ -1,4 +1,9 @@
-import { APPEND_MAX_BYTES, TurnAssembler } from './gptLive'
+import { modeMarker } from './askFirst'
+import { callMeMarker } from './callbacks'
+import { findChatMarker, readChatMarker } from './chatFinder'
+import { jobFollowUpMarker } from './voiceJobs'
+import { answerWords, isApprove, isDeny } from './liveRequests'
+import { APPEND_MAX_BYTES, directedJobChange, isEndCall, isReadBack, TurnAssembler } from './gptLive'
 import { isClassicEndCommand } from './classicVoice'
 import { canRecall } from './liveCall'
 
@@ -15,9 +20,16 @@ export interface RecallBody {
 
 // A local control isn't a memory question. Check both the full command and the
 // permitted suffix: e.g. a switch between “read” and “the last reply”.
-function local(text: string): boolean {
+export function localControl(text: string): boolean {
+  if (isReadBack(text) || isEndCall(text) || isApprove(text) || isDeny(text) || answerWords(text) !== null ||
+      modeMarker(text) !== null || jobFollowUpMarker(text) || readChatMarker(text) !== null ||
+      findChatMarker(text) !== null || callMeMarker(text)) return true
+  // GA has no delegation text; frameless finals can beat their marker too.
+  // No job target here: recognize bare changes but never authorize a redirect.
+  if (directedJobChange(text, '', false)) return true
   const words = text.toLowerCase().replace(/[\p{P}\s]+/gu, ' ').trim()
-  return isClassicEndCommand(text) || /^(?:job status|(?:check |cancel (?:all )?|stop )?background jobs|background job status|后台任务状态|取消后台任务)$/.test(words) ||
+  return /^(?:(?:please|can you|could you) )?(?:(?:find|read|open|search) (?:a |the |my |for )?(?:chats?|conversations?)\b|(?:add to |change |update |stop |pause |cancel )?job \d+\b|call me(?:$| (?:when|once|after|about|back)\b))/.test(words) ||
+    isClassicEndCommand(text) || /^(?:job status|(?:check |cancel (?:all )?|stop )?background jobs|background job status|后台任务状态|取消后台任务)$/.test(words) ||
     /\b(?:hang up|(?:end|close) (?:the |this )?(?:call|conversation)|goodbye|bye)(?: please)?$/.test(words) ||
     /\b(?:read back|(?:read|repeat|replay|say|play)\b.*\b(?:reply|response|message|answer|again|it|that)|what (?:did|has) (?:hermes|you) (?:said|say|reply)|did hermes reply)\b/.test(words) ||
     /(?:读|念|重复).*(?:回复|回答|消息)|挂断|结束通话/.test(words)
@@ -50,6 +62,7 @@ export class GptLiveRecall {
 
   configure(enabled: boolean, context?: Promise<unknown>, boundary = !!this.call) {
     this.invalidate()
+    clearTimeout(this.quiet)
     this.flight?.abort()
     this.fragmentsOnly = this.speaking || boundary
     this.awaitingFreshInput = false
@@ -71,7 +84,6 @@ export class GptLiveRecall {
 
   stop() {
     this.configure(false)
-    clearTimeout(this.quiet)
     this.call = ''
     this.speaking = false
   }
@@ -126,7 +138,7 @@ export class GptLiveRecall {
     this.speaking = false
     if (skip || !this.enabled || !text || text.length > 4000 || Array.from(text).length > 2000) return
     const query = text.trim().replace(/\s+/g, ' ')
-    if (!query || Array.from(query).length > 500 || local(query) || (text !== final && final.length <= 4000 && local(final))) return
+    if (!query || Array.from(query).length > 500 || localControl(query) || (text !== final && final.length <= 4000 && localControl(final))) return
     this.pending = { query, previous, after: performance.now() + 300 }
     this.pump()
   }
