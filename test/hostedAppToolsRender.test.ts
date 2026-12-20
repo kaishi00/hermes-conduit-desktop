@@ -139,17 +139,17 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     expect((host.querySelector('input[aria-label="Supabase tool 5"]') as HTMLInputElement).disabled).toBe(false)
   })
 
-  it('gives the tool rows the lazy CSS rule, and described rows their taller intrinsic size', () => {
+  it('gives the tool rows the lazy CSS rule, and described rows their taller intrinsic content height', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     const rule = /\.app-tool-row\s*\{([^}]*)\}/
     const body = css.match(rule)?.[1] ?? ''
     expect(body).toMatch(/content-visibility:\s*auto/)
-    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+58px/)
+    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+18px/)
     const described = /\.app-tool-row:has\(\.meta\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(described).toMatch(/contain-intrinsic-size:\s*auto\s+75px/)
+    expect(described).toMatch(/contain-intrinsic-size:\s*auto\s+34px/)
   })
 
-  it('keeps a tool row description on one line, so the 75px estimate holds for a long one too', () => {
+  it('keeps a tool row description on one line, so the 34px estimate holds for a long one too', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     // `.pset .meta` (0,2,0) lets a description wrap; this rule must win over it.
     const clamp = /\.app-tool-row \.cap-row-text > \.meta\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''

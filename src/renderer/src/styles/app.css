@@ -9995,17 +9995,17 @@ button.cap-row-text {
 /* An app's tool rows in Skills & tools > Connectors: a hosted app can bring
    100+ tools, so rows off screen skip layout and paint until they scroll in
    (content-visibility: auto, the web's lazy stack). The DOM, switches,
-   accessibility tree and find-in-page stay as they were; the intrinsic size
-   is the height the row takes (58px one line, 75px with its description under
-   the name), kept per row once it has rendered. */
+   accessibility tree and find-in-page stay as they were. Estimate the content box only:
+   Electron adds 16px padding and a 1px border, giving 35px plain / 51px described
+   at the default font. Once rendered, auto remembers the actual size per row. */
 .app-tool-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
+  contain-intrinsic-size: auto 18px;
 }
 .app-tool-row:has(.meta) {
-  contain-intrinsic-size: auto 75px;
+  contain-intrinsic-size: auto 34px;
 }
-/* `.pset .meta` lets a long connector description wrap onto extra lines, which would make the 75px
+/* `.pset .meta` lets a long connector description wrap onto extra lines, which would make the 34px
    estimate short again on the first scroll; a tool row's description stays on one line, with the
    full text on hover (its title). */
 .app-tool-row .cap-row-text > .meta {
