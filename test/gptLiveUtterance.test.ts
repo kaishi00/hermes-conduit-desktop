@@ -107,5 +107,7 @@ describe('GPT-Live utterance reservations', () => {
     expect(directedJobChange('Cancel job 2.', 'job-2', false)).toBe(true)
     expect(directedJobChange('Wait, make it for Alex.', 'job-2', false)).toBe(true)
     expect(directedJobChange('Also ask for a quiet table', 'job-2', true)).toBe(true)
+    expect(directedJobChange('Add parking', 'job-2', true)).toBe(true)
+    expect(directedJobChange('And parking too.', 'job-2', true)).toBe(true)
   })
 })

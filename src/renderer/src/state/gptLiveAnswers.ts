@@ -92,14 +92,22 @@ export class GptLiveAnswers {
       return
     }
     const matches = this.answers.filter(item => item.exposed && saidAnswer(item.data, words))
-    if (matches.length === 1) {
-      const index = this.answers.indexOf(matches[0]!)
+    if (matches.length > 1) {
+      const spoken = tokens(words)
+      const groups = matches.map(item => tokens(item.data))
+      const counts = new Map<string, number>()
+      for (const group of groups) for (const word of group) counts.set(word, (counts.get(word) ?? 0) + 1)
+      if (!groups.every(group => [...group].some(word => counts.get(word) === 1 && spoken.has(word) && !/^(the|a|an|at|is|and|to|of|in|on|for|it)$/.test(word)))) return
+    }
+    for (const match of matches) {
       this.trace?.('Result matched completed output transcript')
-      this.answers.splice(index, 1)[0]!.heard?.()
+      this.answers.splice(this.answers.indexOf(match), 1)
+      match.heard?.()
     }
   }
 
   reconnect() {
+    this.userUntil = this.modelUntil = 0
     this.interrupted = true
     this.output = ''
     for (const item of this.answers) item.delegation = null

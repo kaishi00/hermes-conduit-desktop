@@ -69,5 +69,5 @@ const classicEnds = new Set([
 ])
 
 export function isClassicEndCommand(words: string): boolean {
-  return classicEnds.has(words.trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').replace(/[.!。！]$/, ''))
+  return classicEnds.has(words.trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').replace(/[!！]+$/, '').replace(/[.。]$/, ''))
 }

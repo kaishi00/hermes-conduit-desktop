@@ -359,19 +359,24 @@ export class DelegatedTurn {
   }
 
   private echo(text: string): string {
-    return text.toLowerCase().trim().replace(/\s+/g, ' ').replace(/^[.!?]+|[.!?]+$/g, '')
+    return text.toLowerCase().trim().replace(/\s+/g, ' ').replace(/^[.,!?]+|[.,!?]+$/g, '')
   }
 
   // A timeout by itself cannot associate a model call with future speech.
   // An empty call needs an already-started turn. Otherwise require the
   // exact spoken request, never replay a model marker or inferred consent.
   waitForWords(id: string, text: string, now = Date.now()): boolean {
-    if (this.userOpen || (this.early && this.early.until >= now) || text.includes(':')) return false
-    const expected = this.echo(text)
+    const plain = text.replace(/^\s*(?:quickly|quick|快速|快)\s*[:,，：]\s*/i, '')
+    if (this.userOpen || (this.early && this.early.until >= now) || /[:：]/.test(plain.replace(/\d:\d/g, ''))) return false
+    const expected = this.echo(plain)
     const started = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
     if (!expected && !started) return false
     this.early = { id, expected: started ? '' : expected, until: now + 5000 }
     return true
+  }
+
+  expire(id: string): void {
+    if (this.early?.id === id) this.early = null
   }
 
   retryId(words: string, now = Date.now()): string | null {
@@ -681,7 +686,7 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     if (addition ? /^add to job /.test(words) : /^(?:change|stop|pause|cancel|update) job /.test(words)) return true
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
-  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+/.test(words)
+  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and .+ too$/.test(words)
   return /^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
 }
 

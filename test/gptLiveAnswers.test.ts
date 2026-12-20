@@ -73,6 +73,16 @@ describe('GPT-Live answer delivery', () => {
     expect(heard).toHaveBeenCalledOnce()
   })
 
+  it('settles distinct answers spoken together', () => {
+    const answers = new GptLiveAnswers()
+    const heard = vi.fn()
+    answers.add('drive', route, 'd1', heard, 0)
+    answers.add('meeting', 'The meeting starts at 3.', 'd2', heard, 0)
+    for (const time of [500, 6500, 12500]) answers.flush(() => true, time)
+    answers.finished('The route takes 43 minutes and the meeting starts at 3.', 12600)
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+
   it('does not settle by insertion order when two exposed results match', () => {
     const answers = new GptLiveAnswers()
     const heard = vi.fn()

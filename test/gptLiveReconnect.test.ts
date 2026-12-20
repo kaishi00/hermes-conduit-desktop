@@ -490,6 +490,36 @@ describe('GPT-Live reservations across provider callbacks', () => {
     deliver(channels[0]!, { type: 'delegation.created', item: { id, type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } })
   const final = (transcript: string) => deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript } })
 
+  it('answers an uncorrelated early call on expiry without delegating later conversation', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    send('expired', 'Check the route')
+    final('Please pass the salt')
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(said(channel).filter(line => line.includes('No matching user input'))).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses only the actual user final for a paraphrased early handoff', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'input_audio_buffer.speech_started' })
+    send('paraphrase', 'Estimate travel time')
+    final('How long does it take to drive to Boston?')
+    await settle()
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(asked).toEqual(['How long does it take to drive to Boston?'])
+    expect(said(channel).some(line => line.includes('No matching user input'))).toBe(false)
+    act(() => root.unmount())
+  })
+
   it('only lets one valid read continue a successful search without fresh speech', async () => {
     chatReads.length = 0
     const asked: string[] = []
@@ -518,6 +548,7 @@ describe('GPT-Live reservations across provider callbacks', () => {
     send('early', 'Check the route')
     deliver(channels[0]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Okay.' } })
     expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
     final('Check the route.')
     send('early', 'Check the route')
     send('late', 'Check the route')

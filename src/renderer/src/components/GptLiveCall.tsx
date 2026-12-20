@@ -384,6 +384,7 @@ export function GptLiveCall({
 
   const teardown = () => {
     gap.current.cancel()
+    clearEarly()
     held.current = []
     answers.current = new GptLiveAnswers(stage => trace.current?.step(stage))
     queuedReports.current.clear()
@@ -492,6 +493,15 @@ export function GptLiveCall({
     }, minutes * 60_000)
   }
 
+  // A model waiting for a final must get a quiet answer even when the final
+  // never arrives or belongs to another utterance. Never send work from a timer.
+  const earlyTimers = useRef(new Map<string, number>())
+  const finishEarly = (id: string) => {
+    window.clearTimeout(earlyTimers.current.get(id))
+    earlyTimers.current.delete(id)
+  }
+  const clearEarly = () => { for (const id of earlyTimers.current.keys()) finishEarly(id) }
+
   // `answers` false: work inside "Call me:", which never answers the chat's question.
   const delegate = (id: string, text: string, answers = true, reserved?: string) => {
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)
@@ -501,7 +511,15 @@ export function GptLiveCall({
         void finder.current.read(number).then(result => !ended.current && append(delegatedRead(result), 'speakable', id))
         return
       }
-      if (!askFirst.current.draft && number === null && delegatedTurn.current.waitForWords(id, text)) return
+      if (!askFirst.current.draft && number === null && delegatedTurn.current.waitForWords(id, text)) {
+        earlyTimers.current.set(id, window.setTimeout(() => {
+          earlyTimers.current.delete(id)
+          delegatedTurn.current.expire(id)
+          if (!ended.current && !ending.current && delegations.current.has(id))
+            append('[No matching user input. Nothing new sent. Do not repeat the request.]', 'commentary', id)
+        }, 5000))
+        return
+      }
       // A pending consent turn may precede the user's transcript. It may
       // wait, but the model's restatement must never replace the draft.
       if (askFirst.current.draft && (!text.trim() || /^\s*send\s*:/i.test(text))) {
@@ -573,7 +591,7 @@ export function GptLiveCall({
     // Words for a running background job.
     const followUp = jobFollowUpMarker(text)
     if (followUp) {
-      const addition = /^\s*add\s+to\s+/i.test(text)
+      const addition = /^\s*add\s+to\s+/i.test(text) || directedJobChange(said, followUp.jobId, true)
       if (!directedJobChange(said, followUp.jobId, addition)) {
         trace.current?.step('Job change withheld: no directed request')
         append('[No change sent. Ask which job the user wants to change.]', 'commentary', id)
@@ -769,7 +787,10 @@ export function GptLiveCall({
           if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
           else {
             userFinished(final)
-            if (retry && !ending.current && !askFirst.current.draft && words.current.done.trim()) delegate(retry, '')
+            if (retry && !ending.current && !askFirst.current.draft && words.current.done.trim()) {
+              finishEarly(retry)
+              delegate(retry, '')
+            }
           }
         } else if (event.role === 'assistant') {
           answers.current.finished(event.transcript, Date.now(), playbackAvailable(speaker.current))
@@ -867,6 +888,7 @@ export function GptLiveCall({
       if (quiet.current) window.clearTimeout(quiet.current)
       quiet.current = null
       if (speaker.current) speaker.current.srcObject = null
+      clearEarly()
       answers.current.reconnect()
       turns.current = new TurnAssembler()
       delegatedTurn.current.reset()

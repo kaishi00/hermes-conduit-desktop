@@ -96,7 +96,7 @@ it('does not retry a rejected send when a late microphone start resolves', async
   expect(onSay).toHaveBeenCalledTimes(1)
 })
 
-it.each(['You can hang up.', 'Ouais, c’est bon, tu peux raccrocher!', 'Please end the call'])('consumes a complete command locally: %s', async words => {
+it.each(['Hang up!!', 'You can hang up.', 'Ouais, c’est bon, tu peux raccrocher!', 'Please end the call'])('consumes a complete command locally: %s', async words => {
   mic.words = words
   await render(0)
   await act(async () => { key('keydown') })
