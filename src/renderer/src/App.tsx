@@ -5611,6 +5611,7 @@ function Shell({
             looks={roomLooks.looks[shownCopy.roomId]}
             onOpenRoomChat={roomChatsServed ? (agent, wrapUp) => openRoomChatWith(shownCopyRoom, agent, wrapUp) : undefined}
             bots={roster.bots ?? []}
+            rosterNames={rosterAll.map(b => b.name)}
             connected={connected}
             canStop={false}
             canAttach={false}
@@ -5662,6 +5663,7 @@ function Shell({
             looks={roomLooks.looks[openRoom.roomId]}
             onOpenRoomChat={roomChatsServed ? (agent, wrapUp) => openRoomChatWith(openRoom, agent, wrapUp) : undefined}
             bots={roster.bots ?? []}
+            rosterNames={rosterAll.map(b => b.name)}
             connected={connected}
             canStop={groupRooms.capabilities?.canStop === true}
             canAttach={groupRooms.capabilities?.attachments === true}

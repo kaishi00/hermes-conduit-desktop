@@ -152,6 +152,8 @@ export interface ReplyReference {
   passage?: true
   /** Which showing of the passage in its row was selected, from 0, when the row holds it more than once (issue 4524). */
   at?: number
+  /** A room message's thread: the reply goes in that discussion, not a new one. */
+  threadId?: string
 }
 
 /**
