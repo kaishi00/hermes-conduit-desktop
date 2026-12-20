@@ -248,6 +248,17 @@ describe('cross-window typing and stale writes', () => {
     expect(store.peek(keyName)?.text).toBe('newer words')
   })
 
+  it('records a peer clear so a stale peer set cannot bring the words back', () => {
+    let now = 300
+    const store = new DraftStore(12, null, () => now)
+    const keyName = key('work', 's1')
+    store.applyPeerChanges([{ kind: 'drop', key: keyName, at: 200 }])
+    store.applyPeerChanges([{ kind: 'set', key: keyName, draft: { text: 'stale words', attachments: [], quotes: [], updatedAt: 150 } }])
+    expect(store.peek(keyName)).toBeNull()
+    store.applyPeerChanges([{ kind: 'set', key: keyName, draft: { text: 'after the clear', attachments: [], quotes: [], updatedAt: 250 } }])
+    expect(store.peek(keyName)?.text).toBe('after the clear')
+  })
+
   it('records a clear’s time on the disk drop so an older drop is ignored', () => {
     let now = 900
     const sent: DraftChange[] = []

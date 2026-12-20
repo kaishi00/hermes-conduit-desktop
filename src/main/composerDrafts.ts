@@ -168,21 +168,23 @@ export function changeComposerDrafts(
         corrections.push({ kind: 'set', key: change.key, draft: withBytes(existing) })
         continue
       }
-      list.delete(change.key)
-      mutated = true
+      if (list.delete(change.key)) mutated = true
       applied.push(change)
     } else if (change.kind === 'dropHost') {
       sweepWanted = true
-      for (const key of [...list.keys()]) if (key.startsWith(`${change.host}\u0000`)) list.delete(key)
-      mutated = true
+      for (const key of [...list.keys()]) {
+        if (!key.startsWith(`${change.host}\u0000`)) continue
+        list.delete(key)
+        mutated = true
+      }
       applied.push(change)
     } else if (change.from !== change.to) {
       for (const [key, draft] of [...list]) {
         if (!key.startsWith(`${change.from}\u0000`)) continue
         list.delete(key)
         list.set(`${change.to}\u0000${key.slice(change.from.length + 1)}`, draft)
+        mutated = true
       }
-      mutated = true
       applied.push(change)
     }
   }

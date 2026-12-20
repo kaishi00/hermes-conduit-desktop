@@ -540,7 +540,7 @@ export class DraftStore {
         if (change.at !== undefined && (this.timestamps.get(change.key) ?? 0) > change.at) continue
         const clearedAt = this.dropTimes.get(change.key)
         if (clearedAt !== undefined && change.at !== undefined && change.at < clearedAt) continue
-        if (clearedAt === undefined || change.at === undefined || change.at >= clearedAt) this.dropTimes.delete(change.key)
+        if (change.at !== undefined) this.dropTimes.set(change.key, Math.max(clearedAt ?? 0, change.at))
         this.removePeerKey(change.key)
         this.replaceShown(change.key, { text: '', attachments: [], quotes: [] })
         this.notify(change.key)
