@@ -341,8 +341,18 @@ export function GptLiveCall({
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
     return true
   }
-  // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
-  useChatReports(reports, onReportSpoken, prompt => append(prompt, 'speakable', null), !ended.current)
+  // Coordinator reports from the Bot Chat, relayed once quiet; while the channel is down or reopening they wait
+  // in ChatCall's reports (not held), so a mode switch before the rejoin still hands them to the new mode.
+  useChatReports(
+    reports,
+    onReportSpoken,
+    prompt => {
+      const dc = channel.current
+      if (!dc || dc.readyState !== 'open') return false
+      return append(prompt, 'speakable', null)
+    },
+    !ended.current
+  )
 
   const teardown = () => {
     gap.current.cancel()

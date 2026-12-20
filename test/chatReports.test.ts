@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ChatReportTracker,
   MAX_REPORT_CHARACTERS,
+  useChatReports,
+  type ChatReport,
   clipReport,
   reportPrompt,
   type ReportItemLike
@@ -68,5 +73,123 @@ describe('a Bot Chat’s hidden-turn reports during a call', () => {
     expect(reports[0]!.text).toHaveLength(MAX_REPORT_CHARACTERS)
     expect(reportPrompt(reports[0]!)).toContain('Tell the user in a line or two')
     expect(reportPrompt(reports[0]!)).toContain(reports[0]!.text)
+  })
+})
+
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let ackPrompt: ((prompt: string) => void) | null = null
+function Probe({
+  reports,
+  onReportSpoken,
+  enqueue,
+  enabled,
+  queue
+}: {
+  reports: ChatReport[]
+  onReportSpoken: (id: string) => void
+  enqueue: (prompt: string) => boolean
+  enabled: boolean
+  queue?: string[]
+}) {
+  ackPrompt = useChatReports(reports, onReportSpoken, enqueue, enabled, queue)
+  return null
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  ackPrompt = null
+})
+
+describe('handing a Bot Chat report to a live mode', () => {
+  it('retries an enqueue that cannot take the report yet, and marks it spoken once taken', async () => {
+    vi.useFakeTimers()
+    let take = false
+    const spoken: string[] = []
+    const queue: string[] = []
+    const root = createRoot(document.createElement('div'))
+    act(() => {
+      root.render(
+        createElement(Probe, {
+          reports: [{ id: 'r1', text: 'W3 finished.' }],
+          onReportSpoken: (id: string) => spoken.push(id),
+          enqueue: (prompt: string) => {
+            if (!take) return false
+            queue.push(prompt)
+            return true
+          },
+          enabled: true
+        })
+      )
+    })
+    expect(queue).toEqual([])
+    expect(spoken).toEqual([])
+    take = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(queue).toHaveLength(1)
+    expect(queue[0]).toContain('W3 finished.')
+    expect(spoken).toEqual(['r1'])
+    act(() => root.unmount())
+  })
+
+  it('marks a queued report spoken only when its own prompt is sent', () => {
+    const spoken: string[] = []
+    const queue: string[] = []
+    const root = createRoot(document.createElement('div'))
+    act(() => {
+      root.render(
+        createElement(Probe, {
+          reports: [{ id: 'r1', text: 'W3 finished.' }],
+          onReportSpoken: (id: string) => spoken.push(id),
+          enqueue: (prompt: string) => {
+            queue.push(prompt)
+            return true
+          },
+          enabled: true,
+          queue
+        })
+      )
+    })
+    expect(queue).toHaveLength(1)
+    expect(spoken).toEqual([])
+    act(() => ackPrompt?.('some other prompt'))
+    expect(spoken).toEqual([])
+    act(() => ackPrompt?.(queue[0]!))
+    expect(spoken).toEqual(['r1'])
+    act(() => ackPrompt?.(queue[0]!))
+    expect(spoken).toEqual(['r1'])
+    act(() => root.unmount())
+  })
+
+  it('marks the oldest queued report spoken when the eight-report cap drops it', () => {
+    const spoken: string[] = []
+    const queue: string[] = []
+    const make = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i + 1}`, text: `Report ${i + 1}.` }))
+    const root = createRoot(document.createElement('div'))
+    const props = {
+      onReportSpoken: (id: string) => spoken.push(id),
+      enqueue: (prompt: string) => {
+        queue.push(prompt)
+        return true
+      },
+      enabled: true,
+      queue
+    }
+    act(() => {
+      root.render(createElement(Probe, { ...props, reports: make(8) }))
+    })
+    expect(queue).toHaveLength(8)
+    expect(spoken).toEqual([])
+    act(() => {
+      root.render(createElement(Probe, { ...props, reports: make(9) }))
+    })
+    expect(queue).toHaveLength(8)
+    expect(queue[0]).toContain('Report 2.')
+    expect(queue[7]).toContain('Report 9.')
+    expect(spoken).toEqual(['r1'])
+    act(() => root.unmount())
   })
 })
