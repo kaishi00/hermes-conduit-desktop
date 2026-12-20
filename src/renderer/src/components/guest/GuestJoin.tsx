@@ -5,7 +5,7 @@
  * the older `conduit://guest#…`) or by the conduit:// link the join page opens. Conduit on
  * iPhone's twin is GuestJoinView.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestInvitePreview, GuestOwner } from '@shared/guestTypes'
 import { joinErrorMessage, privacyNote, sharingTitle } from '../../state/guestCopy'
@@ -42,6 +42,8 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
   const [available, setAvailable] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Held across the click: a second click before the button redraws must not send a second join. */
+  const joining = useRef(false)
 
   useEffect(() => setText(initialText), [initialText])
   useEffect(() => {
@@ -64,13 +66,20 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
 
   const blocked = joinBlocked(preview, available)
   async function join() {
-    if (!preview || blocked) return
+    if (!preview || blocked || joining.current) return
+    joining.current = true
     setBusy(true)
     setError(null)
-    const outcome = await window.conduit.guest.join(text)
-    setBusy(false)
-    if (outcome.ok) onJoined(outcome.value)
-    else setError(joinErrorMessage(outcome.code, preview.ownerName))
+    try {
+      const outcome = await window.conduit.guest.join(text)
+      if (outcome.ok) onJoined(outcome.value)
+      else setError(joinErrorMessage(outcome.code, preview.ownerName))
+    } catch {
+      setError(joinErrorMessage('unavailable', preview.ownerName))
+    } finally {
+      joining.current = false
+      setBusy(false)
+    }
   }
 
   return (
