@@ -59,7 +59,7 @@ describe('Your other Hermes', () => {
     expect(host.textContent).not.toContain('Loading…')
     expect(host.textContent).not.toContain('Working…')
     expect((host.querySelector('input[role="switch"]') as HTMLInputElement).disabled).toBe(false)
-    expect(refreshes).toBe(1)
+    expect(refreshes).toBe(0)
     act(() => root.unmount())
   })
 
@@ -188,6 +188,7 @@ describe('Your other Hermes after a dashboard switch let go of a save', () => {
       expect(host.textContent).not.toContain('Could not change')
       expect(toggle().disabled).toBe(true)
       if (outcome === 'saved') expect(toggle().checked).toBe(false)
+      expect(refreshes).toBe(0)
       await act(async () => {
         puts[1]!.resolve({ ok: true, peer: { peer_id: 'peer-a', own: true } })
         await settle()
@@ -195,7 +196,32 @@ describe('Your other Hermes after a dashboard switch let go of a save', () => {
       expect(host.textContent).not.toContain('Working…')
       expect(toggle().disabled).toBe(false)
       expect(toggle().checked).toBe(true)
+      expect(refreshes).toBe(1)
       act(() => root.unmount())
     })
   }
+
+  it('does not refresh the other Hermes when a save lands after its section unmounted', async () => {
+    const puts: Array<(value: unknown) => void> = []
+    calls.handler = method => {
+      if (method === 'GET') return Promise.resolve(peers('peer-a', false))
+      return new Promise(resolve => puts.push(resolve))
+    }
+    const first = document.createElement('div')
+    const firstRoot = createRoot(first)
+    await act(async () => firstRoot.render(createElement(OwnPeersSection, { host: 'a' })))
+    await act(settle)
+    await act(async () => (first.querySelector('input[role="switch"]') as HTMLInputElement).click())
+    await act(async () => firstRoot.unmount())
+    const second = document.createElement('div')
+    const secondRoot = createRoot(second)
+    await act(async () => secondRoot.render(createElement(OwnPeersSection, { host: 'b' })))
+    await act(settle)
+    await act(async () => {
+      puts[0]?.({ ok: true, peer: { peer_id: 'peer-a', own: true } })
+      await settle()
+    })
+    expect(refreshes).toBe(0)
+    act(() => secondRoot.unmount())
+  })
 })

@@ -243,12 +243,12 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
         const id: string = control.roomId
         try {
           const answer = await gateway.http('GET', `${ROOM_PEOPLE_PATH}?room_id=${encodeURIComponent(id)}`)
-          if (!alive.current || people.current !== control || control.roomId !== id) return
+          if (!alive.current || people.current !== control) return
           control.failed = false
           if (!control.wanted) control.retriesLeft = 0
           setWhosWho({ roomId: id, people: parsePeople(answer) })
         } catch {
-          if (!alive.current || people.current !== control || control.roomId !== id) return
+          if (!alive.current || people.current !== control) return
           // Keep the last people on hand; a roster-triggered read asks again on later polls.
           control.failed = true
         }

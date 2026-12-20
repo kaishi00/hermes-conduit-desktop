@@ -19,6 +19,13 @@ export function OwnPeersSection({ host }: { host: string }) {
   const [changing, setChanging] = useState<string | null>(null)
   const current = useRef(host)
   current.current = host
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   // Bumped by each read and each saved mark, so a read that started before a mark was saved can't put the old
   // mark back.
   const generation = useRef(0)
@@ -60,22 +67,27 @@ export function OwnPeersSection({ host }: { host: string }) {
     setActionError(null)
     try {
       const marked = await client.set(peer.id, own)
+      if (!alive.current) return
       // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
       if (changingSave.current !== save) {
-        if (at === current.current) await load(at)
-        refreshOpenRoomPeople()
+        if (at === current.current) {
+          await load(at)
+          // The old save's mark is news to the open room only when no newer save owns the switches now.
+          if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople()
+        }
         return
       }
       // Only a save that still owns the view: one for another Hermes must not drop that Hermes' read.
-      if (at === current.current) generation.current++
-      setLoaded(prior => (prior && prior.key === at && at === current.current ? { key: at, peers: prior.peers.map(p => (p.id === peer.id ? { ...p, own: marked } : p)) } : prior))
+      if (at !== current.current) return
+      generation.current++
+      setLoaded(prior => (prior && prior.key === at ? { key: at, peers: prior.peers.map(p => (p.id === peer.id ? { ...p, own: marked } : p)) } : prior))
       // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
       refreshOpenRoomPeople()
     } catch (error) {
-      if (at !== current.current) return
+      if (!alive.current || at !== current.current) return
       if (changingSave.current !== save) {
         await load(at)
-        refreshOpenRoomPeople()
+        if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople()
         return
       }
       setActionError(t('Could not change {name}: {reason}', { name: ownPeerName(peer), reason: linksMessage(error) }))
@@ -83,14 +95,14 @@ export function OwnPeersSection({ host }: { host: string }) {
       // switches held until it's read, so another save can't drop that read.
       const reread = await load(at)
       // The re-read shows the mark saved after all: the error no longer holds, unless a newer save owns it now.
-      if (changingSave.current === save && at === current.current && reread?.some(p => p.id === peer.id && p.own === own)) {
+      if (alive.current && changingSave.current === save && at === current.current && reread?.some(p => p.id === peer.id && p.own === own)) {
         setActionError(null)
         refreshOpenRoomPeople()
       }
     } finally {
       if (changingSave.current === save) {
         changingSave.current = 0
-        if (at === current.current) setChanging(prior => (prior === peer.id ? null : prior))
+        if (alive.current && at === current.current) setChanging(prior => (prior === peer.id ? null : prior))
       }
     }
   }
