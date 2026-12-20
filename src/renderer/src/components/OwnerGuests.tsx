@@ -246,7 +246,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
   const replacements = bots.filter((b) => !guest.bots.includes(b.id))
   const replacementPending = replacements.some((b) => {
     const status = readiness.status(b.id)
-    return status === 'ready' || status === 'checking'
+    return status !== 'blocked'
   })
   if (invitingDevice) return <ShareWithGuestSheet bots={bots} owner={owner} client={model.client} guest={guest} reload={model.load} onClose={() => { setInvitingDevice(false); void model.load() }} />
 

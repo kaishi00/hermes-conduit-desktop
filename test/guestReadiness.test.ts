@@ -304,6 +304,18 @@ describe('owner readiness', () => {
     expect(shared).toEqual(['mei'])
   })
 
+  it('offers a recheck, not setup advice, when a replacement cannot be checked', async () => {
+    const read = vi.fn((_method: string, path: string) => {
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: ['default'] }] }
+      throw new Error('offline')
+    })
+    const render = await show(target(read), undefined, true)
+    await render([{ id: 'mei', name: 'Mei' }])
+    await click('.guest-owner-row')
+    expect(document.body.textContent).toContain('Check again')
+    expect(document.querySelector('.guest-readiness-note')).toBeNull()
+  })
+
   it('points to revoking access when a guest’s only bot is missing and the host has no other bot', async () => {
     const read = vi.fn((method: string, path: string) => {
       if (method === 'PATCH') return { guest: { ...row, bots: ['default'] } }
