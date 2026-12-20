@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { FILE_WINDOW, isFileName, isOfferId, isOwnerInbox, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
+import { FILE_WINDOW, MAX_FILE_BYTES, chunkCount, isFileName, isOfferId, isOwnerInbox, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
 import { GuestRequestError, type FileHead } from './guestSession'
 
 export type DownloadOutcome =
@@ -100,6 +100,8 @@ export class GuestDownloads {
       while (head === null || from < head.of) {
         const window = await session.fileWindow(offer, from)
         if (head && (window.head.sha256 !== head.sha256 || window.head.of !== head.of)) return { kind: 'failed' } // it changed under the offer
+        // Past 16 MB, or a chunk count that doesn't fit the size: refused before a byte is kept.
+        if (window.head.size > MAX_FILE_BYTES || window.head.of !== chunkCount(window.head.size)) return { kind: 'failed' }
         head = window.head
         let added = 0
         for (const [i, data] of window.chunks) {
