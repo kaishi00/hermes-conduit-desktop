@@ -20,6 +20,7 @@ describe('a bot’s reply in its desktop pet’s bubble', () => {
   it('says nothing for a turn that ended on no words of the bot’s', () => {
     expect(replyLine({ messages: [{ role: 'user', content: 'Hi', row_id: 3 }] }, 's', 'furina', 0)).toBeNull()
     expect(replyLine({ messages: [] }, 's', 'furina', 0)).toBeNull()
+    expect(replyLine({ messages: [{ role: 'assistant', content: 'NO_REPLY', display_commentary: ['Checking'] }] }, 's', 'furina', 0)).toBeNull()
     expect(replyLine(null, 's', 'furina', 0)).toBeNull()
   })
 

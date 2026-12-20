@@ -111,6 +111,7 @@ describe('a turn another app started (hermes-conduit 3553)', () => {
     expect(messageStartingTurn(rows)).toMatchObject({ kind: 'user', text: 'From my phone', key: 'row-3' })
     expect(messageStartingTurn([...rows, { role: 'tool', content: 'ok', row_id: 4 }])).toMatchObject({ key: 'row-3' })
     // Its turn's message isn't stored yet: the newest is an earlier turn's, answered.
+    expect(messageStartingTurn([...rows, { role: 'assistant', row_id: 4, display_commentary: ['Checking'] }])).toMatchObject({ key: 'row-3' })
     expect(messageStartingTurn(rows.slice(0, 2))).toBeNull()
     expect(messageStartingTurn([])).toBeNull()
   })

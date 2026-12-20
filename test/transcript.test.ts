@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lastReplyOf } from '../src/renderer/src/state/transcriptReads'
 import { foldRuns } from '../src/renderer/src/state/runs'
 import {
   awaitingResponse,
@@ -57,13 +58,31 @@ describe('stored history', () => {
     ])
     expect(foldRuns(items).map(row => row.type)).toEqual(['item', 'item', 'item', 'item'])
     expect(items[1]).toMatchObject({ kind: 'thinking', text: 'Plan' })
-    expect(items[2]).toEqual({ kind: 'assistant', key: 'row-2-commentary-0', text: 'Checking the path.', at: 1_700_000_000_000, streaming: false })
+    // Like iOS, explicit read-last and call resume can see the latest visible words.
+    expect(lastReplyOf(items)).toBe('Checking the path.')
+    expect(items[2]).toEqual({ kind: 'assistant', key: 'row-2-commentary-0', commentaryOf: 'row-2', text: 'Checking the path.', at: 1_700_000_000_000, streaming: false })
     expect(items[3]).toMatchObject({ kind: 'tool', toolId: 'c1', name: 'terminal' })
   })
 
   it.each(['', null, 42])('does not restore raw reasoning when display_reasoning is %j', display_reasoning => {
     const items = fromHistory([{ role: 'assistant', reasoning: 'Checking.', display_reasoning, display_commentary: ['Checking.'] }])
     expect(items).toMatchObject([{ kind: 'assistant', text: 'Checking.' }])
+  })
+
+  it('never treats a saved progress note as a live reaction target or a completed answer', () => {
+    const items = fromHistory([
+      { role: 'assistant', row_id: 5, display_commentary: ['One'] },
+      { role: 'assistant', row_id: 12, display_commentary: ['Two'] }
+    ])
+    const state = { ...emptyTranscript, items }
+    expect(reactionTarget(state, items[1]!.key)).toBeNull()
+    const reaction = (row_id: number) => ({ type: 'message.reaction', payload: { role: 'assistant', row_id, reactions: [{ emoji: '👍', author: 'agent' }] } })
+    expect(play([reaction(5), reaction(42)], state)).toBe(state)
+    const completed = play([{ type: 'message.complete', payload: { text: 'Done', persisted_turn: { final_assistant_row_id: 13 } } }], state)
+    expect(completed.items.at(-1)).toMatchObject({ text: 'Done', rowId: 13 })
+    const live = play([{ type: 'message.delta', payload: { text: 'Live' } }], state)
+    expect(play([reaction(5)], live)).toBe(live)
+    expect(play([reaction(14)], live).items.at(-1)).toMatchObject({ text: 'Live', rowId: 14 })
   })
 
   it('keeps progress notes in order and the stored row and reactions on the answer', () => {
@@ -75,8 +94,8 @@ describe('stored history', () => {
     const at = 1_700_000_000_000
     expect(items).toEqual([
       { kind: 'thinking', key: 'row-7-r', text: 'Plan', streaming: false },
-      { kind: 'assistant', key: 'row-7-commentary-0', text: 'First.', at, streaming: false },
-      { kind: 'assistant', key: 'row-7-commentary-4', text: 'Second.', at, streaming: false },
+      { kind: 'assistant', key: 'row-7-commentary-0', commentaryOf: 'row-7', text: 'First.', at, streaming: false },
+      { kind: 'assistant', key: 'row-7-commentary-4', commentaryOf: 'row-7', text: 'Second.', at, streaming: false },
       { kind: 'assistant', key: 'row-7', text: 'Done.', at, streaming: false, rowId: 7, reactions }
     ])
     const state = { ...emptyTranscript, items }

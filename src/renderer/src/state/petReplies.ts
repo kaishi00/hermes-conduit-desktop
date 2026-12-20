@@ -72,7 +72,8 @@ export function replyLine(answer: unknown, chatId: string, profile: string, now:
   const rows = (answer as { messages?: unknown } | null)?.messages
   if (!Array.isArray(rows) || !rows.length) return null
   const stored = (rows as HistoryRow[]).map(storedRow)
-  const reply = lastReplyOf(fromHistory(stored))
+  // Unlike an explicit read-last request, a pet announces completed answers only.
+  const reply = lastReplyOf(fromHistory(stored).filter(item => item.kind !== 'assistant' || !item.commentaryOf))
   const text = reply ? lastLineOf(reply) : undefined
   if (!text) return null
   let tip = -1

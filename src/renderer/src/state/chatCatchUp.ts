@@ -124,7 +124,7 @@ export function messageStartingTurn(rows: readonly HistoryRow[]): UserItem | nul
   const items = fromHistory(rows.map(storedRow))
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.kind === 'assistant' && !item.text.trim()) continue
+    if (item.kind === 'assistant' && (item.commentaryOf || !item.text.trim())) continue
     if (item.kind !== 'user' && item.kind !== 'assistant') continue
     return item.kind === 'user' && !item.steer && rowOf(item.key) !== null ? item : null
   }
