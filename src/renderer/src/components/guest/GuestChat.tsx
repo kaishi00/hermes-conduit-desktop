@@ -70,7 +70,19 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
   const pageUserTexts = useMemo(() => messages.filter((m) => m.role === 'user').map((m) => m.text), [messages])
   const pageNewestAt = useMemo(() => messages.reduce((newest, m) => Math.max(newest, m.at), 0), [messages])
-  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt), [turns, chat, bot.id, pageUserTexts, pageNewestAt])
+  // The turn started from a new chat on screen: its accept may name its chat before the screen switches,
+  // so the row keeps drawing (and stays the watched chat) until the switch.
+  const [newChatTurn, setNewChatTurn] = useState<string | null>(null)
+  const [newTurn, setNewTurn] = useState<string | null>(null)
+  useEffect(() => {
+    if (chat && chat !== 'new') {
+      setNewChatTurn(null)
+      return
+    }
+    const fresh = [...turns.values()].filter((row) => !row.gone && row.chat === 'new' && row.bot === bot.id)
+    if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
+  }, [turns, chat, bot.id])
+  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn), [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn])
   // A turn the owner refused as not ours (or revoked): close the chat as an immediate refusal does.
   const refused = useMemo(() => rows.some((row) => row.snapshot.state.kind === 'failed'
     && (row.snapshot.state.code === 'not_yours' || row.snapshot.state.code === 'revoked')), [rows])
@@ -83,11 +95,14 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   useEffect(() => { void load() }, [chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
   // This chat is on screen: its replies don't notify while the window has focus.
   useEffect(() => {
-    Object.assign(guestOnScreen, { owner: inbox, bot: bot.id, chat })
+    const pending = chat === null || chat === 'new' ? newChatTurn ?? newTurn : null
+    Object.assign(guestOnScreen, { owner: inbox, bot: bot.id, chat, turn: pending })
     return () => {
-      if (guestOnScreen.owner === inbox && guestOnScreen.bot === bot.id && guestOnScreen.chat === chat) Object.assign(guestOnScreen, { owner: null, bot: null, chat: null })
+      if (guestOnScreen.owner === inbox && guestOnScreen.bot === bot.id && guestOnScreen.chat === chat) {
+        Object.assign(guestOnScreen, { owner: null, bot: null, chat: null, turn: null })
+      }
     }
-  }, [inbox, bot.id, chat])
+  }, [inbox, bot.id, chat, newChatTurn, newTurn])
   useEffect(() => {
     if (!shared || !chat) return
     const timer = setInterval(() => void load(), SHARED_REFRESH_MS)
@@ -106,7 +121,6 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }, [recorder.error])
 
   // A new chat's send that stopped waiting for its accept: a late accept names this chat.
-  const [newTurn, setNewTurn] = useState<string | null>(null)
   useEffect(() => {
     if (!newTurn || (chat && chat !== 'new')) return
     const named = turns.get(newTurn)?.chat

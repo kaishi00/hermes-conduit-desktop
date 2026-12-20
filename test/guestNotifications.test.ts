@@ -63,15 +63,19 @@ describe('guest notification clicks', () => {
     } finally { g.window = had as never }
   })
 
-  it('watches only the chat on screen in a focused window, a new chat by its bot', () => {
-    const screen = (chat: string | null, bot = 'furina') => ({ owner: 'i_eric', bot, chat })
-    const turn = (chat: string, bot = 'furina') => ({ owner: 'i_eric', bot, chat })
+  it('watches only the chat on screen in a focused window, a new chat by its bot or its own turn', () => {
+    const screen = (chat: string | null, bot = 'furina', turn: string | null = null) => ({ owner: 'i_eric', bot, chat, turn })
+    const turn = (chat: string, bot = 'furina', id?: string) => ({ owner: 'i_eric', bot, chat, ...(id ? { turn: id } : {}) })
     expect(isWatching(screen('c_1'), turn('c_1'), true)).toBe(true)
     expect(isWatching(screen('c_1'), turn('c_1'), false)).toBe(false)
     expect(isWatching(screen('c_1'), turn('c_2'), true)).toBe(false)
     expect(isWatching(screen(null), turn('new'), true)).toBe(true)
     expect(isWatching(screen(null), turn('new', 'zhongli'), true)).toBe(false)
     expect(isWatching(screen(null), turn('c_1'), true)).toBe(false)
+    // The accept named the chat this new chat started, before the screen switched: still watching it.
+    expect(isWatching(screen(null, 'furina', 't_1'), turn('c_9', 'furina', 't_1'), true)).toBe(true)
+    expect(isWatching(screen(null, 'furina', 't_1'), turn('c_9', 'furina', 't_2'), true)).toBe(false)
+    expect(isWatching(screen(null, 'furina', 't_1'), turn('c_9', 'zhongli', 't_1'), true)).toBe(false)
     expect(isWatching({ owner: 'i_other', bot: 'furina', chat: 'c_1' }, turn('c_1'), true)).toBe(false)
   })
 })

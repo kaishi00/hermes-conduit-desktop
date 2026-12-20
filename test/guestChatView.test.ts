@@ -72,6 +72,20 @@ describe('guest chat', () => {
     unmount()
   })
 
+  it('the first message in a new chat stays on screen when the accept names its chat', async () => {
+    const { host, unmount } = await mount(null)
+    const emit = async (chat: string) => {
+      const snapshot = { turn: 't_new', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat, bot: 'furina', text: 'First message', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot })))
+      await settle()
+    }
+    await emit('new')
+    expect(host.textContent).toContain('First message')
+    await emit('c_9')
+    expect(host.textContent).toContain('First message')
+    unmount()
+  })
+
   it('a turn refused as not ours closes the chat, as an immediate refusal does', async () => {
     let closed = 0
     const { unmount } = await mount('c_1', () => { closed += 1 })

@@ -122,6 +122,11 @@ describe('guest copy', () => {
     expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Again']).map((r) => r.snapshot.turn)).toEqual(['t3'])
     // A new chat: this bot's turns whose accept hasn't named it yet.
     expect(chatTurns(turns, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t4'])
+    // Once the accept names the chat it started, that turn stays in the new-chat view until it switches.
+    const named = new Map(turns)
+    named.set('t4', { ...turns.get('t4')!, chat: 'c_9' })
+    expect(chatTurns(named, null, 'furina', [], 0, 't4').map((r) => r.snapshot.turn)).toEqual(['t4'])
+    expect(chatTurns(named, null, 'furina', [], 0, 't_other').map((r) => r.snapshot.turn)).toEqual([])
   })
 
   it("a finished turn sent before the page's newest message is left to the page", () => {

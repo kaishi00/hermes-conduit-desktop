@@ -167,9 +167,10 @@ export const leaveNote = (owner: string | null) =>
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
 
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
-  pageNewestAt = 0): ChatTurnRow[] {
+  pageNewestAt = 0, newTurn: string | null = null): ChatTurnRow[] {
   const rows = [...turns.values()]
-    .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat : row.chat === 'new' && row.bot === bot))
+    .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
+      : (row.chat === 'new' && row.bot === bot) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
   const onPage = new Map<string, number>()
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
