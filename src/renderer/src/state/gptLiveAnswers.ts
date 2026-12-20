@@ -18,7 +18,7 @@ export function saidAnswer(answer: string, transcript: string): boolean {
   const negates = (word: string) => /^(not|never|no|cannot|pas|nicht)$/.test(word)
   if ([...said].some(negates) !== words.some(negates)) return false
   const numbers = words.filter(word => /^\p{N}+$/u.test(word))
-  if (numbers.length && !numbers.some(word => said.has(word))) return false
+  if (!numbers.every(word => said.has(word))) return false
   const units = quantities(answer)
   if (units.length) {
     const heard = new Set(quantities(transcript))
@@ -27,7 +27,13 @@ export function saidAnswer(answer: string, transcript: string): boolean {
     // subject, don't accept unrelated news containing the same duration.
     const subjects = (text: string) => [...tokens(text)].filter(word => !/^(?:\p{N}+|a|an|i|it|its|the|this|that|is|are|of|in|at|to|and|for|on|you|your|with|from|as|was|will|be|takes?|about|around|minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)$/u.test(word))
     const topic = subjects(answer)
-    return !topic.length || !subjects(transcript).length || topic.some(word => said.has(word))
+    if (!topic.length || !subjects(transcript).length) return true
+    // A pending update cannot borrow the previous subject's duration.
+    const clauses = transcript.split(/[!?;。！？\n]|\.(?!\d)|\b(?:and|but|et|mais)\b/iu)
+    return clauses.some(clause => {
+      const local = tokens(clause)
+      return topic.some(word => local.has(word)) && quantities(clause).some(unit => units.includes(unit))
+    })
   }
   const anchors = words.filter(word => !/^(a|i|it|an|the|is|are|of|in|at|to|and|for|on|you|your|this|that|with|from|as|was|will|be|have|has|all)$/.test(word))
   const evidence = anchors.length ? anchors : words
@@ -92,6 +98,18 @@ export class GptLiveAnswers {
       return
     }
     const matches = this.answers.filter(item => item.exposed && saidAnswer(item.data, words))
+    if (matches.length === 1 && this.answers.length > 1) {
+      // Don't credit a shorter result if the speaker named the longer
+      // one's details but paraphrased its remaining values.
+      const anchors = (text: string) => [...tokens(text)].filter(word => !/^(the|a|an|at|is|and|to|of|in|on|for|it)$/.test(word))
+      const short = anchors(matches[0]!.data)
+      const spoken = tokens(words)
+      if (this.answers.some(item => {
+        if (!item.exposed || item === matches[0]) return false
+        const longer = anchors(item.data)
+        return short.every(word => longer.includes(word)) && longer.some(word => !short.includes(word) && spoken.has(word))
+      })) return
+    }
     if (matches.length > 1) {
       const spoken = tokens(words)
       const groups = matches.map(item => tokens(item.data))

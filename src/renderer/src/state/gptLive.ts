@@ -248,10 +248,10 @@ export class TurnAssembler {
     return this.role === 'user' ? TurnAssembler.USER_QUIET_MS : TurnAssembler.QUIET_MS
   }
 
-  receive(event: ServerEvent): ServerEvent[] {
+  receive(event: ServerEvent, delegatedTail = false): ServerEvent[] {
     switch (event.type) {
       case 'speechStarted': {
-        const done = this.role === 'user' ? this.flush() : null
+        const done = delegatedTail && this.role === 'user' ? this.flush() : null
         return done ? [done, event] : [event]
       }
       case 'input':
@@ -324,7 +324,7 @@ export class DelegatedTurn {
   private turn = 0
   private chat: { count: number; until: number } | null = null
   private speechAt: number | null = null
-  private early: { id: string; expected: string; until: number } | null = null
+  private early: { id: string; expected: string; bound: boolean; until: number } | null = null
 
   private invalidateSearch(): void {
     this.turn++
@@ -354,7 +354,8 @@ export class DelegatedTurn {
     }
     // An exact echo can be checked against the first signalled utterance,
     // but a reservation tied to an earlier speaker cannot cross this edge.
-    if (this.speechAt !== null || !this.early?.expected) this.early = null
+    if (this.early?.bound) this.early = null
+    else if (this.early) this.early.bound = true
     this.speechAt = now
   }
 
@@ -367,11 +368,12 @@ export class DelegatedTurn {
   // exact spoken request, never replay a model marker or inferred consent.
   waitForWords(id: string, text: string, now = Date.now()): boolean {
     const plain = text.replace(/^\s*(?:quickly|quick|快速|快)\s*[:,，：]\s*/i, '')
-    if (this.userOpen || (this.early && this.early.until >= now) || /[:：]/.test(plain.replace(/\d:\d/g, ''))) return false
+    if (this.userOpen || (this.early && this.early.until >= now)) return false
     const expected = this.echo(plain)
-    const started = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
+    const bound = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
+    const started = bound && !/[:：]/.test(plain.replace(/\d:\d/g, ''))
     if (!expected && !started) return false
-    this.early = { id, expected: started ? '' : expected, until: now + 5000 }
+    this.early = { id, expected: started ? '' : expected, bound, until: now + 5000 }
     return true
   }
 
@@ -390,6 +392,7 @@ export class DelegatedTurn {
   static readonly TAIL_MS = 2000
   private spent = false
   private tail = false
+  get hasDelegatedTail(): boolean { return this.tail }
   private userOpen = false
   private at = 0
 
@@ -686,7 +689,7 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     if (addition ? /^add to job /.test(words) : /^(?:change|stop|pause|cancel|update) job /.test(words)) return true
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
-  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and .+ too$/.test(words)
+  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\b(?:cancel|stop|pause|hold|change|redirect|never mind|instead|make it|don[’\x27]t|not)\b).+ too$/.test(words)
   return /^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
 }
 

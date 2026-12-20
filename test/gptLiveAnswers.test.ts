@@ -73,6 +73,33 @@ describe('GPT-Live answer delivery', () => {
     expect(heard).toHaveBeenCalledOnce()
   })
 
+  it('does not release an unheard answer merely mentioned after another duration', () => {
+    const answers = new GptLiveAnswers()
+    const drive = vi.fn(), ferry = vi.fn()
+    answers.add('drive', route, 'd1', drive, 0)
+    answers.add('ferry', 'The ferry takes 43 minutes.', 'd2', ferry, 0)
+    for (const time of [500, 6500, 12500]) answers.flush(() => true, time)
+    answers.finished('The route takes 43 minutes. The ferry result is still pending.', 12600)
+    expect(drive).toHaveBeenCalledOnce()
+    expect(ferry).not.toHaveBeenCalled()
+    answers.finished('The ferry takes 43 minutes.', 14000)
+    expect(ferry).toHaveBeenCalledOnce()
+  })
+
+  it('cannot credit a shorter result for a longer spoken address', () => {
+    const answers = new GptLiveAnswers()
+    const heard = vi.fn()
+    answers.add('drive', route, 'd1', heard, 0)
+    answers.add('address', 'The route takes 43 minutes to 12 Elm Street.', 'd2', heard, 0)
+    for (const time of [500, 6500, 12500]) answers.flush(() => true, time)
+    answers.finished('The route takes 43 minutes to twelve Elm Street.', 12600)
+    expect(heard).not.toHaveBeenCalled()
+  })
+
+  it('does not accept conflicting counts', () => {
+    expect(saidAnswer('3 requests failed and 100 succeeded.', '3 requests failed and 900 succeeded.')).toBe(false)
+  })
+
   it('settles distinct answers spoken together', () => {
     const answers = new GptLiveAnswers()
     const heard = vi.fn()

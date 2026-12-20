@@ -35,6 +35,14 @@ describe('GPT-Live utterance reservations', () => {
     expect(turn.retryId('How long is the route?', 400)).toBeNull()
   })
 
+  it('ignores an expired speech blip before a fresh exact echo', () => {
+    const turn = new DelegatedTurn()
+    turn.speechStarted(1)
+    expect(turn.waitForWords('echo', 'Check the route', 6000)).toBe(true)
+    turn.speechStarted(6100)
+    expect(turn.retryId('Check the route', 6500)).toBe('echo')
+  })
+
   it('expires early calls at a boundary, timeout, reconnect or mismatching final', () => {
     const turn = new DelegatedTurn()
     expect(turn.waitForWords('stale', '', 0)).toBe(false)
@@ -109,5 +117,7 @@ describe('GPT-Live utterance reservations', () => {
     expect(directedJobChange('Also ask for a quiet table', 'job-2', true)).toBe(true)
     expect(directedJobChange('Add parking', 'job-2', true)).toBe(true)
     expect(directedJobChange('And parking too.', 'job-2', true)).toBe(true)
+    expect(directedJobChange('And stop it too.', 'job-2', true)).toBe(false)
+    expect(directedJobChange('And cancel it too.', 'job-2', true)).toBe(false)
   })
 })

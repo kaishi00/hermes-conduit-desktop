@@ -843,7 +843,7 @@ export function GptLiveCall({
     // GA closes the assistant turn before emitting the interrupting input.
     if (event.type === 'input') answers.current.input(false)
     if (dialect.current !== 'ga') return handle(event)
-    for (const each of turns.current.receive(event)) {
+    for (const each of turns.current.receive(event, delegatedTurn.current.hasDelegatedTail)) {
       handle(each)
       if (ended.current) return
     }
