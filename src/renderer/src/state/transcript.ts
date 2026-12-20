@@ -468,8 +468,10 @@ export function userWords(row: HistoryRow): string | null {
 }
 
 /** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */
-function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | null {
+function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | HandoffItem | null {
   if (isContextEngineSummary(raw)) return null
+  const handoff = handoffNote(raw.trim())
+  if (handoff) return { kind: 'handoff', key, ...handoff, at }
   const cron = cronReport(raw)
   if (cron) return { kind: 'cron', key, ...cron, at }
   const event = connectorEvent(raw.trim())

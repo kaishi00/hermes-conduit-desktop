@@ -54,12 +54,17 @@ describe('Conduit handoff notes', () => {
     const items = fromHistory([
       { role: 'user', content: ENTRY, display_kind: 'internal_notification' },
       { role: 'user', content: '\n' + RECEIPT, display_content: '\n' + RECEIPT, display_kind: 'internal_notification' },
-      { role: 'user', content: '[Cron job "News" report: shown in the chat, no reply asked for]\nx', display_kind: 'internal_notification' }
+      { role: 'user', content: '[Cron job "News" report: shown in the chat, no reply asked for]\nx', display_kind: 'internal_notification' },
+      // A compaction may hand a note back without its display kind: it still reads as a handoff, not user words.
+      { role: 'user', content: ENTRY },
+      { role: 'user', content: RECEIPT }
     ])
     expect(items).toMatchObject([
       { kind: 'handoff', isReceipt: false, title: 'Conduit handoff from Nahida · one-way, no reply asked for' },
       { kind: 'handoff', isReceipt: true, ref: 'H1', status: 'delivered' },
-      { kind: 'cron', job: 'News' }
+      { kind: 'cron', job: 'News' },
+      { kind: 'handoff', isReceipt: false },
+      { kind: 'handoff', isReceipt: true, ref: 'H1', status: 'delivered' }
     ])
   })
 
