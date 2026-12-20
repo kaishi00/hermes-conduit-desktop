@@ -44,19 +44,57 @@ export function correctionMayHaveGone(error: unknown): boolean {
 /** The plugin keeps a voice call's jobs in its bot's Work panel (notifier `work-adopt`). */
 export const ADOPT_CAPABILITY = 'work-adopt'
 export const ADOPT_PATH = '/api/plugins/conduit_push/workstreams/adopt'
+/** The plugin releases a Bot Chat call's held coordinator updates when the call ends (notifier `work-call-ended`). */
+export const CALL_ENDED_CAPABILITY = 'work-call-ended'
+export const CALL_ENDED_PATH = '/api/plugins/conduit_push/workstreams/call-ended'
 
 /**
  * Keeps a job in its bot's registry once Hermes took its request, fire and
  * forget, sent once more after a failure, as the phone does: the Work panel
  * lists it as a voice call's. The plugin knows calls as "phone" or "watch".
+ * `chat`: the chat the call is kept with; when it is the Bot Chat the job is
+ * the coordinator's own workstream. `call`: the call's own id, so its end
+ * releases only this call's hold.
  */
-export async function adoptJob(profile: string | undefined, sessionId: string, title: string, goal: string): Promise<boolean> {
+export async function adoptJob(
+  profile: string | undefined,
+  sessionId: string,
+  title: string,
+  goal: string,
+  chat?: string | null,
+  call?: string | null
+): Promise<boolean> {
   const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
   if (!status || !serves(status, [ADOPT_CAPABILITY])) return false
-  const body = { session_id: sessionId, title, via: 'phone', goal: goal.slice(0, 2_000) }
+  const body: Record<string, unknown> = { session_id: sessionId, title, via: 'phone', goal: goal.slice(0, 2_000) }
+  if (chat) body.chat = chat
+  if (call) body.call = call
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       await gateway.http('POST', withProfile(ADOPT_PATH, profile), body, 15_000)
+      return true
+    } catch {
+      if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
+    }
+  }
+  return false
+}
+
+/**
+ * A call kept with a chat ended: the bot's plugin releases what its Bot Chat
+ * call held, after its grace period so the call's saved turns land first.
+ * Best effort, fire and forget, sent once more after a failure, as the
+ * phone's voiceCallLeftChat.
+ */
+export async function callEndedJob(profile: string | undefined, chat: string, call?: string | null): Promise<boolean> {
+  if (!chat?.trim()) return false
+  const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
+  if (!status || !serves(status, [CALL_ENDED_CAPABILITY])) return false
+  const body: Record<string, unknown> = { chat }
+  if (call) body.call = call
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await gateway.http('POST', withProfile(CALL_ENDED_PATH, profile), body, 15_000)
       return true
     } catch {
       if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
@@ -87,7 +125,7 @@ export const JOB_TOOL_SPECS = [
   {
     name: LIST_JOBS,
     description:
-      "List the user's background jobs from this call and their status. Call only when the user asks about their jobs. Work the bot runs outside this call (its Bot Chat's workstreams) isn't listed: to change or stop it, pass the user's words to Hermes with ask_thread, which reaches it. On a call kept with one workstream's chat, ask_thread goes to that workstream only: say another one is changed or stopped from the bot's Bot Chat or another chat.",
+      "List the user's background jobs from this call and their status. Call only when the user asks about their jobs. Work the bot runs outside this call (its Bot Chat's workstreams) isn't listed: to change or stop it, or to start or close work or ask or tell another bot, pass the user's words to Hermes with ask_thread, which reaches it. On a call kept with the Bot Chat, explicit requests to start or close work or ask or tell another bot reach its coordinator with a receipt (accepted, queued, rejected or clarification): never claim the work is done before the Bot Chat shows it. On a call kept with one workstream's chat, ask_thread goes to that workstream only: say another one is changed or stopped from the bot's Bot Chat or another chat.",
     parameters: { type: 'object', properties: {} }
   },
   {
@@ -116,7 +154,7 @@ export const JOB_TOOL_SPECS = [
 ]
 
 export const JOBS_RULE =
-  '\nWhen the user asks for work in the background or in a separate chat, call start_job instead of ask_thread, acknowledge it out loud, and carry on; its result arrives later on this call. When it arrives, tell the user what the job found or did.'
+  '\nWhen the user asks for work in the background or in a separate chat, call start_job instead of ask_thread, acknowledge it out loud, and carry on; its result arrives later on this call. When it arrives, tell the user what the job found or did. On a call kept with the Bot Chat, explicit requests to start or close work or ask or tell another bot reach its coordinator with a receipt (accepted, queued, rejected or clarification): never say it is done before the Bot Chat shows it.'
 
 /** Words that keep a request apart from the chat, as the phone's VoiceJobRouting.backgroundPhrases. */
 const BACKGROUND_PHRASES = [
@@ -137,7 +175,7 @@ export const asksForBackground = (text: string) => {
 
 /** GPT-Live delegates; its words decide where the work goes. */
 export const DELEGATED_JOBS_RULE =
-  'Each delegation goes to the chat this call is attached to, unless the user asks for the work in the background or in a separate chat: then say "in the background" or "in a separate chat" in the delegation, and Conduit runs it as a background job in a chat of its own. Its result arrives later on that delegation.'
+  'Each delegation goes to the chat this call is attached to, unless the user asks for the work in the background or in a separate chat: then say "in the background" or "in a separate chat" in the delegation, and Conduit runs it as a background job in a chat of its own. Its result arrives later on that delegation. On a call kept with the Bot Chat, explicit requests to start or close work or ask or tell another bot reach its coordinator with a receipt (accepted, queued, rejected or clarification): never claim the work is done before the Bot Chat shows it.'
 
 /** GPT-Live's follow-ups to a running job: "Job 2: make it Alex", or "Add to job 2: …". */
 export const DELEGATED_JOB_FOLLOW_UPS =
@@ -361,6 +399,7 @@ export class VoiceJobs {
   private text = new Map<string, string>()
   private unsubscribe: (() => void) | null = null
   private chat: string | null = null
+  private call: string | null = null
   private poll: ReturnType<typeof setInterval> | null = null
   private ledger: LedgerStore = localLedger
   private http: (method: string, path: string) => Promise<unknown> = (method, path) => gateway.http(method as 'GET', path, undefined, 15_000)
@@ -372,7 +411,14 @@ export class VoiceJobs {
     private rpc: Rpc = (method, params) => gateway.rpc(method, params),
     listen: (handler: (event: { type: string; session_id?: string; payload?: unknown }) => void) => () => void = handler => window.conduit.onEvent(handler),
     private correct: (sessionId: string, text: string, profile?: string) => Promise<Correction> = correctTurn,
-    private adopt: (profile: string | undefined, sessionId: string, title: string, goal: string) => Promise<boolean> = adoptJob,
+    private adopt: (
+      profile: string | undefined,
+      sessionId: string,
+      title: string,
+      goal: string,
+      chat?: string | null,
+      call?: string | null
+    ) => Promise<boolean> = adoptJob,
     private tag: typeof tagVoiceSession = tagVoiceSession,
     private surface: { report: typeof reportTurnSurface; discard: typeof discardTurnSurface } = { report: reportTurnSurface, discard: discardTurnSurface }
   ) {
@@ -389,13 +435,21 @@ export class VoiceJobs {
   }
 
   /**
-   * The chat this call is kept with: its jobs are saved under it, and the
-   * jobs an earlier call there left come back. A settled one is told at
-   * once; a running one is read from its chat until its reply is there.
+   * The chat this call is kept with: its jobs are saved under it, adopted
+   * naming it and the call's own id, and the jobs an earlier call there left
+   * come back. A settled one is told at once; a running one is read from its
+   * chat until its reply is there.
    */
-  keepWith(chat: string | null | undefined, ledger: LedgerStore = localLedger, http?: (method: string, path: string) => Promise<unknown>, now = Date.now()) {
+  keepWith(
+    chat: string | null | undefined,
+    call?: string | null,
+    ledger: LedgerStore = localLedger,
+    http?: (method: string, path: string) => Promise<unknown>,
+    now = Date.now()
+  ) {
     if (!chat || this.chat) return
     this.chat = chat
+    this.call = call ?? null
     this.ledger = ledger
     if (http) this.http = http
     const known = new Set(this.jobs.map(job => job.stored))
@@ -507,8 +561,15 @@ export class VoiceJobs {
       }
       // Filed under Voice Jobs, beneath the call's chat; the plugin archives it once Hermes answers.
       void this.tag(this.profile, str(made.stored_session_id) ?? sid, 'job', this.chat).catch(() => undefined)
-      // Hermes took the request: its bot's Work panel keeps it as a call's.
-      void this.adopt(this.profile, str(made.stored_session_id) ?? sid, job.title, task).catch(() => false)
+      // Hermes took the request: its bot's Work panel keeps it as a call's, naming the chat it is kept with and the call.
+      void this.adopt(
+        this.profile,
+        str(made.stored_session_id) ?? sid,
+        job.title,
+        task,
+        this.chat ?? undefined,
+        this.chat ? this.call ?? undefined : undefined
+      ).catch(() => false)
     } catch (e) {
       this.update(id, { status: 'failed', error: message(e) })
       const failed: Record<string, string> = { status: 'error', error: `The job couldn't start: ${message(e)}. Tell the user in a few words.` }
