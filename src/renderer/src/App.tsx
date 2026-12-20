@@ -2131,8 +2131,12 @@ function Shell({
   // Same profile treating a renamed bot's previous key (or display title) as
   // its roster's current key, so a rewritten selection still matches rows and
   // pane titles that carry the old key.
-  const sameBotProfile = (a?: string, b?: string) =>
-    sameProfileAs(currentBotProfile(a, rosterAll), currentBotProfile(b, rosterAll))
+  const sameBotProfile = useCallback(
+    (a?: string, b?: string) =>
+      (currentBotProfile(a, rosterAll) ?? 'default').toLowerCase() ===
+      (currentBotProfile(b, rosterAll) ?? 'default').toLowerCase(),
+    [rosterAll]
+  )
   // The chats in windows of their own (up to six), from the main process.
   const [chatWindowIds, setChatWindowIds] = useState<string[]>([])
   const chatWindowIdsRef = useRef(chatWindowIds)
