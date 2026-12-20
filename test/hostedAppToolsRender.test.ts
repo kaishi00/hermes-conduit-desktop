@@ -14,9 +14,7 @@ let root: Root | null = null
 
 beforeAll(async () => {
   Object.assign(window, {
-    conduit: new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => () => {}) }),
-    addEventListener() {},
-    removeEventListener() {}
+    conduit: new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => () => {}) })
   })
   const path = '../src/renderer/src/components/HostedApps.tsx'
   ;({ HostedAppPage } = (await import(/* @vite-ignore */ path)) as { HostedAppPage: ComponentType<PageProps> })
@@ -141,11 +139,34 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     expect((host.querySelector('input[aria-label="Supabase tool 5"]') as HTMLInputElement).disabled).toBe(false)
   })
 
-  it('gives the tool rows the lazy CSS rule', () => {
+  it('gives the tool rows the lazy CSS rule, and described rows their taller intrinsic size', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     const rule = /\.app-tool-row\s*\{([^}]*)\}/
     const body = css.match(rule)?.[1] ?? ''
     expect(body).toMatch(/content-visibility:\s*auto/)
-    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+\d+px/)
+    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+58px/)
+    const described = /\.app-tool-row:has\(\.meta\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(described).toMatch(/contain-intrinsic-size:\s*auto\s+75px/)
+  })
+
+  it('puts the description in the .meta element the taller-size rule names, and not on a one-line row', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    const rows = [...host.querySelectorAll('.app-tool-row')]
+    const described = rows.filter(row => row.querySelector('.cap-row-text > .meta'))
+    // 160 tools, every third carries a description.
+    expect(described).toHaveLength(54)
+    expect(described[0].querySelector('.meta')!.textContent).toContain('Reads rows from table')
+    expect(rows.filter(row => !row.querySelector('.meta'))).toHaveLength(160 - 54)
+  })
+
+  it('leaves window listeners real: a listener added during this file still hears a window event', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    // The file must not stub window.addEventListener out for its whole run: a listener added now has to fire.
+    const heard: string[] = []
+    const onFocus = () => heard.push('focus')
+    window.addEventListener('focus', onFocus)
+    window.dispatchEvent(new Event('focus'))
+    window.removeEventListener('focus', onFocus)
+    expect(heard).toEqual(['focus'])
   })
 })

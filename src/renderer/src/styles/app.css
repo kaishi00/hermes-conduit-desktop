@@ -9996,10 +9996,14 @@ button.cap-row-text {
    100+ tools, so rows off screen skip layout and paint until they scroll in
    (content-visibility: auto, the web's lazy stack). The DOM, switches,
    accessibility tree and find-in-page stay as they were; the intrinsic size
-   is the height a one-line row takes, kept per row once it has rendered. */
+   is the height the row takes (58px one line, 75px with its description under
+   the name), kept per row once it has rendered. */
 .app-tool-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 58px;
+}
+.app-tool-row:has(.meta) {
+  contain-intrinsic-size: auto 75px;
 }
 .cap-badge {
   font-size: 11px;
