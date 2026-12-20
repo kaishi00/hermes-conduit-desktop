@@ -7,6 +7,14 @@ import { GptLiveRecall } from './gptLiveRecall'
 // silently authorize sending transcripts to a provider, even on the same host.
 const legacy = 'conduit.gptLiveMemory'
 const changed = 'conduit:gpt-live-memory'
+/** Captured by the call owner, before permission prompts and async setup.
+ * No transcript event (including a new turn) proves when audio was captured. */
+export interface MemoryGrant {
+  readonly key: string
+  readonly token: string
+  readonly automatic: boolean
+}
+
 export type Sharing = 'off' | 'startup' | 'automatic'
 
 export function gptLiveMemory(host: string, profile = 'default') {
@@ -52,7 +60,13 @@ export function gptLiveMemory(host: string, profile = 'default') {
       window.removeEventListener('storage', anotherWindow)
     }
   }
-  return { read, set, subscribe, token }
+  function capture(): MemoryGrant | undefined {
+    const value = token()
+    if (value !== 'startup' && !value.startsWith('automatic:')) return undefined
+    return { key, token: value, automatic: value.startsWith('automatic:') }
+  }
+  const matches = (grant: MemoryGrant) => grant.key === key && grant.token === token()
+  return { read, set, subscribe, token, capture, matches }
 }
 /** One call, including its reconnects. Only the call's owner changes consent;
  * the profile currently being viewed in Settings is not necessarily that one. */
@@ -60,13 +74,18 @@ export class CallMemory {
   readonly recall: GptLiveRecall
   private readonly sharing: ReturnType<typeof gptLiveMemory>
   private readonly unsubscribe: () => void
-  private generation = ''
   private read?: AbortController
   private startup = ''
   private stopped = false
   private connected = false
 
-  constructor(private host: string, private profile: string | undefined, deliver: (text: string) => boolean, ready: () => boolean) {
+  constructor(
+    private host: string,
+    private profile: string | undefined,
+    private readonly grant: MemoryGrant | undefined,
+    deliver: (text: string) => boolean,
+    ready: () => boolean
+  ) {
     this.sharing = gptLiveMemory(host, profile)
     this.recall = new GptLiveRecall(
       (body, timeout, signal) => gateway.http('POST', withProfile(MEMORY_RECALL_PATH, profile), body, timeout, signal, host),
@@ -74,14 +93,14 @@ export class CallMemory {
       () => this.connected && this.current() && ready()
     )
     this.unsubscribe = this.sharing.subscribe(() => {
-      if (this.generation === this.sharing.token()) return
-      this.startup = ''
-      if (this.connected) void this.configure(false)
+      // Consent only decreases during a call. A change while disconnected
+      // must also prevent the next peer from picking up a new permission.
+      if (!this.current()) this.stop()
     })
   }
 
-  current() {
-    return !this.stopped && this.sharing.token() === this.generation
+  private current() {
+    return !this.stopped && !!this.grant && this.sharing.matches(this.grant)
   }
 
   snapshot() {
@@ -89,18 +108,14 @@ export class CallMemory {
   }
 
   async configure(initial: boolean) {
-    if (this.stopped) return
-    if (!this.current()) this.startup = ''
+    if (!this.current() || !this.grant) return this.stop()
     this.connected = true
     this.read?.abort()
+    if (!initial && !this.grant.automatic) return
     const read = this.read = new AbortController()
-    this.generation = this.sharing.token()
-    const mode = this.sharing.read()
-    const context = mode === 'automatic' || (initial && mode === 'startup')
-      ? gateway.http('GET', withProfile(MEMORY_PATH, this.profile), undefined, undefined, read.signal, this.host).catch(() => null)
-      : undefined
-    this.recall.configure(mode === 'automatic', context, !initial)
-    if (initial && context) {
+    const context = gateway.http('GET', withProfile(MEMORY_PATH, this.profile), undefined, undefined, read.signal, this.host).catch(() => null)
+    if (this.grant.automatic) this.recall.begin(context)
+    if (initial) {
       const response = await context
       if (!read.signal.aborted && this.current()) this.startup = memoryText(response)
     }

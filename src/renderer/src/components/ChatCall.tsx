@@ -29,6 +29,7 @@ import { VoiceModeCapsule } from './VoiceModeCapsule'
 import { useVoiceModeChoices } from '../state/voiceModeAvailability'
 import { CallPictureControls } from './CallPictureControls'
 import { ProviderConsentSheet } from './ProviderConsent'
+import { gptLiveMemory, type MemoryGrant } from '../state/gptLiveMemory'
 import { GptLiveCall } from './GptLiveCall'
 import { GeminiLiveCall } from './GeminiLiveCall'
 import { GrokLiveCall } from './GrokLiveCall'
@@ -131,6 +132,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The chat's send and requests as its last render drew the call (view below).
   const late = useRef<ChatCallView | null>(null)
   const [calling, setCalling] = useState(false)
+  // A new peer, UI remount or mode change is not fresh consent. Freeze the
+  // setting before the provider prompt and never resample it mid-call.
+  const memoryGrant = useRef<MemoryGrant | undefined>(undefined)
   const workNow = useRef<WorkSnapshot | null | undefined>(options.workSnapshot)
   workNow.current = options.workSnapshot
   // The chat this call is kept with: a short call's chat, a long call's home; none for a scheduled run's own chat.
@@ -342,6 +346,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const start = (ring?: string, fromRun = false, why: CallBrief | null = null) => {
     const mode = voiceMode()
     setCallMode(mode)
+    memoryGrant.current = gptLiveMemory(host, profile).capture()
     callId.current = newCallId()
     endedCall.current = null
     setRingId(ring || null)
@@ -354,6 +359,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!calling) {
       const mode = voiceMode()
       setCallMode(mode)
+      memoryGrant.current = gptLiveMemory(host, profile).capture()
       callId.current = newCallId()
       endedCall.current = null
       decideSideChat(mode)
@@ -365,6 +371,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   }
   const resumeCall = (id: string, call: CallTranscript) => {
     const mode = voiceMode()
+    // Manual Resume starts new audio; only the archive row and text seed carry over.
+    memoryGrant.current = gptLiveMemory(host, profile).capture()
     callId.current = id
     endedCall.current = null
     setResume({ callId: id, turns: call.turns, from: call.count })
@@ -849,7 +857,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const screen = asksConsent && isLive(callMode) ? (
       <ProviderConsentSheet mode={callMode} onAllow={() => setConsentGiven(n => n + 1)} onCancel={end} />
     ) : calling && callMode === 'gpt' ? (
-      <GptLiveCall key={callMode} host={host} {...live} onSay={words => sayToChat(words, callSent.current)} />
+      <GptLiveCall key={callMode} host={host} memoryGrant={memoryGrant.current} {...live} onSay={words => sayToChat(words, callSent.current)} />
     ) : calling && (callMode === 'gemini' || callMode === 'qwen') ? (
       <GeminiLiveCall key={callMode} {...live} provider={callMode} />
     ) : calling && callMode === 'grok' ? (

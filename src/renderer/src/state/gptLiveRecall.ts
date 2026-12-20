@@ -18,8 +18,7 @@ export interface RecallBody {
   voice_turn: { call_id: string; turn_id: string; revision: number; previous_revision?: number }
 }
 
-// A local control isn't a memory question. Check both the full command and the
-// permitted suffix: e.g. a switch between “read” and “the last reply”.
+// A local control isn't a memory question.
 export function localControl(text: string): boolean {
   if (isReadBack(text) || isEndCall(text) || isApprove(text) || isDeny(text) || answerWords(text) !== null ||
       modeMarker(text) !== null || jobFollowUpMarker(text) || readChatMarker(text) !== null ||
@@ -38,7 +37,6 @@ export function localControl(text: string): boolean {
 /** A read-only observer. Its GA user clock is independent of the display
  * assembler: an assistant interjection doesn't complete a question. */
 export class GptLiveRecall {
-  private enabled = false
   private call = ''
   private timeout = 0
   private revision = 0
@@ -61,22 +59,10 @@ export class GptLiveRecall {
     private readonly ready: () => boolean
   ) {}
 
-  configure(enabled: boolean, context?: Promise<unknown>, boundary = !!this.call) {
-    this.invalidate()
-    clearTimeout(this.quiet)
-    this.flight?.abort()
-    this.fragmentsOnly = this.speaking || boundary
-    this.awaitingFreshInput = false
-    // Speech can begin before consent but transcribe entirely afterwards.
-    // Without even one pre-toggle fragment there is no safe split point.
-    this.fragments = this.awaitingTranscript ? null : ''
-    this.enabled = enabled
-    this.previous = undefined
-    this.revision = 0
-    this.timeout = 0
+  begin(context: Promise<unknown>) {
+    this.stop()
     const call = this.call = crypto.randomUUID()
-    if (!enabled) return
-    void context?.then(value => {
+    void context.then(value => {
       const r = value as Record<string, unknown> | null
       if (this.call !== call || r?.ok !== true || r.available !== true || !canRecall(r)) return
       const ms = r.voice_recall_timeout_ms
@@ -86,7 +72,15 @@ export class GptLiveRecall {
   }
 
   stop() {
-    this.configure(false)
+    this.invalidate()
+    clearTimeout(this.quiet)
+    this.flight?.abort()
+    this.fragments = ''
+    this.fragmentsOnly = false
+    this.awaitingFreshInput = false
+    this.previous = undefined
+    this.revision = 0
+    this.timeout = 0
     this.call = ''
     this.speaking = false
     this.awaitingTranscript = false
@@ -99,6 +93,7 @@ export class GptLiveRecall {
   }
 
   speechStarted() {
+    if (!this.call) return
     this.invalidate()
     clearTimeout(this.quiet)
     this.awaitingFreshInput = false
@@ -107,10 +102,10 @@ export class GptLiveRecall {
   }
 
   input(text: string, ga = false) {
-    if (!text) return
+    if (!this.call || !text) return
     this.speechStarted()
     if (text.trim()) this.awaitingTranscript = false
-    if (this.enabled && this.fragments !== null) {
+    if (this.fragments !== null) {
       const joined = this.fragments + text
       this.fragments = joined.length <= 4000 && Array.from(joined).length <= 2000 ? joined : null
     }
@@ -131,8 +126,7 @@ export class GptLiveRecall {
   }
 
   finish(final: string, skip = false) {
-    // A second corrected final (or a final after a synthetic quiet boundary)
-    // is still ambiguous until a fresh input event identifies a new turn.
+    // Ignore final corrections for a local control until fresh input.
     if (this.awaitingFreshInput && !skip) return
     this.awaitingFreshInput = this.fragmentsOnly
     clearTimeout(this.quiet)
@@ -144,7 +138,7 @@ export class GptLiveRecall {
     this.fragmentsOnly = false
     this.speaking = false
     this.awaitingTranscript = false
-    if (skip || !this.enabled || !text || text.length > 4000 || Array.from(text).length > 2000) return
+    if (skip || !this.call || !text || text.length > 4000 || Array.from(text).length > 2000) return
     const query = text.trim().replace(/\s+/g, ' ')
     if (!query || Array.from(query).length > 500 || localControl(query) || (text !== final && final.length <= 4000 && localControl(final))) return
     this.pending = { query, previous, after: performance.now() + 300 }

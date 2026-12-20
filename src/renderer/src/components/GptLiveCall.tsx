@@ -1,7 +1,7 @@
 import { micStep, startCallTrace, type CallTrace } from '../state/callTrace'
 import { CallLines } from './CallLines'
 import { localControl } from '../state/gptLiveRecall'
-import { CallMemory } from '../state/gptLiveMemory'
+import { CallMemory, type MemoryGrant } from '../state/gptLiveMemory'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CallBacks, callMeMarker, chatWork, jobWork, withSession, type CallWork } from '../state/callbacks'
 import { language, t } from '@shared/i18n'
@@ -82,6 +82,7 @@ import { applyCorrections } from '../state/dictationVocabulary'
 
 interface Props {
   host?: string
+  memoryGrant?: MemoryGrant
   profile?: string
   /** The chat's saved session, which keeps the call's transcript when it ends. */
   chatId?: string | null
@@ -170,6 +171,7 @@ const refusedCode = (code?: number) => code !== undefined && code >= 400 && code
 
 export function GptLiveCall({
   host = dashboardHost(),
+  memoryGrant,
   profile,
   chatId,
   items,
@@ -908,7 +910,7 @@ export function GptLiveCall({
     rejoining.current = false
     let gone = false
     const over = () => gone || ended.current
-    const sharing = new CallMemory(host, profile,
+    const sharing = new CallMemory(host, profile, memoryGrant,
       text => append(text, 'commentary', null),
       () => !over() && !ending.current && sessionUp.current && !rejoining.current && !askFirst.current.draft && !live.current.requests.length && channel.current?.readyState === 'open'
     )

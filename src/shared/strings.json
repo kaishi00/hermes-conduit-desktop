@@ -13169,20 +13169,20 @@
     "zh-Hans": "仅在开始时",
     "zh-Hant": "僅在開始時"
   },
-  "GPT-Live sends this profile’s memory to OpenAI at the start of a call. Automatic also searches Hermes memory using what you say from now on and sends matches to OpenAI.": {
-    "de": "GPT-Live sendet die Erinnerungen dieses Profils zu Gesprächsbeginn an OpenAI. Im automatischen Modus durchsucht Hermes sie auch anhand dessen, was du ab jetzt sagst, und sendet Treffer an OpenAI.",
-    "es": "GPT-Live envía la memoria de este perfil a OpenAI al iniciar una llamada. En modo automático, también busca en la memoria de Hermes usando lo que digas a partir de ahora y envía los resultados a OpenAI.",
-    "fr": "GPT-Live transmet la mémoire de ce profil à OpenAI au début de l’appel. En mode automatique, il recherche aussi dans la mémoire d’Hermes ce que vous dites à partir de maintenant et envoie les résultats à OpenAI.",
-    "id": "GPT-Live mengirim memori profil ini ke OpenAI saat panggilan dimulai. Dalam mode otomatis, ucapan Anda mulai sekarang juga digunakan untuk menelusuri memori Hermes dan hasilnya dikirim ke OpenAI.",
-    "it": "GPT-Live invia la memoria di questo profilo a OpenAI all’inizio della chiamata. In modalità automatica cerca anche nella memoria di Hermes in base a ciò che dici da ora in poi e invia i risultati a OpenAI.",
-    "ja": "GPT-Live は通話開始時にこのプロファイルのメモリを OpenAI に送信します。自動モードでは、今後の発言を使って Hermes のメモリも検索し、結果を OpenAI に送信します。",
-    "ko": "GPT-Live는 통화 시작 시 이 프로필의 메모리를 OpenAI로 보냅니다. 자동 모드에서는 지금부터 하는 말을 바탕으로 Hermes 메모리를 검색해 결과도 OpenAI로 보냅니다.",
-    "pl": "Na początku rozmowy GPT-Live wysyła pamięć tego profilu do OpenAI. W trybie automatycznym przeszukuje też pamięć Hermesa na podstawie tego, co od teraz mówisz, i wysyła wyniki do OpenAI.",
-    "pt-BR": "O GPT-Live envia a memória deste perfil à OpenAI no início da chamada. No modo automático, também pesquisa na memória do Hermes com base no que você disser de agora em diante e envia os resultados à OpenAI.",
-    "ru": "В начале звонка GPT-Live отправляет память этого профиля в OpenAI. В автоматическом режиме он также ищет в памяти Hermes по вашим словам с этого момента и отправляет результаты в OpenAI.",
-    "tr": "GPT-Live, arama başlarken bu profilin belleğini OpenAI’a gönderir. Otomatik modda ayrıca bundan sonra söylediklerinizle Hermes belleğinde arama yapar ve sonuçları OpenAI’a gönderir.",
-    "zh-Hans": "GPT-Live 会在通话开始时将此配置档的记忆发送给 OpenAI。自动模式还会根据你从现在起说的话搜索 Hermes 记忆，并将匹配结果发送给 OpenAI。",
-    "zh-Hant": "GPT-Live 會在通話開始時將此設定檔的記憶傳送給 OpenAI。自動模式還會根據你從現在起說的話搜尋 Hermes 記憶，並將符合的結果傳送給 OpenAI。"
+  "GPT-Live shares this profile’s memory with OpenAI at call start. Automatic also searches Hermes memory using your speech and shares matches with OpenAI. Turning on searches takes effect on the next new call, not on reconnect. Turning them off stops them immediately.": {
+    "de": "GPT-Live teilt die Erinnerungen dieses Profils zu Gesprächsbeginn mit OpenAI. Im automatischen Modus durchsucht Hermes sie auch anhand deiner Worte und teilt Treffer mit OpenAI. Die Suche beginnt erst beim nächsten neuen Anruf, nicht beim erneuten Verbinden. Ausschalten stoppt sie sofort.",
+    "es": "GPT-Live comparte la memoria de este perfil con OpenAI al iniciar la llamada. En modo automático también busca en la memoria de Hermes usando lo que dices y comparte los resultados con OpenAI. Las búsquedas se activan en la próxima llamada nueva, no al reconectar. Se desactivan de inmediato.",
+    "fr": "GPT-Live partage la mémoire de ce profil avec OpenAI au début de l’appel. En mode automatique, vos paroles servent aussi à rechercher des informations dans la mémoire d’Hermes et les résultats sont transmis à OpenAI. La recherche s’active au prochain nouvel appel, pas à la reconnexion. La désactivation est immédiate.",
+    "id": "GPT-Live membagikan memori profil ini kepada OpenAI saat panggilan dimulai. Dalam mode otomatis, ucapan Anda juga digunakan untuk mencari di memori Hermes dan hasilnya dibagikan kepada OpenAI. Pencarian baru aktif pada panggilan baru berikutnya, bukan saat tersambung kembali. Jika dimatikan, pencarian langsung berhenti.",
+    "it": "GPT-Live condivide la memoria di questo profilo con OpenAI all’inizio della chiamata. In modalità automatica cerca anche nella memoria di Hermes in base a ciò che dici e condivide i risultati con OpenAI. Le ricerche si attivano dalla prossima nuova chiamata, non alla riconnessione. La disattivazione è immediata.",
+    "ja": "GPT-Live は通話開始時にこのプロファイルのメモリを OpenAI と共有します。自動モードでは発言を使って Hermes のメモリも検索し、結果を OpenAI と共有します。検索をオンにすると次の新しい通話から有効になります。再接続では有効になりません。オフにするとすぐに停止します。",
+    "ko": "GPT-Live는 통화 시작 시 이 프로필의 메모리를 OpenAI와 공유합니다. 자동 모드에서는 발화 내용으로 Hermes 메모리를 검색해 결과도 OpenAI와 공유합니다. 검색을 켜면 다음 새 통화부터 적용되며 재연결할 때는 적용되지 않습니다. 끄면 즉시 중지됩니다.",
+    "pl": "Na początku rozmowy GPT-Live udostępnia pamięć tego profilu OpenAI. W trybie automatycznym przeszukuje też pamięć Hermesa na podstawie Twoich słów i udostępnia wyniki OpenAI. Wyszukiwanie włączy się przy następnej nowej rozmowie, nie przy ponownym połączeniu. Wyłączenie działa natychmiast.",
+    "pt-BR": "O GPT-Live compartilha a memória deste perfil com a OpenAI no início da chamada. No modo automático, também pesquisa na memória do Hermes com base no que você diz e compartilha os resultados com a OpenAI. A pesquisa só é ativada na próxima chamada nova, não ao reconectar. A desativação é imediata.",
+    "ru": "В начале звонка GPT-Live передаёт память этого профиля в OpenAI. В автоматическом режиме он также ищет в памяти Hermes по вашим словам и передаёт результаты в OpenAI. Поиск включится со следующего нового звонка, а не при переподключении. Отключение действует сразу.",
+    "tr": "GPT-Live, arama başında bu profilin belleğini OpenAI ile paylaşır. Otomatik modda söylediklerinizle Hermes belleğinde arama da yapar ve sonuçları OpenAI ile paylaşır. Arama özelliği yeniden bağlanınca değil, bir sonraki yeni görüşmede etkinleşir. Kapatınca hemen durur.",
+    "zh-Hans": "GPT-Live 在通话开始时与 OpenAI 分享此配置档的记忆。自动模式还会根据你说的话搜索 Hermes 记忆，并将匹配结果分享给 OpenAI。开启搜索后，从下一次新通话起生效，重新连接不会启用搜索。关闭后立即停止搜索。",
+    "zh-Hant": "GPT-Live 在通話開始時與 OpenAI 分享此設定檔的記憶。自動模式還會根據你說的話搜尋 Hermes 記憶，並將符合的結果分享給 OpenAI。開啟搜尋後，從下一次新通話起生效，重新連線不會啟用搜尋。關閉後立即停止搜尋。"
   },
   "GPT-Live is not available on this Hermes server.": {
     "de": "GPT-Live ist auf diesem Hermes-Server nicht verfügbar.",

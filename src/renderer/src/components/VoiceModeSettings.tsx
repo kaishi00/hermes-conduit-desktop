@@ -556,7 +556,7 @@ export function VoiceModeSettings({
             </Select>
           </label>
           <p className="meta settings-caption">
-            {t('GPT-Live sends this profile’s memory to OpenAI at the start of a call. Automatic also searches Hermes memory using what you say from now on and sends matches to OpenAI.')}
+            {t('GPT-Live shares this profile’s memory with OpenAI at call start. Automatic also searches Hermes memory using your speech and shares matches with OpenAI. Turning on searches takes effect on the next new call, not on reconnect. Turning them off stops them immediately.')}
           </p>
           <label className="toggle" data-setting="voice.livePersonality">
             <input

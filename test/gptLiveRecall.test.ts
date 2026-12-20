@@ -16,7 +16,7 @@ it('pins capability and transcript IPC to one dashboard and aborts the matching 
   httpOutcome.mockResolvedValueOnce({ ok: true, result: context }).mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   vi.stubGlobal('conduit', { httpOutcome, httpCancel })
   const delivered = vi.fn(() => true)
-  const memory = new CallMemory(host, 'my profile', delivered, () => true)
+  const memory = new CallMemory(host, 'my profile', owner.capture(), delivered, () => true)
   try {
     await memory.configure(true)
     memory.recall.finish('query')
@@ -29,6 +29,59 @@ it('pins capability and transcript IPC to one dashboard and aborts the matching 
     release({ ok: true, result: answer() })
     await wait()
     expect(delivered).not.toHaveBeenCalled()
+  } finally {
+    memory.stop()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  }
+})
+
+it.each(['off', 'startup', 'revoked', 'other'] as const)('cannot acquire automatic recall while opening a peer (%s)', async mode => {
+  const host = 'https://a.example'
+  const owner = gptLiveMemory(host, 'work')
+  owner.set(mode === 'off' || mode === 'startup' ? mode : 'automatic')
+  const grant = owner.capture()
+  if (mode === 'revoked') owner.set('off')
+  owner.set('automatic')
+  const httpOutcome = vi.fn(async (..._args: unknown[]) => ({ ok: true, result: context }))
+  vi.stubGlobal('conduit', { httpOutcome, httpCancel: vi.fn() })
+  const memory = new CallMemory(mode === 'other' ? 'https://b.example' : host, 'work', grant, () => true, () => true)
+  try {
+    await memory.configure(true)
+    memory.recall.input('buffered')
+    memory.recall.finish('buffered')
+    await wait(4000)
+    expect(httpOutcome.mock.calls.map(([verb]) => verb)).toEqual([])
+  } finally {
+    memory.stop()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  }
+})
+
+it('cannot revive pending startup facts, even across reconnect and re-enable', async () => {
+  const host = 'https://a.example'
+  const owner = gptLiveMemory(host, 'work')
+  owner.set('automatic')
+  let resolve!: (value: unknown) => void
+  const httpOutcome = vi.fn((..._args: unknown[]) => new Promise(done => { resolve = done }))
+  const httpCancel = vi.fn()
+  vi.stubGlobal('conduit', { httpOutcome, httpCancel })
+  const memory = new CallMemory(host, 'work', owner.capture(), () => true, () => true)
+  try {
+    const start = memory.configure(true)
+    owner.set('off')
+    owner.set('automatic')
+    expect(httpCancel).toHaveBeenCalledWith(httpOutcome.mock.calls[0]![5])
+    resolve({ ok: true, result: { ...context, context: 'stale facts' } })
+    await start
+    expect(memory.snapshot()).toBe('')
+    memory.disconnect()
+    await memory.configure(false)
+    memory.recall.input('late input')
+    memory.recall.finish('corrected late input')
+    await wait(4000)
+    expect(httpOutcome).toHaveBeenCalledTimes(1)
   } finally {
     memory.stop()
     vi.unstubAllGlobals()
@@ -74,7 +127,7 @@ function harness() {
   const deliver = vi.fn((_reference: string) => true)
   const ready = vi.fn(() => true)
   const recall = new GptLiveRecall(lookup, deliver, ready)
-  recall.configure(true, Promise.resolve(context))
+  recall.begin(Promise.resolve(context))
   const queries = () => lookup.mock.calls.map(([body]) => body.query)
   return { lookup, deliver, ready, recall, queries }
 }
@@ -83,62 +136,17 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrationTests)', () => {
-  it.each(['', 'Before I forget, what is my email?'])('keeps only post-toggle fragments, final %j', async final => {
+  it.each(['', 'private delayed speech', 'x'.repeat(2001)])('revocation retires the entire turn and quiet timer', async text => {
     const { recall, queries } = harness()
-    recall.configure(false)
-    recall.input('Before I forget,')
-    recall.configure(true, Promise.resolve(context))
-    recall.input(' what is my email?')
-    recall.finish(final)
-    recall.finish('Corrected private words, what is my email?')
-    await wait()
-    expect(queries()).toEqual(['what is my email?'])
-  })
-
-  it('omits GA speech that starts before consent even if the first delta and delegation arrive later', async () => {
-    const { recall, queries } = harness()
-    recall.configure(false)
-    recall.speechStarted()
-    recall.configure(true, Promise.resolve(context))
-    recall.delegated()
-    recall.input('What was my previous address?', true)
-    await wait(TurnAssembler.USER_QUIET_MS + 300)
-    expect(queries()).toEqual([])
-    recall.speechStarted()
-    recall.input('New question', true)
-    await wait(TurnAssembler.USER_QUIET_MS + 300)
-    expect(queries()).toEqual(['New question'])
-  })
-
-  it('retires the old GA quiet timer before collecting consented fragments', async () => {
-    const { recall, queries } = harness()
-    recall.configure(false)
     const before = vi.getTimerCount()
     recall.input('private', true)
-    recall.configure(true, Promise.resolve(context))
+    recall.stop()
     expect(vi.getTimerCount()).toBe(before)
-    await wait(TurnAssembler.USER_QUIET_MS + 1)
-    recall.input(' new question', true)
-    recall.finish('private new question')
-    await wait()
-    expect(queries()).toEqual(['new question'])
-  })
-
-  it('omits a late cumulative final alone, including after overflow or speech start without words', async () => {
-    const { recall, queries } = harness()
-    for (const fragment of ['secret', 'x'.repeat(2001), '']) {
-      recall.configure(false)
-      recall.speechStarted()
-      if (fragment) recall.input(fragment)
-      recall.configure(true, Promise.resolve(context))
-      recall.finish('secret')
-      await wait(3100)
-    }
+    recall.input(' delayed speech', true)
+    recall.finish(text)
+    recall.finish('Corrected private speech')
+    await wait(4000)
     expect(queries()).toEqual([])
-    recall.speechStarted()
-    recall.finish('new final only')
-    await wait()
-    expect(queries()).toEqual(['new final only'])
   })
 
   it('continues across assistant output, replaces a normal partial and skips local controls', async () => {
@@ -185,15 +193,15 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     expect(deliver).toHaveBeenCalledTimes(2)
   })
 
-  it('drops late results and never overlaps a retired flight, even on rapid re-enable', async () => {
+  it('drops late results and never overlaps a retired flight, even on rapid peer replacement', async () => {
     const { recall, lookup, deliver, queries } = harness()
     let release!: (value: unknown) => void
     lookup.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
     recall.finish('first')
     await wait()
-    recall.configure(false)
+    recall.stop()
     expect(lookup.mock.calls[0]![2].aborted).toBe(true)
-    recall.configure(true, Promise.resolve(context))
+    recall.begin(Promise.resolve(context))
     recall.input('later')
     recall.finish('later')
     await wait(3100)
@@ -208,7 +216,7 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
 
   it('honors the old host fallback, cooldown and whole query limits', async () => {
     const { recall, lookup, deliver, queries } = harness()
-    recall.configure(true, Promise.resolve({ ...context, voice_recall_timeout_ms: 5000 }))
+    recall.begin(Promise.resolve({ ...context, voice_recall_timeout_ms: 5000 }))
     lookup.mockImplementationOnce(async () => { await waitForLateReply(); return answer() })
     function waitForLateReply() { return new Promise<void>(resolve => setTimeout(resolve, 1501)) }
     for (const text of ['x'.repeat(2001), '🌲'.repeat(501)]) {
@@ -252,7 +260,7 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     await wait()
     expect(deliver).toHaveBeenCalledTimes(1)
     recall.stop()
-    recall.configure(true, Promise.resolve(context))
+    recall.begin(Promise.resolve(context))
     lookup.mockResolvedValueOnce({ ...answer('not available'), available: false })
     recall.input('what about it?')
     recall.finish('what about it?')
@@ -265,11 +273,11 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
 
   it('does not dispatch on stale capabilities, unavailable hosts or a replaced peer', async () => {
     const { recall, ready, lookup } = harness()
-    recall.configure(true, Promise.resolve({ ...context, recall: false }))
+    recall.begin(Promise.resolve({ ...context, recall: false }))
     recall.input('one')
     recall.finish('')
     await wait()
-    recall.configure(true, Promise.resolve(context))
+    recall.begin(Promise.resolve(context))
     recall.input('two')
     recall.finish('')
     ready.mockReturnValue(false)

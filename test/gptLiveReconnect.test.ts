@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CallResume } from '../src/renderer/src/state/voiceSave'
 import { gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 import { settle } from './hookHarness'
 import { NOTHING_TO_SEND, REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
@@ -174,12 +175,12 @@ const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.
 
 const GptLiveCallRef: { current: unknown } = { current: null }
 
-async function startCall(onSay: (text: string) => void = () => {}, dashboard = '', profile = 'default') {
+async function startCall(onSay: (text: string) => void = () => {}, dashboard = '', profile = 'default', resume?: CallResume) {
   const path = '../src/renderer/src/components/GptLiveCall'
   const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const props = { host: dashboard, profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  const props = { resume, host: dashboard, memoryGrant: gptLiveMemory(dashboard, profile).capture(), profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
   GptLiveCallRef.current = mod.GptLiveCall
   act(() => root.render(createElement(mod.GptLiveCall as never, props)))
   for (let i = 0; i < 6; i++) await settle()
@@ -676,7 +677,7 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     vi.useFakeTimers()
     const asked = vi.fn()
     const { root } = await startCall(asked, host, 'caller')
-    const dc = channels[0]!
+    const dc = channels.at(-1)!
     deliver(dc, { type: 'session.started' })
     return { root, asked, dc }
   }
@@ -697,10 +698,13 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   })
 
   it.each([
-    { before: 'Before I forget,', after: ' what is my email?', expected: ['what is my email?'] },
-    { before: 'Before I forget,', after: '', expected: [] },
-    { before: '', after: 'What was my previous address?', expected: [] }
-  ])('enables recall from the real Settings menu mid-turn, with $before then $after', async ({ before, after, expected }) => {
+    { before: 'Before I forget,', after: ' what is my email?' },
+    { before: 'Before I forget,', after: '' },
+    { before: '', after: 'What was my previous address?' },
+    { before: '', after: 'A late frameless delta', delayed: 'frameless' },
+    { before: '', after: 'A late GA delta', delayed: 'ga' }
+  ])('defers Automatic picked from Settings mid-turn, with $before then $after', async ({ before, after, delayed }) => {
+    gaEvents = delayed === 'ga'
     const path = '../src/renderer/src/components/VoiceModeSettings.tsx'
     const { VoiceModeSettings } = await import(/* @vite-ignore */ path)
     localStorage.setItem('conduit.voiceMode', 'gpt')
@@ -712,22 +716,83 @@ describe('GPT-Live automatic memory in a mounted call', () => {
       await act(async () => settings.render(createElement(VoiceModeSettings, { host, profile: 'caller', speaksWith: '', onOpen: () => {} })))
       const control = page.querySelector<HTMLButtonElement>('[data-setting="voice.liveMemory"] button')!
       expect(control.textContent).toContain('Off')
-      deliver(dc, { type: 'input_audio_buffer.speech_started' })
+      expect(page.textContent).toContain('next new call')
+      if (!delayed) deliver(dc, { type: 'input_audio_buffer.speech_started' })
       if (before) input(dc, before)
       act(() => control.click())
       const automatic = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.trim() === 'Automatic')!
       await act(async () => automatic.click())
       expect(control.textContent).toContain('Automatic')
-      if (after) input(dc, after)
-      final(dc, `${before}${after}`)
-      final(dc, `Earlier private correction,${after}`)
+      if (gaEvents) {
+        deliver(dc, { type: 'input_audio_buffer.speech_started' })
+        deliver(dc, { type: 'session.input_transcript.delta', delta: after })
+      } else {
+        if (after) input(dc, after)
+        final(dc, `${before}${after}`)
+        final(dc, `Earlier private correction,${after}`)
+      }
       await advance(4000)
-      expect(queries()).toEqual(expected)
+      expect(queries()).toEqual([])
+      if (delayed) {
+        if (gaEvents) deliver(dc, { type: 'session.input_transcript.delta', delta: 'Next question' })
+        else {
+          input(dc, 'Next question')
+          final(dc, 'Next question')
+        }
+        await advance(4000)
+        expect(queries()).toEqual([])
+      }
       expect(asked).not.toHaveBeenCalled()
     } finally {
       act(() => { settings.unmount(); root.unmount() })
       page.remove()
     }
+  })
+
+  it('does not treat an entire burst queued before consent as new audio', async () => {
+    const { root, dc } = await start()
+    owner.set('automatic')
+    for (const text of ['A', 'B', 'C']) {
+      input(dc, text)
+      final(dc, text)
+    }
+    await advance(400)
+    act(() => root.unmount())
+    expect(queries()).toEqual([])
+  })
+
+  it('does not search a delayed portion of a phrase that was already spoken', async () => {
+    const { root, dc } = await start()
+    input(dc, 'First private')
+    owner.set('automatic')
+    input(dc, ' delayed private suffix')
+    final(dc, 'First private delayed private suffix')
+    final(dc, 'Private corrected phrase')
+    await advance(400)
+    act(() => root.unmount())
+    expect(queries()).toEqual([])
+  })
+
+  it('keeps an ambiguous final local without suppressing a normal queued report', async () => {
+    vi.useFakeTimers()
+    const asked = vi.fn()
+    const { root, props } = await startCall(asked, host, 'caller')
+    const dc = channels[0]!
+    deliver(dc, { type: 'session.started' })
+    deliver(dc, { type: 'input_audio_buffer.speech_started' })
+    owner.set('automatic')
+    const reports = [{ id: 'job-report', text: 'The meeting is at noon.' }]
+    act(() => root.render(createElement(GptLiveCallRef.current as never, { ...props, reports })))
+    final(dc, 'ambiguous final')
+    await advance(2500)
+    expect(queries()).toEqual([])
+    expect(asked).not.toHaveBeenCalled()
+    expect(dc.sent.filter(row => row.includes('The meeting is at noon.'))).toHaveLength(1)
+    input(dc, 'Next question')
+    final(dc, 'Next question')
+    await advance(400)
+    expect(queries()).toEqual([])
+    act(() => root.unmount())
   })
 
   it.each([false, true])('keeps local controls out of recall before a late delegation (GA: %s)', async ga => {
@@ -763,20 +828,40 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     gptLiveMemory(host, 'other').set('automatic')
     gptLiveMemory('https://b.example', 'caller').set('automatic')
     await advance(400)
+    expect(queries()).toEqual([])
+    expect(dc.sent.some(row => row.includes('Reference only.'))).toBe(false)
+    expect(asked).not.toHaveBeenCalled()
+    act(() => root.unmount())
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
+  })
+
+  it('only the next new call can send, and an unrelated profile cannot withdraw it', async () => {
+    const old = await start()
+    owner.set('automatic')
+    input(old.dc, 'Late question')
+    final(old.dc, 'Late question')
+    await advance(400)
+    expect(queries()).toEqual([])
+    act(() => old.root.unmount())
+    const { root, dc, asked } = await start()
+    gptLiveMemory(host, 'other').set('automatic')
+    gptLiveMemory('https://b.example', 'caller').set('automatic')
+    input(dc, 'Boston')
+    final(dc, 'Boston')
+    await advance(400)
     expect(queries()).toEqual(['Boston'])
     expect(lookup.mock.calls[0]).toEqual(['/api/plugins/conduit_push/memory/recall?profile=caller', expect.objectContaining({ timeout_ms: 1900 }), 2150, expect.anything(), host])
     const references = dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))
     expect(references).toEqual([expect.objectContaining({ type: 'session.context.append', channel: 'commentary' })])
     expect(asked).not.toHaveBeenCalled()
     act(() => root.unmount())
-    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
   })
 
   it('keeps GA input through assistant speech but never searches a delegated tail or repeats work', async () => {
     gaEvents = true
+    owner.set('automatic')
     const { root, asked, dc } = await start()
     deliver(dc, { type: 'session.input_transcript.delta', delta: 'Check the weather in' })
-    owner.set('automatic')
     deliver(dc, { type: 'session.input_transcript.delta', delta: ' Bos' })
     deliver(dc, { type: 'session.output_transcript.delta', delta: 'Checking.' })
     await advance(1800)
@@ -787,9 +872,106 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     deliver(dc, job)
     deliver(dc, { type: 'session.input_transcript.delta', delta: ' tomorrow' })
     await advance(4000)
-    expect(queries()).toEqual(['Boston'])
+    expect(queries()).toEqual(['Check the weather in Boston'])
     expect(asked).toHaveBeenCalledTimes(1)
     expect(dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))).toEqual([expect.objectContaining({ type: 'session.thinking.append', delegation_id: null })])
+    act(() => root.unmount())
+  })
+
+  it('withdraws Automatic during debounce and cannot restore it until the next call', async () => {
+    owner.set('automatic')
+    const { root, dc } = await start()
+    final(dc, 'pending')
+    owner.set('startup')
+    owner.set('automatic')
+    await advance(500)
+    input(dc, 'new speech')
+    final(dc, 'new speech')
+    await advance(4000)
+    expect(queries()).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it.each(['off', 'startup', 'revoked'] as const)('reconnect with history never acquires Automatic from %s', async mode => {
+    if (mode !== 'off') owner.set(mode === 'revoked' ? 'automatic' : mode)
+    const { root, dc } = await start()
+    input(dc, 'history')
+    final(dc, 'history')
+    fail(peers[0]!)
+    if (mode === 'revoked') owner.set('off')
+    owner.set('automatic')
+    await advance(100)
+    expect(JSON.stringify(bodies[1]!.history)).toContain('history')
+    const rejoined = channels[1]!
+    deliver(rejoined, { type: 'session.started' })
+    input(rejoined, 'New question')
+    final(rejoined, 'New question')
+    await advance(4000)
+    expect(queries()).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it.each([false, true])('manual Resume opens fresh input and never searches the saved seed or rejoin recap (GA: %s)', async ga => {
+    vi.useFakeTimers()
+    gaEvents = ga
+    const prior = await start()
+    input(prior.dc, 'Saved user question')
+    final(prior.dc, 'Saved user question')
+    owner.set('automatic')
+    act(() => prior.root.unmount())
+    const asked = vi.fn()
+    const resume: CallResume = { callId: 'archive', turns: [{ role: 'user', text: 'Saved user question' }, { role: 'assistant', text: 'Old answer' }], from: 2 }
+    const { root } = await startCall(asked, host, 'caller', resume)
+    const dc = channels[1]!
+    expect(peers[0]!.closed).toBe(true)
+    expect(peers[1]).not.toBe(peers[0])
+    expect(bodies[1]!.history).toEqual([
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Saved user question' }] },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Old answer' }] }
+    ])
+    deliver(dc, { type: 'session.started' })
+    for (const item of bodies[1]!.history as Record<string, unknown>[]) {
+      deliver(dc, item)
+      deliver(dc, { type: 'conversation.item.created', item })
+    }
+    final(prior.dc, 'late old channel')
+    await advance(4000)
+    expect(queries()).toEqual([])
+    if (ga) deliver(dc, { type: 'session.input_transcript.delta', delta: 'Fresh speech' })
+    else {
+      input(dc, 'Fresh speech')
+      final(dc, 'Fresh speech')
+    }
+    await advance(4000)
+    expect(queries()).toEqual(['Fresh speech'])
+    fail(peers[1]!)
+    await advance(100)
+    expect(JSON.stringify(bodies[2]!.history)).toContain('Fresh speech')
+    deliver(channels[2]!, { type: 'session.started' })
+    await advance(4000)
+    expect(queries()).toEqual(['Fresh speech'])
+    expect(asked).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
+  it('a continuously authorized reconnect only searches new speech, with a fresh reference', async () => {
+    owner.set('automatic')
+    const { root, dc } = await start()
+    final(dc, 'First')
+    await advance(400)
+    fail(peers[0]!)
+    await advance(100)
+    const rejoined = channels[1]!
+    deliver(rejoined, { type: 'session.started' })
+    await advance(3500)
+    expect(queries()).toEqual(['First'])
+    input(rejoined, 'Second')
+    final(rejoined, 'Second')
+    await advance(400)
+    expect(queries()).toEqual(['First', 'Second'])
+    const turns = lookup.mock.calls.map(([, body]) => body.voice_turn as Record<string, unknown>)
+    expect(turns[1]!.call_id).not.toEqual(turns[0]!.call_id)
+    expect(turns[1]!.previous_revision).toBeUndefined()
     act(() => root.unmount())
   })
 
@@ -802,7 +984,12 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     final(dc, 'first')
     await advance(350)
     expect(queries()).toEqual(['first'])
-    if (reason === 'off') { owner.set('off'); owner.set('automatic') }
+    if (reason === 'off') {
+      owner.set('off')
+      owner.set('automatic')
+      input(dc, 'after')
+      final(dc, 'after')
+    }
     if (reason === 'hangup') act(() => root.unmount())
     if (reason === 'disconnect') {
       fail(peers[0]!)
@@ -819,7 +1006,7 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     expect(lookup.mock.calls[0]![3]?.aborted).toBe(true)
     release({ ok: true, available: true, results: 'Retired fact' })
     await advance(4000)
-    expect(queries()).toEqual(reason === 'disconnect' ? ['first', 'after'] : ['first'])
+    expect(queries()).toEqual(['first'])
     expect(channels.flatMap(channel => channel.sent).join(' ')).not.toContain('Retired fact')
     if (reason !== 'hangup') act(() => root.unmount())
   })

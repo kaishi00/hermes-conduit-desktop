@@ -33,6 +33,7 @@ vi.mock('../src/renderer/src/state/callSideChat', async original => ({
 }))
 // The live call's props as it was last drawn.
 type Drawn = {
+  memoryGrant?: { automatic: boolean; token: string }
   chatId?: string | null
   requestChatId?: string | null
   sideChatId?: string | null
@@ -115,6 +116,7 @@ vi.mock('../src/renderer/src/components/CallChatBridge', async () => {
   }
 })
 
+import { gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 import { consentKey } from '../src/renderer/src/state/consent'
 import { TranscriptStore } from '../src/renderer/src/state/transcriptStore'
 import { emptyTranscript } from '../src/renderer/src/state/transcript'
@@ -136,7 +138,7 @@ beforeAll(async () => {
 
 const homeSends: string[] = []
 const notices: string[] = []
-function mount() {
+function mount(host = '') {
   const store = new TranscriptStore(emptyTranscript)
   let call: ChatCallState
   let setChat: (id: string) => void = () => undefined
@@ -149,7 +151,7 @@ function mount() {
     setChat = setChatId
     setRunning = setRun
     call = useChatCall({
-      profile: 'work', chatId, liveId: chatId, connected: true, store, running, turnsDone: 0,
+      host, profile: 'work', chatId, liveId: chatId, connected: true, store, running, turnsDone: 0,
       onStop: () => undefined, onCorrected: () => undefined, tell: (message: string) => notices.push(message)
     })
     return call.view({
@@ -545,6 +547,30 @@ describe("a call hears settled replies, not display progress notes (desktop#2227
     expect(classicDrawn?.lastReply).toBeNull()
     view.unmount()
   })
+})
+
+it('freezes GPT-Live sharing at start, before a redraw, and samples it anew for manual Resume', async () => {
+  const host = 'https://chat.example'
+  const owner = gptLiveMemory(host, 'work')
+  localStorage.setItem('conduit.voiceMode', 'gpt')
+  localStorage.setItem(consentKey('gpt'), 'true')
+  const view = mount(host)
+  act(() => {
+    view.call().start()
+    owner.set('automatic')
+  })
+  await settle()
+  expect(drawn).not.toBeNull()
+  expect(drawn?.memoryGrant).toBeUndefined()
+  act(() => view.call().end())
+  act(() => view.call().resume('saved', { engine: 'gpt-live', turns: [{ role: 'user', text: 'Old words' }], count: 1 }))
+  await settle()
+  expect(drawn?.memoryGrant?.automatic).toBe(true)
+  act(() => view.call().end())
+  act(() => view.call().start())
+  await settle()
+  expect(drawn?.memoryGrant).toMatchObject({ automatic: true, token: owner.token() })
+  view.unmount()
 })
 
 describe("a resumed call from a long chat runs its requests in a side chat (issue 3916)", () => {
