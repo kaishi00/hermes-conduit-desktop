@@ -2364,6 +2364,60 @@ describe('Stage observability and Start here', () => {
     expect(asked.at(-1)).toEqual([1.5])
   })
 
+  it('ignores a stale render for the scene length and a non-positive length', async () => {
+    const { p } = production()
+    const asked: number[][] = []
+    ;(p as any).shots = async (_id: string, times: number[]) => (asked.push(times), times.map(() => PNG))
+    // a range render command from 2 s to 5 s is 3 s long; the scene was edited since its only render (1 s at another
+    // hash), so the stale render must not set the length and refuse frames the Cut already plays
+    p.setPlanFrom(
+      { rate: 24, scenes: [{ id: 'r', in_s: 2, out_s: 5, render: { cmd: 'sh', args: ['{from}', '{to}', '{out}'] } }] },
+      { files: true, by: 'Codex' }
+    )
+    ;(p as any).s.scenes.r = {
+      id: 'r', hash: 'new', version: 2, approved: null, error: null,
+      renders: [{ hash: 'old', version: 1, file: '/nonexistent/r.mp4', frames: 24, at: 1, fps: 24 }]
+    }
+    await p.framesFor({ scene: 'r', at_s: 2.5 })
+    expect(asked.at(-1)).toEqual([2.5])
+    await expect(p.framesFor({ scene: 'r', at_s: 3 })).rejects.toThrow(/scene r is 3 s long/)
+    // a clip replaced by a shorter file while the plan keeps a larger in: min(1, 4) - 2 is negative, not a bound
+    const folder = tmp()
+    writeFileSync(join(folder, 'short.mp4'), 'clip')
+    const clip = production(folder).p
+    const clipAsked: number[][] = []
+    ;(clip as any).shots = async (_id: string, times: number[]) => (clipAsked.push(times), times.map(() => PNG))
+    const abs = join(folder, 'short.mp4')
+    ;(clip as any).lengths.set(abs, { stamp: (clip as any).stampOf(abs), s: 1 })
+    clip.setPlanFrom({ rate: 24, scenes: [{ id: 'c', file: 'short.mp4', in_s: 2, out_s: 4 }] }, { files: true, by: 'Codex' })
+    await clip.framesFor({ scene: 'c', frame: 0 })
+    expect(clipAsked.at(-1)).toEqual([2])
+  })
+
+  it('reads the Board once in facts, shelfView, outOfStep and the no-Cut offer', () => {
+    const { p } = production()
+    const src = tmp()
+    for (const f of ['tone.wav', 'plate.mp4']) writeFileSync(join(src, f), f)
+    p.publish('Nahida', join(src, 'tone.wav'), { title: 'Tone', slot: 'Tone' })
+    p.publish('Nahida', join(src, 'plate.mp4'), { title: 'Plate', slot: 'Plate', role: 'source' })
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens', refs: ['Tone'] }], 'Codex')
+    let n = 0
+    const real = p.board.bind(p)
+    ;(p as any).board = () => (n++, real())
+    try {
+      p.facts()
+      expect(n).toBe(1)
+      p.shelfView()
+      expect(n).toBe(2)
+      p.outOfStep()
+      expect(n).toBe(3)
+      p.noCutOffer()
+      expect(n).toBe(4)
+    } finally {
+      delete (p as any).board
+    }
+  })
+
   it('shows slot and version in Start here and counts technical inputs apart from review requests', () => {
     const { p } = production()
     const src = tmp()
