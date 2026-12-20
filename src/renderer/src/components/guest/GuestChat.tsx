@@ -55,13 +55,18 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const canAttach = (owner.features ?? []).includes('files')
   /** Files kept for the next send; `pending` counts the ones still being kept. */
   const [staged, setStaged] = useState<GuestStagedRow[]>([])
+  /** Read live by async callbacks (a voice restore) that outlive their render. */
+  const stagedRef = useRef<GuestStagedRow[]>([])
+  stagedRef.current = staged
   /** A refused voice recording kept to send again as a voice message, not as a file. */
   const [stagedVoice, setStagedVoice] = useState<GuestStagedRow | null>(null)
   const stagedVoiceRef = useRef<GuestStagedRow | null>(null)
   stagedVoiceRef.current = stagedVoice
   const [pending, setPending] = useState(0)
-  /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
-  const [sendingFiles, setSendingFiles] = useState(0)
+  const pendingRef = useRef(0)
+  pendingRef.current = pending
+  /** Files of sends and voice sends in flight: back in the box if refused, so they count against the cap. */
+  const sendingFiles = useRef(0)
   const recorder = useRecorder()
   const picker = useRef<HTMLInputElement>(null)
 
@@ -161,10 +166,25 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const running = useMemo(() => [...rows].reverse().find((row) => !isClosed(row.snapshot.state))?.snapshot.turn ?? null, [rows])
   const retried = useMemo(() => new Set([...turns.values()].flatMap((row) => (row.retryOf ? [row.retryOf] : []))), [turns])
 
-  /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
-  async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
+  /** The one send slot: a voice recording holds it from the start of its staging window, so submit can't overlap it. */
+  function claimSend(): boolean {
     if (inFlight.current > 0) return false
     inFlight.current += 1
+    return true
+  }
+
+  /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
+  async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
+    if (!claimSend()) return false
+    try {
+      return await sendClaimed(text, retryOf, uploads, voice)
+    } finally {
+      inFlight.current -= 1
+    }
+  }
+
+  /** A send already holding the slot (claimed by send or sendVoice). */
+  async function sendClaimed(text: string, retryOf: string | null, uploads: string[], voice: { upload: string; words?: string } | null): Promise<boolean> {
     const sendId = `${sendPrefix.current}-${(sendSeq.current += 1)}`
     activeSends.current.add(sendId)
     setSending((n) => n + 1)
@@ -181,7 +201,6 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       } else if (outcome.value.chat === 'new') setNewTurn(outcome.value.turn)
       return true
     } finally {
-      inFlight.current -= 1
       activeSends.current.delete(sendId)
       setSending((n) => Math.max(0, n - 1))
       setProgress((now) => (now?.sendId === sendId ? null : now))
@@ -193,11 +212,17 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if ((!text && !staged.length && !stagedVoice) || running || inFlight.current > 0 || pending) return
     const files = staged
     const voice = stagedVoice
+    // Backstop: a box over the cap never sends; the files stay to remove or send one by one.
+    if (files.length + sendingFiles.current + (voice ? 1 : 0) > MAX_FILES_PER_SEND) {
+      setNotice(tooManyFilesMessage())
+      return
+    }
     setDraft('')
     setStaged([])
     setStagedVoice(null)
     // The sending message's files (and voice) still count against the cap, so a refusal can put them all back.
-    setSendingFiles(files.length + (voice ? 1 : 0))
+    const counted = files.length + (voice ? 1 : 0)
+    sendingFiles.current += counted
     try {
       // Refused (busy, too long, a file the owner didn't take, unavailable): the files go back to send
       // again; the words go back unless newer text was typed meanwhile.
@@ -213,7 +238,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         }
       }
     } finally {
-      setSendingFiles(0)
+      sendingFiles.current -= counted
     }
   }
 
@@ -221,7 +246,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function addFiles(list: readonly File[]) {
     if (!canAttach || !list.length) return
     setNotice(null)
-    if (staged.length + sendingFiles + pending + (stagedVoice ? 1 : 0) + list.length > MAX_FILES_PER_SEND) {
+    if (staged.length + sendingFiles.current + pending + (stagedVoice ? 1 : 0) + list.length > MAX_FILES_PER_SEND) {
       setNotice(tooManyFilesMessage())
       return
     }
@@ -261,8 +286,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   /** Stages a recording and sends it as a voice message; a refused send keeps it in the box to send again. */
   async function sendVoice(recording: Recording): Promise<boolean> {
-    // The voice send counts against the files-per-send cap while it runs (like submit's sendingFiles).
-    setSendingFiles((n) => n + 1)
+    // The voice send holds the send slot and counts against the cap from its staging window on, so
+    // submit and addFiles cannot overlap it.
+    const claimed = claimSend()
+    sendingFiles.current += 1
     try {
       const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
       const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
@@ -270,15 +297,23 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
         return false
       }
-      if (!(await send('', null, [], { upload: kept.value.upload }))) {
+      if (!claimed || !(await sendClaimed('', null, [], { upload: kept.value.upload }))) {
+        // A refused recording comes back to the box only while the combined box leaves room for it
+        // (sendingFiles still counts this voice, which is the slot it would take).
         const previous = stagedVoiceRef.current
+        if (stagedRef.current.length + pendingRef.current + sendingFiles.current > MAX_FILES_PER_SEND) {
+          if (!previous || previous.upload !== kept.value.upload) void api.unstage(inbox, kept.value.upload)
+          setNotice(tooManyFilesMessage())
+          return false
+        }
         if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
         setStagedVoice(kept.value)
         return false
       }
       return true
     } finally {
-      setSendingFiles((n) => Math.max(0, n - 1))
+      sendingFiles.current -= 1
+      if (claimed) inFlight.current -= 1
     }
   }
 
