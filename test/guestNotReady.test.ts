@@ -36,11 +36,11 @@ describe("Share with a guest asks the owner's name when there is none", () => {
     const root = createRoot(host)
     await act(async () => {
       root.render(createElement(ShareWithGuestSheet, {
-        bots: [{ id: 'furina', name: 'Furina' }], owner, client: { invite } as never, onClose: () => undefined,
+        bots: [{ id: 'furina', name: 'Furina' }], owner, client: { invite, host: 'shown', setup: { state: async () => ({ ready: true }) } } as never, onClose: () => undefined,
       }))
       await settle()
     })
-    return { host, root, invite }
+    return { host: document.body, root, invite }
   }
 
   async function type(input: HTMLInputElement, value: string) {

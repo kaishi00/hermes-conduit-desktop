@@ -1073,6 +1073,7 @@ const connection = new Connection({
     const before = shownHost
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     noteShownPhase(shownHost !== before, status.phase)
+    if (shownHost !== before) petWindows.showHost(shownHost)
     sendStatus(status)
     keptHosts.sync(status)
     moveOffDownHost()
@@ -1738,8 +1739,8 @@ function registerIpc(): void {
   ipcMain.on(IPC.petWindowDrag, (event, phase: unknown, point: unknown) => {
     if ((phase === 'start' || phase === 'move' || phase === 'end' || phase === 'cancel') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
   })
-  ipcMain.on(IPC.petWindowAct, (event, what: unknown) => {
-    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone' || what === 'open') petWindows.act(event.sender, what)
+  ipcMain.on(IPC.petWindowAct, (event, what: unknown, host: unknown, line: unknown) => {
+    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone' || what === 'open') petWindows.act(event.sender, what, host, line)
   })
   ipcMain.on(IPC.petWindowHold, (event, still: unknown) => petWindows.hold(event.sender, still === true))
   ipcMain.handle(IPC.quickAskAim, event => (event.sender === quickAsk.contents() ? quickAsk.takeAim() : null))

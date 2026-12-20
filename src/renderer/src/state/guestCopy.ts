@@ -176,29 +176,40 @@ export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.
  * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
  * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
+ * A turn sent before the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
+ * chat's refresh can move its own message off the newest page. A turn at or after it matches the newest page
+ * only, so an old "Yes" never hides a new one.
  */
 /** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
 
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
-  pageNewestAt = 0, newTurn: string | null = null): ChatTurnRow[] {
+  pageNewestAt = 0, newTurn: string | null = null, retainedUserTexts: string[] = []): ChatTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
       : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
-  const onPage = new Map<string, number>()
-  for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)
-  const take = (text: string) => {
-    const left = onPage.get(text) ?? 0
-    if (left) onPage.set(text, left - 1)
+  const count = (texts: string[]) => {
+    const counts = new Map<string, number>()
+    for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1)
+    return counts
+  }
+  const onPage = count(pageUserTexts)
+  const retained = count(retainedUserTexts)
+  const take = (counts: Map<string, number>, text: string) => {
+    const left = counts.get(text) ?? 0
+    if (left) counts.set(text, left - 1)
     return left > 0
   }
+  // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
+  const takeOlder = (text: string) => take(retained, text) || take(onPage, text)
   return rows.flatMap((row) => {
+    const older = row.sentAt < pageNewestAt
     // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
     // notice and Retry, and draws its message only while the page doesn't hold it.
-    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: take(row.text) }]
+    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text) : take(onPage, row.text) }]
     // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
-    if (row.sentAt < pageNewestAt) return []
-    return take(row.text) ? [] : [{ ...row, wordsOnPage: false }]
+    if (older) return []
+    return take(onPage, row.text) ? [] : [{ ...row, wordsOnPage: false }]
   })
 }

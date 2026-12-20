@@ -121,6 +121,31 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore() }
   })
 
+  it("a refresh that moves a running turn's row off the newest page keeps its words drawn once", async () => {
+    const old = { id: 10, role: 'user', text: 'Yes', at: 100, author: null, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old], more: true } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [{ id: 11, role: 'user', text: 'Newer', at: 200, author: null, truncated: false }], more: true } })
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_busy', undefined, true)
+    try {
+      const tick = timer.mock.calls.find((call) => call[1] === 30_000)![0] as () => void
+      const snapshot = (turn: string) => ({ turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } })
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_busy', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false, snapshot: snapshot('t_old') })))
+      await settle()
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      await act(async () => { tick() })
+      await settle()
+      expect(page).toHaveBeenCalledTimes(2)
+      // Its row moved into retained history: the running turn still draws its words only once.
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      // A same-text turn sent after the newest page is a new turn and draws its own words.
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_busy', bot: 'furina', text: 'Yes', sentAt: 300, retryOf: null, gone: false, snapshot: snapshot('t_new') })))
+      await settle()
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore() }
+  })
+
   it('a refused message goes back in the box, with why', async () => {
     const { host, unmount } = await mount('c_1')
     const area = host.querySelector('textarea')!

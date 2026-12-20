@@ -173,7 +173,7 @@ export function keptProfileDeleteWritable(method: string, path: string, body?: u
 
 /**
  * Whether a change makes a guest invite on another dashboard: `POST /api/plugins/conduit_push/guests/invites`
- * alone, from a far bot's Share with a guest (the sheet's one call to its host).
+ * alone, from a far bot's Share with a guest.
  */
 export function keptGuestInviteWritable(method: string, path: string, body?: unknown): boolean {
   if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body) || /\.\.|%2e/i.test(path)) return false
@@ -183,6 +183,15 @@ export function keptGuestInviteWritable(method: string, path: string, body?: unk
   } catch {
     return false
   }
+}
+
+/** Only the interactive room setup for a shared bot, never other room writes. */
+export function keptGuestSetupWritable(method: string, path: string, body: unknown): boolean {
+  if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) return false
+  if (!/^\/api\/plugins\/conduit_push\/rooms\/setup(?:\?(?:conduit_)?profile=[A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$/.test(path)) return false
+  const row = body as Record<string, unknown>
+  return typeof row.interrupt === 'boolean' && Object.keys(row).every(key =>
+    key === 'interrupt' || ((key === 'ceiling' || key === 'mcp_servers') && Array.isArray(row[key]) && row[key].every(v => typeof v === 'string')))
 }
 
 /**
@@ -315,7 +324,8 @@ export class KeptHosts {
       !keptPinWritable(method, path, body) &&
       !keptTapDropWritable(method, path) &&
       !keptProfileDeleteWritable(method, path, body) &&
-      !keptGuestInviteWritable(method, path, body)
+      !keptGuestInviteWritable(method, path, body) &&
+      !keptGuestSetupWritable(method, path, body)
     )
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)

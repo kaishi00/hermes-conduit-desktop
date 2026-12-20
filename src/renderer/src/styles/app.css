@@ -9995,11 +9995,23 @@ button.cap-row-text {
 /* An app's tool rows in Skills & tools > Connectors: a hosted app can bring
    100+ tools, so rows off screen skip layout and paint until they scroll in
    (content-visibility: auto, the web's lazy stack). The DOM, switches,
-   accessibility tree and find-in-page stay as they were; the intrinsic size
-   is the height a one-line row takes, kept per row once it has rendered. */
+   accessibility tree and find-in-page stay as they were. Estimate the content box only:
+   Electron adds 16px padding and a 1px border, giving 35px plain / 51px described
+   at the default font. Once rendered, auto remembers the actual size per row. */
 .app-tool-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
+  contain-intrinsic-size: auto 18px;
+}
+.app-tool-row:has(.meta) {
+  contain-intrinsic-size: auto 34px;
+}
+/* `.pset .meta` lets a long connector description wrap onto extra lines, which would make the 34px
+   estimate short again on the first scroll; a tool row's description stays on one line, with the
+   full text on hover (its title). */
+.app-tool-row .cap-row-text > .meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cap-badge {
   font-size: 11px;
@@ -15061,6 +15073,133 @@ button.secondary.danger {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+/* The owner opens the whole row, not just a small edit action. */
+.guest-owner-row {
+  appearance: none;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.guest-owner-row:hover {
+  background: var(--surface-hover);
+}
+.guest-owner-row::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-block-start: 2px solid var(--text-2);
+  border-inline-end: 2px solid var(--text-2);
+  transform: rotate(45deg);
+}
+.guest-owner-backdrop {
+  padding: clamp(8px, 3vmin, 28px);
+}
+.guest-owner-sheet {
+  width: min(520px, 100%);
+  min-width: 0;
+  background: var(--menu);
+  padding: 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: 70px 12px;
+  overflow-wrap: anywhere;
+}
+.guest-owner-sheet > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--menu);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 18px;
+  gap: 12px;
+}
+.guest-owner-sheet > header > h2 {
+  order: -1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.guest-owner-sheet > header > button {
+  flex: none;
+  max-width: 50%;
+}
+.guest-owner-body {
+  padding: 16px 18px 20px;
+}
+.guest-owner-body,
+.guest-owner-body form,
+.guest-owner-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.guest-owner-body h3 {
+  margin: 14px 0 0;
+  color: var(--text-2);
+}
+.guest-owner-body h3:first-child,
+.guest-owner-body p,
+.guest-owner-body .link-actions {
+  margin: 0;
+}
+.guest-owner-row .meta,
+.guest-owner-body .meta {
+  white-space: normal;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.guest-readiness {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.guest-readiness > span {
+  margin-inline-end: auto;
+}
+.guest-readiness + .pset-section {
+  margin-block: 6px;
+  min-width: 0;
+}
+.guest-owner-body .model-switch {
+  padding-block: 10px;
+}
+.guest-owner-body .segmented,
+.guest-owner-body .link-row,
+.guest-owner-body .link-invite-text {
+  flex-wrap: wrap;
+}
+.guest-owner-body .link-row-text {
+  flex-basis: 10em;
+}
+.guest-owner-body .link-qr {
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.guest-owner-body button:not(.link) {
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  max-width: 100%;
+  white-space: normal;
+}
+.guest-owner-group {
+  margin-top: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-strong);
+}
+.guest-owner-group.destructive {
+  border-top-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 .link-words {
   display: flex;

@@ -161,4 +161,33 @@ describe('guest copy', () => {
     // The page already shows their messages: only the replies are drawn, so nothing shows twice.
     expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 200).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
+
+  it('a turn sent before the newest page matches the rows kept from earlier pages', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const turns = new Map([
+      ['t1', row('t1', 100, { kind: 'arriving' })],
+      ['t2', row('t2', 110, { kind: 'failed', code: 'turn_failed', tools: null })],
+    ])
+    // A busy chat moved their rows off the newest page; the retained rows still hold the words.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Newer'], 300, null, ['Hi', 'Hi']).map((r) => r.wordsOnPage)).toEqual([true, true])
+    // Their rows may still be on the newest page: that matches too, once per copy.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 300, null, []).map((r) => r.wordsOnPage)).toEqual([true, false])
+    // Retained rows are preferred, so a newest-page copy stays free for a newer turn.
+    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 300, null, ['Hi']).map((r) => r.wordsOnPage)).toEqual([true, true])
+  })
+
+  it('an old retained row never hides a turn sent at or after the newest page', () => {
+    const row = (turn: string, sentAt: number): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'arriving' }), turn } })
+    const turns = new Map([['t_new', row('t_new', 300)]])
+    expect(chatTurns(turns, 'c_1', 'furina', ['Newer'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([false])
+    expect(chatTurns(turns, 'c_1', 'furina', ['Yes'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true])
+    // An old turn with the same words and a new one: the old one takes the retained copy, the new one stays drawn.
+    const both = new Map([['t_old', row('t_old', 100)], ['t_new', row('t_new', 300)]])
+    expect(chatTurns(both, 'c_1', 'furina', ['Newer'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true, false])
+    // With a newest-page copy too, the old turn leaves it for the new one.
+    expect(chatTurns(both, 'c_1', 'furina', ['Yes'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true, true])
+  })
 })

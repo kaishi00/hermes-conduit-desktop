@@ -717,7 +717,7 @@ export interface ConduitApi {
   /** A pet window's page drags it: the pointer's point on screen. */
   dragPetWindow?(phase: 'start' | 'move' | 'end' | 'cancel', point: { x: number; y: number }): void
   /** A click (ask), a double click (show or hide Conduit), Needs you, its reply's chat (open) or the menu on a popped-out pet. */
-  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open'): void
+  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open', host?: string, line?: string): void
   /** A pet window's page asks its pet to stand still (bubble open, pointer on it, less motion asked for), or lets it stroll. */
   holdPetWindow?(still: boolean): void
   /** A pet window's page hears which way its pet walks along the screen's bottom (0: it stands). */
