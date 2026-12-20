@@ -138,3 +138,8 @@ it('rejects fragments, questions, quotes, reported speech and negation', () => {
     expect(isClassicEndCommand(text)).toBe(false)
   }
 })
+
+it('accepts emphatic trailing punctuation and a period before it only', () => {
+  for (const text of ['Hang up!', 'Hang up!!!', 'Hang up.!']) expect(isClassicEndCommand(text)).toBe(true)
+  expect(isClassicEndCommand('Hang up!.')).toBe(false)
+})

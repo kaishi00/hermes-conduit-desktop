@@ -682,6 +682,8 @@ export function personaText(response: unknown): string {
 // Verbs that change a running job's course, including rescheduling ones. An
 // "and … too" sentence with one of these ("and move it to Friday too") is a
 // correction, never an additive steer, and the user's own words must carry it.
+// The job object ("it", "that", "the job", "the task") must follow the verb, so
+// an additive "and bring wine too" is withheld rather than sent as a redirect.
 const JOB_CHANGE_VERBS =
   'cancel|stop|pause|hold|change|redirect|make it|set|move|schedule|reschedule|delay|postpone|push|book|bring|shift|advance'
 const jobAddition = new RegExp(
@@ -691,7 +693,7 @@ const jobCorrection = new RegExp(
   `^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?` +
     `|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)` +
     `|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\\b.*` +
-    `|and (?:also )?(?:${JOB_CHANGE_VERBS})\\b.* too)$`
+    `|and (?:also )?(?:(?:${JOB_CHANGE_VERBS}) (?:it|that|this|the job|that job|the task)|make it)\\b.* too)$`
 )
 
 /** A model-supplied job number alone is not permission to interrupt it. */

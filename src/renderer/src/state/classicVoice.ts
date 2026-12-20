@@ -56,9 +56,11 @@ export function afterReply(options: { muted: boolean; pushToTalk: boolean; conti
   return options.pushToTalk || !options.continuous ? 'ready' : 'listen'
 }
 // Only a complete user final. Repeated exclamation marks are emphatic and one
-// final period is ordinary punctuation, so those are stripped; mixed
-// punctuation and ellipses stay unmatched because they can signal a cut-off
-// transcript, and a question or partial audio never authorizes hanging up.
+// final period is ordinary punctuation, so those are stripped; a period before
+// trailing exclamation marks ("hang up.!") is stripped too, while bangs before
+// a final period ("hang up!.") and ellipses stay unmatched because they can
+// signal a cut-off transcript, and a question or partial audio never authorizes
+// hanging up.
 // Quotes and internal punctuation stay significant too: Live's model marker
 // isn't a Classic command either.
 const hangUp = [
