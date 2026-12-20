@@ -49,6 +49,11 @@ describe('predictive replies', () => {
     expect(settledReply([user, { ...reply, streaming: true } as TranscriptItem], false)).toBeNull()
     expect(settledReply([reply, user], false)).toBeNull()
     expect(settledReply([user, { kind: 'notice', key: 'n', text: 'x', tone: 'error' }], false)).toBeNull()
+    // A projected progress note trailing the answer is not the chat's settled reply, and an answer
+    // after a note still is (desktop#2239).
+    const note = { ...reply, key: 'n', commentaryOf: 'row-2' } as TranscriptItem
+    expect(settledReply([user, reply, note], false)).toBeNull()
+    expect(settledReply([user, note, reply], false)).toBe('1:11:Hello there')
   })
 })
 
