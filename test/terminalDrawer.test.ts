@@ -696,13 +696,13 @@ describe('Code terminal controls', () => {
     const firstGet = new Promise<ReturnType<typeof list>>(done => { resolveFirst = done })
     http.mockReturnValueOnce(firstGet)
     const { host, root } = await mount(true)
-    let resolveDelete!: (value: Record<string, never>) => void
-    const pendingDelete = new Promise<Record<string, never>>(done => { resolveDelete = done })
+    let resolveDelete!: () => void
+    const pendingDelete = new Promise<void>(done => { resolveDelete = done })
     const ending = endTerminal(terminalEndKey(undefined, 'dev', 'two'), () => pendingDelete)
     await act(async () => { await Promise.resolve() })
     http.mockResolvedValueOnce(list('one'))
     opened = []
-    await act(async () => { resolveDelete({}) })
+    await act(async () => { resolveDelete() })
     expect(await ending).toEqual({ ok: true })
     await settle()
     await act(async () => { resolveFirst(list('one', 'two')) })
