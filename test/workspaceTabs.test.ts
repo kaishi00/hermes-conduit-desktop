@@ -40,6 +40,13 @@ describe('the tabs over the chat column', () => {
     old = followChat(old, chat('a', 'default'), key())
     drop = dropTabsForRenamedProfile(old, { id: 'a', profile: 'planner' }, bots)
     expect(ids(drop.tabs)).toEqual(['a'])
+    // A tab created while the profile carried the bot's display title is dropped too.
+    let titled = followChat(NO_WORKSPACE_TABS, chat('a', 'Riri'), key())
+    titled = openInNewTab(titled, chat('b', 'default'), key())
+    titled = followChat(titled, chat('a', 'Riri'), key())
+    drop = dropTabsForRenamedProfile(titled, { id: 'a', profile: 'planner' }, bots)
+    expect(ids(drop.tabs)).toEqual(['b'])
+    expect(drop.show?.chat.id).toBe('b')
   })
 
   it('starts with one tab for the chat on screen, and no strip until a second', () => {

@@ -2194,10 +2194,24 @@ function Shell({
   )
   const tabCount = useRef(0)
   const nextTabKey = () => `tab-${++tabCount.current}`
+  // A Hermes profile rename leaves saved background tabs on the previous key;
+  // move every tab to the roster's current key when it resolves one.
+  useEffect(() => {
+    setTabs(current => {
+      let changed = false
+      const tabs = current.tabs.map(tab => {
+        const profile = currentBotProfile(tab.chat.profile, rosterAll)
+        if (!profile || profile === tab.chat.profile) return tab
+        changed = true
+        return { ...tab, chat: { ...tab.chat, profile } }
+      })
+      return changed ? { ...current, tabs } : current
+    })
+  }, [rosterAll])
   useEffect(() => {
     if (selected.botChat) return
-    setTabs(current => followChat(current, { id: selected.id, profile: selected.profile, title: selected.title, folder: selected.folder, draft: selected.draft }, nextTabKey()))
-  }, [selected.id, selected.profile, selected.title, selected.folder, selected.draft, selected.botChat])
+    setTabs(current => followChat(current, { id: selected.id, profile: selectedProfile, title: selected.title, folder: selected.folder, draft: selected.draft }, nextTabKey()))
+  }, [selected.id, selectedProfile, selected.title, selected.folder, selected.draft, selected.botChat])
   // A chat with a window of its own shows only there, so its tab closes.
   useEffect(() => {
     if (!chatWindowIds.length) return

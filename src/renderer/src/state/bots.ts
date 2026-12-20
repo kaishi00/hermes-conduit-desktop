@@ -9,8 +9,8 @@ import { silenceShown } from './silence'
 import { toMillis } from './chats'
 import { assignFaces, faceColor, starterFace } from './starterFaces'
 import { categoryOf, type BotCategory } from './botCategories'
-import { dropChatTabs, type WorkspaceTab, type WorkspaceTabs } from './workspaceTabs'
-import { withoutChat, type PinnedReply } from './pinnedReplies'
+import { closeWorkspaceTab, type WorkspaceTab, type WorkspaceTabs } from './workspaceTabs'
+import type { PinnedReply } from './pinnedReplies'
 
 import { BOTS_META_KEY } from '../../../shared/botsMeta'
 export { BOTS_META_KEY }
@@ -94,23 +94,36 @@ export function dropTabsForRenamedProfile(
   row: { id: string | null; profile?: string },
   bots: readonly Bot[] | null | undefined
 ): { tabs: WorkspaceTabs; show?: WorkspaceTab } {
-  const first = dropChatTabs(current, row)
-  const canonical = currentBotProfile(row.profile, bots)
-  if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
-  const second = dropChatTabs(first.tabs, { ...row, profile: canonical })
-  return { tabs: second.tabs, show: second.show ?? first.show }
+  const target = currentBotProfile(row.profile, bots) ?? row.profile
+  const sameProfile = (profile?: string) =>
+    ((currentBotProfile(profile, bots) ?? profile ?? 'default').toLowerCase()) ===
+    ((target ?? 'default').toLowerCase())
+  let next = current
+  let show: WorkspaceTab | undefined
+  for (const tab of current.tabs) {
+    if (tab.kind !== 'chat' || row.id === null || tab.chat.id !== row.id || !sameProfile(tab.chat.profile)) continue
+    const closed = closeWorkspaceTab(next, tab.key)
+    if (closed.tabs !== next) {
+      next = closed.tabs
+      if (closed.show) show = closed.show
+    }
+  }
+  if (next === current) return { tabs: current }
+  return show ? { tabs: next, show } : { tabs: next }
 }
 
-/** Drop a deleted chat's pins under either the previous or resolved profile key. */
+/** Drop a deleted chat's pins under any profile key resolving to the same bot. */
 export function withoutPinsForRenamedProfile(
   current: PinnedReply[],
   row: { id: string | null; profile?: string },
   bots: readonly Bot[] | null | undefined
 ): PinnedReply[] {
-  const canonical = currentBotProfile(row.profile, bots)
-  const first = withoutChat(current, row.profile, row.id ?? '')
-  if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
-  return withoutChat(first, canonical, row.id ?? '')
+  const target = currentBotProfile(row.profile, bots) ?? row.profile
+  return current.filter(pin => {
+    if (pin.chat !== (row.id ?? '')) return true
+    const profile = currentBotProfile(pin.profile, bots) ?? pin.profile
+    return (profile || 'default').toLowerCase() !== (target || 'default').toLowerCase()
+  })
 }
 
 export interface Roster {
