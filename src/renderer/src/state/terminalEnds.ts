@@ -9,15 +9,16 @@ import { t } from '../../../shared/i18n'
  */
 type Entry = { pending: boolean; refused: string | null }
 export type TerminalEndResult = { ok: true } | { ok: false; error: string }
+export type TerminalEndChange = { key: string; state: 'ending' | 'ended' | 'refused' }
 
 const entries = new Map<string, Entry>()
-const listeners = new Set<() => void>()
+const listeners = new Set<(change?: TerminalEndChange) => void>()
 
 export const terminalEndKey = (host: string | null | undefined, profile: string | null | undefined, id: string) =>
   `${host ?? ''}|${profile ?? 'default'}|${id}`
 
-function emit(): void {
-  for (const listener of [...listeners]) listener()
+function emit(change?: TerminalEndChange): void {
+  for (const listener of [...listeners]) listener(change)
 }
 
 export function isTerminalEnding(key: string): boolean {
@@ -34,7 +35,7 @@ export function takeTerminalEndRefusal(key: string): string | null {
   return refusal
 }
 
-export function subscribeTerminalEnds(listener: () => void): () => void {
+export function subscribeTerminalEnds(listener: (change?: TerminalEndChange) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
@@ -44,22 +45,22 @@ export async function endTerminal(key: string, send: () => Promise<void>): Promi
   if (entries.get(key)?.pending) return { ok: false, error: t('That terminal is already ending.') }
   const entry: Entry = { pending: true, refused: null }
   entries.set(key, entry)
-  emit()
+  emit({ key, state: 'ending' })
   try {
     await send()
     if (entries.get(key) === entry) entries.delete(key)
-    emit()
+    emit({ key, state: 'ended' })
     return { ok: true }
   } catch (error) {
     if ((error as { code?: unknown }).code === 404) {
       if (entries.get(key) === entry) entries.delete(key)
-      emit()
+      emit({ key, state: 'ended' })
       return { ok: true }
     }
     const refusal = error instanceof Error ? error.message : String(error)
     entry.pending = false
     entry.refused = refusal
-    emit()
+    emit({ key, state: 'refused' })
     return { ok: false, error: refusal }
   }
 }

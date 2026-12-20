@@ -48,9 +48,9 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [, gateChanged] = useReducer((n: number) => n + 1, 0)
   const listedRows = useRef<TerminalRow[] | null>(null)
   listedRows.current = screen.kind === 'list' ? screen.rows : null
-  // Shells left out of the list while an End started on another Code page is out
-  // (and until the refreshed list lands after it succeeds).
-  const hiddenEnding = useRef(new Set<string>())
+  // Shells whose End started on another Code page and just succeeded, kept out
+  // until a list read started after the settle lands (value: that read's sequence).
+  const ended = useRef(new Map<string, number>())
   const endKey = useCallback((id: string) => terminalEndKey(host, profile, id), [host, profile])
   const screenKind = useRef(screen.kind)
   screenKind.current = screen.kind
@@ -72,7 +72,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       for (const row of result.terminals) counts.set(row.id, (counts.get(row.id) ?? 0) + 1)
       const rows = result.terminals.filter(row => !row.exited && row.root.startsWith('/') && counts.get(row.id) === 1)
       if (!resume) {
-        hiddenEnding.current.clear()
+        for (const [key, at] of ended.current) if (at < revision) ended.current.delete(key)
         setScreen({ kind: 'list', rows })
         return
       }
@@ -107,35 +107,41 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     const timer = window.setInterval(() => void read(undefined, true), TERMINALS_RETRY_MS)
     return () => window.clearInterval(timer)
   }, [retrying, connected, read])
-  // A shell whose End is out is left out until the host answers, as the folder
-  // drawer does; a refusal kept meanwhile is shown once and the list read again.
-  useEffect(() => subscribeTerminalEnds(() => {
+  // A shell whose End is out (started on another Code page) stays off the list
+  // until the host answers; a success keeps it off until a fresh read lands and
+  // reads again, and a refusal is shown once and the shell stays.
+  useEffect(() => subscribeTerminalEnds(change => {
     gateChanged()
-    const rows = listedRows.current
-    if (!rows) return
-    let refresh = false
-    for (const row of rows) {
-      const key = endKey(row.id)
-      if (isTerminalEnding(key)) { hiddenEnding.current.add(row.id); continue }
-      const refusal = takeTerminalEndRefusal(key)
-      if (refusal) { hiddenEnding.current.delete(row.id); setFailed(refusal); continue }
-      if (hiddenEnding.current.has(row.id)) refresh = true
+    if (!change) return
+    if (change.state === 'ended') {
+      ended.current.set(change.key, request.current)
+      void read(undefined, true)
+      return
     }
-    if (refresh) void read(undefined, true)
+    if (change.state !== 'refused') return
+    for (const row of listedRows.current ?? []) {
+      if (endKey(row.id) !== change.key) continue
+      const refusal = takeTerminalEndRefusal(change.key)
+      if (refusal) {
+        ended.current.delete(change.key)
+        setFailed(refusal)
+      }
+    }
   }), [endKey, read])
   useEffect(() => {
     if (screen.kind !== 'list') return
     for (const row of screen.rows) {
       const key = endKey(row.id)
-      if (isTerminalEnding(key)) hiddenEnding.current.add(row.id)
-      else {
-        const refusal = takeTerminalEndRefusal(key)
-        if (refusal) { hiddenEnding.current.delete(row.id); setFailed(refusal) }
+      if (isTerminalEnding(key)) continue
+      const refusal = takeTerminalEndRefusal(key)
+      if (refusal) {
+        ended.current.delete(key)
+        setFailed(refusal)
       }
     }
   }, [screen, endKey])
   const visibleRows = screen.kind === 'list'
-    ? screen.rows.filter(row => !isTerminalEnding(endKey(row.id)) && !hiddenEnding.current.has(row.id))
+    ? screen.rows.filter(row => !isTerminalEnding(endKey(row.id)) && !ended.current.has(endKey(row.id)))
     : []
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalID = terminal?.row.id ?? null

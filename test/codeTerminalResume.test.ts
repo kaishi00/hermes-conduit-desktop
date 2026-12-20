@@ -429,4 +429,24 @@ describe('Code terminal handoff', () => {
     expect(div.textContent).toContain('other')
     act(() => root.unmount())
   })
+
+  it('keeps a shell whose End settles while the resume list read is held off the list', async () => {
+    let resolveFirst!: (value: ReturnType<typeof list>) => void
+    const firstGet = new Promise<ReturnType<typeof list>>(done => { resolveFirst = done })
+    http.mockReturnValueOnce(firstGet)
+    const { div, root, render } = await mount()
+    await render()
+    let resolveDelete!: () => void
+    const ending = endTerminal(terminalEndKey(studio, 'dev', 'two'), () => new Promise<void>(done => { resolveDelete = done }))
+    await act(async () => { await Promise.resolve() })
+    http.mockResolvedValueOnce(list(row('one')))
+    await act(async () => { resolveDelete() })
+    expect(await ending).toEqual({ ok: true })
+    await settle()
+    await act(async () => { resolveFirst(list(row('one'), row('two'))) })
+    await settle()
+    expect(div.textContent).not.toContain('two')
+    expect(div.textContent).toContain('one')
+    act(() => root.unmount())
+  })
 })

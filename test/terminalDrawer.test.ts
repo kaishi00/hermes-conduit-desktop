@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
-import { resetTerminalEnds } from '../src/renderer/src/state/terminalEnds'
+import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/src/state/terminalEnds'
 
 const focus = vi.fn()
 const http = vi.fn()
@@ -688,6 +688,28 @@ describe('Code terminal controls', () => {
     await settle()
     expect(http.mock.calls.at(-2)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
     expect(host.querySelector('[role=alertdialog]')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('keeps a shell whose End settles while the first list read is held out of the drawer', async () => {
+    let resolveFirst!: (value: ReturnType<typeof list>) => void
+    const firstGet = new Promise<ReturnType<typeof list>>(done => { resolveFirst = done })
+    http.mockReturnValueOnce(firstGet)
+    const { host, root } = await mount(true)
+    let resolveDelete!: (value: Record<string, never>) => void
+    const pendingDelete = new Promise<Record<string, never>>(done => { resolveDelete = done })
+    const ending = endTerminal(terminalEndKey(undefined, 'dev', 'two'), () => pendingDelete)
+    await act(async () => { await Promise.resolve() })
+    http.mockResolvedValueOnce(list('one'))
+    opened = []
+    await act(async () => { resolveDelete({}) })
+    expect(await ending).toEqual({ ok: true })
+    await settle()
+    await act(async () => { resolveFirst(list('one', 'two')) })
+    await settle()
+    expect(host.textContent).not.toContain('two')
+    expect(tabs(host)).toHaveLength(1)
+    expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
     act(() => root.unmount())
   })
 })
