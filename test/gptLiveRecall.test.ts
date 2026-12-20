@@ -95,6 +95,21 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     expect(queries()).toEqual(['what is my email?'])
   })
 
+  it('omits GA speech that starts before consent even if the first delta and delegation arrive later', async () => {
+    const { recall, queries } = harness()
+    recall.configure(false)
+    recall.speechStarted()
+    recall.configure(true, Promise.resolve(context))
+    recall.delegated()
+    recall.input('What was my previous address?', true)
+    await wait(TurnAssembler.USER_QUIET_MS + 300)
+    expect(queries()).toEqual([])
+    recall.speechStarted()
+    recall.input('New question', true)
+    await wait(TurnAssembler.USER_QUIET_MS + 300)
+    expect(queries()).toEqual(['New question'])
+  })
+
   it('retires the old GA quiet timer before collecting consented fragments', async () => {
     const { recall, queries } = harness()
     recall.configure(false)

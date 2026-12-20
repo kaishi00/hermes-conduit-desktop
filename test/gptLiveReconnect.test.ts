@@ -676,7 +676,11 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     act(() => root.unmount())
   })
 
-  it.each([' what is my email?', ''])('enables recall from the real Settings menu mid-turn, with new fragment %j', async after => {
+  it.each([
+    { before: 'Before I forget,', after: ' what is my email?', expected: ['what is my email?'] },
+    { before: 'Before I forget,', after: '', expected: [] },
+    { before: '', after: 'What was my previous address?', expected: [] }
+  ])('enables recall from the real Settings menu mid-turn, with $before then $after', async ({ before, after, expected }) => {
     const path = '../src/renderer/src/components/VoiceModeSettings.tsx'
     const { VoiceModeSettings } = await import(/* @vite-ignore */ path)
     localStorage.setItem('conduit.voiceMode', 'gpt')
@@ -688,16 +692,17 @@ describe('GPT-Live automatic memory in a mounted call', () => {
       await act(async () => settings.render(createElement(VoiceModeSettings, { host, profile: 'caller', speaksWith: '', onOpen: () => {} })))
       const control = page.querySelector<HTMLButtonElement>('[data-setting="voice.liveMemory"] button')!
       expect(control.textContent).toContain('Off')
-      input(dc, 'Before I forget,')
+      deliver(dc, { type: 'input_audio_buffer.speech_started' })
+      if (before) input(dc, before)
       act(() => control.click())
       const automatic = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.trim() === 'Automatic')!
       await act(async () => automatic.click())
       expect(control.textContent).toContain('Automatic')
       if (after) input(dc, after)
-      final(dc, `Before I forget,${after}`)
+      final(dc, `${before}${after}`)
       final(dc, `Earlier private correction,${after}`)
       await advance(4000)
-      expect(queries()).toEqual(after ? ['what is my email?'] : [])
+      expect(queries()).toEqual(expected)
       expect(asked).not.toHaveBeenCalled()
     } finally {
       act(() => { settings.unmount(); root.unmount() })

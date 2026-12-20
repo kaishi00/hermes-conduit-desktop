@@ -47,6 +47,7 @@ export class GptLiveRecall {
   private fragmentsOnly = false
   private awaitingFreshInput = false
   private speaking = false
+  private awaitingTranscript = false
   private quiet?: ReturnType<typeof setTimeout>
   private timer?: ReturnType<typeof setTimeout>
   private pending?: { query: string; previous?: number; after: number }
@@ -66,7 +67,9 @@ export class GptLiveRecall {
     this.flight?.abort()
     this.fragmentsOnly = this.speaking || boundary
     this.awaitingFreshInput = false
-    this.fragments = ''
+    // Speech can begin before consent but transcribe entirely afterwards.
+    // Without even one pre-toggle fragment there is no safe split point.
+    this.fragments = this.awaitingTranscript ? null : ''
     this.enabled = enabled
     this.previous = undefined
     this.revision = 0
@@ -86,6 +89,7 @@ export class GptLiveRecall {
     this.configure(false)
     this.call = ''
     this.speaking = false
+    this.awaitingTranscript = false
   }
 
   private invalidate() {
@@ -99,10 +103,13 @@ export class GptLiveRecall {
     clearTimeout(this.quiet)
     this.awaitingFreshInput = false
     this.speaking = true
+    this.awaitingTranscript = true
   }
 
   input(text: string, ga = false) {
+    if (!text) return
     this.speechStarted()
+    if (text.trim()) this.awaitingTranscript = false
     if (this.enabled && this.fragments !== null) {
       const joined = this.fragments + text
       this.fragments = joined.length <= 4000 && Array.from(joined).length <= 2000 ? joined : null
@@ -113,7 +120,7 @@ export class GptLiveRecall {
   }
 
   delegated() {
-    if (this.speaking) this.finish('')
+    if (this.speaking && !this.awaitingTranscript) this.finish('')
   }
 
   skip() {
@@ -136,6 +143,7 @@ export class GptLiveRecall {
     this.fragments = ''
     this.fragmentsOnly = false
     this.speaking = false
+    this.awaitingTranscript = false
     if (skip || !this.enabled || !text || text.length > 4000 || Array.from(text).length > 2000) return
     const query = text.trim().replace(/\s+/g, ' ')
     if (!query || Array.from(query).length > 500 || localControl(query) || (text !== final && final.length <= 4000 && localControl(final))) return
