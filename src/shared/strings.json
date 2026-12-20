@@ -26099,6 +26099,36 @@
     "zh-Hans": "无法检查共享状态",
     "zh-Hant": "無法檢查共享狀態"
   },
+  "This is {name}’s only bot, and it is no longer on this host. Set up another bot and switch it on here, then switch this one off.": {
+    "de": "Dies ist der einzige Bot von {name} und er ist nicht mehr auf diesem Host. Richte einen anderen Bot ein und schalte ihn hier ein, dann schalte diesen aus.",
+    "es": "Este es el único bot de {name} y ya no está en este host. Configura otro bot, actívalo aquí y luego desactiva este.",
+    "fr": "C’est le seul bot de {name} et il n’est plus sur cet hôte. Configurez un autre bot, activez-le ici, puis désactivez celui-ci.",
+    "id": "Ini satu-satunya bot milik {name} dan sudah tidak ada di host ini. Siapkan bot lain, aktifkan di sini, lalu nonaktifkan yang ini.",
+    "it": "Questo è l’unico bot di {name} e non è più su questo host. Configura un altro bot, attivalo qui, poi disattiva questo.",
+    "ja": "これは {name} の唯一のボットで、このホストにはもうありません。別のボットを設定してここでオンにし、このボットをオフにしてください。",
+    "ko": "{name}의 유일한 봇인데 이 호스트에 더 이상 없어요. 다른 봇을 설정해 여기서 켠 다음, 이 봇을 끄세요.",
+    "pl": "To jedyny bot użytkownika {name} i nie ma go już na tym hoście. Skonfiguruj inny bot, włącz go tutaj, a potem wyłącz ten.",
+    "pt-BR": "Este é o único bot de {name} e ele não está mais neste host. Configure outro bot, ative-o aqui e depois desative este.",
+    "ru": "Это единственный бот {name}, и его больше нет на этом хосте. Настройте другого бота, включите его здесь, а затем отключите этого.",
+    "tr": "Bu, {name} adlı misafirin tek botu ve artık bu hostta değil. Başka bir bot kurun, burada açın, sonra bunu kapatın.",
+    "zh-Hans": "这是 {name} 唯一的机器人，但它已不在这个主机上。请设置另一个机器人并在此开启，然后关闭这个。",
+    "zh-Hant": "這是 {name} 唯一的機器人，但它已不在這個主機上。請設定另一個機器人並在此開啟，然後關閉這個。"
+  },
+  "This is {name}’s only bot, and it is no longer on this host. Add a bot to this host, or revoke this guest’s access.": {
+    "de": "Dies ist der einzige Bot von {name} und er ist nicht mehr auf diesem Host. Füge einen Bot zu diesem Host hinzu oder widerrufe den Zugang dieses Gastes.",
+    "es": "Este es el único bot de {name} y ya no está en este host. Añade un bot a este host o revoca el acceso de este invitado.",
+    "fr": "C’est le seul bot de {name} et il n’est plus sur cet hôte. Ajoutez un bot à cet hôte ou révoquez l’accès de cet invité.",
+    "id": "Ini satu-satunya bot milik {name} dan sudah tidak ada di host ini. Tambahkan bot ke host ini, atau cabut akses tamu ini.",
+    "it": "Questo è l’unico bot di {name} e non è più su questo host. Aggiungi un bot a questo host o revoca l’accesso di questo ospite.",
+    "ja": "これは {name} の唯一のボットで、このホストにはもうありません。このホストにボットを追加するか、このゲストのアクセスを取り消してください。",
+    "ko": "{name}의 유일한 봇인데 이 호스트에 더 이상 없어요. 이 호스트에 봇을 추가하거나 이 게스트의 접근 권한을 취소하세요.",
+    "pl": "To jedyny bot użytkownika {name} i nie ma go już na tym hoście. Dodaj bota do tego hosta lub cofnij dostęp tego gościa.",
+    "pt-BR": "Este é o único bot de {name} e ele não está mais neste host. Adicione um bot a este host ou revogue o acesso deste convidado.",
+    "ru": "Это единственный бот {name}, и его больше нет на этом хосте. Добавьте бота на этот хост или отзовите доступ этого гостя.",
+    "tr": "Bu, {name} adlı misafirin tek botu ve artık bu hostta değil. Bu hosta bir bot ekleyin veya bu misafirin erişimini iptal edin.",
+    "zh-Hans": "这是 {name} 唯一的机器人，但它已不在这个主机上。请在此主机上添加一个机器人，或撤销这位访客的访问权限。",
+    "zh-Hant": "這是 {name} 唯一的機器人，但它已不在這個主機上。請在此主機上新增一個機器人，或撤銷這位訪客的存取權限。"
+  },
   "Ready for rooms": {
     "de": "Bereit für Räume",
     "es": "Listo para salas",

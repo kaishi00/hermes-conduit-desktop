@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { liveGuestShare } from '../src/renderer/src/state/guestShare'
 
 /**
  * The App-side wiring of a bot's menu across combined dashboards: the props BotsHome and ProfileColumn
@@ -36,9 +37,25 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
     expect(source).toContain('const keptGuestHosts = useKeptGuestHosts(keptHosts, botsListShown)')
     expect(source).toContain('shareWithGuest: connected ? { hosts: guestShareHosts, open: (bot, host = statusUrl)')
     expect(source).toContain('host === statusUrl ? ownerClient(host, shownHostHttp(host), roomInvites.capabilities) : ownerClient(host, keptGateway(host).http)')
-    expect(source).toContain('setGuestShare({ id: bot.name, name: bot.title, host, client })')
-    expect(source).toContain('client={guestShare.client}')
-    expect(source).toContain('otherBots.filter(o => o.host === guestShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))')
+    expect(source).toContain('setGuestShare({ id: bot.name, name: bot.title, host, client, shown: host === statusUrl })')
+    expect(source).toContain('client={shownShare.client}')
+    expect(source).toContain('otherBots.filter(o => o.host === shownShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))')
+  })
+
+  it('closes the share sheet on a statusUrl change for a shown and a kept share, and never flashes the other roster', () => {
+    const source = squash(app())
+    // The close effect has no host condition: a shown or a kept dashboard's share closes.
+    expect(source).toContain('useEffect(() => { setGuestShare(null) }, [statusUrl])')
+    // The render gate drops a shown-dashboard share in the same render as the switch (before the
+    // effect), while a far-host share keeps rendering its own host's roster.
+    expect(source).toContain('const shownShare = liveGuestShare(guestShare, statusUrl)')
+    const shown = { host: 'https://a.example', shown: true }
+    const kept = { host: 'https://b.example', shown: false }
+    expect(liveGuestShare(shown, 'https://a.example')).toBe(shown)
+    expect(liveGuestShare(shown, 'https://b.example')).toBeNull()
+    expect(liveGuestShare(kept, 'https://a.example')).toBe(kept)
+    expect(liveGuestShare(kept, 'https://b.example')).toBe(kept)
+    expect(liveGuestShare(null, 'https://a.example')).toBeNull()
   })
 
   it("sends a far bot's Pin, Hide, Duplicate and Delete through its own host's kept connection", () => {

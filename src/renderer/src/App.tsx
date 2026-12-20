@@ -373,6 +373,7 @@ import { openGuestChat, useGuestNotifications } from './state/guestNotify'
 import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
 import { ownerClient, type OwnerClient } from './state/guestReadiness'
+import { liveGuestShare } from './state/guestShare'
 import { GUESTS_CAPABILITY, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
@@ -3114,7 +3115,7 @@ function Shell({
   const orderedRooms = useMemo(() => (groupRooms.rooms ? arrange(groupRooms.rooms, roomOrder.order, r => r.roomId, 'rooms') : groupRooms.rooms), [groupRooms.rooms, roomOrder.order])
   const roomInvites = useRoomInvites(connected, status.url ?? '')
   // Share with a guest from a bot's menu: the bot it was opened from comes first; `host`: another combined dashboard's.
-  const [guestShare, setGuestShare] = useState<(OwnBot & { host: string; client: OwnerClient }) | null>(null)
+  const [guestShare, setGuestShare] = useState<(OwnBot & { host: string; client: OwnerClient; shown: boolean }) | null>(null)
   const [openInvite, setOpenInvite] = useState<string | null>(null)
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
@@ -3874,6 +3875,9 @@ function Shell({
   const statusUrl = status.url ?? ''
   // A shown/kept handoff invalidates the share sheet's pinned transport.
   useEffect(() => { setGuestShare(null) }, [statusUrl])
+  // A share opened on the shown dashboard closes in this render when statusUrl moves, so it
+  // never draws a frame with the other dashboard's roster; a far-host share keeps its own.
+  const shownShare = liveGuestShare(guestShare, statusUrl)
   const openOtherChat = useCallback(
     (row: OtherChatRow) => openDocked(farChatWindow(row)),
     [openDocked]
@@ -4645,7 +4649,7 @@ function Shell({
         const client = host === statusUrl
           ? ownerClient(host, shownHostHttp(host), roomInvites.capabilities)
           : ownerClient(host, keptGateway(host).http)
-        setGuestShare({ id: bot.name, name: bot.title, host, client })
+        setGuestShare({ id: bot.name, name: bot.title, host, client, shown: host === statusUrl })
       },
     } : undefined,
     hidden: roster.hidden,
@@ -5419,16 +5423,16 @@ function Shell({
             />
           </div>
         ) : null}
-        {guestShare ? (
+        {shownShare ? (
           <ShareWithGuestSheet
             bots={
-              guestShare.host !== statusUrl
-                ? otherBots.filter(o => o.host === guestShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))
+              shownShare.host !== statusUrl
+                ? otherBots.filter(o => o.host === shownShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))
                 : (roster.bots ?? []).map(b => ({ id: b.name, name: b.title }))
             }
-            bot={guestShare}
+            bot={shownShare}
             owner={readLinkName() || null}
-            client={guestShare.client}
+            client={shownShare.client}
             onClose={() => setGuestShare(null)}
           />
         ) : null}
