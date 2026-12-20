@@ -48,7 +48,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
     setBreakdown(null)
     // A new chat before its first message: the plugin's measure of what it starts with (context.ts).
     const read = chat.liveId
-      ? gateway.rpc('session.context_breakdown', { session_id: chat.liveId })
+      ? gateway.rpc('session.context_breakdown', { session_id: chat.liveId, ...(chat.profile ? { profile: chat.profile } : {}) })
       : chat.storedId
         ? null
         : gateway.http('GET', contextBaselinePath(profile, chat.model, chat.provider))

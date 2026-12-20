@@ -899,7 +899,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           const sid = event.session_id
           // A pick (or Hermes' own info) that lands while this read is out is newer: it stands.
           const asked = { model: chatRef.current.model, provider: chatRef.current.provider }
-          void readFallbackRoute(gateway.rpc, sid).then(route => {
+          void readFallbackRoute(gateway.rpc, sid, chatRef.current.profile).then(route => {
             if (!route || liveId.current !== sid) return
             const now = chatRef.current
             if (now.model !== asked.model || now.provider !== asked.provider) return
