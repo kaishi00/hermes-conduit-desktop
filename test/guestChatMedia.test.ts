@@ -12,20 +12,22 @@ import { settle } from './hookHarness'
 const sends: unknown[][] = []
 const stages: unknown[][] = []
 const saves: unknown[][] = []
+const unstages: unknown[][] = []
+let turnListener: ((event: unknown) => void) | null = null
 let page: unknown = { messages: [], more: false }
 let sendAnswer: () => Promise<unknown> = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
 let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
 
 ;(window as unknown as { conduit: unknown }).conduit = {
   guest: {
-    onTurn: () => () => undefined,
+    onTurn: (listener: (event: unknown) => void) => { turnListener = listener; return () => undefined },
     onOwners: () => () => undefined,
     owners: async () => [],
     turns: async () => [],
     page: async () => ({ ok: true, value: page }),
     send: (...args: unknown[]) => { sends.push(args); return sendAnswer() },
     stage: (...args: unknown[]) => { stages.push(args); return stageAnswer(args[1] as string) },
-    unstage: async () => undefined,
+    unstage: async (...args: unknown[]) => { unstages.push(args) },
     file: async () => ({ kind: 'ready', url: 'conduit-file://gabc/file.png' }),
     avatar: async (_owner: string, bot: string) => (bot === 'furina' ? 'conduit-file://gface/avatar.png' : null),
     saveFile: async (...args: unknown[]) => { saves.push(args); return 'saved' },
@@ -50,6 +52,42 @@ async function mount(features: string[], chat: string | null = 'c_1') {
 }
 
 const label = (host: HTMLElement, name: string) => host.querySelector(`[aria-label="${name}"]`)
+
+class FakeRecorder {
+  static isTypeSupported = () => true
+  state = 'inactive'
+  mimeType = 'audio/webm'
+  ondataavailable: ((event: { data: Blob }) => void) | null = null
+  onstop: (() => void) | null = null
+  start() { this.state = 'recording' }
+  stop() {
+    this.state = 'inactive'
+    this.ondataavailable?.({ data: new Blob(['speech']) })
+    this.onstop?.()
+  }
+}
+
+function withMicrophone(granted: boolean) {
+  const track = { stop() {} }
+  ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
+    getUserMedia: async () => {
+      if (!granted) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+      return { getTracks: () => [track] }
+    },
+  }
+  class Context {
+    sampleRate = 16000
+    createMediaStreamSource() { return { connect() {} } }
+    createAnalyser() { return { fftSize: 512, getByteTimeDomainData() {} } }
+    close() { return Promise.resolve() }
+  }
+  ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
+  ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeRecorder
+  return () => {
+    delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    delete (globalThis as unknown as { AudioContext?: unknown }).AudioContext
+  }
+}
 
 describe('guest chat media', () => {
   it('keeps the text composer without features', async () => {
@@ -195,5 +233,55 @@ describe('guest chat media', () => {
     expect(host.querySelector('img.guest-face')?.getAttribute('src')).toBe('conduit-file://gface/avatar.png')
     expect(host.querySelectorAll('span.guest-face')).toHaveLength(1)
     act(() => root.unmount())
+  })
+
+  it('a refused voice send keeps its recording in the box to send again', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + 'd'.repeat(32), name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(label(host, 'Send voice message')).not.toBeNull()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      expect(sends[0]?.[6]).toEqual({ upload: '20261219-' + 'd'.repeat(32) })
+      expect(unstages).toHaveLength(0)
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('the mic stays while a reply runs mid-recording, and a denied mic says why', async () => {
+    const restore = withMicrophone(true)
+    try {
+      const { host, unmount } = await mount(['files'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      const snapshot = { turn: 't_run', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListener?.({ owner: 'i_eric', chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot }))
+      await settle()
+      expect(label(host, 'Send voice message')).not.toBeNull()
+      unmount()
+    } finally {
+      restore()
+    }
+    const restoreDenied = withMicrophone(false)
+    try {
+      const { host, unmount } = await mount(['files'], 'c_2')
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("can't use the microphone")
+      unmount()
+    } finally {
+      restoreDenied()
+    }
   })
 })

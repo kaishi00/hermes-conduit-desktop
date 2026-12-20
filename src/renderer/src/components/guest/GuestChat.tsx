@@ -12,7 +12,7 @@ import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestStagedRow, GuestTur
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
-import { useRecorder } from '../../state/useRecorder'
+import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestCards, GuestFiles } from './GuestMedia'
 import { guestOnScreen } from '../../state/guestNotify'
 import { useGuestTurns } from '../../state/guestApp'
@@ -96,6 +96,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
+  // A microphone that couldn't start says why, as the main composer does.
+  useEffect(() => {
+    if (recorder.error === 'denied') setNotice(t("Conduit can't use the microphone. Allow it for Conduit in your computer's privacy settings, then try again."))
+    else if (recorder.error === 'missing') setNotice(t('No microphone found.'))
+    else if (recorder.error) setNotice(recorder.error)
+  }, [recorder.error])
 
   // A new chat's send that stopped waiting for its accept: a late accept names this chat.
   const [newTurn, setNewTurn] = useState<string | null>(null)
@@ -193,19 +199,31 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     void addFiles([...event.dataTransfer.files])
   }
 
+  /** Stages a recording and sends it as a voice message; a refused send keeps it in the box to send again. */
+  async function sendVoice(recording: Recording): Promise<boolean> {
+    const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
+    const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
+    if (!kept.ok) {
+      setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+      return false
+    }
+    if (!(await send('', null, [], { upload: kept.value.upload }))) {
+      setStaged((rows) => [...rows, kept.value])
+      return false
+    }
+    return true
+  }
+
   /** The microphone: the recording goes as a voice message, and the owner's Hermes hears its words. */
   async function toggleRecording() {
     if (!recorder.recording) {
       if (running) return setNotice(t('Voice messages send once the reply has finished.'))
-      await recorder.start()
+      await recorder.start({ onCapped: (recording) => void sendVoice(recording) })
       return
     }
     const recording = await recorder.stop()
     if (!recording) return
-    const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
-    const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
-    if (!kept.ok) return setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
-    if (!(await send('', null, [], { upload: kept.value.upload }))) void api.unstage(inbox, kept.value.upload)
+    await sendVoice(recording)
   }
 
   async function stop() {
@@ -295,7 +313,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         ) : null}
         <textarea rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
           placeholder={t('Message {bot}', { bot: bot.name })} aria-label={t('Message {bot}', { bot: bot.name })} />
-        {canAttach && !running ? (
+        {canAttach && (!running || recorder.recording) ? (
           <button type="button" className={`icon-button${recorder.recording ? ' recording' : ''}`} onClick={() => void toggleRecording()}
             aria-label={recorder.recording ? t('Send voice message') : t('Record a voice message')}
             title={recorder.recording ? t('Send voice message') : t('Record a voice message')}><Icon name="mic" /></button>
