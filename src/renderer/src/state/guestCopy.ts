@@ -63,6 +63,9 @@ export function refusal(code: string, bot: string): string | null {
     case 'upload_incomplete': return t('A file is still on its way. Try again in a moment.')
     case 'upload_missing': return t('This file is no longer on this computer. Add the file again.')
     case 'cancelled': return t('Sending was cancelled.')
+    // The owner's Hermes answered: the bot just has no API server key, not a connection problem.
+    case 'api_server_off': case 'api_key_refused':
+      return t("{bot} isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick {bot} and click Set up.", { bot })
     default: return null
   }
 }

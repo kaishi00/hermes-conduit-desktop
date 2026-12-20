@@ -77533,5 +77533,50 @@
     "tr": "{name} gönderiliyor… %{percent}",
     "zh-Hans": "正在发送 {name}… {percent}%",
     "zh-Hant": "正在傳送 {name}… {percent}%"
+  },
+  "{bot} isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick {bot} and click Set up.": {
+    "de": "{bot} ist noch nicht zum Teilen eingerichtet. Bitte die Person, die es geteilt hat, Einstellungen > Mehrspieler zu öffnen, {bot} auszuwählen und auf Einrichten zu klicken.",
+    "es": "{bot} aún no está configurado para compartir. Pide a quien lo compartió que abra Ajustes > Multijugador, elija {bot} y haga clic en Configurar.",
+    "fr": "{bot} n'est pas encore configuré pour le partage. Demandez à la personne qui l'a partagé d'ouvrir Réglages > Multijoueur, de choisir {bot} et de cliquer sur Configurer.",
+    "id": "{bot} belum disiapkan untuk dibagikan. Minta orang yang membagikannya membuka Pengaturan > Multipemain, memilih {bot}, lalu mengeklik Siapkan.",
+    "it": "{bot} non è ancora configurato per la condivisione. Chiedi a chi l'ha condiviso di aprire Impostazioni > Multigiocatore, scegliere {bot} e fare clic su Configura.",
+    "ja": "{bot} はまだ共有の設定が済んでいません。共有した人に、設定 > マルチプレイ で {bot} を選んで「設定する」をクリックしてもらってください。",
+    "ko": "{bot}은(는) 아직 공유할 준비가 안 됐어요. 공유한 사람에게 설정 > 멀티플레이에서 {bot}을(를) 고르고 설정을 클릭해 달라고 하세요.",
+    "pl": "{bot} nie jest jeszcze skonfigurowany do udostępniania. Poproś osobę, która go udostępniła, aby otworzyła Ustawienia > Tryb wieloosobowy, wybrała {bot} i kliknęła Skonfiguruj.",
+    "pt-BR": "{bot} ainda não está configurado para compartilhar. Peça a quem compartilhou para abrir Ajustes > Multijogador, escolher {bot} e clicar em Configurar.",
+    "ru": "{bot} ещё не настроен для общего доступа. Попросите того, кто поделился, открыть Настройки > Мультиплеер, выбрать {bot} и нажать «Настроить».",
+    "tr": "{bot} henüz paylaşım için kurulmadı. Paylaşan kişiden Ayarlar > Çok Oyunculu'yu açıp {bot} seçmesini ve Kur'a tıklamasını iste.",
+    "zh-Hans": "{bot} 还没有设置好共享。请共享它的人打开 设置 > 多人，选择 {bot} 并点击“设置”。",
+    "zh-Hant": "{bot} 還沒有設定好共享。請共享它的人打開 設定 > 多人，選擇 {bot} 並按一下「設定」。"
+  },
+  "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.": {
+    "de": "Ein Bot hier ist noch nicht zum Teilen eingerichtet. Öffne Einstellungen > Mehrspieler, wähle ihn aus, klicke auf Einrichten und teile dann erneut.",
+    "es": "Un bot aquí aún no está configurado para compartir. Abre Ajustes > Multijugador, elígelo, haz clic en Configurar y vuelve a compartir.",
+    "fr": "Un bot ici n'est pas encore configuré pour le partage. Ouvrez Réglages > Multijoueur, choisissez-le, cliquez sur Configurer, puis partagez à nouveau.",
+    "id": "Ada bot di sini yang belum disiapkan untuk dibagikan. Buka Pengaturan > Multipemain, pilih bot itu, klik Siapkan, lalu bagikan lagi.",
+    "it": "Un bot qui non è ancora configurato per la condivisione. Apri Impostazioni > Multigiocatore, sceglilo, fai clic su Configura e poi condividi di nuovo.",
+    "ja": "ここにあるボットはまだ共有の設定が済んでいません。設定 > マルチプレイ でそのボットを選んで「設定する」をクリックし、もう一度共有してください。",
+    "ko": "여기 있는 봇 중 아직 공유할 준비가 안 된 봇이 있어요. 설정 > 멀티플레이에서 그 봇을 고르고 설정을 클릭한 뒤 다시 공유하세요.",
+    "pl": "Jeden z botów nie jest jeszcze skonfigurowany do udostępniania. Otwórz Ustawienia > Tryb wieloosobowy, wybierz go, kliknij Skonfiguruj i udostępnij ponownie.",
+    "pt-BR": "Um bot aqui ainda não está configurado para compartilhar. Abra Ajustes > Multijogador, escolha-o, clique em Configurar e compartilhe de novo.",
+    "ru": "Один из ботов ещё не настроен для общего доступа. Откройте Настройки > Мультиплеер, выберите его, нажмите «Настроить» и поделитесь снова.",
+    "tr": "Buradaki bir bot henüz paylaşım için kurulmadı. Ayarlar > Çok Oyunculu'yu aç, onu seç, Kur'a tıkla ve yeniden paylaş.",
+    "zh-Hans": "这里有一个机器人还没有设置好共享。打开 设置 > 多人，选择它并点击“设置”，然后再共享一次。",
+    "zh-Hant": "這裡有一個機器人還沒有設定好共享。打開 設定 > 多人，選擇它並按一下「設定」，然後再共享一次。"
+  },
+  "Your guest sees the invite is from this name.": {
+    "de": "Dein Gast sieht, dass die Einladung von diesem Namen kommt.",
+    "es": "Tu invitado verá que la invitación viene de este nombre.",
+    "fr": "Votre invité verra que l'invitation vient de ce nom.",
+    "id": "Tamumu melihat undangan ini dari nama ini.",
+    "it": "Il tuo ospite vedrà che l'invito arriva da questo nome.",
+    "ja": "ゲストには、この名前から届いた招待として表示されます。",
+    "ko": "게스트에게는 이 이름으로 초대가 온 것으로 보여요.",
+    "pl": "Twój gość zobaczy, że zaproszenie jest od tej osoby.",
+    "pt-BR": "Seu convidado verá que o convite vem deste nome.",
+    "ru": "Гость увидит, что приглашение от этого имени.",
+    "tr": "Misafirin daveti bu isimden gelmiş olarak görür.",
+    "zh-Hans": "你的访客会看到邀请来自这个名字。",
+    "zh-Hant": "你的訪客會看到邀請來自這個名字。"
   }
 }
