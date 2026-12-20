@@ -132,6 +132,23 @@ describe('currentBotProfile', () => {
     expect(currentBotProfile('unknown', bots)).toBe('unknown')
     expect(currentBotProfile(undefined, bots)).toBeUndefined()
   })
+
+  it('prefers a current name and previous_names over another bot’s title', () => {
+    const bots = botsFromProfiles({
+      profiles: [
+        { name: 'old', display_name: 'Old' },
+        { name: 'b', display_name: 'Old' },
+        { name: 'a', previous_names: ['old'] }
+      ]
+    })
+    expect(currentBotProfile('old', bots)).toBe('old')
+    const renamed = botsFromProfiles({ profiles: [{ name: 'b', display_name: 'Old' }, { name: 'a', previous_names: ['old'] }] })
+    // A previous name wins over another bot’s display title.
+    expect(currentBotProfile('old', renamed)).toBe('a')
+    const titleOnly = botsFromProfiles({ profiles: [{ name: 'b', display_name: 'Riri' }, { name: 'a', display_name: 'Riri' }] })
+    // A shared title resolves deterministically to the first roster bot.
+    expect(currentBotProfile('Riri', titleOnly)).toBe('b')
+  })
 })
 
 describe('avatarUrl', () => {

@@ -789,9 +789,10 @@ function Shell({
     if (section !== 'chats' || !connected) setArchivedOpen(false)
   }, [section, connected])
   const roster = useBots(connected, status.url ?? '')
+  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
   const selectedProfile = useMemo(
-    () => currentBotProfile(selected.profile, [...(roster.bots ?? []), ...roster.hidden]),
-    [selected.profile, roster.bots, roster.hidden]
+    () => currentBotProfile(selected.profile, rosterAll),
+    [selected.profile, rosterAll]
   )
   const list = useChatList(connected, status.url ?? '')
   const offerIphone = useOfferIphone(connected, status.url ?? '')
@@ -847,14 +848,14 @@ function Shell({
     )
   }, [selectedProfile, selected.profile])
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
-  const liveWork = useLiveWork(chat.storedId ?? null, selected.profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
+  const liveWork = useLiveWork(chat.storedId ?? null, selectedProfile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
   // reply runs that, not App, once a frame (desktop#212).
   const running = useTranscriptValue(transcriptStore, state => state.running)
   // Hermes Desktop's `awaitingResponse`: true from a send until the turn's first reply payload.
   const awaitingFirstReply = useTranscriptValue(transcriptStore, awaitingResponse)
   // The ring's dot: the chat's provider's plan limits, read again as a reply starts and ends (hermes-conduit issue 3847).
-  const planLimits = usePlanLimits(selected.profile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
+  const planLimits = usePlanLimits(selectedProfile, chat.provider, running, RING_FRESH_MS, connected, chatOpening)
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
   // The open reply's current step, for its bot's line in the Bots list.
   const liveDoingNow = useTranscriptValue(transcriptStore, state => (state.running ? liveDoing(state.items, state.status) : null))
@@ -1205,9 +1206,9 @@ function Shell({
   const orderedRoster = useMemo(() => (roster.bots ? orderedBots(roster.bots, botOrder.order) : null), [roster.bots, botOrder.order])
   const glowBots = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
-  const chatDisplay = useChatDisplay(selected.profile, connected, section === 'chats')
-  const busyMode = useBusyMode(selected.profile, connected, section === 'chats')
-  const chatBot = roster.bots?.find(b => b.name === (selected.profile ?? 'default'))
+  const chatDisplay = useChatDisplay(selectedProfile, connected, section === 'chats')
+  const busyMode = useBusyMode(selectedProfile, connected, section === 'chats')
+  const chatBot = roster.bots?.find(b => b.name === (selectedProfile ?? 'default'))
   const botTitle = chatBot?.title ?? 'Hermes'
   const chatFace = useReplyFace(chatBot)
   const [quote, setQuote] = useState<QuoteRequest | null>(null)
@@ -1834,19 +1835,19 @@ function Shell({
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
-  const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selected.profile, connected, running)
-  const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selected.profile, connected, running)
+  const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
+  const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const [drafting, setDrafting] = useState(false)
-  const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, selected.profile, !drafting)
+  const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, selectedProfile, !drafting)
   const predictions = usePredictions(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined)
   // Hermes may have changed the goal, loop or heartbeat: a turn ended or a command answered.
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
-  const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
+  const workBot = roster.bots?.find(bot => bot.name === (selectedProfile ?? 'default'))
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
-    () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
-    [section, status.url, selected.profile, workBot?.title]
+    () => (section === 'chats' && status.url ? { host: status.url, profile: selectedProfile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
+    [section, status.url, selectedProfile, workBot?.title]
   )
   /** The Bot Chat a workstream's chat is going back to, which opens where it was left (desktop#755). */
   const backToBotChat = useRef<string | null>(null)
@@ -2127,6 +2128,11 @@ function Shell({
   }
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
+  // Same profile treating a renamed bot's previous key (or display title) as
+  // its roster's current key, so a rewritten selection still matches rows and
+  // pane titles that carry the old key.
+  const sameBotProfile = (a?: string, b?: string) =>
+    sameProfileAs(currentBotProfile(a, rosterAll), currentBotProfile(b, rosterAll))
   // The chats in windows of their own (up to six), from the main process.
   const [chatWindowIds, setChatWindowIds] = useState<string[]>([])
   const chatWindowIdsRef = useRef(chatWindowIds)
@@ -2345,8 +2351,8 @@ function Shell({
   )
   // Opening the pane's chat in the chat's column, or a chat of another profile, closes it.
   useEffect(() => {
-    if (beside && (selected.id === beside.id || !sameProfileAs(selected.profile, beside.profile))) setBeside(null)
-  }, [beside, selected.id, selected.profile])
+    if (beside && (selected.id === beside.id || !sameBotProfile(selected.profile, beside.profile))) setBeside(null)
+  }, [beside, selected.id, selected.profile, sameBotProfile])
   /** Open Beside: the row opens, and the chat on screen stays in the pane (an ordinary chat of the same profile only). */
   const openBeside = (row: ChatRow) => {
     const keeps = !!selected.id && !selected.botChat && selected.id !== row.id
@@ -2795,7 +2801,7 @@ function Shell({
       }
     )
     const steps: ChatMenuSteps = {
-      openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile) ? () => openBeside(row) : undefined,
+      openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile) ? () => openBeside(row) : undefined,
       openInTab: chatWindowIds.includes(row.id) ? undefined : () => openRowInTab(row),
       openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title }) },
       // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
@@ -4874,7 +4880,7 @@ function Shell({
                   onOpenInTab={openRowInTab}
                   onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
-                  canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameProfileAs(row.profile, selected.profile)}
+                  canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
                   onNewChat={newChat}
                   bots={roster.bots}
                   profile={chatProfile}
