@@ -1930,7 +1930,7 @@ export function Transcript({
       }
     }
     const lastUser = items.findLastIndex(i => i.kind === 'user')
-    const lastReply = items.findLastIndex(i => i.kind === 'assistant')
+    const lastReply = items.findLastIndex(i => i.kind === 'assistant' && !i.commentaryOf)
     if (lastReply > lastUser && lastUser >= 0) retryKey.add(items[lastReply]!.key)
     return { retryKey, editTurns: editTurns(items), followUpKey }
   }, [state, onCommand])
@@ -2161,9 +2161,13 @@ export function Transcript({
   }, [placement, actions.followUpKey])
 
   // What reactionTarget allows, without a walk of the chat per reply.
-  const newestReply = useMemo(() => state.items.findLast(i => i.kind === 'assistant')?.key, [state.items])
+  const newestReply = useMemo(() => {
+    // A note has no target; don't redirect a newest-role reaction to an older reply either.
+    const last = state.items.findLast(i => i.kind === 'assistant')
+    return last?.commentaryOf ? undefined : last?.key
+  }, [state.items])
   const reactable = (item: TranscriptItem) =>
-    item.kind === 'assistant' && !!item.text.trim() && (!!item.rowId || (!state.running && item.key === newestReply))
+    item.kind === 'assistant' && !item.commentaryOf && !!item.text.trim() && (!!item.rowId || (!state.running && !state.newestUndrawn && item.key === newestReply))
   // Each row's key once in this draw, though two items share one (a tool's start Hermes sends again):
   // a key twice leaves a row on the page after it's gone, over the next chat's empty page.
   const drawKey = drawKeys()
@@ -2196,13 +2200,13 @@ export function Transcript({
       onOpenCall={onOpenCall ? stable.openCall : undefined}
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
-      speed={item.kind === 'assistant' && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
-      servedBy={item.kind === 'assistant' && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
+      speed={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
+      servedBy={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
       repliedTo={repliesToTeammates.get(item.key)}
       onReact={onReact && reactable(item) ? forItem(item.key).react : undefined}
-      onBranch={onBranch && item.kind === 'assistant' && !item.streaming ? forItem(item.key).branch : undefined}
+      onBranch={onBranch && item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? forItem(item.key).branch : undefined}
       pinToggle={
-        pins && item.kind === 'assistant' && !item.streaming
+        pins && item.kind === 'assistant' && !item.commentaryOf && !item.streaming
           ? { label: pinnedKeys.has(item.key) ? t('Unpin reply') : t('Pin reply'), onSelect: forItem(item.key).pin }
           : undefined
       }
@@ -2250,7 +2254,7 @@ export function Transcript({
       ]
     }
     const item = state.items.find(i => i.key === menu.key)
-    const reply = item && item.kind === 'assistant' ? { kind: 'assistant', key: item.key, text: item.text } : null
+    const reply = item && item.kind === 'assistant' && !item.commentaryOf ? { kind: 'assistant', key: item.key, text: item.text } : null
     const pinnedPassage = pins && reply ? pinForPassage(menu.text, reply, pins.list, state.items) : undefined
     return [
       { label: t('Copy'), onSelect: () => void navigator.clipboard.writeText(menu.text) },

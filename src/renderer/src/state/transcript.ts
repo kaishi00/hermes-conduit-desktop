@@ -38,6 +38,8 @@ export interface UserItem {
 }
 
 export interface AssistantItem {
+  /** The source row key for a projected progress note. Not itself a reply or reaction target. */
+  commentaryOf?: string
   kind: 'assistant'
   key: string
   text: string
@@ -99,7 +101,7 @@ export function applyingReaction(reactions: readonly Reaction[], emoji: string |
 /** What a reaction on `key` addresses: its row, or the newest reply while no turn writes newer rows; null when it can't be named yet. */
 export function reactionTarget(state: TranscriptState, key: string): { row_id: number } | { newest_role: 'assistant' } | null {
   const item = state.items.find(i => i.key === key)
-  if (!item || item.kind !== 'assistant' || !item.text.trim()) return null
+  if (!item || item.kind !== 'assistant' || item.commentaryOf || !item.text.trim()) return null
   if (item.rowId) return { row_id: item.rowId }
   const newest = [...state.items].reverse().find(i => i.kind === 'assistant')
   return !state.running && !state.newestUndrawn && newest?.key === key ? { newest_role: 'assistant' } : null
@@ -755,8 +757,16 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         break
       }
       case 'assistant': {
-        if (typeof row.reasoning === 'string' && row.reasoning.trim()) {
-          items.push({ kind: 'thinking', key: `${key}-r`, text: row.reasoning.trim(), streaming: false })
+        // Hermes separates progress notes from reasoning for display. Even an empty projection wins.
+        const thought = 'display_reasoning' in row ? row.display_reasoning : row.reasoning
+        if (typeof thought === 'string' && thought.trim()) {
+          items.push({ kind: 'thinking', key: `${key}-r`, text: thought.trim(), streaming: false })
+        }
+        if (Array.isArray(row.display_commentary)) {
+          row.display_commentary.forEach((note, index) => {
+            const shown = typeof note === 'string' ? silenceShown(note).trim() : ''
+            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, commentaryOf: key, text: shown, at, streaming: false })
+          })
         }
         // A reply that is only Hermes' silence marker shows nothing (issue 2700).
         const text = silenceShown(withoutCompaction(rowText(row), flaggedSummary(row)) ?? '').trim()
@@ -915,7 +925,7 @@ export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFro
  */
 function drewSinceTurn(items: TranscriptItem[], turnFrom: number | undefined): boolean {
   const from = turnFrom ?? items.map(i => i.kind).lastIndexOf('user') + 1
-  return items.slice(from).some(i => i.kind === 'assistant')
+  return items.slice(from).some(i => i.kind === 'assistant' && !i.commentaryOf)
 }
 
 /**
@@ -1078,7 +1088,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (typeof finalRow === 'number' && Number.isInteger(finalRow) && finalRow > 0 && !items.some(i => i.kind === 'assistant' && i.rowId === finalRow)) {
         const at = items.map(i => i.kind === 'assistant').lastIndexOf(true)
         const last = items[at]
-        if (at > lastUser && at >= (state.turnFrom ?? 0) && last?.kind === 'assistant' && !last.rowId) items = items.map((item, i) => (i === at ? { ...last, rowId: finalRow } : item))
+        if (at > lastUser && at >= (state.turnFrom ?? 0) && last?.kind === 'assistant' && !last.commentaryOf && !last.rowId) items = items.map((item, i) => (i === at ? { ...last, rowId: finalRow } : item))
       }
       // Tools the turn ended without finishing (a stop) aren't running any more.
       items = items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const, durationS: item.durationS ?? ranFor(item) } : item))
@@ -1102,10 +1112,11 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (known) return setReactions(state, known.key, reactions)
       // A stored row drawn as a card (a brief, what its bot passed on, a job report) shows no reactions: one on it
       // is dropped here rather than falling to the newest row-less message, which isn't the row reacted to.
-      if (state.items.some(i => i.key === `row-${rowId}`)) return state
+      const storedKey = `row-${rowId}`
+      if (state.items.some(i => i.key === storedKey || (i.kind === 'assistant' && i.commentaryOf === storedKey))) return state
       const role = str(payload.role)
       if (role !== 'assistant' && role !== 'user') return state
-      const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' && i.pending))
+      const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' ? i.pending : i.commentaryOf))
       return live ? setReactions(state, live.key, reactions, rowId) : state
     }
     case 'user.message': {
@@ -1243,7 +1254,7 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   })
   let rest = text
   for (const item of state.items.slice(last + 1)) {
-    if (item.kind !== 'assistant') continue
+    if (item.kind !== 'assistant' || item.commentaryOf) continue
     const said = item.text.trim()
     const ahead = rest.trimStart()
     if (!said) continue

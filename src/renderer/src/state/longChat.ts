@@ -47,7 +47,7 @@ function pagePath(storedId: string, profile: string | undefined, offset: number)
 
 /** Whether the rows draw something of the user's or a reply's, not only tool steps. */
 function hasWords(rows: HistoryRow[]): boolean {
-  return fromHistory(rows).some(item => item.kind === 'user' || item.kind === 'assistant')
+  return fromHistory(rows).some(item => item.kind === 'user' || (item.kind === 'assistant' && !item.commentaryOf))
 }
 
 /**

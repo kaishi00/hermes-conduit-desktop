@@ -53,7 +53,7 @@ describe('pinned replies', () => {
     expect(byRow.rowId).toBe(1)
     const live = newPin(reply('a-9', 'Same start'), 'c', undefined, 'Chat', 2)
     expect(live.rowId).toBeNull()
-    const ids = resolved([byRow, live], items)
+    const ids = resolved([byRow, live], [...items, { ...reply('note', 'Same start'), commentaryOf: 'row-4' }])
     // The row id claims its reply; the live pin takes the latest other one reading the same.
     expect(ids.get(byRow.id)).toBe('row-1')
     expect(ids.get(live.id)).toBe('row-3')
