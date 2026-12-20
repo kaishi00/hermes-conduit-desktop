@@ -22,6 +22,14 @@ const assistant = (key: string, text: string, extra: Partial<ReportItemLike> = {
 })
 
 describe('a Bot Chat’s hidden-turn reports during a call', () => {
+  it('neither announces a projected note nor takes it as the answer to a pending request', () => {
+    const note = assistant('n', 'Working', { commentaryOf: 'row-4' })
+    expect(new ChatReportTracker().push([note])).toEqual([])
+    const rows = [user('u'), note]
+    expect(new ChatReportTracker(rows).push([...rows, assistant('a', 'Done')])).toEqual([])
+    expect(new ChatReportTracker().push([...rows, assistant('a', 'Done')])).toEqual([])
+  })
+
   it('does not speak old history at the call’s start', () => {
     const tracker = new ChatReportTracker([user('u1'), assistant('a1', 'Earlier work report')])
     // The old reply stays out even if the transcript is fed again, and a new hidden reply after the call starts is spoken.

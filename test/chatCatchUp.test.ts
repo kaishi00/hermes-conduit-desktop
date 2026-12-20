@@ -136,6 +136,8 @@ describe('a turn another app started (hermes-conduit 3553)', () => {
     const sent = messageStartingTurn([{ role: 'user', text: 'Call  words', row_id: 5 }]) as UserItem
     const live = applyEvent(chat, { type: 'user.message', payload: { text: 'Call words' } })
     expect(drawFromElsewhere(live, sent, 2)).toBe('shown')
+    const notes = fromHistory([{ role: 'assistant', row_id: 6, display_commentary: ['Checking'] }])
+    expect(drawFromElsewhere({ ...live, items: [...live.items, ...notes] }, sent, 2)).toBe('shown')
   })
 })
 

@@ -298,6 +298,11 @@ describe("the chat's pictures, oldest first", () => {
     }
   })
 
+  it('does not collect progress notes as reply pictures', async () => {
+    const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
+    expect(chatPictures([{ kind: 'assistant', key: 'note', commentaryOf: 'row-2', text: '![draft](https://x.test/draft.png)' }])).toEqual([])
+  })
+
   it('reads a stray bracket in the paragraph as text, not as an open link', async () => {
     const { chatPictures } = (await import(/* @vite-ignore */ chatPicturesPath)) as { chatPictures: (items: unknown[]) => unknown[] }
     const reply = 'See [note and ![stray](https://x.test/stray.png) beside a ] bracket.'

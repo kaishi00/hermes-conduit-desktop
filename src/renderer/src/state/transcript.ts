@@ -1254,7 +1254,7 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   })
   let rest = text
   for (const item of state.items.slice(last + 1)) {
-    if (item.kind !== 'assistant') continue
+    if (item.kind !== 'assistant' || item.commentaryOf) continue
     const said = item.text.trim()
     const ahead = rest.trimStart()
     if (!said) continue

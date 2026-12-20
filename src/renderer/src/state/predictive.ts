@@ -146,7 +146,7 @@ export function guesses(answer: unknown): string[] {
 export function settledReply(items: TranscriptItem[], running: boolean): string | null {
   if (running) return null
   const last = items[items.length - 1]
-  if (!last || last.kind !== 'assistant' || last.streaming || !last.text.trim()) return null
+  if (!last || last.kind !== 'assistant' || last.commentaryOf || last.streaming || !last.text.trim()) return null
   const text = last.text.trim()
   return `${items.filter(i => i.kind === 'user').length}:${text.length}:${text.slice(-120)}`
 }

@@ -562,6 +562,11 @@ describe('inflightRemainder', () => {
   const said = (text: string, key: string) => ({ kind: 'assistant' as const, key, text, streaming: false })
   const asked = { kind: 'user' as const, key: 'row-1', text: 'count', at: 0 }
 
+  it('skips progress notes when stripping the stored prefix of a resumed answer', () => {
+    const items = fromHistory([{ role: 'assistant', row_id: 2, display_commentary: ['Checking'], content: 'First' }])
+    expect(inflightRemainder({ ...emptyTranscript, items }, 'First more')).toBe('more')
+  })
+
   it('leaves out the parts of a running reply its stored rows already draw', () => {
     const state = { ...emptyTranscript, items: [asked, said('41 42 43', 'row-2'), said('44 45', 'row-3')] }
     expect(inflightRemainder(state, '41 42 43\n\n44 45\n\n46 47')).toBe('46 47')

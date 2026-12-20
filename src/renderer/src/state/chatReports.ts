@@ -16,6 +16,7 @@ export interface ChatReport {
 /** The shape of transcript items this tracker reads (transcript.ts TranscriptItem). */
 export interface ReportItemLike {
   kind: string
+  commentaryOf?: string
   key: string
   text?: string
   streaming?: boolean
@@ -63,7 +64,7 @@ export class ChatReportTracker {
     let pending = false
     for (const item of items) {
       if (item.kind === 'user') pending = true
-      else if (item.kind === 'assistant') {
+      else if (item.kind === 'assistant' && !item.commentaryOf) {
         pending = false
         const text = typeof item.text === 'string' ? item.text.trim() : ''
         if (text) this.baselineTexts.add(text)
@@ -100,7 +101,7 @@ export class ChatReportTracker {
         this.cursor = item.key
         continue
       }
-      if (item.kind === 'assistant') {
+      if (item.kind === 'assistant' && !item.commentaryOf) {
         if (item.streaming === true) {
           // Wait for the reply to settle: leave the cursor before it, so later items stay in order.
           break

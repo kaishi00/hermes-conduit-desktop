@@ -101,6 +101,7 @@ export function teammateName(key: string, roster: { name: string; title: string 
 /** What the fold reads of a transcript row. */
 export interface FoldableItem {
   kind: string
+  commentaryOf?: string
   key: string
   text?: string
   name?: string
@@ -124,7 +125,7 @@ export function teammateReplies(items: readonly FoldableItem[]): Map<string, str
       answering = null
       const from = inbound(item.text ?? '')
       if (from && !dispatched(items.slice(0, index), [from.handle, from.sender])) answering = from.sender
-    } else if (item.kind === 'assistant' && answering && !item.streaming) {
+    } else if (item.kind === 'assistant' && !item.commentaryOf && answering && !item.streaming) {
       replies.set(item.key, answering)
     }
   })

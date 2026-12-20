@@ -39,7 +39,7 @@ describe('teammate replies', () => {
   const sent = (key: string, target: string) => ({ kind: 'tool', key, name: 'message_agent', args: JSON.stringify({ target, message: 'hi' }) })
 
   it('folds the bot’s replies to a delivery it didn’t ask for, until the user writes', () => {
-    const items = [user('u1', 'Hi'), reply('a1'), user('u2', 'Message from 🤖 Atlas (@atlas): the build is red'), reply('a2'), reply('a3'), user('u3', 'thanks'), reply('a4')]
+    const items = [user('u1', 'Hi'), reply('a1'), user('u2', 'Message from 🤖 Atlas (@atlas): the build is red'), { ...reply('note'), commentaryOf: 'row-2' }, reply('a2'), reply('a3'), user('u3', 'thanks'), reply('a4')]
     expect([...teammateReplies(items)]).toEqual([
       ['a2', 'Atlas'],
       ['a3', 'Atlas']
