@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import { TERMINALS_RETRY_MS } from '../src/renderer/src/state/terminals'
+import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/src/state/terminalEnds'
 
 const http = vi.fn()
 const write = vi.fn()
@@ -44,6 +45,7 @@ const close = vi.fn()
 const connected = new Set<(event: unknown) => void>()
 const notify = (event: unknown) => connected.forEach(fn => fn(event))
 beforeEach(() => {
+  resetTerminalEnds()
   http.mockReset()
   write.mockClear()
   pages.mockReset()
@@ -364,5 +366,45 @@ describe('Code terminal handoff', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('leaves a shell whose End is out off the resume list until the host answers, then shows its refusal once', async () => {
+    const key = terminalEndKey(studio, 'dev', 'chosen')
+    let rejectDelete!: (reason: unknown) => void
+    const pendingDelete = new Promise<void>((_, reject) => { rejectDelete = reject })
+    const ending = endTerminal(key, () => pendingDelete)
+    await Promise.resolve()
+    http.mockResolvedValueOnce(list(row('chosen'), row('other', '/work/web')))
+    const { div, root, render } = await mount()
+    await render()
+    expect(div.textContent).toContain('other')
+    expect(div.textContent).not.toContain('chosen')
+    expect(open).not.toHaveBeenCalled()
+
+    // The host refuses while no folder drawer is up: the row returns with the reason once.
+    http.mockResolvedValueOnce(list(row('chosen'), row('other', '/work/web')))
+    await act(async () => { rejectDelete(new Error('Terminal disabled')) })
+    expect(await ending).toEqual({ ok: false, error: 'Terminal disabled' })
+    await settle()
+    expect(div.textContent).toContain('Terminal disabled')
+    expect(div.textContent).toContain('chosen')
+    expect(http.mock.calls.filter(call => call[1] === 'GET')).toHaveLength(2)
+    act(() => root.unmount())
+    http.mockResolvedValueOnce(list(row('chosen')))
+    const again = await mount()
+    await again.render()
+    expect(again.div.textContent).toContain('chosen')
+    expect(again.div.textContent).not.toContain('Terminal disabled')
+    act(() => again.root.unmount())
+
+    // A kept refusal from an End answered while the page was away is shown on arrival.
+    const kept = terminalEndKey(studio, 'dev', 'kept')
+    await endTerminal(kept, async () => { throw new Error('Terminal disabled again') })
+    http.mockResolvedValueOnce(list(row('kept')))
+    const next = await mount()
+    await next.render()
+    expect(next.div.textContent).toContain('Terminal disabled again')
+    expect(next.div.textContent).toContain('kept')
+    act(() => next.root.unmount())
   })
 })

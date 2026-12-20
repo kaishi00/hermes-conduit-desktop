@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+
 /**
  * A confirmed End terminal outlives the drawer that asked for it, as the iOS
  * CodeEndGate does: while the host answers the DELETE, any drawer showing that
@@ -39,7 +41,7 @@ export function subscribeTerminalEnds(listener: () => void): () => void {
 
 /** Sends the DELETE once. An already-gone 404 counts as done; a refusal stays for the next page showing the shell. */
 export async function endTerminal(key: string, send: () => Promise<void>): Promise<TerminalEndResult> {
-  if (entries.get(key)?.pending) return { ok: false, error: 'That terminal is already ending.' }
+  if (entries.get(key)?.pending) return { ok: false, error: t('That terminal is already ending.') }
   const entry: Entry = { pending: true, refused: null }
   entries.set(key, entry)
   emit()

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
 import { parseList, resumeListPath, TERMINALS_RETRY_MS, type TerminalRow } from '../state/terminals'
 import { TERMINAL_MENU_ACTIONS, terminalMenuChord } from '../state/terminalMenu'
+import { isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
 import { TerminalView } from './TerminalDrawer'
 import { TerminalScrollButtons } from './TerminalScrollButtons'
 import { TerminalSearchForm } from './TerminalSearchForm'
@@ -43,6 +44,13 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   // Read on mount over a connection, and again after a reconnect while a list or
   // notice was on screen; a resumed terminal keeps its own Reconnect instead.
   const reread = useRef(true)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [, gateChanged] = useReducer((n: number) => n + 1, 0)
+  const listedRows = useRef<TerminalRow[] | null>(null)
+  listedRows.current = screen.kind === 'list' ? screen.rows : null
+  // Shells left out of the list while an End started here or on another Code page is out.
+  const hiddenEnding = useRef(new Set<string>())
+  const endKey = useCallback((id: string) => terminalEndKey(host, profile, id), [host, profile])
   const screenKind = useRef(screen.kind)
   screenKind.current = screen.kind
   const http = useMemo(() => shownHostHttp(host), [host])
@@ -97,6 +105,34 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     const timer = window.setInterval(() => void read(undefined, true), TERMINALS_RETRY_MS)
     return () => window.clearInterval(timer)
   }, [retrying, connected, read])
+  // A shell whose End is out is left out until the host answers, as the folder
+  // drawer does; a refusal kept meanwhile is shown once and the list read again.
+  useEffect(() => subscribeTerminalEnds(() => {
+    gateChanged()
+    const rows = listedRows.current
+    if (!rows) return
+    let refresh = false
+    for (const row of rows) {
+      const key = endKey(row.id)
+      if (isTerminalEnding(key)) { hiddenEnding.current.add(row.id); continue }
+      if (hiddenEnding.current.delete(row.id)) refresh = true
+      const refusal = takeTerminalEndRefusal(key)
+      if (refusal) setFailed(refusal)
+    }
+    if (refresh) void read(undefined, true)
+  }), [endKey, read])
+  useEffect(() => {
+    if (screen.kind !== 'list') return
+    for (const row of screen.rows) {
+      const key = endKey(row.id)
+      if (isTerminalEnding(key)) hiddenEnding.current.add(row.id)
+      else {
+        const refusal = takeTerminalEndRefusal(key)
+        if (refusal) setFailed(refusal)
+      }
+    }
+  }, [screen, endKey])
+  const visibleRows = screen.kind === 'list' ? screen.rows.filter(row => !isTerminalEnding(endKey(row.id))) : []
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalID = terminal?.row.id ?? null
   useEffect(() => { setSearching(false) }, [terminalID])
@@ -158,18 +194,19 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>
         <span className="spacer" />
-        <button className="secondary small" onClick={() => void read()} disabled={!terminal && (!connected || screen.kind === 'loading')}>
+        <button className="secondary small" onClick={() => { setFailed(null); void read() }} disabled={!terminal && (!connected || screen.kind === 'loading')}>
           {terminal ? t('Running terminals') : t('Refresh')}
         </button>
       </div>
       {screen.kind === 'loading' ? <p className="bench-note" role="status">{t('Loading…')}</p> : null}
       {screen.kind === 'notice' ? <p className="bench-note" role="status">{screen.text}</p> : null}
+      {failed ? <p className="bench-note" role="alert">{failed}</p> : null}
       {screen.kind === 'list' ? (
         <div className="code-resume-list">
           <h2>{t('Resume terminal')}</h2>
-          {screen.rows.length ? <ul>{screen.rows.map(row => (
+          {visibleRows.length ? <ul>{visibleRows.map(row => (
             <li key={row.id}>
-              <button className="secondary" disabled={!connected} onClick={() => void read(row)}>
+              <button className="secondary" disabled={!connected} onClick={() => { setFailed(null); void read(row) }}>
                 <Icon name="terminal" />
                 <span><strong>{row.title}</strong><small>{row.root}</small></span>
               </button>

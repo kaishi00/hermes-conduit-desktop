@@ -48314,6 +48314,21 @@
     "zh-Hans": "此配置中没有运行中的终端。",
     "zh-Hant": "此設定檔中沒有執行中的終端。"
   },
+  "That terminal is already ending.": {
+    "de": "Dieses Terminal wird bereits beendet.",
+    "es": "Ese terminal ya se está cerrando.",
+    "fr": "Ce terminal est déjà en cours de fermeture.",
+    "id": "Terminal itu sedang dihentikan.",
+    "it": "Quel terminale è già in chiusura.",
+    "ja": "そのターミナルはすでに終了処理中です。",
+    "ko": "해당 터미널은 이미 종료 중입니다.",
+    "pl": "Ten terminal jest już kończony.",
+    "pt-BR": "Esse terminal já está sendo encerrado.",
+    "ru": "Этот терминал уже завершается.",
+    "tr": "Bu terminal zaten sonlandırılıyor.",
+    "zh-Hans": "该终端正在结束中。",
+    "zh-Hant": "該終端正在結束中。"
+  },
   "That terminal is no longer running.": {
     "de": "Dieses Terminal läuft nicht mehr.",
     "es": "Ese terminal ya no está activo.",
