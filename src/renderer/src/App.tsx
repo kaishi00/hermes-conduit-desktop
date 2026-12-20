@@ -2238,8 +2238,8 @@ function Shell({
       void window.conduit.openChatWindow({ id: row.id, profile: row.profile, title: row.title })
       return
     }
-    const target = { id: row.id, profile: row.profile, title: row.title }
-    const current = selected.botChat ? undefined : { chat: { id: selected.id, profile: selected.profile, title: selected.title }, key: nextTabKey() }
+    const target = { id: row.id, profile: currentBotProfile(row.profile, rosterAll) ?? row.profile, title: row.title }
+    const current = selected.botChat ? undefined : { chat: { id: selected.id, profile: selectedProfile, title: selected.title }, key: nextTabKey() }
     setTabs(tabs => openInNewTab(tabs, target, nextTabKey(), current))
     setSection('chats')
     setSelected(target)
