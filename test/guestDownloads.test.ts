@@ -119,6 +119,21 @@ describe('guest downloads', () => {
     downloads.wipe()
     expect(existsSync(join(root, OWNER))).toBe(false)
   })
+
+  it('a download still running at a wipe writes nothing back', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gd-'))
+    const downloads = new GuestDownloads(root, OWNER)
+    const owner = new FakeFiles(bytes(10))
+    let release = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const window = owner.fileWindow.bind(owner)
+    owner.fileWindow = async (offer: string, from: number) => { await gate; return window(offer, from) }
+    const fetching = downloads.fetch(owner, file())
+    downloads.wipe()
+    release()
+    expect((await fetching).kind).toBe('unavailable')
+    expect(existsSync(join(root, OWNER))).toBe(false)
+  })
 })
 
 describe("a bot's file is never run", () => {
