@@ -64,7 +64,7 @@ import { answerApproval, answerQuestion, answerWords, delegatedAnswer, isApprove
 import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMarker } from '../state/chatFinder'
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
-import { GptLiveAnswers } from '../state/gptLiveAnswers'
+import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
 import { Icon } from './icons'
@@ -752,7 +752,7 @@ export function GptLiveCall({
           if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
           else userFinished(event.transcript.trim() || words.current.open.trim())
         } else if (event.role === 'assistant') {
-          answers.current.finished(event.transcript)
+          answers.current.finished(event.transcript, Date.now(), playbackAvailable(speaker.current))
           closeLine('assistant', event.transcript)
           keep('assistant', event.transcript)
           askFirst.current.modelFinishedTurn()
@@ -846,6 +846,7 @@ export function GptLiveCall({
       window.clearTimeout(dropTimer)
       if (quiet.current) window.clearTimeout(quiet.current)
       quiet.current = null
+      if (speaker.current) speaker.current.srcObject = null
       answers.current.reconnect()
       turns.current = new TurnAssembler()
       delegatedTurn.current.reset()
@@ -935,11 +936,14 @@ export function GptLiveCall({
       }
       stream.getAudioTracks().forEach(track => peer.addTrack(track, stream))
       peer.ontrack = event => {
+        if (over() || pc.current !== peer) return
         const audio = speaker.current ?? new Audio()
         speaker.current = audio
         audio.autoplay = true
         audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
-        void audio.play().catch(() => undefined)
+        void audio.play().catch(() => {
+          if (!over() && pc.current === peer) trace.current?.step('Speaker playback failed')
+        })
       }
       peer.onconnectionstatechange = () => {
         if (pc.current !== peer) return

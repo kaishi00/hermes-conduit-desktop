@@ -20,6 +20,15 @@ export function saidAnswer(answer: string, transcript: string): boolean {
   return evidence.filter(word => said.has(word)).length >= Math.min(3, evidence.length)
 }
 
+/** A transcript cannot prove audibility, but a missing or blocked output
+ * path can rule it out. Require the current peer's live audio track. */
+export function playbackAvailable(audio: HTMLAudioElement | null): boolean {
+  if (!audio || audio.paused || audio.muted || audio.volume === 0 || audio.error) return false
+  const stream = audio.srcObject
+  return !!stream && 'getAudioTracks' in stream && stream.getAudioTracks().some(track =>
+    track.enabled && !track.muted && track.readyState === 'live')
+}
+
 interface Answer {
   prompt: string
   data: string
@@ -59,11 +68,15 @@ export class GptLiveAnswers {
     this.output += text
   }
 
-  finished(text: string, now = Date.now()) {
+  finished(text: string, now = Date.now(), playing = true) {
     this.modelUntil = now + 1000
     const words = text.trim() || this.output
     this.output = ''
     if (this.interrupted) return
+    if (!playing) {
+      if (this.answers.some(item => item.exposed)) this.trace?.('Output not acknowledged: playback unavailable')
+      return
+    }
     const index = this.answers.findIndex(item => item.exposed && saidAnswer(item.data, words))
     if (index >= 0) {
       this.trace?.('Result matched completed output transcript')

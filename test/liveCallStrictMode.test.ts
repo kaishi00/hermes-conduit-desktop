@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode, act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 
 vi.mock('../src/renderer/src/gateway', () => ({
@@ -38,6 +38,7 @@ let mints = 0
 let opens = 0
 let liveIds: string[] = []
 let closed: string[] = []
+afterEach(() => { vi.unstubAllGlobals() })
 beforeEach(() => {
   sessions = 0
   saves.length = 0
@@ -84,6 +85,12 @@ beforeEach(() => {
   ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
   peers = 0
   closedPeers = 0
+  vi.stubGlobal('Audio', class {
+    paused = false
+    volume = 1
+    async play() {}
+    pause() { this.paused = true }
+  })
   class Peer {
     iceGatheringState = 'complete'
     connectionState = 'new'
@@ -101,7 +108,10 @@ beforeEach(() => {
       return { type: 'offer', sdp: 'v=0' }
     }
     async setLocalDescription() {}
-    async setRemoteDescription() {}
+    ontrack?: (event: { streams: unknown[] }) => void
+    async setRemoteDescription() {
+      this.ontrack?.({ streams: [{ getAudioTracks: () => [{ enabled: true, muted: false, readyState: 'live' }] }] })
+    }
     addEventListener() {}
     getSenders() {
       return []

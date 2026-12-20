@@ -1,9 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
-import { GptLiveAnswers, saidAnswer } from '../src/renderer/src/state/gptLiveAnswers'
+import { GptLiveAnswers, playbackAvailable, saidAnswer } from '../src/renderer/src/state/gptLiveAnswers'
 
 const route = 'The route takes 43 minutes.'
 
 describe('GPT-Live answer delivery', () => {
+  it('does not acknowledge a matching transcript through a paused or missing speaker', () => {
+    const trace = vi.fn()
+    const answers = new GptLiveAnswers(trace)
+    const heard = vi.fn()
+    const track = { enabled: true, muted: false, readyState: 'live' }
+    const audio = { paused: true, volume: 1, srcObject: { getAudioTracks: () => [track] } } as unknown as HTMLAudioElement
+    expect(playbackAvailable(null)).toBe(false)
+    answers.add('thread', route, 'private-id', heard, 0)
+    answers.flush(() => true, 500)
+    answers.finished(route, 600, playbackAvailable(audio))
+    expect(heard).not.toHaveBeenCalled()
+    Object.assign(audio, { paused: false })
+    track.muted = true
+    expect(playbackAvailable(audio)).toBe(false)
+    track.muted = false
+    answers.flush(() => true, 7000)
+    answers.finished(route, 7400, playbackAvailable(audio))
+    expect(heard).toHaveBeenCalledOnce()
+    expect(trace.mock.calls.flat().join(' ')).not.toMatch(/private-id|43|route/)
+  })
+
   it('holds a simultaneous thread reply through input, unrelated speech and a partial interruption', () => {
     const answers = new GptLiveAnswers()
     const send = vi.fn(() => true)
