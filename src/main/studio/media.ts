@@ -324,8 +324,9 @@ export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0,
         musicStamp(music),
         ...(music && musicIn > 0 ? [musicIn] : []),
         ...(fps !== 30 ? [rateArg(fps)] : []),
-        // a Cut without sounds or levels keeps the key it had before they could be set
-        ...(mixed(mix) ? [{ ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
+        // a Cut without sounds or levels keeps the key it had before they could be set; the mix renderer's version
+        // gives a cut made by an earlier renderer (millisecond-rounded delays) a new key so it is assembled again
+        ...(mixed(mix) ? [{ render: 'adelay-samples-1' }, { ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
       ])
     )
     .digest('hex')
