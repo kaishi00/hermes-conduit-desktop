@@ -179,7 +179,7 @@ describe('ring answer settle (desktop#1237)', () => {
     hook.rerender({ connected: true })
     await flush()
     expect(hook.result().ringing.map(r => r.id)).toEqual(['control'])
-    expect(hook.result().answered.has('answered')).toBe(true)
+    expect(hook.result().answered.size).toBe(1)
     expect(httpCalls.filter(c => c.method === 'PUT')).toHaveLength(1)
     hook.unmount()
   })
@@ -230,7 +230,7 @@ describe('ring answer settle (desktop#1237)', () => {
     hook.rerender({ connected: false, host: '' })
     hook.rerender({ connected: true, host: 'https://one.example' })
     await flush()
-    expect(hook.result().answered.has('r1')).toBe(true)
+    expect(hook.result().answered.size).toBe(1)
     expect(hook.result().ringing).toEqual([])
     hook.unmount()
   })
@@ -271,6 +271,59 @@ describe('ring answer settle (desktop#1237)', () => {
     hook.rerender({ connected: true })
     await flush()
     expect(hook.result().ringing.filter(r => r.id === 'far1')).toHaveLength(1)
+    hook.unmount()
+  })
+
+  it('resets and invalidates a kept host that drops from the ring hosts', async () => {
+    let farNow = 100
+    let farRings = [{ id: 'far1', at: 98, state: 'ringing', name: 'Atlas', session_ids: ['s1'] }]
+    const held: ((value: Outcome) => void)[] = []
+    let holdAtlas = false
+    onKept = (_host, method, path) => {
+      if ((method ?? 'GET') === 'GET' && path.startsWith('/api/plugins/conduit_push/capabilities')) return status
+      if ((method ?? 'GET') === 'GET' && path.startsWith(RINGS_PATH)) {
+        if (!path.includes('profile=atlas')) return ok({ now: farNow, rings: [] })
+        if (holdAtlas) {
+          holdAtlas = false
+          return new Promise<Outcome>(resolve => held.push(resolve))
+        }
+        return ok({ now: farNow, rings: farRings })
+      }
+      return ok({})
+    }
+    const farHosts = (profiles: string[]): RingHost[] => [{ profiles: [''] }, { host: 'https://far.example', profiles }]
+    const hook = renderHook(({ connected, html }: { connected: boolean; html: RingHost[] }) => useRings(connected, html), {
+      connected: true,
+      html: farHosts(['atlas'])
+    })
+    await flush()
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['far1'])
+
+    // A poll is in flight when the kept host drops: its late answer must not add a ring.
+    holdAtlas = true
+    farNow = 200
+    farRings = [{ id: 'late', at: 195, state: 'ringing', name: 'Atlas', session_ids: ['s2'] }]
+    hook.rerender({ connected: true, html: farHosts(['atlas', 'bob']) })
+    await flush()
+    expect(held).toHaveLength(1)
+    hook.rerender({ connected: true, html: [{ profiles: [''] }] })
+    await flush()
+    expect(hook.result().ringing).toEqual([])
+    held[0]!(ok({ now: farNow, rings: farRings }))
+    await flush()
+    expect(hook.result().ringing).toEqual([])
+
+    // Reconnecting re-runs freshness (an old ringing ring no longer rings) rather than using a stale `after`.
+    farNow = 200
+    farRings = [{ id: 'far_old', at: 98, state: 'ringing', name: 'Atlas', session_ids: ['s3'] }]
+    hook.rerender({ connected: true, html: farHosts(['atlas']) })
+    await flush()
+    expect(hook.result().ringing).toEqual([])
+    // A new fresh ring after that reconnect does ring.
+    farRings = [{ id: 'far_new', at: 195, state: 'ringing', name: 'Atlas', session_ids: ['s4'] }]
+    hook.rerender({ connected: true, html: farHosts(['atlas', 'bob']) })
+    await flush()
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['far_new'])
     hook.unmount()
   })
 

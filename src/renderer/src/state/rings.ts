@@ -138,15 +138,17 @@ export const ringKey = (ring: Ring) => `${ring.host ?? ''}\u0000${profileToken(r
 
 /** A ring answered here, so a reconnect doesn't ring it again (desktop#1237). */
 export interface AnsweredRing {
+  id: string
   host?: string
   profile?: string
 }
 
-/** Remember a ring answered here (most recent last, capped at 64). */
+/** Remember a ring answered here by its host/profile/id (most recent last, capped at 64). */
 export function rememberAnswered(answered: Map<string, AnsweredRing>, ring: Ring): void {
   if (!ring.id) return
-  answered.delete(ring.id)
-  answered.set(ring.id, { host: ring.host, profile: profileName(ring.profile) })
+  const key = ringKey(ring)
+  answered.delete(key)
+  answered.set(key, { id: ring.id, host: ring.host, profile: profileName(ring.profile) })
   while (answered.size > MAX_ANSWERED) {
     const oldest = answered.keys().next().value
     if (oldest === undefined) break
@@ -154,10 +156,7 @@ export function rememberAnswered(answered: Map<string, AnsweredRing>, ring: Ring
   }
 }
 
-export const isAnsweredHere = (answered: ReadonlyMap<string, AnsweredRing>, ring: Ring): boolean => {
-  const entry = answered.get(ring.id)
-  return !!entry && (entry.host ?? '') === (ring.host ?? '') && profileToken(entry.profile) === profileToken(ring.profile)
-}
+export const isAnsweredHere = (answered: ReadonlyMap<string, AnsweredRing>, ring: Ring): boolean => answered.has(ringKey(ring))
 
 /** Forget answered rings the host settled, or dropped from a full read. */
 export function pruneAnsweredForRead(
@@ -170,9 +169,9 @@ export function pruneAnsweredForRead(
   const profile = profileToken(target.profile)
   const listed = new Set(rings.map(ring => ring.id))
   const settled = new Set(rings.filter(ring => ring.state !== 'ringing').map(ring => ring.id))
-  for (const [id, entry] of [...answered]) {
+  for (const [key, entry] of [...answered]) {
     if ((entry.host ?? '') !== host || profileToken(entry.profile) !== profile) continue
-    if (settled.has(id) || (fullRead && !listed.has(id))) answered.delete(id)
+    if (settled.has(entry.id) || (fullRead && !listed.has(entry.id))) answered.delete(key)
   }
 }
 
@@ -450,6 +449,26 @@ export function useRings(connected: boolean, hosts: readonly RingHost[], activeH
       })
     )
   }, [targetsKey])
+
+  // A kept dashboard that leaves the ring hosts or goes not-live starts over: its in-flight read is dropped,
+  // its clock/plugin answer/seen rings are forgotten, and its rings go, so reconnecting re-runs freshness.
+  const keptLiveness = useRef(new Map<string, boolean>())
+  useEffect(() => {
+    const prev = keptLiveness.current
+    const next = new Map<string, boolean>()
+    for (const target of targets) if (target.host) next.set(target.host, targetLive(target, connected))
+    for (const [host, wasLive] of prev) {
+      const nowLive = next.get(host) ?? false
+      if (!wasLive || nowLive) continue
+      hostGeneration.current.set(host, (hostGeneration.current.get(host) ?? 0) + 1)
+      startOverHost({ after: after.current, served: served.current, seen: seen.current }, host)
+      handledTest.current.forEach(key => {
+        if (key.startsWith(`${host}\u0000`)) seen.current.add(key)
+      })
+      setRinging(current => current.filter(ring => (ring.host ?? '') !== host))
+    }
+    keptLiveness.current = next
+  }, [targetsKey, connected])
 
   useEffect(() => {
     if (!polling) return

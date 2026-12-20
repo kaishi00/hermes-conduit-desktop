@@ -156,6 +156,25 @@ describe('tracked local notifications', () => {
     expect(latest.requestId).toBe(`req-${MAX_WAITING_SEEN + 19}`)
   })
 
+  it('scopes clears and reads to the notification’s host and profile', () => {
+    const entry = meta({ tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://host.example', profile: 'Work' })
+    const c = clear({ kind: 'completion', sessionIds: ['s1'] })
+    expect(completionClearedBy(entry, c, { host: 'https://host.example/', profile: 'work' })).toBe(true)
+    expect(completionClearedBy(entry, c, { host: 'https://other.example', profile: 'work' })).toBe(false)
+    expect(completionClearedBy(entry, c, { host: 'https://host.example', profile: 'other' })).toBe(false)
+    const waitingEntry = meta({ tag: 'ask-r1', kind: 'waiting', sessionIds: ['s1'], requestId: 'r1', host: 'https://host.example', profile: 'work' })
+    expect(waitingClearedBy(waitingEntry, clear({ kind: 'waiting', requestId: 'r1' }), { host: 'https://host.example', profile: 'work' })).toBe(true)
+    expect(waitingClearedBy(waitingEntry, clear({ kind: 'waiting', requestId: 'r1' }), { host: 'https://host.example', profile: 'default' })).toBe(false)
+
+    const a = fake('a')
+    const b = fake('b')
+    trackNotification(a, entry)
+    trackNotification(b, { ...entry, host: 'https://other.example' })
+    expect(closeCompletionNotificationsForSessions(['s1'], { host: 'https://host.example', profile: 'work' })).toBe(1)
+    expect(a.closed).toBe(1)
+    expect(b.closed).toBe(0)
+  })
+
   it('reset forgets all tracked notifications', () => {
     trackNotification(fake('a'), meta({ tag: 'a', kind: 'completion' }))
     expect(trackedNotifications()).toHaveLength(1)

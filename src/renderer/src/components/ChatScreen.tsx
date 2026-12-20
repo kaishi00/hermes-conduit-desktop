@@ -31,6 +31,9 @@ import { clearExpired, useExpiredQuestions } from '../state/expiredQuestions'
 import { botChatResetRefused, looksLikeSlashCommand, SEND_REFUSED, sendDidNotGo } from '../state/slash'
 import { cleanTitle } from '../state/text'
 import { notificationsEnabled, placedNotification, requestNotification, showSpec, turnNotification, TurnReplies, type NotificationSpec } from '../state/notifications'
+import { chatReadIds, closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from '../state/notificationTracking'
+import { reportNotificationRead, useNotificationClears } from '../state/notificationClears'
+import { normalizeHost, notificationScope, profileKey } from '../state/notificationScope'
 import { readMuted } from '../state/chatMute'
 import { turnDecision } from '../state/quietTurns'
 import { gateway, shownHostHttp } from '../gateway'
@@ -564,19 +567,40 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     if (!docked && !callWindow) return
     return (
       window.conduit.onDockedCallStart?.(call => {
-        if (callingNow.current || startingCall.current) return
+        if (!connected || callingNow.current || startingCall.current) return
+        // A retry repeats the same start: never extend or replace a pending start's deadline.
+        if (incomingCall.current) return
+        if (call.expiresAt <= Date.now()) return
         incomingCall.current = call
         setCallRequested(n => n + 1)
       }) ?? undefined
     )
-  }, [docked, callWindow])
+  }, [connected, docked, callWindow])
   useEffect(() => {
     if (!connected || !callRequested) return
     const call = incomingCall.current
     if (!call || callingNow.current || startingCall.current) return
     incomingCall.current = null
+    if (call.expiresAt <= Date.now()) return
     startingCall.current = true
     startCall.current(call.ringId, call.scheduled === true, call.brief ?? null)
+  }, [connected, callRequested])
+  useEffect(() => {
+    if (!connected) {
+      incomingCall.current = null
+      return
+    }
+    const call = incomingCall.current
+    if (!call) return
+    const remaining = call.expiresAt - Date.now()
+    if (remaining <= 0) {
+      incomingCall.current = null
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (incomingCall.current === call) incomingCall.current = null
+    }, remaining)
+    return () => window.clearTimeout(timer)
   }, [connected, callRequested])
   useEffect(() => {
     if (calling) startingCall.current = true
@@ -770,12 +794,24 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const chatTitle = botChat ? botTitle : cleanTitle(chat.title || request.title || '') || undefined
   const chatRef = useRef({ liveId: chat.liveId, storedId: chat.storedId, profile, title: chatTitle, bot: botTitle })
   chatRef.current = { liveId: chat.liveId, storedId: chat.storedId, profile, title: chatTitle, bot: botTitle }
+  const waitingRowsRef = useRef(waiting.rows)
+  waitingRowsRef.current = waiting.rows
   const notify = useCallback(
-    async (spec: NotificationSpec) => {
+    async (spec: NotificationSpec, meta: { kind: 'completion' | 'waiting'; requestId?: string } = { kind: 'completion' }) => {
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
       const n = showSpec(spec)
+      const ref = chatRef.current
+      trackNotification(n, {
+        tag: spec.tag,
+        kind: meta.kind,
+        sessionIds: chatReadIds([ref.liveId, ref.storedId, request.id], waitingRowsRef.current),
+        ...(meta.requestId ? { requestId: meta.requestId } : {}),
+        host,
+        profile,
+        shownAt: Date.now()
+      })
       n.onclick = () => {
         const live = chatRef.current.liveId
         // In the main window's side panel: the chat comes forward in the main window, as its pane's button does.
@@ -805,12 +841,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         // A silent reply, a muted chat's finished turn and a reply the plugin sent the phone no push for stay
         // quiet, as the plugin's push does (state/chatMute, state/quietTurns).
         if (!spec) return
-        if (!ref.storedId) void notify(spec)
+        if (!ref.storedId) void notify(spec, { kind: 'completion' })
         else
           void Promise.all([
             readMuted(muteHttp, { id: ref.storedId, title: ref.title ?? '', pinned: false, profile: ref.profile ?? undefined }),
             turnDecision(muteHttp, [ref.storedId], [ref.profile ?? undefined], end.startedAt)
-          ]).then(([muted, decision]) => muted || decision.quiet || void notify(placedNotification(spec, decision.place, ref)))
+          ]).then(([muted, decision]) => muted || decision.quiet || void notify(placedNotification(spec, decision.place, ref), { kind: 'completion' }))
       }),
     [notify]
   )
@@ -820,9 +856,94 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       if (notified.current.has(request.id)) continue
       notified.current.add(request.id)
       const { liveId: _live, ...ref } = chatRef.current
-      void notify(requestNotification(request, ref))
+      void notify(requestNotification(request, ref), { kind: 'waiting', requestId: request.id })
     }
   }, [openRequests, notify])
+
+  // Reading this chat when its page is actually in front closes its finished-turn notifications and tells the
+  // host plugin, once per chat-open; a failed report is retried on a later read action/focus.
+  const reportedRead = useRef('')
+  const reportingRead = useRef('')
+  const readChat = useCallback(async () => {
+    if (document.visibilityState !== 'visible') return
+    let visible = false
+    if (embedded) visible = document.hasFocus()
+    else if (docked) {
+      if (!paneShown.current || !dockedShown) return
+      try {
+        visible = await window.conduit.pageWatched()
+      } catch {
+        visible = false
+      }
+    } else visible = document.hasFocus()
+    if (!visible) return
+    const ref = chatRef.current
+    const base = [ref.liveId, ref.storedId, request.id].filter((id): id is string => !!id)
+    if (!base.length) return
+    const list = chatReadIds(base, waitingRowsRef.current)
+    closeCompletionNotificationsForSessions(list, notificationScope(host, profile))
+    if (!connected) return
+    const key = `${normalizeHost(host)}\u0000${profileKey(profile)}\u0000${base.slice().sort().join('\u0000')}`
+    if (reportedRead.current === key || reportingRead.current === key) return
+    reportingRead.current = key
+    const ok = await reportNotificationRead(profile, list, host)
+    if (reportingRead.current === key) reportingRead.current = ''
+    if (ok) reportedRead.current = key
+  }, [connected, docked, dockedShown, embedded, host, profile, request.id])
+  const readChatRef = useRef(readChat)
+  readChatRef.current = readChat
+  useEffect(() => {
+    void readChatRef.current()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read only on an explicit chat/visibility change, not a recompute
+  }, [chat.liveId, chat.storedId, request.id, host, profile, docked, dockedShown, embedded])
+  useEffect(() => {
+    const onFocus = () => void readChatRef.current()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void readChatRef.current()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+  // Docked pages don't receive the main window's focus event: ask whether the main window is in front while shown.
+  useEffect(() => {
+    if (!docked || embedded) return
+    const timer = window.setInterval(() => void readChatRef.current(), 5_000)
+    return () => window.clearInterval(timer)
+  }, [docked, embedded])
+
+  // Waiting notifications this chat's own host/profile lists no longer hold are closed (the main window owns an
+  // embedded pane's shared notification registry).
+  const reconcileWaiting = useCallback(() => {
+    if (embedded || !connected) return
+    const ids = waitingListIds({ requests, waitingRows: waiting.available ? waiting.rows : undefined })
+    reconcileWaitingNotifications(ids, { loaded: true, scope: notificationScope(host, profile) })
+  }, [embedded, connected, requests, waiting.available, waiting.rows, host, profile])
+  const reconcileWaitingRef = useRef(reconcileWaiting)
+  reconcileWaitingRef.current = reconcileWaiting
+  useEffect(() => {
+    reconcileWaiting()
+  }, [reconcileWaiting])
+  useEffect(() => {
+    const onFocus = () => reconcileWaitingRef.current()
+    const onVisible = () => {
+      if (!document.hidden) reconcileWaitingRef.current()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+  // Remote clears for this page's own host/profile close only matching notifications.
+  useNotificationClears(connected && !embedded, host, {
+    profiles: [profile ?? ''],
+    onWaitingClear: () => reconcileWaitingRef.current()
+  })
 
   // Docked: the chat moves to a window of its own, and the main window, seeing it there, closes this pane.
   // A new chat has a window of its own once Hermes has stored it.

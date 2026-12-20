@@ -864,11 +864,16 @@ export interface ScreenWindowRequest {
   host?: string
 }
 
+/** How long an answered far ring waits for its docked page to start the call. */
+export const DOCKED_CALL_TTL_MS = 15_000
+
 /** What a docked chat's call starts with when answered from a ring on its dashboard. */
 export interface DockedCallStart {
   ringId?: string
   scheduled?: boolean
   brief?: { kind: string | null; title: string; reason: string; name: string } | null
+  /** Absolute deadline (ms): a retry or late page never starts the call after it. */
+  expiresAt: number
 }
 
 /** A chat for a window of its own. */

@@ -4,6 +4,7 @@
  * them (`Notification.close()`), as the iPhone clears delivered notifications
  * (contract §3; desktop#4140).
  */
+import { scopeMatches, type NotificationScope } from './notificationScope'
 
 export type NotificationKind = 'completion' | 'waiting' | 'other'
 
@@ -132,8 +133,9 @@ const clearIds = (clear: NotificationClearItem): string[] => {
 }
 
 /** Whether a completion clear matches a completion notification (never a waiting or other one). */
-export function completionClearedBy(entry: NotificationMeta, clear: NotificationClearItem): boolean {
+export function completionClearedBy(entry: NotificationMeta, clear: NotificationClearItem, scope?: NotificationScope): boolean {
   if (entry.kind !== 'completion' || clear.kind !== 'completion') return false
+  if (!scopeMatches(entry, scope)) return false
   const ids = clearIds(clear)
   const mine = entry.sessionIds ?? []
   if (ids.some(id => mine.includes(id) || entry.tag === `turn-${id}`)) return true
@@ -147,8 +149,9 @@ export function completionClearedBy(entry: NotificationMeta, clear: Notification
  * or other one). With a request id, only that exact request matches; without
  * one, the chat's ids or room do.
  */
-export function waitingClearedBy(entry: NotificationMeta, clear: NotificationClearItem): boolean {
+export function waitingClearedBy(entry: NotificationMeta, clear: NotificationClearItem, scope?: NotificationScope): boolean {
   if (entry.kind !== 'waiting' || clear.kind !== 'waiting') return false
+  if (!scopeMatches(entry, scope)) return false
   if (clear.requestId) return entry.requestId === clear.requestId
   const ids = clearIds(clear)
   const mine = entry.sessionIds ?? []
@@ -158,21 +161,36 @@ export function waitingClearedBy(entry: NotificationMeta, clear: NotificationCle
   return false
 }
 
-export function clearMatchesNotification(entry: NotificationMeta, clear: NotificationClearItem): boolean {
-  if (clear.kind === 'completion') return completionClearedBy(entry, clear)
-  if (clear.kind === 'waiting') return waitingClearedBy(entry, clear)
+export function clearMatchesNotification(entry: NotificationMeta, clear: NotificationClearItem, scope?: NotificationScope): boolean {
+  if (clear.kind === 'completion') return completionClearedBy(entry, clear, scope)
+  if (clear.kind === 'waiting') return waitingClearedBy(entry, clear, scope)
   return false
 }
 
 /** Close completion notifications for a chat the user just read or sent into. */
-export function closeCompletionNotificationsForSessions(sessionIds: readonly string[]): number {
+export function closeCompletionNotificationsForSessions(sessionIds: readonly string[], scope?: NotificationScope): number {
   const ids = new Set(sessionIds.filter(Boolean))
   if (!ids.size) return 0
   return closeTrackedNotifications(
     entry =>
       entry.kind === 'completion' &&
+      scopeMatches(entry, scope) &&
       ((entry.sessionIds?.some(id => ids.has(id)) ?? false) || (entry.tag.startsWith('turn-') && ids.has(entry.tag.slice('turn-'.length))))
   )
+}
+
+/**
+ * The ids a chat goes by for reads and notifications: its own live/stored/request ids and any waiting row's ids
+ * that include one of them (a popped-out chat's stored id may only be in the row).
+ */
+export function chatReadIds(
+  baseIds: readonly (string | null | undefined)[],
+  rows: readonly { sessionIds: readonly string[] }[] = []
+): string[] {
+  const base = baseIds.filter((id): id is string => typeof id === 'string' && !!id)
+  const ids = new Set(base)
+  for (const row of rows) if (row.sessionIds.some(id => base.includes(id))) for (const id of row.sessionIds) if (id) ids.add(id)
+  return [...ids]
 }
 
 export interface WaitingListSources {
@@ -208,20 +226,21 @@ export function waitingListIds(sources: WaitingListSources): { requestIds: strin
  */
 export function reconcileWaitingNotifications(
   present: { requestIds?: Iterable<string>; sessionIds?: Iterable<string> },
-  options: { loaded?: boolean } | boolean = true
+  options: { loaded?: boolean; scope?: NotificationScope } | boolean = true
 ): number {
   const loaded = typeof options === 'boolean' ? options : (options.loaded ?? true)
   if (!loaded) return 0
+  const scope = typeof options === 'boolean' ? undefined : options.scope
   const requestIds = new Set([...(present.requestIds ?? [])].filter(Boolean))
   const sessionIds = new Set([...(present.sessionIds ?? [])].filter(Boolean))
   // Remember only this window's tracked waiting ids still listed, keeping the recent memory bounded.
   for (const entry of trackedNotifications()) {
-    if (entry.kind !== 'waiting') continue
+    if (entry.kind !== 'waiting' || !scopeMatches(entry, scope)) continue
     if (entry.requestId && requestIds.has(entry.requestId)) rememberSeen(waitingSeenRequests, entry.requestId)
     for (const id of entry.sessionIds ?? []) if (sessionIds.has(id)) rememberSeen(waitingSeenSessions, id)
   }
   return closeTrackedNotifications(entry => {
-    if (entry.kind !== 'waiting') return false
+    if (entry.kind !== 'waiting' || !scopeMatches(entry, scope)) return false
     if (entry.requestId) {
       if (requestIds.has(entry.requestId)) return false
       return waitingSeenRequests.has(entry.requestId)

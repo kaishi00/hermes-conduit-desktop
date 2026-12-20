@@ -13,6 +13,7 @@ import {
   waitingClearedBy,
   type NotificationClearItem
 } from './notificationTracking'
+import { normalizeHost, normalizeProfile, profileKey, notificationScope } from './notificationScope'
 
 export const NOTIFICATION_CLEAR_PATH = '/api/plugins/conduit_push/notifications/clear'
 export const NOTIFICATION_CLEARS_PATH = '/api/plugins/conduit_push/notifications/clears'
@@ -26,15 +27,15 @@ export function clearsMissingBackoff(misses: number): number {
   return Math.min(CLEARS_MISSING_BASE_MS * 2 ** Math.min(Math.max(misses, 1) - 1, 8), CLEARS_MISSING_MAX_MS)
 }
 
-const profileQuery = (profile?: string) => !!profile && profile !== 'default'
-
 export function notificationClearPath(profile?: string): string {
-  return profileQuery(profile) ? `${NOTIFICATION_CLEAR_PATH}?profile=${encodeURIComponent(profile!)}` : NOTIFICATION_CLEAR_PATH
+  const name = normalizeProfile(profile)
+  return name ? `${NOTIFICATION_CLEAR_PATH}?profile=${encodeURIComponent(name)}` : NOTIFICATION_CLEAR_PATH
 }
 
 export function notificationClearsPath(profile?: string, after?: number): string {
+  const name = normalizeProfile(profile)
   const params = new URLSearchParams()
-  if (profileQuery(profile)) params.set('profile', profile!)
+  if (name) params.set('profile', name)
   if (after !== undefined) params.set('after', String(after))
   const query = params.toString()
   return query ? `${NOTIFICATION_CLEARS_PATH}?${query}` : NOTIFICATION_CLEARS_PATH
@@ -84,27 +85,36 @@ export function clearsFrom(body: unknown): { seq: number | null; clears: Notific
 }
 
 /** Apply one remote clear locally: completion closes matching completions, waiting closes its request or reconciles. */
-export function applyNotificationClear(clear: NotificationClearItem, onWaitingClear?: () => void): number {
+export function applyNotificationClear(
+  clear: NotificationClearItem,
+  onWaitingClear?: () => void,
+  scope?: { host?: string; profile?: string }
+): number {
   if (clear.kind === 'completion') {
-    return closeTrackedNotifications(entry => completionClearedBy(entry, clear))
+    return closeTrackedNotifications(entry => completionClearedBy(entry, clear, scope))
   }
   if (clear.kind === 'waiting') {
     if (clear.requestId) {
-      const closed = closeTrackedNotifications(entry => entry.kind === 'waiting' && entry.requestId === clear.requestId)
+      const closed = closeTrackedNotifications(
+        entry => entry.kind === 'waiting' && entry.requestId === clear.requestId && (!scope || scopeMatchesEntry(entry, scope))
+      )
       if (!closed) onWaitingClear?.()
       return closed
     }
-    const closed = closeTrackedNotifications(entry => waitingClearedBy(entry, clear))
+    const closed = closeTrackedNotifications(entry => waitingClearedBy(entry, clear, scope))
     onWaitingClear?.()
     return closed
   }
   return 0
 }
 
+const scopeMatchesEntry = (entry: { host?: string; profile?: string }, scope: { host?: string; profile?: string }) =>
+  (scope.host === undefined || normalizeHost(entry.host) === normalizeHost(scope.host)) &&
+  (scope.profile === undefined || profileKey(entry.profile) === profileKey(scope.profile))
+
 /** A chat read report sent to the plugin; 404 backs off per host+profile, other failures are ignored. */
 const readBackoff = new Map<string, { misses: number; blockedUntil: number }>()
-const readBackoffKey = (host: string | undefined, profile?: string) =>
-  `${host ?? ''}\u0000${!profile || profile.toLowerCase() === 'default' ? '' : profile}`
+const readBackoffKey = (host: string | undefined, profile?: string) => `${normalizeHost(host)}\u0000${profileKey(profile)}`
 
 export function resetNotificationClearState(): void {
   readBackoff.clear()
@@ -158,7 +168,15 @@ export interface NotificationClearOptions {
  */
 export function useNotificationClears(connected: boolean, host: string, options: NotificationClearOptions = {}): void {
   const profiles = options.profiles?.length ? options.profiles : ['']
-  const profileKey = [...new Set(profiles.map(name => (!name || name.toLowerCase() === 'default' ? '' : name)))].sort().join('\n')
+  const canonical = new Map<string, string>()
+  for (const raw of profiles) {
+    const name = normalizeProfile(raw)
+    const key = name.toLowerCase()
+    if (!canonical.has(key)) canonical.set(key, name)
+  }
+  const profileKeyNames = [...canonical.keys()].sort()
+  const profileKey = profileKeyNames.join('\n')
+  const profileNames = profileKeyNames.map(key => canonical.get(key) ?? '')
   const onWaitingClear = useRef(options.onWaitingClear)
   onWaitingClear.current = options.onWaitingClear
   const seqs = useRef(new Map<string, number>())
@@ -171,15 +189,18 @@ export function useNotificationClears(connected: boolean, host: string, options:
     const gen = ++generation.current
     let stopped = false
     const current = () => !stopped && gen === generation.current
-    const names = profileKey ? profileKey.split('\n') : ['']
+    const names = profileKey ? profileNames : ['']
+    const inFlight = new Set<string>()
     const read = async () => {
       const now = Date.now()
       await Promise.all(
         names.map(async name => {
-          const key = `${host}\u0000${name}`
+          if (inFlight.has(name)) return
+          const key = `${normalizeHost(host)}\u0000${name.toLowerCase()}`
           if ((dueAt.current.get(key) ?? 0) > now) return
           const known = seqs.current.get(key)
           const first = known === undefined
+          inFlight.add(name)
           let body: unknown
           try {
             body = await gateway.http('GET', notificationClearsPath(name || undefined, first ? undefined : known))
@@ -191,16 +212,23 @@ export function useNotificationClears(connected: boolean, host: string, options:
               dueAt.current.set(key, Date.now() + clearsMissingBackoff(misses))
             }
             return
+          } finally {
+            inFlight.delete(name)
           }
           if (!current()) return
+          const parsed = clearsFrom(body)
+          const latest = seqs.current.get(key)
+          // A stale answer never moves the sequence backwards or replays clears already seen.
+          if (parsed.seq !== null && latest !== undefined && parsed.seq < latest) return
           missed.current.delete(key)
           dueAt.current.delete(key)
-          const parsed = clearsFrom(body)
-          if (parsed.seq !== null) seqs.current.set(key, parsed.seq)
+          if (parsed.seq !== null) seqs.current.set(key, latest === undefined ? parsed.seq : Math.max(latest, parsed.seq))
           if (first) return
+          const after = known ?? latest
+          const scope = notificationScope(host, name || undefined)
           for (const clear of parsed.clears) {
-            if (clear.seq !== undefined && known !== undefined && clear.seq <= known) continue
-            applyNotificationClear(clear, onWaitingClear.current)
+            if (clear.seq !== undefined && after !== undefined && clear.seq <= after) continue
+            applyNotificationClear(clear, onWaitingClear.current, scope)
           }
         })
       )

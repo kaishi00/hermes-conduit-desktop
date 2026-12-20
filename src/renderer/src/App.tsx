@@ -15,6 +15,7 @@ import { hostName, rememberHostNames } from './state/hostNames'
 import { brandAlert, useAway } from './state/connectionAlert'
 import { HOST_NAME_MAX } from '@shared/hostNames'
 import type { ConnectionStatus, DockedCallStart, HostSummary, LanguageChoice, MenuAction } from '@shared/ipc'
+import { DOCKED_CALL_TTL_MS } from '@shared/ipc'
 import { BotsHome, useReplyFace, type BotAction, type BotsDraft } from './components/BotsHome'
 import { ProjectsPane } from './components/ProjectsPane'
 import { ArchivedChats } from './components/ArchivedChats'
@@ -161,8 +162,9 @@ import {
   type NotificationSpec
 } from './state/notifications'
 import { cleanTitle } from './state/text'
-import { closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from './state/notificationTracking'
+import { chatReadIds, closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from './state/notificationTracking'
 import { reportNotificationRead, useNotificationClears } from './state/notificationClears'
+import { normalizeHost, notificationScope, profileKey } from './state/notificationScope'
 import { turnDecision } from './state/quietTurns'
 import { askerLine } from './state/presented'
 import type { StagedAttachment } from './state/attachments'
@@ -766,7 +768,7 @@ function Shell({
   // A call in the docked chat, which runs it in its page on its own dashboard (Eric, 2026-11-22).
   const [dockedCalling, setDockedCalling] = useState(false)
   // A ring answered on a kept dashboard's chat: its docked page starts the call once it is on that chat.
-  const [dockedRingCall, setDockedRingCall] = useState<{ host: string; id: string; profile?: string; title?: string; start: DockedCallStart; at: number } | null>(null)
+  const [dockedRingCall, setDockedRingCall] = useState<{ host: string; id: string; profile?: string; title?: string; start: DockedCallStart } | null>(null)
   const closeDocked = useCallback(() => {
     setDocked(null)
     setDockedRingCall(null)
@@ -2644,7 +2646,10 @@ function Shell({
         return SEND_REFUSED
       }
       // Sending here reads the chat: its finished-turn notifications can go.
-      closeCompletionNotificationsForSessions([selected.id, chat.storedId, chat.liveId].filter((id): id is string => !!id))
+      closeCompletionNotificationsForSessions(
+        chatReadIds([selected.id, chat.storedId, chat.liveId]),
+        notificationScope(statusUrlRef.current, selected.profile)
+      )
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
@@ -3579,7 +3584,11 @@ function Shell({
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
   const notify = useCallback(
-    async (spec: NotificationSpec, sessionId: string, meta: { kind: 'completion' | 'waiting'; requestId?: string } = { kind: 'completion' }) => {
+    async (
+      spec: NotificationSpec,
+      sessionId: string,
+      meta: { kind: 'completion' | 'waiting'; requestId?: string; profile?: string } = { kind: 'completion' }
+    ) => {
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
       // window does, and a click brings that window up: found by the ids this window knows the chat by, a chat it
@@ -3593,6 +3602,8 @@ function Shell({
         kind: meta.kind,
         sessionIds: [...new Set([sessionId, ...storedIds].filter(Boolean))],
         ...(meta.requestId ? { requestId: meta.requestId } : {}),
+        host: statusUrlRef.current ?? '',
+        profile: meta.profile ?? chats.current.get(sessionId)?.profile,
         shownAt: Date.now()
       })
       n.onclick = async () => {
@@ -3643,7 +3654,11 @@ function Shell({
           turnDecision(muteHttp, ids, profiles, end?.startedAt ?? null)
         ]).then(([notifies, decision]) => {
           // Titled with where the chat lives, as the phone's push is (plugin 0.211+).
-          if (notifies && !decision.quiet) void notify(placedNotification(spec, decision.place, chats.current.get(sid)), sid, { kind: 'completion' })
+          if (notifies && !decision.quiet)
+            void notify(placedNotification(spec, decision.place, chats.current.get(sid)), sid, {
+              kind: 'completion',
+              profile: target.profile ?? chats.current.get(sid)?.profile
+            })
         })
       }),
     [notify]
@@ -3656,7 +3671,14 @@ function Shell({
       if (isWatching(request.sessionId, watching.current.liveId, watching.current.onChats)) continue
       // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
       if (panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))) continue
-      void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId, { kind: 'waiting', requestId: request.id })
+      void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId, {
+        kind: 'waiting',
+        requestId: request.id,
+        profile:
+          request.relay?.profile ??
+          chats.current.get(request.sessionId)?.profile ??
+          waitingRowsRef.current.find(row => row.sessionIds.includes(request.sessionId))?.profile
+      })
     }
   }, [requests, notify])
 
@@ -4072,11 +4094,14 @@ function Shell({
       setDockedRingCall(null)
       return
     }
-    // The answer's 15 s window counts from the answer, even while the chat is not docked yet.
-    const startedAt = dockedRingCall.at
-    if (!dockedChat) {
-      if (Date.now() - startedAt > 15_000) setDockedRingCall(null)
+    const expiresAt = dockedRingCall.start.expiresAt
+    if (Date.now() >= expiresAt) {
+      setDockedRingCall(null)
       return
+    }
+    if (!dockedChat) {
+      const timer = window.setTimeout(() => setDockedRingCall(null), Math.max(0, expiresAt - Date.now()))
+      return () => window.clearTimeout(timer)
     }
     if (dockedChat.host !== dockedRingCall.host || dockedChat.id !== dockedRingCall.id || !sameProfile(dockedChat.profile, dockedRingCall.profile)) {
       setDockedRingCall(null)
@@ -4086,7 +4111,7 @@ function Shell({
     let timer: number | undefined
     const attempt = () => {
       if (stopped) return
-      if (Date.now() - startedAt > 15_000) {
+      if (Date.now() >= expiresAt) {
         setDockedRingCall(null)
         return
       }
@@ -4107,7 +4132,7 @@ function Shell({
       if (typeof Notification !== 'undefined') {
         const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
         const n = new Notification(t('Try a test call'), sounded.options)
-        trackNotification(n, { tag: `test-${call.id}`, kind: 'other', shownAt: Date.now() })
+        trackNotification(n, { tag: `test-${call.id}`, kind: 'other', host: statusUrlRef.current ?? '', profile: call.profile, shownAt: Date.now() })
         if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
       }
     }
@@ -4139,8 +4164,7 @@ function Shell({
         id: target.id,
         profile: target.profile,
         title: target.title,
-        start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call) },
-        at: Date.now()
+        start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call), expiresAt: Date.now() + DOCKED_CALL_TTL_MS }
       })
       return
     }
@@ -4186,7 +4210,7 @@ function Shell({
         body: call.body || call.reason,
         tag: `missed-${call.id}`
       })
-      trackNotification(n, { tag: `missed-${call.id}`, kind: 'other', sessionIds: call.sessionIds, shownAt: Date.now() })
+      trackNotification(n, { tag: `missed-${call.id}`, kind: 'other', sessionIds: call.sessionIds, host: statusUrlRef.current ?? '', profile: call.profile, shownAt: Date.now() })
       n.onclick = () => {
         window.conduit.window.show()
         answerRingChatRef.current(call)
@@ -4243,7 +4267,7 @@ function Shell({
       if (!invite) continue
       const spec = inviteNotification(invite)
       const n = showSpec(spec)
-      trackNotification(n, { tag: spec.tag, kind: 'other', shownAt: Date.now() })
+      trackNotification(n, { tag: spec.tag, kind: 'other', host: statusUrlRef.current ?? '', shownAt: Date.now() })
       n.onclick = () => {
         window.conduit.window.show()
         setOpenInvite(id)
@@ -4264,39 +4288,58 @@ function Shell({
         kind: 'waiting',
         sessionIds: item.prompt.sessionId ? [item.prompt.sessionId] : [],
         requestId: item.prompt.id,
+        host: statusUrlRef.current ?? '',
+        profile: item.profile,
         shownAt: Date.now()
       })
       n.onclick = () => window.conduit.window.show()
     }
   }, [presented.waiting])
 
-  // Reading a chat on screen closes its finished-turn notifications and tells the host plugin, once per chat-open.
+  // Reading a chat on screen (a selection/open or the window coming into view/focus) closes its finished-turn
+  // notifications and tells the host plugin, once per chat-open. Unrelated recomputes (waiting rows, reconnect)
+  // and a hidden/unfocused window neither close notifications nor report.
   const reportedRead = useRef('')
-  const reportChatRead = useCallback(() => {
-    if (section !== 'chats' || dockedChat) return
-    const base = [selected.id, chat.storedId, chat.liveId].filter((id): id is string => !!id)
+  const reportingRead = useRef('')
+  const readContext = useRef({
+    section,
+    dockedChat,
+    selected,
+    chat,
+    waitingRows: waiting.rows,
+    connected,
+    host: statusUrl
+  })
+  readContext.current = { section, dockedChat, selected, chat, waitingRows: waiting.rows, connected, host: statusUrl }
+  const readOpenChat = useCallback(async () => {
+    const ctx = readContext.current
+    if (ctx.section !== 'chats' || ctx.dockedChat) return
+    if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+    const base = [ctx.selected.id, ctx.chat.storedId, ctx.chat.liveId].filter((id): id is string => !!id)
     if (!base.length) return
-    const ids = new Set(base)
-    for (const row of waiting.rows) if (row.sessionIds.some(id => base.includes(id))) row.sessionIds.forEach(id => ids.add(id))
-    const list = [...ids]
-    closeCompletionNotificationsForSessions(list)
-    if (!connected) return
-    const key = `${status.url ?? ''}\u0000${selected.profile ?? ''}\u0000${selected.id ?? ''}\u0000${chat.storedId ?? ''}\u0000${chat.liveId ?? ''}`
-    if (reportedRead.current === key) return
-    reportedRead.current = key
-    void reportNotificationRead(selected.profile, list, status.url ?? '')
-  }, [connected, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, waiting.rows, status.url])
+    const list = chatReadIds(base, ctx.waitingRows)
+    const profile = ctx.selected.profile
+    closeCompletionNotificationsForSessions(list, notificationScope(ctx.host, profile))
+    if (!ctx.connected) return
+    const key = `${normalizeHost(ctx.host)}\u0000${profileKey(profile)}\u0000${ctx.selected.id ?? ''}\u0000${ctx.chat.storedId ?? ''}\u0000${ctx.chat.liveId ?? ''}`
+    if (reportedRead.current === key || reportingRead.current === key) return
+    reportingRead.current = key
+    const ok = await reportNotificationRead(profile, list, ctx.host)
+    if (reportingRead.current === key) reportingRead.current = ''
+    if (ok) reportedRead.current = key
+  }, [])
   useEffect(() => {
     if (section === 'chats' && !dockedChat) return
     reportedRead.current = ''
+    reportingRead.current = ''
   }, [section, dockedChat])
   useEffect(() => {
-    reportChatRead()
-  }, [reportChatRead])
+    void readOpenChat()
+  }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl])
   useEffect(() => {
-    const onFocus = () => reportChatRead()
+    const onFocus = () => void readOpenChat()
     const onVisible = () => {
-      if (!document.hidden) reportChatRead()
+      if (document.visibilityState === 'visible') void readOpenChat()
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
@@ -4304,7 +4347,7 @@ function Shell({
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [reportChatRead])
+  }, [readOpenChat])
 
   // Waiting notifications the current requests, confirmations and waiting list no longer hold are closed.
   const reconcileWaiting = useCallback(() => {
@@ -4314,8 +4357,8 @@ function Shell({
       presented: presented.served ? presented.waiting : [],
       waitingRows: waiting.available ? waiting.rows : undefined
     })
-    reconcileWaitingNotifications(ids, true)
-  }, [connected, requests, presented.served, presented.waiting, waiting.available, waiting.rows])
+    reconcileWaitingNotifications(ids, { loaded: true, scope: { host: normalizeHost(statusUrl) } })
+  }, [connected, requests, presented.served, presented.waiting, waiting.available, waiting.rows, statusUrl])
   const reconcileWaitingRef = useRef(reconcileWaiting)
   reconcileWaitingRef.current = reconcileWaiting
   useEffect(() => {

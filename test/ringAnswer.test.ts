@@ -69,9 +69,11 @@ describe('answering a kept-host ring in the app', () => {
     expect(answerRing).toContain('openDocked(chat, true)')
     expect(answerRing).toContain('openDocked(chat)')
     expect(answerRing).toContain('setDockedRingCall({')
-    expect(answerRing).toContain('start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call) }')
+    expect(answerRing).toContain(
+      'start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call), expiresAt: Date.now() + DOCKED_CALL_TTL_MS }'
+    )
     // The shown dashboard's call still starts here; the far branch returns before it.
-    expect(answerRing.indexOf('openDocked(farChatWindow')).toBeLessThan(answerRing.indexOf('startCallHere(call)'))
+    expect(answerRing.indexOf('openDocked(chat)')).toBeLessThan(answerRing.indexOf('startCallHere(call)'))
     expect(answerRing).not.toContain('host: status.url')
 
     const ringChat = between(app, 'const answerRingChat = (call: Ring) => {', '// While an update started here has Hermes away')
@@ -85,6 +87,9 @@ describe('answering a kept-host ring in the app', () => {
     expect(docked).toContain('if (call) await frame.send(IPC.dockedCallStart, call)')
     const screen = source('src/renderer/src/components/ChatScreen.tsx')
     expect(screen).toContain('window.conduit.onDockedCallStart?.(call => {')
+    expect(screen).toContain('if (call.expiresAt <= Date.now()) return')
+    expect(screen).toContain('if (incomingCall.current) return')
+    expect(screen).toContain('incomingCall.current = null')
     expect(screen).toContain('startCall.current(call.ringId, call.scheduled === true, call.brief ?? null)')
     // The call target and call presence follow the chat's own host, and ChatCall passes it.
     const call = source('src/renderer/src/components/ChatCall.tsx')

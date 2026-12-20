@@ -48,13 +48,17 @@ const flush = async () => {
 }
 
 describe('notification clear paths and parsing', () => {
-  it('adds ?profile= only for a non-default profile and after only when known', () => {
+  it('normalizes profile names and adds ?profile= only for a non-default profile and after only when known', () => {
     expect(notificationClearPath(undefined)).toBe('/api/plugins/conduit_push/notifications/clear')
     expect(notificationClearPath('default')).toBe('/api/plugins/conduit_push/notifications/clear')
+    expect(notificationClearPath(' DEFAULT ')).toBe('/api/plugins/conduit_push/notifications/clear')
     expect(notificationClearPath('work')).toBe('/api/plugins/conduit_push/notifications/clear?profile=work')
+    expect(notificationClearPath(' Work ')).toBe('/api/plugins/conduit_push/notifications/clear?profile=Work')
     expect(notificationClearsPath(undefined)).toBe('/api/plugins/conduit_push/notifications/clears')
     expect(notificationClearsPath('', 7)).toBe('/api/plugins/conduit_push/notifications/clears?after=7')
+    expect(notificationClearsPath('DEFAULT', 7)).toBe('/api/plugins/conduit_push/notifications/clears?after=7')
     expect(notificationClearsPath('work', 7)).toBe('/api/plugins/conduit_push/notifications/clears?profile=work&after=7')
+    expect(notificationClearsPath(' Work ', 7)).toBe('/api/plugins/conduit_push/notifications/clears?profile=Work&after=7')
     expect(CLEARS_POLL_MS).toBe(4000)
   })
 
@@ -105,8 +109,8 @@ describe('polling remote notification clears', () => {
   it('records the first seq without replaying its clears, then applies new completion clears', async () => {
     const completion = fake()
     const waiting = fake()
-    trackNotification(completion, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], shownAt: 1 })
-    trackNotification(waiting, { tag: 'ask-r1', kind: 'waiting', sessionIds: ['s1'], requestId: 'r1', shownAt: 1 })
+    trackNotification(completion, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://host.example', profile: '', shownAt: 1 })
+    trackNotification(waiting, { tag: 'ask-r1', kind: 'waiting', sessionIds: ['s1'], requestId: 'r1', host: 'https://host.example', profile: '', shownAt: 1 })
     let polls = 0
     onHttp = () => {
       polls += 1
@@ -147,6 +151,81 @@ describe('polling remote notification clears', () => {
     hook.unmount()
   })
 
+  it('does not close notifications from another host or profile', async () => {
+    const sameScope = fake()
+    const otherHost = fake()
+    const otherProfile = fake()
+    trackNotification(sameScope, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://host.example', profile: '', shownAt: 1 })
+    trackNotification(otherHost, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://other.example', profile: '', shownAt: 1 })
+    trackNotification(otherProfile, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://host.example', profile: 'work', shownAt: 1 })
+    let polls = 0
+    onHttp = () => {
+      polls += 1
+      if (polls === 1) return ok({ seq: 1, clears: [] })
+      return ok({ seq: 2, clears: [{ seq: 2, kind: 'completion', session_ids: ['s1'] }] })
+    }
+    const hook = renderHook(
+      ({ connected }: { connected: boolean }) => useNotificationClears(connected, 'https://host.example/', { profiles: [' Default '] }),
+      { connected: true }
+    )
+    await flush()
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    expect(sameScope.close).toHaveBeenCalledOnce()
+    expect(otherHost.close).not.toHaveBeenCalled()
+    expect(otherProfile.close).not.toHaveBeenCalled()
+    hook.unmount()
+  })
+
+  it('ignores a stale regressed sequence and skips overlapping polls for a profile', async () => {
+    const completion = fake()
+    trackNotification(completion, { tag: 'turn-s1', kind: 'completion', sessionIds: ['s1'], host: 'https://host.example', profile: '', shownAt: 1 })
+    let polls = 0
+    onHttp = () => {
+      polls += 1
+      if (polls === 1) return ok({ seq: 5, clears: [] })
+      if (polls === 2) return ok({ seq: 3, clears: [{ seq: 4, kind: 'completion', session_ids: ['s1'] }] })
+      return ok({ seq: 6, clears: [{ seq: 6, kind: 'completion', session_ids: ['s1'] }] })
+    }
+    const hook = renderHook(
+      ({ connected }: { connected: boolean }) => useNotificationClears(connected, 'https://host.example', { profiles: [''] }),
+      { connected: true }
+    )
+    await flush()
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    // The regressed answer is stale: its clear is ignored and the sequence stays at 5.
+    expect(completion.close).not.toHaveBeenCalled()
+    calls = []
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    expect(calls.map(c => c.path)).toEqual(['/api/plugins/conduit_push/notifications/clears?after=5'])
+    expect(completion.close).toHaveBeenCalledOnce()
+    hook.unmount()
+
+    // Overlapping polls for one profile don't start a second request while the first is still out.
+    resetTrackedNotifications()
+    const held: ((value: Outcome) => void)[] = []
+    onHttp = () => new Promise<Outcome>(resolve => held.push(resolve))
+    const busy = renderHook(
+      ({ connected }: { connected: boolean }) => useNotificationClears(connected, 'https://host.example', { profiles: ['work'] }),
+      { connected: true }
+    )
+    await flush()
+    expect(held).toHaveLength(1)
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    expect(held).toHaveLength(1)
+    held[0]!(ok({ seq: 1, clears: [] }))
+    await flush()
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    expect(held).toHaveLength(2)
+    held[1]!(ok({ seq: 2, clears: [] }))
+    await flush()
+    busy.unmount()
+  })
+
   it('polls every profile with its own last seq', async () => {
     const seen: Record<string, number> = { '': 0, work: 0 }
     onHttp = (_method, path) => {
@@ -176,7 +255,7 @@ describe('polling remote notification clears', () => {
 
   it('closes a requested waiting notification and calls onWaitingClear for a chat-wide waiting clear', async () => {
     const asked = fake()
-    trackNotification(asked, { tag: 'ask-req1', kind: 'waiting', sessionIds: ['s1'], requestId: 'req1', shownAt: 1 })
+    trackNotification(asked, { tag: 'ask-req1', kind: 'waiting', sessionIds: ['s1'], requestId: 'req1', host: 'https://host.example', profile: '', shownAt: 1 })
     const responses: Outcome[] = [
       ok({ seq: 1, clears: [] }),
       ok({ seq: 2, clears: [{ seq: 2, kind: 'waiting', request_id: 'req1', session_ids: ['s1'] }] }),
@@ -220,7 +299,7 @@ describe('reporting a local chat read', () => {
     const post = vi.fn(async () => {
       throw Object.assign(new Error('not found'), { code: 404 })
     })
-    expect(await reportNotificationRead('work', ['s1'], 'https://old.example', post)).toBe(false)
+    expect(await reportNotificationRead(' Work ', ['s1'], 'https://old.example/', post)).toBe(false)
     expect(await reportNotificationRead('work', ['s1'], 'https://old.example', post)).toBe(false)
     expect(post).toHaveBeenCalledTimes(1)
     const supporting = vi.fn(async () => undefined)

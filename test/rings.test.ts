@@ -200,16 +200,20 @@ describe('rings answered here (desktop#1237)', () => {
     expect(ringKey(far)).not.toBe(ringKey(own))
   })
 
-  it('remembers answered rings by id -> {host, profile}, capped at 64', () => {
+  it('remembers answered rings by host/profile/id, capped at 64', () => {
     const answered = new Map<string, AnsweredRing>()
     for (let i = 0; i < MAX_ANSWERED + 2; i++) rememberAnswered(answered, ringAt(`r${i}`, 'https://far.example', 'atlas'))
     expect(answered.size).toBe(MAX_ANSWERED)
-    expect(answered.has('r0')).toBe(false)
-    expect(answered.has(`r${MAX_ANSWERED + 1}`)).toBe(true)
+    expect(isAnsweredHere(answered, ringAt('r0', 'https://far.example', 'atlas'))).toBe(false)
     expect(isAnsweredHere(answered, ringAt(`r${MAX_ANSWERED + 1}`, 'https://far.example', 'atlas'))).toBe(true)
-    // The same id on another host or profile is not the ring answered here.
-    expect(isAnsweredHere(answered, ringAt(`r${MAX_ANSWERED + 1}`, 'https://other.example', 'atlas'))).toBe(false)
-    expect(isAnsweredHere(answered, ringAt(`r${MAX_ANSWERED + 1}`, 'https://far.example', 'bob'))).toBe(false)
+    // The same id on another host or profile is a separate answered ring.
+    rememberAnswered(answered, ringAt('same', 'https://far.example', 'atlas'))
+    rememberAnswered(answered, ringAt('same', 'https://other.example', 'atlas'))
+    rememberAnswered(answered, ringAt('same', 'https://far.example', 'bob'))
+    expect(isAnsweredHere(answered, ringAt('same', 'https://far.example', 'atlas'))).toBe(true)
+    expect(isAnsweredHere(answered, ringAt('same', 'https://other.example', 'atlas'))).toBe(true)
+    expect(isAnsweredHere(answered, ringAt('same', 'https://far.example', 'bob'))).toBe(true)
+    expect(isAnsweredHere(answered, ringAt('same', 'https://far.example', 'carol'))).toBe(false)
   })
 
   it('prunes settled rings on any read and missing ones on a full read', () => {
@@ -221,14 +225,14 @@ describe('rings answered here (desktop#1237)', () => {
     for (const ring of [settled, stillRinging, missing, otherHost]) rememberAnswered(answered, ring)
 
     pruneAnsweredForRead(answered, { host: 'https://far.example', profile: 'atlas' }, [ringAt('settled', 'https://far.example', 'atlas', 'answered')], false)
-    expect(answered.has('settled')).toBe(false)
-    expect(answered.has('ringing')).toBe(true)
-    expect(answered.has('missing')).toBe(true)
+    expect(isAnsweredHere(answered, settled)).toBe(false)
+    expect(isAnsweredHere(answered, stillRinging)).toBe(true)
+    expect(isAnsweredHere(answered, missing)).toBe(true)
 
     pruneAnsweredForRead(answered, { host: 'https://far.example', profile: 'atlas' }, [stillRinging], true)
-    expect(answered.has('ringing')).toBe(true)
-    expect(answered.has('missing')).toBe(false)
-    expect(answered.has('other')).toBe(true)
+    expect(isAnsweredHere(answered, stillRinging)).toBe(true)
+    expect(isAnsweredHere(answered, missing)).toBe(false)
+    expect(isAnsweredHere(answered, otherHost)).toBe(true)
   })
 
   it('sends the answer once and retries once after ~1s only when the first send fails', async () => {
