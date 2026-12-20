@@ -35,7 +35,9 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const [chat, setChat] = useState(openedChat)
   const [messages, setMessages] = useState<GuestMessageRow[]>([])
   const [more, setMore] = useState(false)
-  const [sending, setSending] = useState(false)
+  /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
+  const [sending, setSending] = useState(0)
+  const inFlight = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -119,8 +121,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
   async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
+    if (inFlight.current > 0) return false
+    inFlight.current += 1
+    setSending((n) => n + 1)
     setNotice(null)
-    setSending(true)
     try {
       const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice)
       if (!outcome.ok) {
@@ -133,20 +137,22 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       } else if (outcome.value.chat === 'new') setNewTurn(outcome.value.turn)
       return true
     } finally {
-      setSending(false)
+      inFlight.current -= 1
+      setSending((n) => Math.max(0, n - 1))
     }
   }
 
   async function submit() {
     const text = draft.trim()
-    if ((!text && !staged.length) || running || sending || pending) return
+    if ((!text && !staged.length) || running || inFlight.current > 0 || pending) return
     const files = staged
     setDraft('')
     setStaged([])
     // The sending message's files still count against the cap, so a refusal can put them all back.
     setSendingFiles(files.length)
     try {
-      // Refused (busy, too long, a file the owner didn't take, unavailable): the words and files go back to send again.
+      // Refused (busy, too long, a file the owner didn't take, unavailable): the files go back to send
+      // again; the words go back unless newer text was typed meanwhile.
       if (!(await send(text, null, files.map((f) => f.upload)))) {
         setDraft((now) => (now ? now : text))
         // The failed message's files back, ahead of any picked meanwhile.
@@ -218,6 +224,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function toggleRecording() {
     if (!recorder.recording) {
       if (running) return setNotice(t('Voice messages send once the reply has finished.'))
+      if (inFlight.current > 0) return setNotice(t('Wait for the message to send.'))
       await recorder.start({ onCapped: (recording) => void sendVoice(recording) })
       return
     }
@@ -233,7 +240,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }
 
   async function retry(row: GuestTurnRow) {
-    if (retried.has(row.snapshot.turn)) return
+    if (retried.has(row.snapshot.turn) || inFlight.current > 0) return
     const lines = retryToolLines(row.snapshot, bot.name)
     if (lines.length && !(await ask([t('Try again anyway?'), ...lines].join('\n'), { confirm: t('Retry') }))) return
     await send(row.text, row.snapshot.turn)
@@ -271,10 +278,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       </header>
       <div className="guest-chat-body">
         {more ? <button className="link-button" type="button" onClick={() => void earlier()}>{t('Show earlier messages')}</button> : null}
-        {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} onFollowUp={running ? undefined : (text) => void send(text)} />)}
+        {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)} />)}
         {rows.map((row) => (
           <GuestTurn key={row.snapshot.turn} row={row} bot={bot} owner={inbox} now={now} retried={retried.has(row.snapshot.turn)}
-            onFollowUp={running ? undefined : (text) => void send(text)}
+            onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)}
             onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
             onAnswer={(prompt, choice) => void answer(row.snapshot.turn, prompt, choice)} />
         ))}
@@ -321,7 +328,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {running ? (
           <button type="button" className="guest-send" onClick={() => void stop()} aria-label={t('Stop')} title={t('Stop')}><Icon name="stop" /></button>
         ) : (
-          <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length) || sending || pending > 0}
+          <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length) || sending > 0 || pending > 0}
             aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
         )}
       </div>

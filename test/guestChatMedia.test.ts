@@ -259,6 +259,34 @@ describe('guest chat media', () => {
     }
   })
 
+  it('a second submit while one send is in flight is ignored', async () => {
+    sends.length = 0
+    let finish: ((value: unknown) => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { finish = resolve })
+    try {
+      const { host, unmount } = await mount(['files'])
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, 'Hi Furina')
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => {
+        const button = host.querySelector('button.guest-send') as HTMLButtonElement
+        button.click()
+        button.click()
+      })
+      await settle()
+      expect(sends).toHaveLength(1)
+      await act(async () => finish!({ ok: true, value: { turn: 't1', chat: 'c_1' } }))
+      await settle()
+      expect(host.querySelector('textarea')!.value).toBe('')
+      unmount()
+    } finally {
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
   it('the mic stays while a reply runs mid-recording, and a denied mic says why', async () => {
     const restore = withMicrophone(true)
     try {
