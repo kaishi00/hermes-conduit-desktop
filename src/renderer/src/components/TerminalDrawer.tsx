@@ -412,6 +412,7 @@ export function TerminalView({
   onEnded,
   onGone,
   onDisconnected,
+  reopenKey,
   onLive
 }: {
   code: boolean
@@ -428,6 +429,8 @@ export function TerminalView({
   onGone: () => void
   /** A resumed shell waits for the person to reconnect rather than retrying. */
   onDisconnected?: () => void
+  /** Bumped to open a stopped view's socket again from the last drawn byte (the connection returned). */
+  reopenKey?: number
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
   onLive: (live: boolean) => void
 }) {
@@ -437,6 +440,8 @@ export function TerminalView({
   const view = useRef<{ term: Terminal; fit: FitAddon } | null>(null)
   const callbacks = useRef({ onEnded, onGone, onDisconnected, onLive })
   callbacks.current = { onEnded, onGone, onDisconnected, onLive }
+  /** Opens the socket again in this same terminal, keeping what it drew. */
+  const reopen = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     if (!host.current) return
@@ -494,6 +499,12 @@ export function TerminalView({
       if (callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
       window.clearTimeout(retry)
       retry = window.setTimeout(() => !disposed && void open(), reconnectDelayMs(attempt++))
+    }
+    reopen.current = () => {
+      if (disposed || socket || exited) return
+      window.clearTimeout(retry)
+      attempt = 0
+      void open()
     }
     const handle = (event: LiveSocketEvent) => {
       if (event.id !== socket) return
@@ -558,6 +569,7 @@ export function TerminalView({
     void open()
     return () => {
       disposed = true
+      reopen.current = null
       window.clearTimeout(retry)
       off()
       typed.dispose()
@@ -570,6 +582,10 @@ export function TerminalView({
       view.current = null
     }
   }, [row.id, profile, dashboard, clients])
+
+  useEffect(() => {
+    if (reopenKey) reopen.current?.()
+  }, [reopenKey])
 
   useEffect(() => {
     const current = view.current
