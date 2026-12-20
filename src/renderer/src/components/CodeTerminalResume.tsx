@@ -162,7 +162,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     : []
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalID = terminal?.row.id ?? null
-  useEffect(() => { setSearching(false) }, [terminalID])
+  useEffect(() => { setSearching(false); setReopenKey(0) }, [terminalID])
   // The resume screen draws TerminalView without TerminalTabs, so it takes the
   // terminal's own menu actions here: search, and text size, on its terminal.
   const takeAction = useCallback((action: string): boolean => {

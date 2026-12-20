@@ -471,14 +471,19 @@ export function TerminalView({
     let attempt = 0
     let retry = 0
     let disposed = false
+    /** A liveOpen is awaited now: one open at a time. */
+    let opening = false
     const send = (data: string) => {
       if (socket) window.conduit.liveSend(socket, data)
     }
     const open = async () => {
+      if (opening) return
+      opening = true
       early = new Map()
       dropped = new Set()
       const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
         .catch(() => ({ ok: false } as const))
+      opening = false
       if (disposed) {
         if (opened.ok) window.conduit.liveClose(opened.id)
         return
@@ -501,7 +506,7 @@ export function TerminalView({
       retry = window.setTimeout(() => !disposed && void open(), reconnectDelayMs(attempt++))
     }
     reopen.current = () => {
-      if (disposed || socket || exited) return
+      if (disposed || opening || socket || exited) return
       window.clearTimeout(retry)
       attempt = 0
       void open()
@@ -583,8 +588,13 @@ export function TerminalView({
     }
   }, [row.id, profile, dashboard, clients])
 
+  // Only a change of reopenKey reopens: a fresh view mounts with whatever
+  // value the screen last used and opens once from its own effect.
+  const seenReopen = useRef(reopenKey)
   useEffect(() => {
-    if (reopenKey) reopen.current?.()
+    const changed = reopenKey !== seenReopen.current
+    seenReopen.current = reopenKey
+    if (changed && reopenKey) reopen.current?.()
   }, [reopenKey])
 
   useEffect(() => {

@@ -346,6 +346,48 @@ describe('Code terminal handoff', () => {
     act(() => root.unmount())
   })
 
+  it('says a shell that ended while away is gone when the reopened socket answers gone', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    await render(studio, 'dev', false)
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    await render(studio, 'dev', true)
+    expect(open.mock.calls).toEqual([
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio]
+    ])
+    act(() => notify({ id: 'socket-2', type: 'close', code: 4404 }))
+    expect(div.textContent).toContain('That terminal is no longer running.')
+    expect(div.querySelector('.bench-terminal')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('opens one socket when a new shell is picked after an earlier reconnect', async () => {
+    http.mockResolvedValue(list(row('chosen'), row('other')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    click(div, 'Reconnect')
+    await settle()
+    expect(open).toHaveBeenCalledTimes(2)
+    click(div, 'Running terminals')
+    await settle()
+    click(div, 'other')
+    await settle()
+    expect(open.mock.calls).toEqual([
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'other', profile: 'dev', since: '0' }, studio]
+    ])
+    expect(terminals).toHaveLength(2)
+    act(() => root.unmount())
+  })
+
   it('ignores late list and attach responses from a dashboard/profile the user left', async () => {
     const late = deferred<ReturnType<typeof list>>()
     http.mockResolvedValueOnce(list(row('chosen'))).mockResolvedValueOnce(list(row('chosen')))
