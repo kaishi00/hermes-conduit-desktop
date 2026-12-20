@@ -47,6 +47,9 @@ describe('the tabs over the chat column', () => {
     drop = dropTabsForRenamedProfile(titled, { id: 'a', profile: 'planner' }, bots)
     expect(ids(drop.tabs)).toEqual(['b'])
     expect(drop.show?.chat.id).toBe('b')
+    // A chat with no matching tab leaves the same tabs object.
+    const untouched = followChat(NO_WORKSPACE_TABS, chat('z', 'default'), key())
+    expect(dropTabsForRenamedProfile(untouched, { id: 'missing', profile: 'planner' }, bots).tabs).toBe(untouched)
   })
 
   it('starts with one tab for the chat on screen, and no strip until a second', () => {
