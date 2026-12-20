@@ -28,10 +28,18 @@ const owner = async () => (await import(/* @vite-ignore */ OWNER_GUESTS)) as {
 }
 
 describe('guests client', () => {
+  it('an invite shows the plugin’s https link, else its conduit:// one', async () => {
+    let answer: Record<string, unknown> = { url: 'conduit://guest#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1 } }
+    const { client } = recorder(() => answer)
+    expect((await client.invite('Mei', 'shared', ['furina'], null)).url).toBe('conduit://guest#abc')
+    answer = { ...answer, link: 'https://example.com/join#abc' }
+    expect((await client.invite('Mei', 'shared', ['furina'], null)).url).toBe('conduit://guest#abc')
+  })
+
   it('client requests and parses every route', async () => {
     const { calls, client } = recorder((method, path) => {
       if (method === 'GET' && path.endsWith('/guests')) return { guests: [row(), row({ id: 'g_x', revoked: true })], private_sessions: ['s_private'] }
-      if (path.endsWith('/invites')) return { url: 'https://hermesconduit.app/join#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1_797_686_400 } }
+      if (path.endsWith('/invites')) return { url: 'conduit://guest#abc', link: 'https://hermesconduit.app/join#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1_797_686_400 } }
       if (path.includes('chat-authors')) return { c1: { name: 'Mei' }, c2: {} }
       if (method === 'PATCH' || path.includes('/allowed')) return { guest: row({ commands: true }) }
       return { ok: true }

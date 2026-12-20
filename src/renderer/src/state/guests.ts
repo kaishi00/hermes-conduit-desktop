@@ -130,7 +130,9 @@ export function guestsClient(http: GuestsHttp) {
       if (typeof response.url !== 'string' || ![GUEST_WEB_INVITE_PREFIX, GUEST_INVITE_PREFIX].some(prefix => (response.url as string).startsWith(prefix)) || typeof invite.id !== 'string' || expires === null) {
         throw new GuestsError('invalid_response')
       }
-      return { url: response.url, id: invite.id, name: typeof invite.name === 'string' ? invite.name : name, expiresAt: expires }
+      // The tappable https link where the plugin sends one (`link`), else the conduit:// one.
+      const link = typeof response.link === 'string' && response.link.startsWith(GUEST_WEB_INVITE_PREFIX) ? response.link : response.url
+      return { url: link, id: invite.id, name: typeof invite.name === 'string' ? invite.name : name, expiresAt: expires }
     },
     async chatAuthors(ids: readonly string[]): Promise<Map<string, string>> {
       const wanted = [...new Set(ids)].sort().slice(0, 200)
