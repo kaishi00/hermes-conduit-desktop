@@ -17,6 +17,7 @@ import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry 
 import { silenceShown, streamShown } from './silence'
 import { shownToolName } from './liveDoing'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
+import { handoffNote, type HandoffNote } from './handoffNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
 
 export interface UserItem {
@@ -299,6 +300,13 @@ export interface ConnectorEventItem extends ConnectorEvent {
   at?: number
 }
 
+/** A one-way handoff another bot's chat passed to this Bot Chat, or its receipt in the source chat (W13). */
+export interface HandoffItem extends HandoffNote {
+  kind: 'handoff'
+  key: string
+  at?: number
+}
+
 /** A workstream's first message, the brief its coordinating bot wrote (the plugin's WORKER_PROMPT): not something the user typed. */
 export interface BriefItem {
   kind: 'brief'
@@ -342,6 +350,7 @@ export type TranscriptItem =
   | ReviewItem
   | CronReportItem
   | ConnectorEventItem
+  | HandoffItem
   | BriefItem
   | DelegationItem
   | CallItem
@@ -710,6 +719,11 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
       const event = row.display_kind === 'internal_notification' ? connectorEvent((projected ?? raw).trim()) : null
       if (event) {
         items.push({ kind: 'event', key, ...event, at })
+        continue
+      }
+      const handoff = row.display_kind === 'internal_notification' ? handoffNote((projected ?? raw).trim()) : null
+      if (handoff) {
+        items.push({ kind: 'handoff', key, ...handoff, at })
         continue
       }
       const title = timelineNotice(row.display_kind, raw, row.display_metadata, projected)!
