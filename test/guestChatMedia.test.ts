@@ -430,6 +430,152 @@ describe('guest chat media', () => {
     }
   })
 
+  it('a submit while a voice is still staging keeps both counts against the cap', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    stages.length = 0
+    let n = 0
+    let finishStage: (() => void) | null = null
+    stageAnswer = (name) => {
+      if (name.endsWith('.webm')) {
+        return new Promise((resolve) => {
+          finishStage = () => resolve({ ok: true, value: { upload: '20261219-' + 'e'.repeat(32), name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+        })
+      }
+      return Promise.resolve({ ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: 'image/png', kind: 'image' } })
+    }
+    let refuse: (() => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, code: 'busy' }) })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_7')
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const pick = async (names: string[]) => {
+        Object.defineProperty(input, 'files', { value: names.map((name) => new File([new Uint8Array([1])], name, { type: 'image/png' })), configurable: true })
+        await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+        await settle()
+      }
+      await pick(['a.png', 'b.png', 'c.png', 'd.png', 'e.png'])
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(5)
+      // Record a voice; its stage is still in flight when the five files go out.
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(0)
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      // The voice stage lands while the five files are out: its send is refused (one send at a time),
+      // so it joins the box, and its count must not be taken off the five in flight.
+      await act(async () => finishStage!())
+      await settle()
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      // Five files in flight plus the recording leave room for four more, not five.
+      await pick(['f.png', 'g.png', 'h.png', 'i.png', 'j.png'])
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      // When the files are refused, the box holds the five files and the recording: six, not eleven.
+      await act(async () => refuse!())
+      await settle()
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(6)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+      stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
+    }
+  })
+
+  it('a refused voice recording is dropped when the box is already full', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    stages.length = 0
+    unstages.length = 0
+    let n = 0
+    stageAnswer = async (name) => {
+      const isVoice = name.endsWith('.webm')
+      return { ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: isVoice ? 'audio/webm' : 'image/png', kind: isVoice ? 'audio' : 'image' } }
+    }
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_8')
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const files = Array.from({ length: 10 }, (_, i) => new File([new Uint8Array([1])], `p${i}.png`, { type: 'image/png' }))
+      Object.defineProperty(input, 'files', { value: files, configurable: true })
+      await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+      await settle()
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      const voiceUpload = '20261219-' + String(n).padStart(32, '0')
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      // Ten files are already staged: the refused recording is unstaged instead of making eleven.
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(unstages).toContainEqual(['i_eric', voiceUpload])
+      // The next send carries the ten files and no voice.
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends[1]?.[5]).toHaveLength(10)
+      expect(sends[1]?.[6]).toBeNull()
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+      stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
+    }
+  })
+
+  it('counts a file still staging when a refused voice would overflow the cap', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    let n = 0
+    let finishFile: (() => void) | null = null
+    stageAnswer = (name) => {
+      if (name.endsWith('.webm')) return Promise.resolve({ ok: true, value: { upload: '20261219-' + 'e'.repeat(32), name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+      if (name === 'tenth.png') {
+        return new Promise((resolve) => {
+          finishFile = () => resolve({ ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: 'image/png', kind: 'image' } })
+        })
+      }
+      return Promise.resolve({ ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: 'image/png', kind: 'image' } })
+    }
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_9')
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const pick = async (names: string[]) => {
+        Object.defineProperty(input, 'files', { value: names.map((name) => new File([new Uint8Array([1])], name, { type: 'image/png' })), configurable: true })
+        await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+        await settle()
+      }
+      await pick(['p1.png', 'p2.png', 'p3.png', 'p4.png', 'p5.png', 'p6.png', 'p7.png', 'p8.png', 'p9.png'])
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(9)
+      // The tenth file is still being staged when the voice send is refused.
+      await pick(['tenth.png'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      // Nine staged plus the one still staging leave no room for the recording.
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(unstages).toContainEqual(['i_eric', '20261219-' + 'e'.repeat(32)])
+      await act(async () => finishFile!())
+      await settle()
+      // The tenth file lands; the recording did not come back.
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      expect([...host.querySelectorAll('.guest-staged-file')].some((chip) => chip.textContent?.includes('voice-message-'))).toBe(false)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+      stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
+    }
+  })
+
   it('the mic stays while a reply runs mid-recording, and a denied mic says why', async () => {
     const restore = withMicrophone(true)
     try {

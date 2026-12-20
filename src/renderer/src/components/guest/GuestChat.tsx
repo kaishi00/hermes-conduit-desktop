@@ -60,6 +60,11 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const stagedVoiceRef = useRef<GuestStagedRow | null>(null)
   stagedVoiceRef.current = stagedVoice
   const [pending, setPending] = useState(0)
+  /** The box as of the last render, for a check made after an await (a voice send refused late). */
+  const stagedRef = useRef<GuestStagedRow[]>([])
+  stagedRef.current = staged
+  const pendingRef = useRef(0)
+  pendingRef.current = pending
   /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
   const [sendingFiles, setSendingFiles] = useState(0)
   const recorder = useRecorder()
@@ -197,7 +202,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     setStaged([])
     setStagedVoice(null)
     // The sending message's files (and voice) still count against the cap, so a refusal can put them all back.
-    setSendingFiles(files.length + (voice ? 1 : 0))
+    // Added and taken off the count rather than written over it: a voice send may still be staging (and
+    // counting) while this message goes, and its own finally must not subtract from the wrong number.
+    const sendingCount = files.length + (voice ? 1 : 0)
+    setSendingFiles((n) => n + sendingCount)
     try {
       // Refused (busy, too long, a file the owner didn't take, unavailable): the files go back to send
       // again; the words go back unless newer text was typed meanwhile.
@@ -213,7 +221,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         }
       }
     } finally {
-      setSendingFiles(0)
+      setSendingFiles((n) => Math.max(0, n - sendingCount))
     }
   }
 
@@ -273,6 +281,13 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       if (!(await send('', null, [], { upload: kept.value.upload }))) {
         const previous = stagedVoiceRef.current
         if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
+        // A refused recording comes back to the box only while it still fits under the cap: ten files
+        // already staged plus the voice would make eleven to send.
+        if (stagedRef.current.length + pendingRef.current + 1 > MAX_FILES_PER_SEND) {
+          void api.unstage(inbox, kept.value.upload)
+          setNotice(tooManyFilesMessage())
+          return false
+        }
         setStagedVoice(kept.value)
         return false
       }
