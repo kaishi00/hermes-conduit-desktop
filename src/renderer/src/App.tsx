@@ -2184,6 +2184,16 @@ function Shell({
   const [tabs, setTabs] = useState<WorkspaceTabs>(NO_WORKSPACE_TABS)
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
+  // Drop tabs for a chat whether the tab carries the previous profile key or
+  // the resolved one after a Hermes rename (selected and active tabs move to
+  // the resolved key while chat rows can still hold the old one).
+  const dropRenamedChatTabs = useCallback((current: WorkspaceTabs, row: { id: string | null; profile?: string }) => {
+    const first = dropChatTabs(current, row)
+    const canonical = currentBotProfile(row.profile, rosterAll)
+    if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
+    const second = dropChatTabs(first.tabs, { ...row, profile: canonical })
+    return { tabs: second.tabs, show: second.show ?? first.show }
+  }, [rosterAll])
   const tabCount = useRef(0)
   const nextTabKey = () => `tab-${++tabCount.current}`
   useEffect(() => {
@@ -2403,6 +2413,24 @@ function Shell({
       }),
     [pinHost]
   )
+  // Pins kept before a Hermes profile rename carry the old key; read them
+  // through the roster so the bar and the sheet still find them.
+  const readablePins = useMemo(
+    () => pins.map(pin => {
+      const profile = currentBotProfile(pin.profile, rosterAll)
+      return profile && profile !== pin.profile ? { ...pin, profile } : pin
+    }),
+    [pins, rosterAll]
+  )
+  const withoutChatPins = useCallback(
+    (current: PinnedReply[], row: { id: string | null; profile?: string }) => {
+      const canonical = currentBotProfile(row.profile, rosterAll)
+      const first = withoutChat(current, row.profile, row.id ?? '')
+      if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
+      return withoutChat(first, canonical, row.id ?? '')
+    },
+    [rosterAll]
+  )
   const [pinSheet, setPinSheet] = useState<{ scope: 'chat' | 'all'; editing?: string } | null>(null)
   const [pinReveal, setPinReveal] = useState<{ pin: PinnedReply; expires: number } | null>(null)
   // Bumped by a chat's own Delete, Rename, Archive and Move: an open project page reads its chats again (desktop#1172).
@@ -2430,7 +2458,7 @@ function Shell({
       list.patchRow(row.id, patch)
       // A deleted chat's tab closes; on screen, the tab beside it shows in its place.
       const tabsBefore = tabsRef.current
-      const dropped = patch === null ? dropChatTabs(tabsBefore, row) : undefined
+      const dropped = patch === null ? dropRenamedChatTabs(tabsBefore, row) : undefined
       if (dropped) setTabs(dropped.tabs)
       if (patch === null && (selected.id === row.id || chat.storedId === row.id)) {
         if (dropped?.show) setSelected(tabTarget(dropped.show))
@@ -2438,8 +2466,8 @@ function Shell({
       }
       if (patch === null) setBeside(current => (current?.id === row.id ? null : current))
       if (patch === null) window.conduit.closeChatWindows([row.id])
-      // A deleted chat's pins go with it.
-      if (patch === null) updatePins(current => withoutChat(current, row.profile, row.id))
+      // A deleted chat's pins go with it, under either key it may carry.
+      if (patch === null) updatePins(current => withoutChatPins(current, row))
       try {
         await mutateSession(gateway.http, row.id, row.profile, patch)
         // And its category once Hermes has deleted it (issue 3658), from the list or the open chat's ⋯ menu.
@@ -2457,7 +2485,7 @@ function Shell({
       setProjectsChanged(n => n + 1)
       return true
     },
-    [list, selected.id, chat.storedId, newChat, updatePins, status.url, categoriesHttp]
+    [list, selected.id, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
   )
   /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
   const pinOtherChat = useCallback(async (row: OtherChatRow): Promise<boolean> => {
@@ -2914,7 +2942,7 @@ function Shell({
   )
   // Pinned replies in the open chat: ⋯'s Pin reply, the bar, and the list from the bar or the Chats list.
   const pinChat = chat.storedId ?? selected.id
-  const chatPins = useMemo(() => pinsOfChat(pins, selected.profile, pinChat), [pins, selected.profile, pinChat])
+  const chatPins = useMemo(() => pinsOfChat(readablePins, selectedProfile, pinChat), [readablePins, selectedProfile, pinChat])
   const revealPin = pinReveal && pinReveal.expires > Date.now() && pinReveal.pin.chat === pinChat ? pinReveal.pin : null
   const clearPinReveal = useCallback(() => setPinReveal(null), [])
   const refreshPins = useCallback(
@@ -2929,7 +2957,7 @@ function Shell({
       ? {
           list: chatPins,
           pin: (item, passage) =>
-            updatePins(current => [...current, newPin({ kind: 'assistant', ...item }, pinChat, selected.profile, title || t('Chat'), Date.now(), passage)]),
+            updatePins(current => [...current, newPin({ kind: 'assistant', ...item }, pinChat, selectedProfile, title || t('Chat'), Date.now(), passage)]),
           unpin: pin => updatePins(current => current.filter(p => p.id !== pin.id)),
           label: pin => setPinSheet({ scope: 'chat', editing: pin.id }),
           showAll: () => setPinSheet({ scope: 'chat' }),
@@ -2939,13 +2967,13 @@ function Shell({
         }
       : undefined
   const pinChatTitle = (pin: PinnedReply) =>
-    cleanTitle(list.rows?.find(r => r.id === pin.chat && (r.profile ?? 'default').toLowerCase() === pin.profile.toLowerCase())?.title ?? '') ||
+    cleanTitle(list.rows?.find(r => r.id === pin.chat && sameBotProfile(r.profile, pin.profile))?.title ?? '') ||
     pin.chatTitle ||
     t('Chat')
   const openPin = (pin: PinnedReply) => {
     setPinSheet(null)
     setPinReveal({ pin, expires: Date.now() + 20_000 })
-    if (pin.chat !== pinChat || (pin.profile || 'default').toLowerCase() !== (selected.profile || 'default').toLowerCase())
+    if (pin.chat !== pinChat || !sameBotProfile(pin.profile, selected.profile))
       setSelected({ id: pin.chat, profile: pin.profile === 'default' ? undefined : pin.profile, title: pinChatTitle(pin) })
     setSection('chats')
   }
@@ -2959,7 +2987,7 @@ function Shell({
       setChatProfile(next)
       if (next) setBeside(current => (current && !sameBotProfile(current.profile, next) ? null : current))
       if (!next) return
-      const same = (name: string | undefined) => (name ?? 'default').toLowerCase() === next.toLowerCase()
+      const same = (name: string | undefined) => sameBotProfile(name, next)
       if (same(selected.profile) && !selected.botChat) return
       // A chat with a window of its own stays there: shown here, its window would close.
       const newest = (listedRows ?? [])
@@ -2968,7 +2996,7 @@ function Shell({
       setBotsSide(false)
       setSelected(newest ? { id: newest.id, profile: newest.profile, title: newest.title } : { id: null, profile: next, draft: ++draftCount.current })
     },
-    [selected.profile, selected.botChat, listedRows, chatWindowIds]
+    [selected.profile, selected.botChat, listedRows, chatWindowIds, sameBotProfile]
   )
   // A bot row's menu: Pin, Duplicate, Hide, Show and Delete, on the bot's own host (`host`: another combined
   // dashboard's, through its kept connection; this dashboard's when absent). Answers what went wrong, if anything.
@@ -3569,7 +3597,7 @@ function Shell({
       if (archived !== false) {
         list.patchRow(row.id, null)
         // An archived chat's tab closes, as a deleted one's does; on screen, the tab beside it shows.
-        const dropped = dropChatTabs(tabsRef.current, row)
+        const dropped = dropRenamedChatTabs(tabsRef.current, row)
         if (dropped.tabs !== tabsRef.current) setTabs(dropped.tabs)
         const next = dropped.show ? tabTarget(dropped.show) : { id: null, profile: newChatBot(), draft: ++draftCount.current }
         setSelected(current => sameBotProfile(current.profile, row.profile) &&
@@ -3578,7 +3606,7 @@ function Shell({
           : current)
         setBeside(current => current?.id === row.id && sameBotProfile(current.profile, row.profile) ? null : current)
         window.conduit.closeChatWindows([row.id])
-        if (archived === null) updatePins(current => withoutChat(current, row.profile, row.id))
+        if (archived === null) updatePins(current => withoutChatPins(current, row))
       }
       void list.reload()
       setProjectsChanged(n => n + 1)
@@ -4917,7 +4945,7 @@ function Shell({
                   projects={projectFilter}
                   onNeedsYou={waiting.available || otherWaiting.length ? () => setSection('needs') : undefined}
                   searchScope={markHost}
-                  onPinnedReplies={pins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
+                  onPinnedReplies={readablePins.length || farPins.length ? () => setPinSheet({ scope: 'all' }) : undefined}
                   moveTargets={moveTargets}
                   onMove={moveToProject}
                   otherRows={otherChats}
@@ -5059,8 +5087,8 @@ function Shell({
               <PanelPresence edge="pop">
                 {pinSheet ? (
                   <PinnedRepliesSheet
-                    pins={farPins.length ? [...pins, ...farPins] : pins}
-                    open={{ profile: selected.profile, chat: pinChat }}
+                    pins={farPins.length ? [...readablePins, ...farPins] : readablePins}
+                    open={{ profile: selectedProfile ?? selected.profile, chat: pinChat }}
                     initialScope={pinSheet.scope}
                     editing={pinSheet.editing}
                     chatTitle={shownPinTitle}
