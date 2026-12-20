@@ -765,6 +765,21 @@ describe('which of your messages offer Edit and resend (issue 1619)', () => {
     user('u4', 'four', { pending: true })
   ] as never
 
+  it('keeps clip parts out of Edit without splitting ordinary fragments', () => {
+    const parts = (...texts: string[]) => texts.map(text => ({ type: 'text', text }))
+    const rows = fromHistory([
+      { role: 'user', row_id: 1, content: parts('hel', 'lo') },
+      { role: 'user', row_id: 2, content: parts('Listen', '[audio omitted: not kept in saved history]') },
+      { role: 'user', row_id: 3, content: parts('Song?', '[Audio attached at: /tmp/song.mp3 | 3.1s]') }
+    ])
+    expect(rows).toMatchObject([
+      { text: 'hello' },
+      { text: 'Listen', clipRemnant: true },
+      { text: 'Song?', attachments: [{ kind: 'file', value: '/tmp/song.mp3' }] }
+    ])
+    expect([...editTurns(rows)]).toEqual([['row-1', 3]])
+  })
+
   it('counts as Hermes counts turns, and offers none on a steer, a message on its way or one with files', () => {
     const turns = editTurns(items)
     expect([...turns]).toEqual([

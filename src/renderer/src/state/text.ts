@@ -274,7 +274,7 @@ const CLIP_CAPTION = "What's in this attachment?"
 
 /** A user turn's clips as sent files (their chips play them), and its words without the lines above, as Hermes Desktop's `liftMediaHints` (the phone's HermesClient.liftClipHints). */
 export function liftClipHints(text: string): { attachments: Attachment[]; text: string } {
-  if (!/ attached at: |\[Video frames from |\[The user (?:attached|sent) a/.test(text)) return { attachments: [], text }
+  if (!/ attached at: |\[Video frames from |\[audio omitted: |\[The user (?:attached|sent) a/.test(text)) return { attachments: [], text }
   const attachments: Attachment[] = []
   const kept: string[] = []
   const lines = text.split('\n')
