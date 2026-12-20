@@ -88,6 +88,7 @@ export function chatPictures(items: readonly TranscriptItem[]): ChatPicture[] {
       }
     } else if (item.kind === 'assistant') pictures.push(...replyPictures(item.text))
     else if (item.kind === 'cron') pictures.push(...replyPictures(cronReportMediaTags(item.report)))
+    else if (item.kind === 'handoff') pictures.push(...replyPictures(cronReportMediaTags(item.body)))
   }
   return pictures
 }
