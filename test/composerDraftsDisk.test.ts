@@ -294,6 +294,15 @@ describe('main process refuses a stale window write', () => {
     expect(main.composerDraftsForWindow().find(entry => entry.key === key)?.draft.text).toBe('newer window words')
   })
 
+  it('refuses an at-less clear of a kept draft', () => {
+    main.changeComposerDrafts([{ kind: 'set', key, draft: { text: 'keep me', attachments: [], quotes: [], updatedAt: 300 } }])
+    const applied: DraftChange[] = []
+    const corrections: DraftChange[] = []
+    expect(main.changeComposerDrafts([{ kind: 'drop', key }], applied, corrections)).toEqual([])
+    expect(applied).toEqual([])
+    expect(corrections).toEqual([{ kind: 'set', key, draft: { text: 'keep me', attachments: [], quotes: [], updatedAt: 300 } }])
+  })
+
   it('refuses a stale clear of a newer draft', () => {
     main.changeComposerDrafts([{ kind: 'set', key, draft: { text: 'keep me', attachments: [], quotes: [], updatedAt: 300 } }])
     const applied: DraftChange[] = []

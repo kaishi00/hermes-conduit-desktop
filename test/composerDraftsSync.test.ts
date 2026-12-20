@@ -10,6 +10,7 @@ import {
   recordDraftClear,
   type DraftDisk
 } from '../src/renderer/src/state/composerDrafts'
+import { copyHostData, finishHostMove } from '../src/renderer/src/state/hostData'
 import { cleanDraft, type DraftChange, type StoredDraftEntry } from '../src/shared/composerDrafts'
 
 const host = 'https://one'
@@ -297,6 +298,64 @@ describe('capacity, moves and carries', () => {
     store.moveHost(host, 'https://new')
     expect(loadDraftClears(host)).toEqual([])
     expect(loadDraftClears('https://new')).toEqual([{ chatId: 's1', profile: 'work', at: 123 }])
+  })
+
+  it('keeps the newest clears when both hosts have one during a move', () => {
+    const target = 'https://new'
+    recordDraftClear(host, 'work', 's1', 100)
+    recordDraftClear(target, 'work', 's1', 200)
+    copyHostData(host, target)
+    const store = new DraftStore()
+    store.moveHost(host, target)
+    finishHostMove(host, target)
+    expect(loadDraftClears(host)).toEqual([])
+    expect(loadDraftClears(target)).toEqual([{ chatId: 's1', profile: 'work', at: 200 }])
+  })
+
+  it('doesn’t leave an at-less drop behind when a pending draft is evicted', () => {
+    const sent: DraftChange[][] = []
+    let first = true
+    const store = new DraftStore(1, {
+      read: () => [],
+      send: changes => {
+        sent.push(changes)
+        if (first) {
+          first = false
+          return ['p1']
+        }
+        return []
+      }
+    })
+    store.save(key('work', 's1'), { text: 'one', attachments: [{ id: 'p1', name: 'a.png', kind: 'image', mime: 'image/png', size: 1, base64: 'AQ==' }], quotes: [] })
+    store.flush()
+    store.save(key('work', 's2'), words('two'))
+    store.flush()
+    expect(sent[1]).toEqual([
+      { kind: 'set', key: key('work', 's2'), draft: { text: 'two', attachments: [], quotes: [], updatedAt: expect.any(Number) } }
+    ])
+  })
+
+  it('ignores an at-less peer drop while it holds the draft', () => {
+    const store = new DraftStore(12, null, () => 100)
+    store.save(key('work', 's1'), words('keep me'))
+    store.applyPeerChanges([{ kind: 'drop', key: key('work', 's1') }])
+    expect(store.peek(key('work', 's1'))?.text).toBe('keep me')
+  })
+
+  it('carries a draft with its old timestamp and a timestamped drop', () => {
+    const sent: DraftChange[][] = []
+    let now = 100
+    const store = new DraftStore(12, { read: () => [], send: changes => { sent.push(changes); return [] } }, () => now)
+    const from = key('work', 'from')
+    const to = key('work', 'to')
+    store.save(from, words('carried'))
+    now = 200
+    store.carry(from, to)
+    store.flush()
+    expect(sent.at(-1)).toEqual([
+      { kind: 'drop', key: from, at: 100 },
+      { kind: 'set', key: to, draft: { text: 'carried', attachments: [], quotes: [], updatedAt: 200 } }
+    ])
   })
 
   it('remaps pending unsent changes when a peer moves the host', () => {

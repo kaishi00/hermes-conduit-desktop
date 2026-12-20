@@ -473,6 +473,8 @@ export class DraftStore {
       const gone = this.drafts.keys().next().value as string
       this.drafts.delete(gone)
       this.timestamps.delete(gone)
+      // An eviction is not a clear: don't leave a pending at-less drop behind.
+      this.unsent.delete(gone)
     }
     this.changed(key)
     this.notify(key)
@@ -538,6 +540,7 @@ export class DraftStore {
         while (this.drafts.size > this.capacity) {
           const gone = this.drafts.keys().next().value as string
           this.removePeerKey(gone)
+          this.unsent.delete(gone)
         }
         this.replaceShown(change.key, draft)
         this.notify(change.key)
@@ -652,6 +655,7 @@ export class DraftStore {
         const gone = weakest()
         if (!gone) break
         this.removePeerKey(gone.key)
+        this.unsent.delete(gone.key)
       }
     }
     if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
