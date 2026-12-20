@@ -763,7 +763,7 @@ function Shell({
    * sets `selected` again, which closes it.
    */
   const roster = useBots(connected, status.url ?? '')
-  const rosterAll = useMemo(() => allBots(roster), [roster])
+  const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   const selectedProfile = useMemo(
     () => currentBotProfile(selected.profile, rosterAll),
     [selected.profile, rosterAll]
@@ -1204,7 +1204,7 @@ function Shell({
   const [managingChatCategories, setManagingChatCategories] = useState(false)
   const roomOrder = useSyncedOrder(status.url ?? '', connected, prefsHttp, 'rooms')
   const orderedRoster = useMemo(() => (roster.bots ? orderedBots(roster.bots, botOrder.order) : null), [roster.bots, botOrder.order])
-  const glowBots = useMemo(() => allBots(roster), [roster])
+  const glowBots = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
   const chatDisplay = useChatDisplay(selectedProfile, connected, section === 'chats')
   const busyMode = useBusyMode(selectedProfile, connected, section === 'chats')
@@ -3649,9 +3649,9 @@ function Shell({
   const paneIsPick = isPanePick(chat.storedId, selected.id)
   const notifyTitle = notificationTitleFor({ pick: paneIsPick, workItem, botChat: selected.botChat, title, chatTitle: chat.title, selectedTitle: selected.title })
   // Kept only while the live session is the pick's profile's (keepChatRef).
-  keepChatRef(chats.current, chat.liveId, chat.profile, selected.profile, {
+  keepChatRef(chats.current, chat.liveId, chat.profile, selectedProfile, {
     storedId: chat.storedId,
-    profile: selected.profile,
+    profile: selectedProfile,
     title: notifyTitle || undefined,
     bot: botTitle
   })

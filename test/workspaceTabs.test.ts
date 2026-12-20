@@ -50,6 +50,13 @@ describe('the tabs over the chat column', () => {
     // A chat with no matching tab leaves the same tabs object.
     const untouched = followChat(NO_WORKSPACE_TABS, chat('z', 'default'), key())
     expect(dropTabsForRenamedProfile(untouched, { id: 'missing', profile: 'planner' }, bots).tabs).toBe(untouched)
+    // Closing both a stale-key and resolved-key tab of the same chat leaves no
+    // show tab naming a removed tab.
+    const original = followChat(NO_WORKSPACE_TABS, chat('a', 'planner'), key())
+    const twin = { ...original, tabs: [...original.tabs, { ...original.tabs[0]!, key: 'twin', chat: { ...original.tabs[0]!.chat, profile: 'riri' } }] }
+    const both = dropTabsForRenamedProfile(twin, { id: 'a', profile: 'planner' }, bots)
+    expect(both.tabs.tabs).toEqual([])
+    expect(both.show).toBeUndefined()
   })
 
   it('starts with one tab for the chat on screen, and no strip until a second', () => {

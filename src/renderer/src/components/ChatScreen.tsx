@@ -222,7 +222,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // Read before the profile so a chat opened with a bot's title, or with the
   // key it had before a Hermes profile rename, sends the roster's current key.
   const roster = useBots(connected, host, { withSessions: false })
-  const rosterAll = useMemo(() => allBots(roster), [roster])
+  const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   const profile = currentBotProfile(request.profile, rosterAll)
   const botChat = request.botChat === true
   const docked = request.docked === true
@@ -637,7 +637,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A reply Hermes answered a turn of its own with, as in the main window's chat column.
   const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, profile, !drafting)
   // The bots' names on a message from or to a teammate, as in the main window's chat column.
-  const teammates = useMemo(() => allBots(roster), [roster])
+  const teammates = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   // Questions Hermes stopped waiting for in this chat, kept to answer in a message.
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   /** Another chat on the chat's dashboard: the main window docks it (or shows it, on the dashboard on screen). */

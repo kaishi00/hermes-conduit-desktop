@@ -75,10 +75,10 @@ afterEach(() => {
 })
 
 const words = (state: { items: { kind: string; text?: string }[] }) => state.items.map(i => i.text ?? i.kind)
-type Props = { storedId: string | null; connected: boolean; url?: string; profile?: string; sessionAuthority?: boolean; folder?: string; draft?: number }
+type Props = { storedId: string | null; connected: boolean; url?: string; profile?: string; sessionAuthority?: boolean; folder?: string; draft?: number; draftProfile?: string }
 // As App calls it: each dashboard keeps its own transcripts (desktop#233).
-const chatInApp = ({ storedId, connected, url, profile, sessionAuthority, folder, draft }: Props) => {
-  const chat = useChat(storedId, profile, sessionAuthority ?? false, connected, false, folder, url, draft)
+const chatInApp = ({ storedId, connected, url, profile, sessionAuthority, folder, draft, draftProfile }: Props) => {
+  const chat = useChat(storedId, profile, sessionAuthority ?? false, connected, false, folder, url, draft, undefined, undefined, draftProfile)
   return { ...chat, transcript: useTranscript(chat.transcriptStore) }
 }
 const mount: typeof renderHook = (hook, props) => {
@@ -867,6 +867,22 @@ describe("model and run settings before a new chat's first message", () => {
       yolo: true
     })
     expect(sentRpc.some(c => c.method === 'config.set')).toBe(false)
+  })
+
+  it('keeps New Chat picks when the stored profile key resolves to a renamed profile', async () => {
+    const hook = mount(chatInApp, { storedId: null, connected: true, url: 'h1', profile: 'planner', draftProfile: 'planner' })
+    await act(async () => {
+      await hook.result().setModel('claude-opus-4-6', 'anthropic')
+      await hook.result().setYolo(true)
+    })
+    // The roster resolves planner to riri while this draft stays open.
+    hook.rerender({ storedId: null, connected: true, url: 'h1', profile: 'riri', draftProfile: 'planner' })
+    expect(hook.result().chat.model).toBe('claude-opus-4-6')
+    expect(hook.result().chat.yolo).toBe(true)
+    // Opening a New Chat for another stored profile still starts clean.
+    hook.rerender({ storedId: null, connected: true, url: 'h1', profile: 'furina', draft: 2, draftProfile: 'furina' })
+    expect(hook.result().chat.model).toBeUndefined()
+    expect(hook.result().chat.yolo).toBeUndefined()
   })
 
   it('clears draft overrides when switching profile or opening another chat', async () => {

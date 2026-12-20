@@ -119,7 +119,8 @@ export function dropTabsForRenamedProfile(
     }
   }
   if (next === current) return { tabs: current }
-  return show ? { tabs: next, show } : { tabs: next }
+  const shown = show && next.tabs.some(tab => tab.key === show!.key) ? show : undefined
+  return shown ? { tabs: next, show: shown } : { tabs: next }
 }
 
 /** Drop a deleted chat's pins under any profile key resolving to the same bot. */
