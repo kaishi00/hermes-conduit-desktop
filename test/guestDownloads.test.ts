@@ -36,6 +36,12 @@ class FakeFiles implements GuestFetching {
 const file = (name = 'chart.png', over: Partial<GuestFileRow> = {}): GuestFileRow => ({ file: OFFER, name, size: 0, mime: 'image/png', kind: 'image', ...over })
 const bytes = (n: number) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 7) % 256))
 
+// A bot's picture is kept at avatars/<sha256(bot)>/<sha256(revision)>: two digests, so no two ids or
+// revisions share a name.
+const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+const avatarFolder = (root: string, bot: string) => join(root, OWNER, 'avatars', digest(bot))
+const avatarFile = (root: string, bot: string, revision: string) => join(avatarFolder(root, bot), digest(revision))
+
 describe('guest downloads', () => {
   it('joins three windows and checks the digest', async () => {
     const root = mkdtempSync(join(tmpdir(), 'gd-'))
@@ -118,11 +124,37 @@ describe('guest downloads', () => {
     const owner = new FakeFiles(bytes(50))
     await downloads.fetchAvatar(owner, 'work', { file: OFFER, revision: 'png:1:50' })
     await downloads.fetchAvatar(owner, 'work-2', { file: OFFER, revision: 'png:1:50' })
-    const before = [join(root, OWNER, 'avatars', 'work', 'png_1_50'), join(root, OWNER, 'avatars', 'work-2', 'png_1_50')]
+    const before = [avatarFile(root, 'work', 'png:1:50'), avatarFile(root, 'work-2', 'png:1:50')]
     expect(before.every((path) => existsSync(path))).toBe(true)
     await downloads.fetchAvatar(owner, 'work', { file: OFFER, revision: 'png:2:50' })
-    expect(readdirSync(join(root, OWNER, 'avatars', 'work'))).toEqual(['png_2_50'])
-    expect(readdirSync(join(root, OWNER, 'avatars', 'work-2'))).toEqual(['png_1_50'])
+    expect(readdirSync(avatarFolder(root, 'work'))).toEqual([digest('png:2:50')])
+    expect(readdirSync(avatarFolder(root, 'work-2'))).toEqual([digest('png:1:50')])
+  })
+
+  it('bots whose ids sanitize alike or differ only in case each keep their own picture', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gd-'))
+    const downloads = new GuestDownloads(root, OWNER)
+    const owner = new FakeFiles(bytes(50))
+    // `work_1` and `work*1` both sanitize to `work_1`; `Work_1` is its own id only where names keep case.
+    const bots = ['work_1', 'work*1', 'Work_1']
+    for (const bot of bots) await downloads.fetchAvatar(owner, bot, { file: OFFER, revision: 'png:1:50' })
+    expect(readdirSync(join(root, OWNER, 'avatars'))).toHaveLength(3)
+    await downloads.fetchAvatar(owner, 'work_1', { file: OFFER, revision: 'png:2:50' })
+    for (const bot of bots) {
+      expect(readdirSync(avatarFolder(root, bot))).toEqual([digest(bot === 'work_1' ? 'png:2:50' : 'png:1:50')])
+    }
+  })
+
+  it('revisions that sanitize alike or differ only in case are pictures of their own', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gd-'))
+    const downloads = new GuestDownloads(root, OWNER)
+    const owner = new FakeFiles(bytes(50))
+    for (const revision of ['png:1:50', 'png_1_50', 'PNG:1:50']) {
+      expect((await downloads.fetchAvatar(owner, 'furina', { file: OFFER, revision })).kind).toBe('ready')
+    }
+    // None answered from another revision's kept file; the last revision's picture is the one kept.
+    expect(owner.windows).toHaveLength(3)
+    expect(readdirSync(avatarFolder(root, 'furina'))).toEqual([digest('PNG:1:50')])
   })
 
   it('wipe removes the owner folder', async () => {

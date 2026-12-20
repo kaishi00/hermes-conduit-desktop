@@ -295,6 +295,33 @@ describe('guest session', () => {
     }
   })
 
+  it('a file reply that lands after stop arms no chunk timer', async () => {
+    const offer = 'f.' + 'a'.repeat(32)
+    // The owner never answers on its own: the reply reaches the session as early only after stop().
+    const { session, mailbox } = fixture(() => [], [], {}, undefined, 5)
+    const scheduled = vi.spyOn(globalThis, 'setTimeout')
+    const waits = () => scheduled.mock.calls.filter((call) => call[1] === 5000)
+    session.start()
+    try {
+      const window = session.fileWindow(offer, 0)
+      await until(() => mailbox.sent.length === 1)
+      const asked = mailbox.sent[0]!.opened!
+      session.stop()
+      const before = waits().length
+      session.handle(mailbox.sealedForGuest('guest.reply', {
+        req: asked.body.req, ok: true, data: { name: 'x', size: 10, sha256: '0'.repeat(64), of: 1, from: 0 },
+      }, asked.link, 1))
+      const got = await window
+      expect(got.head.file).toBe(offer)
+      expect(got.chunks.size).toBe(0)
+      // No chunk wait was armed for the chunks a stopped session can no longer receive.
+      expect(waits()).toHaveLength(before)
+    } finally {
+      session.stop()
+      scheduled.mockRestore()
+    }
+  })
+
   it('the guest inbox is the guest key’s', () => {
     expect(guestInbox(vectorKeys('guest'))).toBe('j7NnzfllScIIBFyLeTVZP1f809IgHm2E4lAJHLHiZVA')
   })

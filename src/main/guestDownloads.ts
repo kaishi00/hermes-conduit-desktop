@@ -21,6 +21,10 @@ export interface GuestFetching {
   fileWindow(offer: string, from: number): Promise<{ head: FileHead; chunks: Map<number, Buffer> }>
 }
 
+/** A name for an arbitrary owner-supplied string (bot id, revision): plain hex, so distinct values
+ * never share a name, even where names are compared case-folded, and nothing can leave the folder. */
+const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+
 /** Windows that bring nothing new before a fetch gives up. */
 const EMPTY_WINDOWS = 2
 
@@ -44,15 +48,15 @@ export class GuestDownloads {
     return path.startsWith(resolve(this.folder) + sep) ? path : null
   }
 
-  /** A bot's pictures live in a folder of its own, so `work`'s cleanup can't reach `work-2`'s picture. */
+  /** A bot's pictures live in a folder of its own, so `work`'s cleanup can't reach `work-2`'s picture.
+   * The folder is named by a digest of the id: ids that sanitize alike (`work_1`, `work*1`) or differ
+   * only in case still get folders of their own on every filesystem. */
   private avatarDir(bot: string): string {
-    return join(this.folder, 'avatars', safeName(bot))
+    return join(this.folder, 'avatars', digest(bot))
   }
 
-  private avatarPath(bot: string, avatar: GuestAvatar): string | null {
-    const revision = avatar.revision.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 96)
-    const path = resolve(this.avatarDir(bot), safeName(revision))
-    return path.startsWith(resolve(this.folder) + sep) ? path : null
+  private avatarPath(bot: string, avatar: GuestAvatar): string {
+    return join(this.avatarDir(bot), digest(avatar.revision))
   }
 
   /** The kept copy of a file, if it was fetched. */
@@ -70,7 +74,6 @@ export class GuestDownloads {
   /** A bot's picture, kept by its revision: a new revision is fetched once and replaces the old. */
   fetchAvatar(session: GuestFetching, bot: string, avatar: GuestAvatar): Promise<DownloadOutcome> {
     const path = this.avatarPath(bot, avatar)
-    if (!path) return Promise.resolve({ kind: 'unavailable' })
     return this.once(avatar.file, path, session, () => {
       const dir = this.avatarDir(bot)
       for (const name of existsSync(dir) ? readdirSync(dir) : []) {
