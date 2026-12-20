@@ -16,7 +16,7 @@ export function OwnerGuestSheet({ title, working, done, onClose, children }: {
   useLayoutEffect(() => {
     const opener = document.activeElement
     const sheet = panel.current!
-    const first = sheet.querySelector<HTMLElement>('form input.input-ask-field') ?? sheet.querySelector<HTMLElement>('header button:not([disabled])')
+    const first = sheet.querySelector<HTMLElement>('input.input-ask-field') ?? sheet.querySelector<HTMLElement>('header button:not([disabled])')
     ;(first ?? sheet).focus()
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })

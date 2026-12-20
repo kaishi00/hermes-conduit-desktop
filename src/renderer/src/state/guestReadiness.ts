@@ -47,14 +47,14 @@ export function useGuestReadiness(client: OwnerClient, profiles: string[], roste
   const status = (id: string): Status => known(id) ? rows.get(id) ?? 'checking' : 'unknown'
 
   async function check(ids: string[]) {
-    if (!ids.length || live.current !== scope) return false
+    if (!ids.length || live.current !== scope) return 'unknown' as const
     const token = Symbol()
     const unique = [...new Set(ids)]
     const current = (id: string) => active.current.get(id) === token
     const mark = (id: string, value: Status) => setRows(before => new Map(before).set(id, value))
     const results = await Promise.all(unique.map(async id => {
       active.current.set(id, token)
-      if (!known(id)) return false
+      if (!known(id)) return 'unknown' as const
       mark(id, 'checking')
       let value: Status
       try {
@@ -64,9 +64,10 @@ export function useGuestReadiness(client: OwnerClient, profiles: string[], roste
         value = 'unknown'
       }
       if (current(id)) mark(id, value)
-      return value === 'ready'
+      return value
     }))
-    return results.every(Boolean) && unique.every(current)
+    if (!unique.every(current) || results.includes('unknown')) return 'unknown' as const
+    return results.includes('blocked') ? 'blocked' as const : 'ready' as const
   }
 
   useLayoutEffect(() => {

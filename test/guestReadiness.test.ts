@@ -67,11 +67,11 @@ describe('owner readiness', () => {
     const second = target(() => { throw new Error('offline') }, 'other')
     const hook = renderHook(({ client, ids }: { client: OwnerClient; ids: string[] }) => useGuestReadiness(client, ids, ids), { client: first, ids: ['mei'] })
     mounted.push(hook.unmount)
-    let pass!: Promise<boolean>
+    let pass!: ReturnType<ReturnType<typeof useGuestReadiness>['check']>
     act(() => { pass = hook.result().check(['mei']) })
     act(() => { void hook.result().check(['mei']) })
     pending[1]!(ready('mei'))
-    expect(await pass).toBe(false)
+    expect(await pass).toBe('unknown')
     hook.rerender({ client: second, ids: ['mei'] })
     pending[0]!(ready('mei'))
     pending[2]!(ready('mei'))
@@ -178,6 +178,38 @@ describe('owner readiness', () => {
     await click('button[type=submit]')
     expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['mei'], 'Owner', undefined)
     expect(name.value).toBe('Sam')
+  })
+
+  it('keeps a pending grant alive through Escape and sends it once after readiness', async () => {
+    let resolve!: (state: unknown) => void
+    let wait = false
+    const client = target((method, path) => {
+      if (method === 'PATCH') return { guest: row }
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: ['default'] }] }
+      if (wait) return new Promise(done => { resolve = done })
+      return ready(path === SETUP_PATH ? 'default' : 'mei')
+    })
+    const update = vi.spyOn(client, 'update')
+    await show(client, undefined, true)
+    await click('.guest-owner-row')
+    wait = true
+    await click('input[role=switch]', 1)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(document.querySelector('.guest-owner-sheet')).not.toBeNull()
+    expect(update).not.toHaveBeenCalled()
+    await act(async () => resolve(ready('mei')))
+    expect(update).toHaveBeenCalledExactlyOnceWith(row.id, { bots: row.bots })
+  })
+
+  it('lets the owner replace a missing sole bot without a dead retry action', async () => {
+    const render = await show(target((_method, path) => ready(path === SETUP_PATH ? 'default' : 'mei')))
+    await render(bots.slice(0, 1))
+    expect(document.body.textContent).toContain('No longer available')
+    expect(document.querySelector('.guest-readiness button')).toBeNull()
+    await click('form .link-row button.danger')
+    await click('button[aria-label="Add another bot"]')
+    await click('.conduit-select-menu [role=option]', 1)
+    expect(document.body.textContent).toContain('Ready to share')
   })
 
   it('checks only additions at PATCH time; blocked existing bots can still be removed', async () => {

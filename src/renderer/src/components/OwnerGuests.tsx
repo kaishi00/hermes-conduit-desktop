@@ -111,23 +111,29 @@ export function useOwnerGuests(client: OwnerClient) {
 
   return {
     client, guests, loadError, errors, stillStopping, working, load,
-    setCommands: (id: string, on: boolean) => change(id, (g) => ({ ...g, commands: on }), () => client.update(id, { commands: on })),
+    setCommands: (id: string, on: boolean) => guests.find(g => g.id === id)?.commands === on
+      ? Promise.resolve() : change(id, (g) => ({ ...g, commands: on }), () => client.update(id, { commands: on })),
     setName: (id: string, name: string) => {
       const trimmed = name.trim().slice(0, MAX_GUEST_NAME)
       if (!trimmed || guests.find((g) => g.id === id)?.name === trimmed) return Promise.resolve()
       return change(id, (g) => ({ ...g, name: trimmed }), () => client.update(id, { name: trimmed }))
     },
-    setMode: (id: string, mode: GuestMode) => change(id, (g) => ({ ...g, mode }), () => client.update(id, { mode })),
+    setMode: (id: string, mode: GuestMode) => guests.find(g => g.id === id)?.mode === mode
+      ? Promise.resolve() : change(id, (g) => ({ ...g, mode }), () => client.update(id, { mode })),
     // Derive the PATCH from the last confirmed bots *inside* the queue. An
     // earlier failed addition must not ride along on a later removal or edit.
-    setBot(id: string, bot: string, on: boolean, check: (ids: string[]) => Promise<boolean>) {
+    setBot(id: string, bot: string, on: boolean, check: ReturnType<typeof useGuestReadiness>['check']) {
       const apply = (g: OwnerGuest) => ({ ...g, bots: on ? [...new Set([...g.bots, bot])] : g.bots.filter(b => b !== bot) })
       return change(id, apply, async () => {
         const latest = confirmed.current.get(id)
         if (!latest) throw new GuestsError('unknown_guest')
         const { bots } = apply(latest)
         if (!bots.length || latest.bots.includes(bot) === on) return latest
-        if (on && !(await check([bot]))) throw new GuestsError('bot_not_ready')
+        if (on) {
+          const result = await check([bot])
+          if (result === 'unknown') throw new Error(t('Could not check sharing'))
+          if (result !== 'ready') throw new GuestsError('bot_not_ready')
+        }
         try {
           return await client.update(id, { bots })
         } catch (error) {
@@ -136,7 +142,8 @@ export function useOwnerGuests(client: OwnerClient) {
         }
       })
     },
-    setDailyLimit: (id: string, limit: number | null) => change(id, (g) => ({ ...g, capPerDay: limit }), () => client.update(id, { capPerDay: limit })),
+    setDailyLimit: (id: string, limit: number | null) => guests.find(g => g.id === id)?.capPerDay === limit
+      ? Promise.resolve() : change(id, (g) => ({ ...g, capPerDay: limit }), () => client.update(id, { capPerDay: limit })),
     clearAllowed: (id: string, allowed: OwnerGuest['allowed'][number]) =>
       change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
     revoke: (id: string, deletePrivateChats: boolean) =>
@@ -165,7 +172,7 @@ export function GuestsSection({ bots, owner, client, model }: { bots: OwnBot[]; 
     <section className="pset-section" data-setting="multiplayer.guests">
       <h2>{t('Guests')}</h2>
       <p className="meta">{t('People you share bots with. They chat from Conduit on their own phone or computer, with no Hermes of their own.')}</p>
-      {guests.loadError ? <p className="error-text">{guests.loadError}</p> : null}
+      {guests.loadError ? <p className="error-text">{guests.loadError} <button type="button" className="link" onClick={() => void guests.load()}>{t('Try again')}</button></p> : null}
       {guests.guests.map((guest) => (
         <button key={guest.id} type="button" className="link-row guest-owner-row" onClick={() => setOpened(guest.id)}>
           <span className="link-row-text">
@@ -190,6 +197,9 @@ function ReadinessRow({ bot, client, readiness, disabled }: {
   bot: OwnBot; client: OwnerClient; readiness: ReturnType<typeof useGuestReadiness>; disabled: boolean
 }) {
   const [open, setOpen] = useState(false)
+  if (!readiness.known(bot.id)) return (
+    <div className="guest-readiness"><span role="status" className="warning-text">{t('No longer available')}</span></div>
+  )
   const status = readiness.status(bot.id)
   const refresh = () => { void readiness.check([bot.id]) }
   const words = status === 'ready' ? t('Ready to share') : status === 'checking' ? t('Checking…')
@@ -204,7 +214,7 @@ function ReadinessRow({ bot, client, readiness, disabled }: {
         ) : null}
         <button type="button" className="link" disabled={disabled || status === 'checking'} onClick={refresh}>{t('Check again')}</button>
       </div>
-      {open && readiness.known(bot.id) ? <RoomSetupSection host={client.host} profile={bot.id} profileName={bot.name} setup={client.setup} onSaved={refresh} /> : null}
+      {open ? <RoomSetupSection host={client.host} profile={bot.id} profileName={bot.name} setup={client.setup} onSaved={refresh} /> : null}
     </>
   )
 }
@@ -220,7 +230,9 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
   const [deleteChats, setDeleteChats] = useState(false)
   const [invitingDevice, setInvitingDevice] = useState(false)
   const id = guest.id
-  const working = model.working.has(id)
+  // Closing the sheet invalidates the readiness read needed by a queued grant.
+  const [savingBots, setSavingBots] = useState(false)
+  const working = savingBots || model.working.has(id)
   const stopping = model.stillStopping[id]
   // Keep a missing bot visible so it can still be removed.
   const available = [...bots, ...guest.bots.filter(b => !bots.some(bot => bot.id === b)).map(b => ({ id: b, name: b }))]
@@ -251,8 +263,11 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
       {available.map((bot) => (
         <div key={bot.id}>
           <SwitchRow label={bot.name} checked={guest.bots.includes(bot.id)}
-            disabled={guest.bots.includes(bot.id) ? guest.bots.length === 1 : readiness.status(bot.id) !== 'ready'}
-            onChange={(on) => void model.setBot(id, bot.id, on, readiness.check)} />
+            disabled={working || (guest.bots.includes(bot.id) ? guest.bots.length === 1 : readiness.status(bot.id) !== 'ready')}
+            onChange={(on) => {
+              setSavingBots(true)
+              void model.setBot(id, bot.id, on, readiness.check).finally(() => setSavingBots(false))
+            }} />
           <ReadinessRow bot={bot} client={model.client} readiness={readiness} disabled={working} />
         </div>
       ))}
@@ -300,7 +315,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
         </div>
       ))}
       <div className="link-actions">
-        <button type="button" className="secondary" onClick={() => setInvitingDevice(true)}>{t('Invite another device')}</button>
+        <button type="button" className="secondary" disabled={working} onClick={() => setInvitingDevice(true)}>{t('Invite another device')}</button>
       </div>
       <div className="guest-owner-group destructive">
         <SwitchRow label={t("Also delete {name}'s private chats", { name: guest.name })} checked={deleteChats} onChange={setDeleteChats} />
@@ -360,7 +375,9 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
           return
         }
       }
-      if (!(await readiness.check(profiles))) return
+      const result = await readiness.check(profiles)
+      if (result === 'unknown') setError(t('Could not check sharing'))
+      if (result !== 'ready') return
       const typedOwner = ownerName.trim().slice(0, MAX_NAME_LENGTH)
       const invite = await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, profiles,
         asksOwner ? typedOwner : keptOwner, guest?.id)
@@ -377,7 +394,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
   useEffect(() => {
     if (!made) return
     let live = true
-    void QRCode.toDataURL(made.url, { errorCorrectionLevel: 'M', margin: 1, width: 560, color: { dark: '#000000', light: '#ffffff' } }).then((url) => live && setQr(url))
+    void QRCode.toDataURL(made.url, { errorCorrectionLevel: 'M', margin: 1, width: 560, color: { dark: '#000000', light: '#ffffff' } }).then((url) => live && setQr(url)).catch(() => undefined)
     return () => { live = false }
   }, [made])
 
@@ -423,7 +440,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
             <div key={each.id}>
               <div className="link-row">
                 <div className="link-row-text"><strong>{each.name}</strong></div>
-                {shared.length > 1 && !guest ? (
+                {!guest && (shared.length > 1 || !readiness.known(each.id)) ? (
                   <button type="button" className="link danger" disabled={working} onClick={() => setShared((all) => all.filter((b) => b.id !== each.id))}>{t('Remove')}</button>
                 ) : null}
               </div>

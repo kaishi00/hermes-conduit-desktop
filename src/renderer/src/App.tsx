@@ -3870,6 +3870,8 @@ function Shell({
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
   const statusUrl = status.url ?? ''
+  // A shown/kept handoff invalidates the share sheet's pinned transport.
+  useEffect(() => { setGuestShare(null) }, [statusUrl])
   const openOtherChat = useCallback(
     (row: OtherChatRow) => openDocked(farChatWindow(row)),
     [openDocked]
