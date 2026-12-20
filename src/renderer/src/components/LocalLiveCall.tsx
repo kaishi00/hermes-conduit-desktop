@@ -84,6 +84,8 @@ import { CallCards } from './CallCards'
 import { FIND_CHAT, READ_CHAT, chatFinder } from '../state/chatFinder'
 import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJob } from '../state/voiceJobs'
+import { useChatReports, type ChatReport } from '../state/chatReports'
+import { workstreamSpokenLine, workstreamToolResponse, type WorkstreamSendResult } from '../state/workstreamCall'
 import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
@@ -137,6 +139,15 @@ interface Props {
   ringId?: string | null
   /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
   brief?: CallBrief | null
+  /** The call's own id, shared by its voice save and its jobs' adoption. */
+  callId?: string
+  /** The chat this call is kept with for its jobs' adoption; none for a scheduled run's own chat. */
+  keepChatId?: string | null
+  /** Coordinator reports arriving in the Bot Chat while the call runs. */
+  reports?: ChatReport[]
+  onReportSpoken?: (id: string) => void
+  /** Sends an explicit request into the workstream this call is kept with; null when its chat isn't one. */
+  sendToCallWorkstream?: (request: string) => Promise<WorkstreamSendResult | null>
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'failed'
@@ -199,7 +210,12 @@ export function LocalLiveCall({
   requests = [],
   resume,
   ringId,
-  brief = null
+  brief = null,
+  callId: callIdProp,
+  keepChatId,
+  reports = [],
+  onReportSpoken,
+  sendToCallWorkstream
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -222,6 +238,8 @@ export function LocalLiveCall({
   const finder = useRef(chatFinder(profile))
   const [jobList, setJobList] = useState<VoiceJob[]>([])
   const jobs = useRef<VoiceJobs | null>(null)
+  // The call's id, owned by ChatCall and shared with its save and its adopts.
+  const callId = useRef(callIdProp ?? resume?.callId ?? newCallId())
   // "Call me when it's done": the call's jobs and its request in the chat, as they run.
   const callbacks = useRef<CallBacks | null>(null)
   const chatRequest = useRef<CallWork | null>(null)
@@ -243,13 +261,17 @@ export function LocalLiveCall({
       }
     )
     jobs.current = kept
-    // Jobs an earlier call in this chat left come back; this call's are kept with it.
-    kept.keepWith(chatId)
     return () => {
       kept.dispose()
       void asked.hangUp()
     }
   }, [])
+  // Jobs an earlier call in this chat left come back; this call's are kept with it and its call. A call in a new
+  // chat learns its chat id after the first send, so bind then as well.
+  useEffect(() => {
+    const keepChat = keepChatId === undefined ? chatId : keepChatId
+    jobs.current?.keepWith(keepChat, keepChat ? callId.current : null)
+  }, [chatId, keepChatId])
 
   const socket = useRef<string | null>(null)
   // The steps Diagnostics shows for the last call: kinds and levels, never words.
@@ -296,6 +318,11 @@ export function LocalLiveCall({
   const userSpeaking = useRef(false)
   const userSpokeAt = useRef(0)
   const updates = useRef<string[]>([])
+  // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
+  // Reports need a quiet, server-initiated text turn: agent mode has one; non-agent Local only speaks in a
+  // turn the server opened, so it leaves reports for ChatCall (they are not marked spoken and can relay if the
+  // call switches to a mode that can say them).
+  const reportSent = useChatReports(reports, onReportSpoken, prompt => { updates.current.push(prompt); return true }, !ended.current && agentMode, updates.current)
   const queue = useRef<string[]>([])
   const active = useRef<{ from: number; at: number; started: boolean } | null>(null)
   const answered = useRef(new Set<string>())
@@ -305,8 +332,8 @@ export function LocalLiveCall({
   const callConnection = useRef(new Map<string, number>())
   // Answers the fast model may have stopped waiting for, by call: said as an update when the plugin says so.
   const answers = useRef(new Map<string, { name: string; result: Record<string, string> }>())
-  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId })
-  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId }
+  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream })
+  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream }
   // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
   // The chat the requests run in, as it was last drawn: a request sent before the side chat was decided took the
   // home chat's turn count, while the chat it went into is the one its reply is matched against (issue 1501).
@@ -317,7 +344,6 @@ export function LocalLiveCall({
   }, [requestChatId])
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
-  const callId = useRef(resume?.callId ?? newCallId())
   const resumed = useRef(resume)
   const saved = useRef(false)
   // What the user said is saved with their corrections made (issue 4858).
@@ -497,21 +523,33 @@ export function LocalLiveCall({
     answered.current.add(event.id)
     callConnection.current.set(event.id, connection.current)
     trace.current?.step(`Tool call: ${event.name}`)
+    // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
+    const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
+      const routed = await live.current.sendToCallWorkstream?.(request)
+      if (ended.current) return true
+      if (!routed) return false
+      if (!routed.passedOn) askFirst.current.settle(said, { status: 'error' })
+      answer(event.id, event.name, workstreamToolResponse(routed), true)
+      return true
+    }
     if (event.args.invalid_arguments) return answer(event.id, event.name, BAD_ARGUMENTS)
     switch (event.name) {
       case ASK_THREAD: {
         const request = (event.args.request ?? '').trim()
         if (!request) return answer(event.id, event.name, NO_REQUEST)
-        void askFirst.current.ask(ASK_THREAD, request).then(asked => {
+        void askFirst.current.ask(ASK_THREAD, request).then(async asked => {
           if (ended.current) return
-          answer(event.id, event.name, 'held' in asked ? asked.held : toChat(asked.request), true)
+          if ('held' in asked) return answer(event.id, event.name, asked.held, true)
+          if (await routeWorkstream(asked.request, asked.said)) return
+          answer(event.id, event.name, toChat(asked.request), true)
         })
         return
       }
       case SEND_REQUEST:
-        void askFirst.current.release().then(release => {
+        void askFirst.current.release().then(async release => {
           if (ended.current) return
           if (!release.send) return answer(event.id, event.name, release.result, true)
+          if (await routeWorkstream(release.request, release.said)) return
           if (release.tool === ASK_THREAD) return answer(event.id, event.name, toChat(release.request), true)
           void jobs.current?.start(release.request).then(result => !ended.current && answer(event.id, event.name, askFirst.current.settle(release.said, result), true))
         })
@@ -527,9 +565,10 @@ export function LocalLiveCall({
         )
         return
       case START_JOB: {
-        void askFirst.current.ask(START_JOB, (event.args.instructions ?? '').trim()).then(asked => {
+        void askFirst.current.ask(START_JOB, (event.args.instructions ?? '').trim()).then(async asked => {
           if (ended.current) return
           if ('held' in asked) return answer(event.id, event.name, asked.held, true)
+          if (await routeWorkstream(asked.request, asked.said)) return
           void jobs.current?.start(asked.request).then(result => !ended.current && answer(event.id, event.name, askFirst.current.settle(asked.said, result), true))
         })
         return
@@ -689,6 +728,15 @@ export function LocalLiveCall({
         if (next) return say(id, spokenQuestion(next, clarifyQuestions(clarify.params).length > 1))
         return goOn(id)
       }
+    }
+    // A workstream's chat takes an explicit request through its send, interrupting its work or waiting on its
+    // question, never as a chat turn that a busy chat would refuse.
+    const routed = live.current.sendToCallWorkstream ? await live.current.sendToCallWorkstream(words) : null
+    if (ended.current || turn.current?.id !== id) return
+    if (routed) {
+      follow.current = null
+      say(id, workstreamSpokenLine(routed))
+      return
     }
     // The user spoke again while Hermes was still on the call's last turn: the words go into that reply.
     const sessionId = live.current.liveId
@@ -867,7 +915,9 @@ export function LocalLiveCall({
       // Agent mode: Hermes' replies and what it waits on go to the fast model once the conversation is quiet.
       const quiet = !responding.current && !speaking && !userSpeaking.current && Date.now() - userSpokeAt.current > USER_QUIET_MS
       if (agent.current && quiet && !ending.current && !turn.current && updates.current.length) {
-        send(textTurn(updates.current.shift()!))
+        const update = updates.current.shift()!
+        reportSent(update)
+        send(textTurn(update))
         respond()
       }
     }, 200)

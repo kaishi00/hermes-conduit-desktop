@@ -3,7 +3,8 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
+import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
+import { STATUS_PATH } from '../src/renderer/src/state/plugin'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
 import { useShownAgain } from '../src/renderer/src/state/keptScroll'
@@ -280,6 +281,70 @@ describe('Delete Group Chat on another combined dashboard’s rooms (#3280 audit
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(asked).toContain(HOST)
     expect([...hook.result()]).toEqual([HOST])
+    hook.unmount()
+  })
+})
+
+describe('Share with a guest on another combined dashboard’s bots (far-host menu)', () => {
+  it('offers a host only where its plugin reports guests, and asks a host whose read failed again', async () => {
+    vi.useFakeTimers()
+    let fails = true
+    ;(window as unknown as { conduit: { keptHttp: unknown } }).conduit.keptHttp = async (url: string, path: string) => {
+      if (path !== STATUS_PATH) return { ok: false, error: 'not served' }
+      if (url === HOST) return fails ? { ok: false, error: 'down' } : { ok: true, result: { capabilities: ['guests'] } }
+      return { ok: true, result: { capabilities: [] } }
+    }
+    const two: KeptHost[] = [...live, { url: 'https://other.example', state: 'live' }]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptGuestHosts(kept, true), { kept: two })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect([...hook.result()]).toEqual([])
+    fails = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect([...hook.result()]).toEqual([HOST])
+    hook.unmount()
+  })
+
+  it('asks only a host whose read failed again, never one that answered or whose Hermes has no status route', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    ;(window as unknown as { conduit: { keptHttp: unknown } }).conduit.keptHttp = async (url: string, path: string) => {
+      if (path !== STATUS_PATH) return { ok: false, error: 'not served' }
+      asked.push(url)
+      if (url === HOST) return { ok: false, error: 'down' }
+      return { ok: false, error: 'Not Found', code: 404 }
+    }
+    const two: KeptHost[] = [...live, { url: 'https://other.example', state: 'live' }]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptGuestHosts(kept, true), { kept: two })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(asked.sort()).toEqual([HOST, 'https://other.example'].sort())
+    asked.length = 0
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect(asked).toEqual([HOST])
+    hook.unmount()
+  })
+})
+
+describe('Share with a guest across a narrowed retry', () => {
+  it('keeps a host that answered guests when another host is asked again alone', async () => {
+    vi.useFakeTimers()
+    const A = 'https://a.example'
+    const B = 'https://b.example'
+    let bFails = true
+    ;(window as unknown as { conduit: { keptHttp: unknown } }).conduit.keptHttp = async (url: string, path: string) => {
+      if (path !== STATUS_PATH) return { ok: false, error: 'not served' }
+      if (url === A) return { ok: true, result: { capabilities: ['guests'] } }
+      return bFails ? { ok: false, error: 'down' } : { ok: true, result: { capabilities: [] } }
+    }
+    const both: KeptHost[] = [
+      { url: A, state: 'live' },
+      { url: B, state: 'live' }
+    ]
+    const hook = renderHook(({ kept }: { kept: KeptHost[] }) => useKeptGuestHosts(kept, true), { kept: both })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect([...hook.result()]).toEqual([A])
+    bFails = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(KEPT_CAPABILITIES_RETRY_MS) })
+    expect([...hook.result()]).toEqual([A])
     hook.unmount()
   })
 })

@@ -42,6 +42,8 @@ export interface StoredDraft {
   attachments: StoredAttachment[]
   references?: StoredReference[]
   quotes: StoredQuote[]
+  /** When the draft's synced words last changed, in ms (0 for drafts kept before sync). */
+  updatedAt?: number
 }
 
 export interface StoredDraftEntry {
@@ -51,7 +53,7 @@ export interface StoredDraftEntry {
 
 export type DraftChange =
   | { kind: 'set'; key: string; draft: StoredDraft }
-  | { kind: 'drop'; key: string }
+  | { kind: 'drop'; key: string; at?: number }
   /** Signing out of a host: its drafts go, the ones another window kept included. */
   | { kind: 'dropHost'; host: string }
   /** Edit Connection moved a host to a new address. */
@@ -100,11 +102,13 @@ export function cleanDraft(raw: unknown): StoredDraft | null {
   if (!d || !str(d.text) || !Array.isArray(d.attachments)) return null
   const quotes = (Array.isArray(d.quotes) ? d.quotes : d.replyTo ? [d.replyTo] : []).map(cleanQuote).filter((q): q is StoredQuote => !!q)
   const references = Array.isArray(d.references) ? d.references.map(cleanReference).filter((r): r is StoredReference => !!r) : []
+  const updatedAt = typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt) && d.updatedAt >= 0 ? d.updatedAt : undefined
   return {
     text: d.text,
     attachments: d.attachments.map(cleanAttachment).filter((a): a is StoredAttachment => !!a),
     ...(references.length ? { references } : {}),
-    quotes
+    quotes,
+    ...(updatedAt !== undefined ? { updatedAt } : {})
   }
 }
 
@@ -121,7 +125,10 @@ export function cleanChanges(raw: unknown): DraftChange[] {
       const draft = cleanDraft(c.draft)
       return draft ? [{ kind: 'set', key: c.key, draft }] : []
     }
-    if (c.kind === 'drop' && str(c.key) && c.key) return [{ kind: 'drop', key: c.key }]
+    if (c.kind === 'drop' && str(c.key) && c.key) {
+      const at = typeof c.at === 'number' && Number.isFinite(c.at) && c.at >= 0 ? { at: c.at } : {}
+      return [{ kind: 'drop', key: c.key, ...at }]
+    }
     if (c.kind === 'dropHost' && str(c.host) && c.host) return [{ kind: 'dropHost', host: c.host }]
     if (c.kind === 'moveHost' && str(c.from) && str(c.to) && c.from && c.to) return [{ kind: 'moveHost', from: c.from, to: c.to }]
     return []

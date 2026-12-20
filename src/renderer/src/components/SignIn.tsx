@@ -181,8 +181,10 @@ export function SignIn({
         } else setError(result.error)
         return
       }
-      finishHostMove(editing.url, result.url)
+      // Draft clears merge the old address's tombstones into the new one here,
+      // so they must read the old key before finishHostMove removes it.
       composerDrafts.moveHost(editing.url, result.url)
+      finishHostMove(editing.url, result.url)
       moveHost(editing.url, result.url)
       onDone?.()
       return

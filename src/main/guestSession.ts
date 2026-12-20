@@ -121,6 +121,8 @@ export class GuestSession {
     this.watchdog = null
     for (const resolve of this.waiting.values()) resolve(null)
     this.waiting.clear()
+    // A file window waiting on its chunks has nothing more coming: wake it, which clears its timer too.
+    for (const waiter of this.chunkWaiters.values()) waiter.wake?.()
   }
 
   /** The computer is going to sleep: stop the long poll, keep everything else. */
@@ -391,7 +393,9 @@ export class GuestSession {
       }
       const end = Math.min(head.of, head.from + FILE_WINDOW)
       waiter.want = new Set(Array.from({ length: Math.max(0, end - head.from) }, (_, k) => head.from + k))
-      if (![...waiter.want].every((i) => waiter.chunks.has(i))) {
+      // After a stop the wait would be for chunks that no longer come, and stop() has already woken the
+      // waiters it could see: the request answered from `early` lands here with wake still unset.
+      if (!this.stopped && ![...waiter.want].every((i) => waiter.chunks.has(i))) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, this.requestWait * 1000)
           waiter.wake = () => { clearTimeout(timer); resolve() }

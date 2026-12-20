@@ -2,6 +2,11 @@
 import type { GuestTurnSnapshot } from './guestTranscript'
 import type { GuestAvatar, GuestCardsRow, GuestFileRow, GuestUploadRef, GuestVoiceRef } from './guestFiles'
 
+/** The invite the plugin makes now (guest_handlers.LINK_PREFIX): tappable anywhere, and the invite after `#` never reaches the site. */
+export const GUEST_WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
+/** The older invite form (guest_handlers.URL_PREFIX), which apps before the https link read; it still reads here. */
+export const GUEST_INVITE_PREFIX = 'conduit://guest#'
+
 export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind'] }
 export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
 
@@ -28,7 +33,6 @@ export interface GuestMessageRow {
 }
 export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
 
-/** A turn's reply changed. `chat` null until the owner's accept names it. */
 /**
  * One of this computer's turns, as every window draws it: the words sent, the chat it runs in
  * (`new` until the owner's accept names a new chat), and its reply so far. `gone`: the send was

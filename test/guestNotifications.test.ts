@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guestNotification } from '../src/renderer/src/state/guestNotify'
+import { guestNotification, isWatching } from '../src/renderer/src/state/guestNotify'
 import type { GuestOwner, GuestTurnEvent } from '../src/shared/guestTypes'
 import type { GuestTurnSnapshot } from '../src/shared/guestTranscript'
 
@@ -61,5 +61,17 @@ describe('guest notification clicks', () => {
       expect(takePendingGuestOpen()).toEqual({ owner: 'i_eric', bot: 'furina', chat: 'c_1' })
       expect(takePendingGuestOpen()).toBeNull()
     } finally { g.window = had as never }
+  })
+
+  it('watches only the chat on screen in a focused window, a new chat by its bot', () => {
+    const screen = (chat: string | null, bot = 'furina') => ({ owner: 'i_eric', bot, chat })
+    const turn = (chat: string, bot = 'furina') => ({ owner: 'i_eric', bot, chat })
+    expect(isWatching(screen('c_1'), turn('c_1'), true)).toBe(true)
+    expect(isWatching(screen('c_1'), turn('c_1'), false)).toBe(false)
+    expect(isWatching(screen('c_1'), turn('c_2'), true)).toBe(false)
+    expect(isWatching(screen(null), turn('new'), true)).toBe(true)
+    expect(isWatching(screen(null), turn('new', 'zhongli'), true)).toBe(false)
+    expect(isWatching(screen(null), turn('c_1'), true)).toBe(false)
+    expect(isWatching({ owner: 'i_other', bot: 'furina', chat: 'c_1' }, turn('c_1'), true)).toBe(false)
   })
 })

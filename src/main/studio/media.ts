@@ -324,8 +324,9 @@ export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0,
         musicStamp(music),
         ...(music && musicIn > 0 ? [musicIn] : []),
         ...(fps !== 30 ? [rateArg(fps)] : []),
-        // a Cut without sounds or levels keeps the key it had before they could be set
-        ...(mixed(mix) ? [{ ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
+        // a Cut without sounds or levels keeps the key it had before they could be set; the mix renderer's version
+        // gives a cut made by an earlier renderer (millisecond-rounded delays) a new key so it is assembled again
+        ...(mixed(mix) ? [{ render: 'adelay-samples-1' }, { ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
       ])
     )
     .digest('hex')
@@ -365,10 +366,13 @@ export function volumeFilter(gain: Param | undefined): string {
   return `volume=volume='pow(10,(${expr})/20)':eval=frame`
 }
 
+/** The sample rate every sound under the Cut is mixed at; `aformat` brings each into it before its delay. */
+export const MIX_RATE = 48000
+
 /** The filter that mixes the music and the sounds under a Cut `len` seconds long; the inputs from 1 on. */
 export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps: number): string {
   const chains: string[] = []
-  const fmt = 'aformat=sample_rates=48000:channel_layouts=stereo'
+  const fmt = `aformat=sample_rates=${MIX_RATE}:channel_layouts=stereo`
   const fades = (fi: number | undefined, fo: number | undefined, d: number) =>
     [fi ? `afade=t=in:st=0:d=${fi.toFixed(3)}` : '', fo ? `afade=t=out:st=${Math.max(0, d - fo).toFixed(3)}:d=${fo.toFixed(3)}` : ''].filter(Boolean)
   let i = 1
@@ -386,7 +390,8 @@ export function mixFilter(music: boolean, mix: Mix | undefined, len: number, fps
         fmt,
         volumeFilter(c.gain),
         ...fades(c.fadeIn, c.fadeOut, d),
-        at > 0 ? `adelay=delays=${Math.round(at * 1000)}:all=1` : ''
+        // samples, not whole milliseconds: adelay's default unit rounds a 24 fps frame's 37.0833 s to 37.083 s (16 samples early)
+        at > 0 ? `adelay=delays=${Math.round((c.start * MIX_RATE) / fps)}S:all=1` : ''
       ]
         .filter(Boolean)
         .join(',')}[s${i}]`

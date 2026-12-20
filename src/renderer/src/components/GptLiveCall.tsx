@@ -62,6 +62,8 @@ import type { PendingRequest } from '@shared/ipc'
 import { answerApproval, answerQuestion, answerWords, delegatedAnswer, isApprove, isDeny, requestUpdate, unmarkedAnswer, unmarkedApproval } from '../state/liveRequests'
 import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMarker } from '../state/chatFinder'
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
+import { useChatReports, type ChatReport } from '../state/chatReports'
+import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
 import { Icon } from './icons'
 import { pictureNoteText, type PictureNote } from '../state/callPicture'
@@ -118,6 +120,15 @@ interface Props {
   ringId?: string | null
   /** Why Hermes called, for a call answered from its ring: the call opens by saying so (issue 2040). */
   brief?: CallBrief | null
+  /** The call's own id, shared by its voice save and its jobs' adoption. */
+  callId?: string
+  /** The chat this call is kept with for its jobs' adoption; none for a scheduled run's own chat. */
+  keepChatId?: string | null
+  /** Coordinator reports arriving in the Bot Chat while the call runs. */
+  reports?: ChatReport[]
+  onReportSpoken?: (id: string) => void
+  /** Sends an explicit request into the workstream this call is kept with; null when its chat isn't one. */
+  sendToCallWorkstream?: (request: string) => Promise<WorkstreamSendResult | null>
 }
 
 type Phase = 'starting' | 'reconnecting' | 'listening' | 'speaking' | 'ending' | 'failed'
@@ -174,7 +185,12 @@ export function GptLiveCall({
   requests = [],
   resume,
   ringId,
-  brief = null
+  brief = null,
+  callId: callIdProp,
+  keepChatId,
+  reports = [],
+  onReportSpoken,
+  sendToCallWorkstream
 }: Props) {
   const [phase, setPhase] = useState<Phase>('starting')
   const [problem, setProblem] = useState<string | null>(null)
@@ -207,6 +223,8 @@ export function GptLiveCall({
   const browserRef = useRef<CallBrowser>(NO_CALL_BROWSER)
   const [jobList, setJobList] = useState<VoiceJob[]>([])
   const jobs = useRef<VoiceJobs | null>(null)
+  // The call's id, owned by ChatCall and shared with its save and its adopts.
+  const callId = useRef(callIdProp ?? resume?.callId ?? newCallId())
   // "Call me when it's done": the call's jobs and its request in the chat, as they run.
   const callbacks = useRef<CallBacks | null>(null)
   const chatRequest = useRef<CallWork | null>(null)
@@ -229,13 +247,17 @@ export function GptLiveCall({
       }
     )
     jobs.current = kept
-    // Jobs an earlier call in this chat left come back; this call's are kept with it.
-    kept.keepWith(chatId)
     return () => {
       kept.dispose()
       void asked.hangUp()
     }
   }, [])
+  // Jobs an earlier call in this chat left come back; this call's are kept with it and its call. A call in a new
+  // chat learns its chat id after the first send, so bind then as well.
+  useEffect(() => {
+    const keepChat = keepChatId === undefined ? chatId : keepChatId
+    jobs.current?.keepWith(keepChat, keepChat ? callId.current : null)
+  }, [chatId, keepChatId])
   const ending = useRef(false)
   const lineId = useRef(0)
   // The user's words since the last delegation: finished turns, and the one still being said.
@@ -248,8 +270,8 @@ export function GptLiveCall({
   /** The watchdog of the request last sent. */
   const stall = useRef<number | null>(null)
   // The latest props, for the data channel's handlers.
-  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests })
-  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests }
+  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream })
+  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream }
   // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
   // The chat the requests run in, as it was last drawn: a request sent before the side chat was decided took the
   // home chat's turn count, while the chat it went into is the one its reply is matched against (issue 1501).
@@ -262,7 +284,6 @@ export function GptLiveCall({
   const told = useRef(new Set<string>())
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
-  const callId = useRef(resume?.callId ?? newCallId())
   const resumed = useRef(resume)
   const saved = useRef(false)
   // The greeting, once per call (never on a reconnect), and whether either side has spoken since.
@@ -323,6 +344,18 @@ export function GptLiveCall({
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
     return true
   }
+  // Coordinator reports from the Bot Chat, relayed once quiet; while the channel is down or reopening they wait
+  // in ChatCall's reports (not held), so a mode switch before the rejoin still hands them to the new mode.
+  useChatReports(
+    reports,
+    onReportSpoken,
+    prompt => {
+      const dc = channel.current
+      if (!dc || dc.readyState !== 'open') return false
+      return append(prompt, 'speakable', null)
+    },
+    !ended.current
+  )
 
   const teardown = () => {
     gap.current.cancel()
@@ -548,19 +581,34 @@ export function GptLiveCall({
 
   // A request that goes to Hermes now: a background job's result, or the chat's reply, comes on its delegation.
   const go = (id: string, request: string, background: boolean) => {
-    if (background) {
-      void jobs.current?.start(request).then(result => {
-        if (ended.current) return
-        if (result.status === 'started' && result.job_id) {
-          jobDelegations.current.set(result.job_id, id)
-          append(JOB_STARTED, 'commentary', id)
-        } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
-      })
-      return
+    const run = () => {
+      if (background) {
+        void jobs.current?.start(request).then(result => {
+          if (ended.current) return
+          if (result.status === 'started' && result.job_id) {
+            jobDelegations.current.set(result.job_id, id)
+            append(JOB_STARTED, 'commentary', id)
+          } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
+        })
+        return
+      }
+      queue.current.push({ id, request })
+      if (active.current || live.current.running) append(WAITING_FOR_CHAT, 'commentary', id)
+      pump()
     }
-    queue.current.push({ id, request })
-    if (active.current || live.current.running) append(WAITING_FOR_CHAT, 'commentary', id)
-    pump()
+    const send = live.current.sendToCallWorkstream
+    if (!send) return run()
+    // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
+    void send(request).then(routed => {
+      if (ended.current) return
+      if (routed) {
+        // Not passed on (busy, unreachable): the user's retry isn't "already sent".
+        if (!routed.passedOn) askFirst.current.unsent()
+        append(routed.message, 'speakable', id)
+        return
+      }
+      run()
+    })
   }
 
   const carryOut = (step: DelegatedStep) => {

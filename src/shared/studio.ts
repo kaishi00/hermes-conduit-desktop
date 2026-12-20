@@ -539,6 +539,11 @@ export interface Suggestion {
 /** When the last line on a note was said: what the Room orders its threads by. */
 export const lastSaid = (n: Note): number => n.thread?.at(-1)?.t ?? n.created
 
+/** What a shelf slot is for editorially, independent of its file's extension. */
+export type EditorialRole = 'reference' | 'source' | 'overlay' | 'audio' | 'review' | 'master'
+export const EDITORIAL_ROLES: readonly EditorialRole[] = ['reference', 'source', 'overlay', 'audio', 'review', 'master']
+/** Roles a Cut uses as material (a reference, review export or master is never inserted). */
+export const MATERIAL_ROLES: readonly EditorialRole[] = ['source', 'overlay', 'audio']
 export interface ShelfItem {
   id: string
   sha: string
@@ -552,6 +557,10 @@ export interface ShelfItem {
   created: number
   file: string
   bytes: number
+  /** What the slot is for editorially: reference, source, overlay, audio, review or master; shared by every version of the slot. */
+  role?: EditorialRole
+  /** For a master: the Working Cut key it was exported from, tracked apart from its approval. */
+  sourceCut?: string
   /** the agent that put it there (its id), whom asks and turn-downs about it go to. */
   agent?: string
   /** the person turned this version down. */

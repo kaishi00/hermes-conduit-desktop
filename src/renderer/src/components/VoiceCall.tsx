@@ -15,7 +15,8 @@ import { Icon } from './icons'
 interface Props {
   profile?: string
   /** Sends what was said as the chat's next message. */
-  onSay: (text: string) => void
+  /** Sends the words to the chat; a Classic call's workstream send answers with a line to say instead of a chat reply. */
+  onSay: (text: string) => void | string | null | Promise<void | string | null>
   /** A reply is running in the chat. */
   running: boolean
   /** Counts the chat's finished turns: the next one after a send is the answer to speak. */
@@ -153,9 +154,36 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       if (!words) return next()
       setHeard(words)
       setProblem(null)
-      waitingFrom.current = turnsDone
+      const from = turnsDone
+      const outcome = onSay(words)
+      if (outcome && typeof (outcome as Promise<string | null | void>).then === 'function') {
+        // A workstream's send may wait on the plugin: thinking shows its Stop controls; no chat reply is awaited
+        // until the promise says the send took the ordinary chat path.
+        waitingFrom.current = null
+        setPhase('thinking')
+        void (outcome as Promise<string | null | void>)
+          .then(line => {
+            if (ended.current) return
+            if (typeof line === 'string' && line) {
+              sayLine(line)
+              return
+            }
+            waitingFrom.current = from
+            setPhase('thinking')
+          })
+          .catch(e => {
+            if (ended.current) return
+            setProblem(e instanceof Error ? e.message : String(e))
+            setPhase('failed')
+          })
+        return
+      }
+      if (typeof outcome === 'string' && outcome) {
+        sayLine(outcome)
+        return
+      }
+      waitingFrom.current = from
       setPhase('thinking')
-      onSay(words)
     } catch (e) {
       if (ended.current) return
       setProblem(t("Hermes couldn't transcribe that: {error}", { error: e instanceof Error ? e.message : String(e) }))

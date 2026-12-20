@@ -3,16 +3,13 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * The queue dock's words-coming-back handling is set in the three surfaces (dashboard, chat window, beside pane),
- * which mounted Composer tests cannot reach: they call the state directly. This pin keeps every surface handing the
- * words back to the composer draft key it gives its own Composer, so words from a chat the user just left never land
- * in the new chat's composer and never replace a typed draft (issue 2052).
+ * The queue dock's words-coming-back handling is set in the surfaces that draw a chat (the dashboard's chat column
+ * and `ChatScreen`: a chat window and the side panel's chat), which mounted Composer tests cannot reach: they call
+ * the state directly. This pin keeps every surface handing the words back to the composer draft key it gives its
+ * own Composer, so words from a chat the user just left never land in the new chat's composer and never replace a
+ * typed draft (issue 2052).
  */
-const sources = [
-  '../src/renderer/src/App.tsx',
-  '../src/renderer/src/components/ChatWindow.tsx',
-  '../src/renderer/src/components/BesideChat.tsx'
-]
+const sources = ['../src/renderer/src/App.tsx', '../src/renderer/src/components/ChatScreen.tsx']
 
 describe('every queue dock surface hands unsent words back by its own composer draft key (issue 2052)', () => {
   for (const rel of sources) {

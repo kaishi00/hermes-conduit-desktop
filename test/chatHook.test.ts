@@ -117,6 +117,8 @@ describe("the open chat's profile", () => {
     expect(rpcCalls.find(call => call.method === 'message.react')?.params).toEqual({
       session_id: 'live-a', author: 'user', emoji: '👍', row_id: 2
     })
+    expect(rpcCalls.find(call => call.method === 'session.usage')?.params).toEqual({ session_id: 'live-a' })
+    expect(rpcCalls.find(call => call.method === 'session.context_breakdown')?.params).toEqual({ session_id: 'live-a' })
   })
 
   it('stays the one its live session opened in on the render after a pick, then becomes the new one', async () => {

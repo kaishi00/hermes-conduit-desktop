@@ -1703,21 +1703,21 @@ describe('the shelf', () => {
     const src = tmp()
     for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
     const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
-    const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id, role: 'source' })
     expect(p.outOfStep()).toEqual([])
     p.approveAsset(v1.id)
-    // approved work and no Cut at all says so, whatever the work is
+    // approved source footage and no Cut at all offers the two ways to start, never inserting every approved file
     p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
-    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Opening”) and the shot list has 2 shots. Make the Cut from them.'])
+    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved source “Opening” and the shot list has 2 shots. Offer Eric “Build editable draft” from chosen beats and source ranges, or “Shelf comparison only”; don\'t add every approved file to a timeline.'])
     expect(p.facts().join('\n')).not.toContain('Nothing is made yet')
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
     // a newer take the person approves doesn't reach the Cut by itself
-    const v2 = p.publish('Codex', join(src, 'two.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    const v2 = p.publish('Codex', join(src, 'two.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id, role: 'source' })
     p.approveAsset(v2.id)
     // approved music nothing plays; a still that's only a reference never counts
-    p.approveAsset(p.publish('Codex', join(src, 'song.mp3'), { title: 'Song', slot: 'Song', agent: a.id }).id)
-    p.approveAsset(p.publish('Codex', join(src, 'ref.png'), { title: 'Look', slot: 'Look', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'song.mp3'), { title: 'Song', slot: 'Song', agent: a.id, role: 'audio' }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'ref.png'), { title: 'Look', slot: 'Look', agent: a.id, role: 'reference' }).id)
     const lag = p.outOfStep()
     expect(lag).toEqual(['Shot s1 plays version 1 of “Opening”; Eric approved version 2.', 'Approved and not in the Cut: “Song”.'])
     expect(p.facts()).toEqual(expect.arrayContaining(lag))
@@ -1726,6 +1726,7 @@ describe('the shelf', () => {
     // the Room says it once, and again only when it changes
     await p.chatSay(a.id, 'hi')
     expect(pokes.at(-1)!.text).toContain('[Studio: the Cut is behind what Eric approved. Shot s1 plays version 1')
+    expect(pokes.at(-1)!.text).not.toContain('Put each in the plan')
     await p.chatSay(a.id, 'and?')
     expect(pokes.at(-1)!.text).toBe('and?')
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2 }], music: 'Song' }, { files: true, by: 'Codex' })
@@ -1733,11 +1734,11 @@ describe('the shelf', () => {
     // a clip layered over a shot plays too, and lags like a shot when a newer take is approved
     writeFileSync(join(src, 'glow.mp4'), 'glow')
     writeFileSync(join(src, 'glow2.mp4'), 'glow2')
-    p.approveAsset(p.publish('Codex', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id, role: 'overlay' }).id)
     expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “Glow”.'])
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 1 }] }], music: 'Song' }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
-    p.approveAsset(p.publish('Codex', join(src, 'glow2.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'glow2.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id, role: 'overlay' }).id)
     expect(p.outOfStep()).toEqual(['The layer on shot s1 plays version 1 of “Glow”; Eric approved version 2.'])
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 2 }] }], music: 'Song' }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
@@ -2055,6 +2056,166 @@ describe('the shelf', () => {
   })
 })
 
+describe('editorial roles and the start of a Cut', () => {
+  const files = () => {
+    const src = tmp()
+    for (const f of ['ref1.png', 'ref2.png', 'ref3.png', 'shot.mp4', 'take2.mp4', 'still.png', 'master.mp4', 'glow.mp4', 'oath.wav', 'room.wav', 'plate.mp4']) writeFileSync(join(src, f), f)
+    return src
+  }
+
+  it('never asks to insert references alone, and names only a source beside them', () => {
+    const { p } = production()
+    const src = files()
+    for (const [f, slot] of [['ref1.png', 'Look 1'], ['ref2.png', 'Look 2'], ['ref3.png', 'Look 3']] as const)
+      p.approveAsset(p.publish('Nahida', join(src, f), { title: slot, slot, role: 'reference' }).id)
+    // refs-only empty: no insertion request at all
+    expect(p.outOfStep()).toEqual([])
+    const source = p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' })
+    p.approveAsset(source.id)
+    // refs + approved source: only the source is named
+    expect(p.outOfStep()).toEqual([
+      "There's no Cut yet: the plan has no shots, though Eric approved source “Shore”. Offer Eric “Build editable draft” from chosen beats and source ranges, or “Shelf comparison only”; don't add every approved file to a timeline."
+    ])
+  })
+
+  it('treats a still explicitly published as a source as an eligible shot, not a reference', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' }).id)
+    p.approveAsset(p.publish('Nahida', join(src, 'still.png'), { title: 'Poster', slot: 'Poster', role: 'source' }).id)
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Shore', version: 1 }] }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “Poster”.'])
+    // the same still as a reference is never named as material
+    const { p: q } = production()
+    q.approveAsset(q.publish('Nahida', join(src, 'still.png'), { title: 'Poster', slot: 'Poster', role: 'reference' }).id)
+    expect(q.outOfStep()).toEqual([])
+  })
+
+  it('offers compare/reconstruct for an approved master, tracked by its source Cut, never append', () => {
+    const { p } = production()
+    const src = files()
+    const m = p.publish('Nahida', join(src, 'master.mp4'), { title: 'Master 1440p', slot: 'Master 1440p', role: 'master', sourceCut: 'cut-old' })
+    p.approveAsset(m.id)
+    expect(p.outOfStep()).toEqual([
+      "Approved master “Master 1440p” v1 (exported from Cut cut-old) is a finished cut, not footage to insert. Compare it with the Working Cut, or reconstruct the Cut from its inputs; don't append the master."
+    ])
+    expect(p.outOfStep().join(' ')).not.toMatch(/Make the Cut from|not in the Cut/)
+    // its source Cut is tracked apart from approval: a master of the Working Cut as it is now is in step
+    ;(p as unknown as { s: { cuts: { working?: { key: string; items: object[]; frames: number } } } }).s.cuts.working = { key: 'cut-old', items: [], frames: 0 }
+    expect(p.outOfStep()).toEqual([])
+  })
+
+  it('keeps the stale-version alert when a newer take is approved over the one the Cut plays', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' }).id)
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Shore', version: 1 }] }, { files: true, by: 'Codex' })
+    p.approveAsset(p.publish('Nahida', join(src, 'take2.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' }).id)
+    expect(p.outOfStep()).toEqual(['Shot s1 plays version 1 of “Shore”; Eric approved version 2.'])
+  })
+
+  it('does not call a used overlay or sound idle', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', role: 'overlay' }).id)
+    p.approveAsset(p.publish('Nahida', join(src, 'oath.wav'), { title: 'The Oath', slot: 'The Oath', role: 'audio' }).id)
+    expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “The Oath”, “Glow”.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', ops: [{ op: 'layer', asset: 'Glow', version: 1 }] }], music: 'The Oath' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+  })
+
+  it('asks to classify an approved clip whose role is missing instead of inserting it', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Mystery', slot: 'Mystery' }).id)
+    expect(p.outOfStep()).toEqual(['Approved, not classified: “Mystery”. Ask Eric to classify each slot (reference, source, overlay, audio, review or master) before anything is put in the Cut.'])
+    p.classify('Mystery', 'source')
+    expect(p.outOfStep()).toEqual([
+      "There's no Cut yet: the plan has no shots, though Eric approved source “Mystery”. Offer Eric “Build editable draft” from chosen beats and source ranges, or “Shelf comparison only”; don't add every approved file to a timeline."
+    ])
+  })
+
+  it('carries a role on the slot across versions and validates publish and classify', () => {
+    const { p } = production()
+    const src = files()
+    const v1 = p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' })
+    expect(v1.role).toBe('source')
+    const v2 = p.publish('Nahida', join(src, 'take2.mp4'), { title: 'Shore', slot: 'Shore' })
+    expect(v2.role).toBe('source')
+    expect(() => p.publish('Nahida', join(src, 'still.png'), { title: 'Bad', slot: 'Bad', role: 'footage' })).toThrow(/role is one of/)
+    expect(() => p.publish('Nahida', join(src, 'still.png'), { title: 'Bad', slot: 'Bad', sourceCut: 'k' })).toThrow(/belongs to a master/)
+    expect(p.classify('Shore', 'overlay')).toMatchObject({ slot: 'Shore', role: 'overlay', versions: [1, 2] })
+    expect(p.shelfView().filter(e => e.slot === 'Shore').every(e => e.role === 'overlay')).toBe(true)
+    expect(() => p.classify('Nope', 'source')).toThrow(/nothing on the shelf/)
+    expect(() => p.classify('Shore', 'master', { sourceCut: 'k', version: 9 })).toThrow(/no version 9/)
+    expect(p.classify('Shore', 'master', { sourceCut: 'cut-1', version: 2 })).toMatchObject({ role: 'master', sourceCut: 'cut-1' })
+    expect(p.shelfItems().find(e => e.version === 2)?.sourceCut).toBe('cut-1')
+    // without a version, a master's source Cut goes to the approved version (the one outOfStep reads), else the newest
+    p.approveAsset(p.shelfItems().find(e => e.version === 1)!.id)
+    p.classify('Shore', 'master', { sourceCut: 'cut-2' })
+    expect(p.shelfItems().find(e => e.version === 1)?.sourceCut).toBe('cut-2')
+    // reclassifying away from master clears every version's source Cut
+    p.classify('Shore', 'source')
+    expect(p.shelfItems().filter(e => e.slot === 'Shore').every(e => e.sourceCut === undefined)).toBe(true)
+    // the Room nudge only tells the agent to update a scene when a stale version is actually playing
+    expect(p.stepNote(['Shot s1 plays version 1 of “Shore”; Eric approved version 2.'])).toContain('Update a scene that plays an older approved version')
+    expect(p.stepNote(['Approved master “Final” v1 is a finished cut, not footage to insert.'])).not.toContain('Update a scene')
+  })
+
+  it('offers Build editable draft or Shelf comparison only at the first review with footage and no Cut', () => {
+    const { p } = production()
+    const src = files()
+    expect(p.noCutOffer()).toBeUndefined()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-start01-aaaaaa', name: 'Codex' })
+    p.publish('Codex', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' })
+    expect(p.noCutOffer()).toEqual({
+      choices: ['Build editable draft', 'Shelf comparison only'],
+      note: "There's footage and no Cut yet. Ask Eric to choose “Build editable draft” from chosen beats and their source ranges, or “Shelf comparison only”. Never derive a timeline by adding every approved file; once they authorize a draft, work by scene edits and Stage review, and offer suggest for changes that are their call."
+    })
+    expect((p.openNotes(a.id) as { no_cut?: { choices: string[] } }).no_cut?.choices).toEqual(['Build editable draft', 'Shelf comparison only'])
+    expect(p.brief(false, { agent: a.id })).toContain('Build editable draft')
+    expect(p.brief(true, { agent: a.id })).toContain('Build editable draft')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Shore', version: 1 }] }, { files: true, by: 'Codex' })
+    expect(p.noCutOffer()).toBeUndefined()
+    expect((p.openNotes(a.id) as { no_cut?: unknown }).no_cut).toBeUndefined()
+  })
+
+  it('links beats to source-range scenes in one transaction, with a dry-run diff', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' }).id)
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
+    const link = [
+      { beat: 'b1', scene: 's1', asset: 'Shore', in_s: 1, out_s: 3 },
+      { beat: 'b2', scene: 's2', asset: 'Shore', in_s: 0, out_s: 2 }
+    ]
+    const dry = p.dryRunPlan({ link }, { files: true })
+    expect(dry).toMatchObject({
+      dry_run: true,
+      scenes: { added: ['s1', 's2'], removed: [], changed: [] },
+      beats: [{ beat: 'b1', before: null, after: 's1' }, { beat: 'b2', before: null, after: 's2' }],
+      links: [{ beat: 'b1', scene: 's1' }, { beat: 'b2', scene: 's2' }]
+    })
+    // a dry run writes nothing
+    expect(p.plan().scenes).toEqual([])
+    expect(p.board().map(b => b.scene)).toEqual([undefined, undefined])
+    // a refused link writes neither the plan nor the Board
+    expect(() => p.setPlanFrom({ link: [{ beat: 'nope', scene: 's1', asset: 'Shore' }] }, { files: true, by: 'Codex' })).toThrow(/no beat nope/)
+    expect(p.plan().scenes).toEqual([])
+    expect(p.board().map(b => b.scene)).toEqual([undefined, undefined])
+    const done = p.setPlanFrom({ link }, { files: true, by: 'Codex' })
+    expect(done.linked).toEqual([{ beat: 'b1', scene: 's1' }, { beat: 'b2', scene: 's2' }])
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['s1', 's2'])
+    expect(p.board().map(b => b.scene)).toEqual(['s1', 's2'])
+    expect(p.planView().scenes[0]).toMatchObject({ asset: 'Shore', version: 1, in_s: 1, out_s: 3 })
+    // changing a linked scene's range reports it as changed, and re-linking the same beat updates the Board
+    const again = p.dryRunPlan({ link: [{ beat: 'b1', scene: 's1', in_s: 1.5 }] }, { files: true })
+    expect(again).toMatchObject({ scenes: { added: [], removed: [], changed: ['s1'] } })
+    expect(again).not.toHaveProperty('beats')
+  })
+
+})
+
 describe('the MCP server', () => {
   let p: Production
   let server: StudioServer
@@ -2103,12 +2264,38 @@ describe('the MCP server', () => {
 
   it('answers studio_plan with what the Cut lacks of what was approved', async () => {
     writeFileSync(join(cwd, 'song.wav'), 'song')
-    const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
+    const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song', role: 'audio' })
     p.approveAsset(pub.json.id)
-    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Song”). Make the Cut from them.'])
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
     writeFileSync(join(cwd, 'a.mp4'), 'clip')
     expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
     expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
+  })
+
+  it('takes editorial roles on publish, classifies slots and links beats with a dry run', async () => {
+    writeFileSync(join(cwd, 'clip.mp4'), 'clip')
+    writeFileSync(join(cwd, 'master.mp4'), 'master')
+    const pub = await call('studio_publish', { path: 'clip.mp4', title: 'Shore', slot: 'Shore', role: 'source' })
+    expect(pub.json.role).toBe('source')
+    const m = await call('studio_publish', { path: 'master.mp4', title: 'Final', slot: 'Final', role: 'master', source_cut: 'cut-9' })
+    expect(m.json).toMatchObject({ role: 'master', source_cut: 'cut-9' })
+    p.approveAsset(m.json.id)
+    expect((await call('studio_find', { query: 'Final' })).json.assets[0]).toMatchObject({ role: 'master', source_cut: 'cut-9' })
+    expect((await call('studio_classify', { slot: 'Shore', role: 'overlay' })).json).toMatchObject({ ok: true, slot: 'Shore', role: 'overlay' })
+    expect((await call('studio_classify', { slot: 'Shore', role: 'master', source_cut: 'cut-9' })).json.role).toBe('master')
+    expect((await call('studio_classify', { slot: 'Shore', role: 'nope' })).error).toBe(true)
+    expect(didOf('studio_plan', { edit: [{ id: 'a' }], dry_run: true }, { dry_run: true })).toBeNull()
+    expect(didOf('studio_classify', { slot: 'Shore', role: 'source' }, {})).toEqual({ kind: 'plan', what: 'classified Shore as source' })
+    p.approveAsset(pub.json.id)
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens' }], 'Codex')
+    p.classify('Shore', 'source')
+    const dry = await call('studio_plan', { dry_run: true, link: [{ beat: 'b1', scene: 's1', asset: 'Shore', in_s: 0, out_s: 2 }] })
+    expect(dry.json).toMatchObject({ dry_run: true, scenes: { added: ['s1'] }, beats: [{ beat: 'b1', before: null, after: 's1' }] })
+    expect(p.plan().scenes).toEqual([])
+    const linked = await call('studio_plan', { link: [{ beat: 'b1', scene: 's1', asset: 'Shore', in_s: 0, out_s: 2 }] })
+    expect(linked.json.linked).toEqual([{ beat: 'b1', scene: 's1' }])
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['s1'])
+    expect(p.board()[0].scene).toBe('s1')
   })
 
   it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {

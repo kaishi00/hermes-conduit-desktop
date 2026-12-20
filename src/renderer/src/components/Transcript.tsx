@@ -8,7 +8,7 @@ import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState } from '../state/transcript'
+import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -1055,6 +1055,30 @@ export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: 
 }
 
 /**
+ * A one-way handoff another bot's chat passed to this Bot Chat (its visible entry), or the receipt the source
+ * chat shows for it (W13, notifier work_handoff.py). Its body is Markdown, with `@image:`/`@file:` reference
+ * lines drawn as the file or picture, and its chat links tappable, as a report's are.
+ */
+export function HandoffNoteCard({ note, at }: { note: HandoffItem; at?: number }) {
+  const shown = useMemo(() => cronReportMediaTags(note.body), [note.body])
+  return (
+    <div className="cron-report">
+      <div className="cron-report-head">
+        <Icon name={note.isReceipt ? 'check' : 'send'} />
+        <strong>{note.title}</strong>
+        <span className="spacer" />
+        {at ? <span className="meta">{clock(at)}</span> : null}
+      </div>
+      {shown ? (
+        <div className="cron-report-body">
+          <Reply text={shown} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/**
  * A workstream's brief from the bot coordinating it, or what the bot passed on after it (`followUp`), after the
  * phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it.
  */
@@ -1402,6 +1426,8 @@ const Item = memo(function Item({
           <ReviewChangesWhenOpen body={item.body} at={item.at} />
         </details>
       )
+    case 'handoff':
+      return <HandoffNoteCard note={item} at={item.at} />
     case 'notice':
       if (item.hermes) {
         // A notice Hermes showed (hermes-conduit issue 4222): a muted line among the steps, its detail opened under it.

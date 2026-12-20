@@ -38,6 +38,7 @@ const TOOLS: Record<string, string> = {
   suggest: 'studio_suggest',
   status: 'studio_status',
   publish: 'studio_publish',
+  classify: 'studio_classify',
   find: 'studio_find',
   fetch: 'studio_fetch',
   plan: 'studio_plan',

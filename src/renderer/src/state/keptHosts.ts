@@ -29,6 +29,7 @@ import type { BotWork } from './useWork'
 import type { NewChatLink } from '../../../shared/linkUrls'
 import { keepsFor } from './savedHosts'
 import { keptWaitsCounted } from '../../../shared/dashboardWindows'
+import { GUESTS_CAPABILITY } from './guests'
 
 export const keptStateLabel = (state: KeptHostState): string =>
   state === 'live'
@@ -489,6 +490,92 @@ export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): Reado
 /** How long a far host whose room capabilities couldn't be read waits before it's asked again. */
 export const KEPT_CAPABILITIES_RETRY_MS = 30_000
 
+/**
+ * Whether the Bots page's auto-open (it opens the bot last here whenever nothing else does) waits a commit:
+ * an Edit Bot carried across a switch opens in the same commit that effect reads `editingBot` as still null,
+ * so the carry holds it and the auto-open stays put until the editor is set. `hold()` before opening the
+ * carried editor; `blocks()` in the auto-open; `release()` once Bots is showing the editor (or is left).
+ */
+export class BotsAutoOpenHold {
+  private held = false
+
+  hold(): void {
+    this.held = true
+  }
+
+  blocks(): boolean {
+    return this.held
+  }
+
+  release(): void {
+    this.held = false
+  }
+}
+
+/**
+ * The other combined dashboards whose plugin keeps guests, read once while the bots list shows: a far bot's
+ * right-click menu offers Share with a guest where its own host serves it (`GUESTS_CAPABILITY`), as this
+ * dashboard's bots do. A host whose read failed is asked again a little later, alone, keeping what it said
+ * last meanwhile (as `useKeptCanDisband` does); one that answered, or whose Hermes has no status route
+ * (404), is final until the list is shown again or a host's live state changes.
+ */
+export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): ReadonlySet<string> {
+  const live = kept
+    .filter(h => h.state === 'live')
+    .map(h => h.url)
+    .join('\n')
+  const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set())
+  const [retry, setRetry] = useState<{ live: string; urls: readonly string[] } | null>(null)
+  // A retry narrows one read only, the one its timer starts: a host leaving and coming back, or the list
+  // shown again, asks every host afresh.
+  const retried = useRef<object | null>(null)
+  useEffect(() => {
+    if (!on || !live) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const urls = live.split('\n')
+    const narrowed = retry !== null && retry.live === live && retried.current !== retry
+    retried.current = retry
+    const asked = narrowed ? urls.filter(url => retry.urls.includes(url)) : urls
+    const read = async (url: string) => {
+      let outcome: RpcOutcome
+      try {
+        outcome = await window.conduit.keptHttp(url, STATUS_PATH)
+      } catch {
+        outcome = { ok: false, error: '' }
+      }
+      if (!outcome.ok) {
+        // A Hermes with no status route (404) doesn't keep guests; anything else (a timeout, a dropped kept
+        // socket) is asked again later.
+        if (outcome.code === 404) return { url, final: true, can: false }
+        return { url, final: false, can: null as boolean | null }
+      }
+      const status = pluginStatus(outcome.result)
+      return { url, final: true, can: status.state === 'reported' && status.capabilities.includes(GUESTS_CAPABILITY) }
+    }
+    void Promise.all(asked.map(read)).then(found => {
+      if (stopped) return
+      setHosts(before => {
+        const after = new Set(
+          urls.filter(url => {
+            // A host this narrowed pass didn't ask, or whose last read failed, keeps what it showed before.
+            const f = found.find(r => r.url === url)
+            return f?.final ? !!f.can : before.has(url)
+          })
+        )
+        return after.size === before.size && [...after].every(url => before.has(url)) ? before : after
+      })
+      const failed = found.filter(f => !f.final).map(f => f.url)
+      if (failed.length) timer = setTimeout(() => setRetry({ live, urls: failed }), KEPT_CAPABILITIES_RETRY_MS)
+    })
+    return () => {
+      stopped = true
+      if (timer) clearTimeout(timer)
+    }
+  }, [live, on, retry])
+  return hosts
+}
+
 /** A copy deleted where it's open in place leaves that host's list now, not at the next minute's read. */
 export function dropKeptCopy(url: string, copyId: string): void {
   const kept = keptRoomsByHost.get(url)
@@ -881,6 +968,22 @@ export function takeProfileAfterSwitch(host: string, bots: readonly Bot[] | null
   return bots.find(b => b.name.toLowerCase() === name) ?? null
 }
 
+/** Edit Bot for another dashboard's bot: the new host's window opens its editor once its bots are read. */
+let pendingEdit: { host: string; name: string; at: number } | null = null
+
+export function editProfileAfterSwitch(other: OtherBot, now = Date.now()): void {
+  pendingEdit = { host: other.host, name: other.bot.name, at: now }
+}
+
+/** The bot to edit on `host`, once its roster is read; nil when none, it left the roster, or the switch didn't land in time. */
+export function takeEditProfileAfterSwitch(host: string, bots: readonly Bot[] | null | undefined, now = Date.now()): Bot | null {
+  if (expired(pendingEdit, now)) pendingEdit = null
+  if (!pendingEdit || pendingEdit.host !== host || !bots) return null
+  const name = pendingEdit.name.toLowerCase()
+  pendingEdit = null
+  return bots.find(b => b.name.toLowerCase() === name) ?? null
+}
+
 /**
  * How many Pulse cards are new on each live kept host, read with the page's
  * minute read while Pulse is on screen. A host whose Pulse doesn't answer has
@@ -970,6 +1073,7 @@ export function forgetAfterSwitch(host: string): void {
   if (pendingRoom?.host === host) pendingRoom = null
   if (pendingBot?.host === host) pendingBot = null
   if (pendingProfile?.host === host) pendingProfile = null
+  if (pendingEdit?.host === host) pendingEdit = null
   if (pendingNewChat?.host === host) pendingNewChat = null
 }
 

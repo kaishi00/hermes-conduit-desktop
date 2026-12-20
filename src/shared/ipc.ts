@@ -327,6 +327,8 @@ export interface ConduitApi {
   composerDrafts?(): StoredDraftEntry[]
   /** Sends this window's draft changes to that list; the ids of files whose bytes it couldn't keep come back. */
   changeComposerDrafts?(changes: DraftChange[]): string[]
+  /** Another window changed the drafts the main process keeps (shared/composerDrafts.ts). */
+  onComposerDraftsChanged?(listener: (changes: DraftChange[]) => void): () => void
   /**
    * The one gateway-restart question at a time (main/restartAsk.ts): true while this window claimed `host`, false
    * while another window is asking for it. A window lets go with releaseRestartAsk when its question is answered.
@@ -663,6 +665,8 @@ export interface ConduitApi {
    * Chats is on screen, 'calling' and 'call-ended' as a call starts and ends in its chat, 'gone' when Hermes says its chat isn't there.
    */
   dockedToPane(message: 'moved' | 'closed' | 'ask' | 'calling' | 'call-ended' | 'gone'): void
+  /** The main window asks a docked chat to start a call (answering a ring on its dashboard), with the ring's opening. */
+  onDockedCallStart?(listener: (call: DockedCallStart) => void): () => void
   /** Whether this chat window is kept on top of every other window (issue 608); null outside a chat window. */
   chatWindowOnTop(): Promise<boolean | null>
   /** Keeps this chat window on top or not, remembered for its chat; what it is now, null outside a chat window. */
@@ -862,6 +866,18 @@ export interface ScreenWindowRequest {
   host?: string
 }
 
+/** How long an answered far ring waits for its docked page to start the call. */
+export const DOCKED_CALL_TTL_MS = 15_000
+
+/** What a docked chat's call starts with when answered from a ring on its dashboard. */
+export interface DockedCallStart {
+  ringId?: string
+  scheduled?: boolean
+  brief?: { kind: string | null; title: string; reason: string; name: string } | null
+  /** Absolute deadline (ms): a retry or late page never starts the call after it. */
+  expiresAt: number
+}
+
 /** A chat for a window of its own. */
 export interface ChatWindowRequest {
   id: string
@@ -893,6 +909,7 @@ export interface ChatWindowRequest {
 
 export const IPC = {
   menu: 'conduit:menu',
+  dockedCallStart: 'conduit:docked-call-start',
   navigateBack: 'conduit:navigate-back',
   naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',
@@ -1075,6 +1092,7 @@ export const IPC = {
   storageBackup: 'conduit:storage-backup',
   saveStorage: 'conduit:save-storage',
   composerDrafts: 'conduit:composer-drafts',
+  composerDraftsChanged: 'conduit:composer-drafts-changed',
   changeComposerDrafts: 'conduit:change-composer-drafts',
   restartAsk: 'conduit:restart-ask',
   releaseRestartAsk: 'conduit:release-restart-ask',

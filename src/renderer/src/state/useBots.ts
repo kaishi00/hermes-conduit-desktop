@@ -98,6 +98,14 @@ export function setAvatarHost(host: string): void {
   avatarHost = host
 }
 
+/** Forgets one host's bot's cached face: a bot deleted on its own dashboard, its name free to be made again. */
+export function forgetBotAvatar(host: string, name: string): void {
+  const key = avatarKey(name, host)
+  avatarCache.delete(key)
+  avatarValues.delete(key)
+  avatarRevisions.delete(key)
+}
+
 /** This dashboard's pictures are read again (a bot deleted here). */
 export function forgetAvatars(): void {
   for (const key of [...avatarCache.keys()]) {

@@ -116,13 +116,16 @@ describe('the wiring', () => {
   it('loads plugins in the main window and in a chat window, and puts a chat window’s composer on the bus', () => {
     const main = read('App.tsx')
     const chatWindow = read('components/ChatWindow.tsx')
+    const chatScreen = read('components/ChatScreen.tsx')
     expect(main).toContain('useWindowPlugins(status.phase, status.url)')
     expect(main).not.toContain('refreshPlugins(')
+    // Each window loads its dashboard's plugins; the chat screen (a chat window's, and the side panel's) is shared.
     expect(chatWindow).toContain('useWindowPlugins(status?.phase, status?.url)')
-    // Both windows write the chat state plugins read (host.state): a chat window its own chat.
+    // Both windows write the chat state plugins read (host.state): a chat window its own chat; a chat in the side
+    // panel leaves the main window's.
     expect(main).toContain('useHostChatState(')
-    expect(chatWindow).toContain('useHostChatState(')
-    // The chat window's composer is the primary one of its window: a plugin sending with no id reaches it.
-    expect(chatWindow).toMatch(/<Composer\s+pluginSessions=\{\[chat\.liveId \?\? ''\, storedId \?\? ''\]\}\s+pluginPrimary/)
+    expect(chatScreen).toContain('useHostChatState(')
+    // The chat screen's composer is a window's primary one (not the side panel's): a plugin sending with no id reaches it.
+    expect(chatScreen).toMatch(/<Composer\s+pluginSessions=\{\[chat\.liveId \?\? ''\, storedId \?\? ''\]\}\s+pluginPrimary=\{!embedded\}/)
   })
 })

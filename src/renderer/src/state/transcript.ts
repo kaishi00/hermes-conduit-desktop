@@ -17,6 +17,7 @@ import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry 
 import { silenceShown, streamShown } from './silence'
 import { shownToolName } from './liveDoing'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
+import { handoffNote, type HandoffNote } from './handoffNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
 
 export interface UserItem {
@@ -299,6 +300,13 @@ export interface ConnectorEventItem extends ConnectorEvent {
   at?: number
 }
 
+/** A one-way handoff another bot's chat passed to this Bot Chat, or its receipt in the source chat (W13). */
+export interface HandoffItem extends HandoffNote {
+  kind: 'handoff'
+  key: string
+  at?: number
+}
+
 /** A workstream's first message, the brief its coordinating bot wrote (the plugin's WORKER_PROMPT): not something the user typed. */
 export interface BriefItem {
   kind: 'brief'
@@ -342,6 +350,7 @@ export type TranscriptItem =
   | ReviewItem
   | CronReportItem
   | ConnectorEventItem
+  | HandoffItem
   | BriefItem
   | DelegationItem
   | CallItem
@@ -459,8 +468,10 @@ export function userWords(row: HistoryRow): string | null {
 }
 
 /** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */
-function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | null {
+function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | HandoffItem | null {
   if (isContextEngineSummary(raw)) return null
+  const handoff = handoffNote(raw.trim())
+  if (handoff) return { kind: 'handoff', key, ...handoff, at }
   const cron = cronReport(raw)
   if (cron) return { kind: 'cron', key, ...cron, at }
   const event = connectorEvent(raw.trim())
@@ -710,6 +721,11 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
       const event = row.display_kind === 'internal_notification' ? connectorEvent((projected ?? raw).trim()) : null
       if (event) {
         items.push({ kind: 'event', key, ...event, at })
+        continue
+      }
+      const handoff = row.display_kind === 'internal_notification' ? handoffNote((projected ?? raw).trim()) : null
+      if (handoff) {
+        items.push({ kind: 'handoff', key, ...handoff, at })
         continue
       }
       const title = timelineNotice(row.display_kind, raw, row.display_metadata, projected)!

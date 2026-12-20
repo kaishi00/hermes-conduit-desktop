@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
+import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/src/state/terminalEnds'
 
 const focus = vi.fn()
 const http = vi.fn()
@@ -50,6 +51,7 @@ vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 let opened: string[] = []
 let closed: string[] = []
 beforeEach(() => {
+  resetTerminalEnds()
   focus.mockClear()
   http.mockReset()
   sent.mockReset()
@@ -243,6 +245,41 @@ describe('Code and the Workbench share the terminal drawer', () => {
     page('down')
     expect(pageKeys()).toEqual([])
     expect(terminals[0]!.inputs).toEqual(['\x1b[5~'])
+    act(() => root.unmount())
+  })
+
+  it('pages the alternate buffer only once the terminal has a live socket', async () => {
+    http.mockResolvedValue(list('first'))
+    const opened = deferred<{ ok: boolean; id: string }>()
+    ;(window as unknown as { conduit: { liveOpen: () => Promise<{ ok: boolean; id: string }> } }).conduit.liveOpen =
+      () => opened.promise
+    const { host, root } = await mount(true)
+    terminals[0]!.buffer.active.type = 'alternate'
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    const pageKeys = () => sent.mock.calls
+      .map(([id, frame]) => { const msg = JSON.parse(String(frame)); return msg.type === 'input' ? [id, msg.data] as [string, string] : null })
+      .filter((entry): entry is [string, string] => entry !== null)
+    // While liveOpen is still pending the row has no socket to send a key on.
+    page('up')
+    expect(terminals[0]!.inputs).toEqual([])
+    expect(pageKeys()).toEqual([])
+    opened.resolve({ ok: true, id: 'socket-1' })
+    await settle()
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
+    page('down')
+    expect(terminals[0]!.inputs).toEqual(['\x1b[6~'])
+    expect(pageKeys()).toEqual([['socket-1', '\x1b[6~']])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'close', id: 'socket-1', code: 4401})
+    })
+    page('up')
+    expect(terminals[0]!.inputs).toEqual(['\x1b[6~'])
+    expect(sent).not.toHaveBeenCalled()
     act(() => root.unmount())
   })
 
@@ -574,6 +611,102 @@ describe('Code terminal controls', () => {
     act(() => root.unmount())
   })
 
+  it('keeps a confirmed End refusal when its drawer goes away and shows it once on the next drawer', async () => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const first = await mount(true)
+    await settle()
+    let rejectDelete!: (reason: unknown) => void
+    const pendingDelete = new Promise<Record<string, never>>((_, reject) => { rejectDelete = reject })
+    http.mockReturnValueOnce(pendingDelete)
+    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
+    await settle()
+    expect(http.mock.calls.at(-1)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=two&profile=dev'])
+    act(() => first.root.unmount())
+
+    // The host refuses while no drawer is up: the refusal is kept for the next one that shows the shell.
+    await act(async () => { rejectDelete(new Error('Terminal disabled')) })
+    await settle()
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const second = await mount(true)
+    await settle()
+    expect(second.host.textContent).toContain('Terminal disabled')
+    expect(second.host.textContent).toContain('two')
+    expect(tabs(second.host)).toHaveLength(2)
+    act(() => second.root.unmount())
+
+    // Shown once: the following drawer lists the shell without the old refusal.
+    http.mockResolvedValueOnce(list('two'))
+    const third = await mount(true)
+    await settle()
+    expect(third.host.textContent).not.toContain('Terminal disabled')
+    expect(third.host.textContent).toContain('two')
+    act(() => third.root.unmount())
+  })
+
+  it('leaves a shell whose End is out of a fresh drawer until the host answers', async () => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const first = await mount(true)
+    await settle()
+    let rejectDelete!: (reason: unknown) => void
+    const pendingDelete = new Promise<Record<string, never>>((_, reject) => { rejectDelete = reject })
+    http.mockReturnValueOnce(pendingDelete)
+    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
+    await settle()
+    act(() => first.root.unmount())
+
+    // A fresh drawer lists the shell still (the DELETE is unanswered) but leaves it out until the host answers.
+    http.mockResolvedValueOnce(list('one', 'two'))
+    opened = []
+    const second = await mount(true)
+    await settle()
+    expect(tabs(second.host)).toHaveLength(1)
+    expect(second.host.textContent).not.toContain('two')
+    expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
+
+    // The host refuses: the shell comes back and the refusal is shown once.
+    await act(async () => { rejectDelete(new Error('Terminal disabled')) })
+    await settle()
+    expect(second.host.textContent).toContain('Terminal disabled')
+    expect(second.host.textContent).toContain('two')
+    expect(tabs(second.host)).toHaveLength(2)
+    act(() => second.root.unmount())
+  })
+
+  it('drops a shell left out while ending from the drawer that did not ask once the host answers', async () => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const first = await mount(true)
+    await settle()
+    let resolveDelete!: (value: Record<string, never>) => void
+    const pendingDelete = new Promise<Record<string, never>>(resolve => { resolveDelete = resolve })
+    http.mockReturnValueOnce(pendingDelete)
+    act(() => first.host.querySelectorAll<HTMLButtonElement>('.ws-tab-close')[1]!.click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
+    await settle()
+    act(() => first.root.unmount())
+
+    http.mockResolvedValueOnce(list('one', 'two'))
+    opened = []
+    const second = await mount(true)
+    await settle()
+    expect(second.host.textContent).not.toContain('two')
+    let resolveRefresh!: (value: ReturnType<typeof list>) => void
+    const refresh = new Promise<ReturnType<typeof list>>(done => { resolveRefresh = done })
+    http.mockReturnValueOnce(refresh)
+    await act(async () => { resolveDelete({}) })
+    await settle()
+    // Still out while the fresh list read is in flight.
+    expect(second.host.textContent).not.toContain('two')
+    expect(tabs(second.host)).toHaveLength(1)
+    await act(async () => { resolveRefresh(list('one')) })
+    await settle()
+    expect(second.host.textContent).not.toContain('two')
+    expect(tabs(second.host)).toHaveLength(1)
+    expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
+    act(() => second.root.unmount())
+  })
+
   it('a middle click on the tab close button closes the tab like the tab itself', async () => {
     http.mockResolvedValueOnce(list('one'))
     const { host, root } = await mount(true)
@@ -590,6 +723,28 @@ describe('Code terminal controls', () => {
     await settle()
     expect(http.mock.calls.at(-2)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
     expect(host.querySelector('[role=alertdialog]')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('keeps a shell whose End settles while the first list read is held out of the drawer', async () => {
+    let resolveFirst!: (value: ReturnType<typeof list>) => void
+    const firstGet = new Promise<ReturnType<typeof list>>(done => { resolveFirst = done })
+    http.mockReturnValueOnce(firstGet)
+    const { host, root } = await mount(true)
+    let resolveDelete!: () => void
+    const pendingDelete = new Promise<void>(done => { resolveDelete = done })
+    const ending = endTerminal(terminalEndKey(undefined, 'dev', 'two'), () => pendingDelete)
+    await act(async () => { await Promise.resolve() })
+    http.mockResolvedValueOnce(list('one'))
+    opened = []
+    await act(async () => { resolveDelete() })
+    expect(await ending).toEqual({ ok: true })
+    await settle()
+    await act(async () => { resolveFirst(list('one', 'two')) })
+    await settle()
+    expect(host.textContent).not.toContain('two')
+    expect(tabs(host)).toHaveLength(1)
+    expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
     act(() => root.unmount())
   })
 })

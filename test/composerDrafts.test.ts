@@ -47,6 +47,37 @@ describe('composer drafts', () => {
     expect(store.peek('k3')).toBeNull()
   })
 
+  it('evicts the draft left longest ago, not the one whose words changed longest ago', () => {
+    let now = 100
+    const store = new DraftStore(2, null, () => now)
+    store.save('a', words('a words'))
+    now = 200
+    store.save('b', words('b words'))
+    now = 300
+    // Leaving a again with the same words keeps its time but makes it the newest draft here.
+    store.save('a', words('a words'))
+    now = 400
+    store.save('c', words('c words'))
+    expect(store.peek('b')).toBeNull()
+    expect(store.peek('a')?.text).toBe('a words')
+    expect(store.peek('c')?.text).toBe('c words')
+  })
+
+  it('evicts by the words’ time when a host record needs the room', () => {
+    let now = 500
+    const store = new DraftStore(2, null, () => now)
+    store.save('a', words('old words'))
+    now = 600
+    store.save('b', words('new words'))
+    now = 700
+    store.save('a', words('old words'))
+    // A host record from 650 fits between the two: 'a' (words from 500) is the weakest, though 'b' was left first.
+    expect(store.applyRemote('c', { text: 'host words', quotes: [], updatedAt: 650 })).toBe(true)
+    expect(store.peek('a')).toBeNull()
+    expect(store.peek('b')?.text).toBe('new words')
+    expect(store.peek('c')?.text).toBe('host words')
+  })
+
   it("drops a signed-out host's drafts and keeps the others", () => {
     const store = new DraftStore()
     store.save(draftStoreKey('https://one', 'room'), words('one'))

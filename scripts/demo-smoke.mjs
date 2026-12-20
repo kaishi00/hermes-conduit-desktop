@@ -79,6 +79,25 @@ await check('the bots and the Bot Chat draw', async () => {
   for (const bot of ['Hermes', 'Atlas', 'Forge', 'Juniper']) await see(bot)
   await see('Good morning! Three things')
 })
+await check('a workstream in the Work panel keeps the chat screen, its tasks line above the composer', async () => {
+  await rail('Bots')
+  await page.locator('button[aria-label^="Show side panel"]').first().click()
+  await page.getByRole('button', { name: /^W1/ }).first().click()
+  const pane = page.locator('aside.beside-chat')
+  await pane.getByText('Conduit work progress', { exact: false }).first().waitFor({ timeout: 8000 })
+  const dock = pane.locator('.plan-dock')
+  await dock.waitFor()
+  await dock.getByText('1 of 3', { exact: false }).first().waitFor()
+  const composer = pane.locator('.composer-wrap')
+  await composer.waitFor()
+  // The tasks line sits above the pane's composer, as in the chat column.
+  const above = await dock.evaluate((el, other) => !!(el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING), await composer.elementHandle())
+  if (!above) throw new Error('the tasks line is not above the composer')
+  // Back returns to the work list.
+  await pane.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: /^W1/ }).first().waitFor()
+  await page.locator('button[aria-label^="Hide side panel"]').first().click()
+})
 await check('a typed message streams its reply and card', async () => {
   await page.locator('textarea').first().click()
   await page.keyboard.type('Plan a day trip for Saturday')

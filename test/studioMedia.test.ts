@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { assemble, clipFrames, conform, cutKey, encodeArgs, layout, probeFrames, type Tools } from '../src/main/studio/media'
+import { MIX_RATE, assemble, clipFrames, conform, cutKey, encodeArgs, layout, mixFilter, probeFrames, type Tools } from '../src/main/studio/media'
 
 const FPS = 30
 const ENCODE = encodeArgs(FPS)
@@ -84,4 +84,66 @@ it('makes a new Cut key when the music file is replaced at the same path', () =>
   utimesSync(song, new Date(), new Date(Date.now() + 5000))
   expect(cutKey(items, song)).not.toBe(k1)
   expect(cutKey(items, null)).toBe(cutKey(items, null))
+  // a mix carries the renderer's version, so a Cut cached by an earlier renderer gets a fresh key
+  const mix = { clips: [{ file: song, start: 10 }] }
+  const fresh = cutKey(items, song, 0, 24, mix)
+  expect(fresh).toBe(cutKey(items, song, 0, 24, { clips: [{ file: song, start: 10 }] }))
+  expect(cutKey(items, song, 0, 24)).not.toBe(fresh)
+})
+
+it('delays sounds by samples, not whole milliseconds', () => {
+  const clip = (start: number) => mixFilter(false, { clips: [{ file: 'hit.wav', start }] }, 40, 24)
+  // 24 fps frame 890 is 37.083333 s: 1,780,000 samples at 48 kHz (37,083 ms was 1,779,984)
+  expect(clip(890)).toContain('adelay=delays=1780000S:all=1')
+  expect(clip(890)).not.toContain('delays=37083')
+  expect(clip(0)).not.toContain('adelay')
+  // fractional rates: 23.976 fps (24000/1001) is 2002 samples a frame; 29.97 fps (30000/1001) is 1601.6
+  expect(mixFilter(false, { clips: [{ file: 'hit.wav', start: 37 }] }, 40, 24000 / 1001)).toContain('adelay=delays=74074S:all=1')
+  expect(mixFilter(false, { clips: [{ file: 'hit.wav', start: 61 }] }, 40, 30000 / 1001)).toContain('adelay=delays=97698S:all=1')
+})
+
+describe.skipIf(!has('ffmpeg'))('sample-accurate sound placement', () => {
+  // One non-zero sample in a plain PCM WAV (no encoder, so the impulse's place is the filter's alone).
+  const impulseAt = (rate: number) => {
+    const f = join(dir, `impulse-${rate}.wav`)
+    const samples = Math.round(rate / 10)
+    const wav = Buffer.alloc(44 + samples * 2)
+    wav.write('RIFF', 0)
+    wav.writeUInt32LE(36 + samples * 2, 4)
+    wav.write('WAVEfmt ', 8)
+    wav.writeUInt32LE(16, 16)
+    wav.writeUInt16LE(1, 20)
+    wav.writeUInt16LE(1, 22)
+    wav.writeUInt32LE(rate, 24)
+    wav.writeUInt32LE(rate * 2, 28)
+    wav.writeUInt16LE(2, 32)
+    wav.writeUInt16LE(16, 34)
+    wav.write('data', 36)
+    wav.writeUInt32LE(samples * 2, 40)
+    wav.writeInt16LE(12000, 44)
+    writeFileSync(f, wav)
+    return f
+  }
+  const impulse = impulseAt(MIX_RATE)
+  const firstSample = (start: number, fps: number, len: number, file = impulse) => {
+    const pcm = execFileSync('ffmpeg', [
+      '-v', 'error', '-i', file, '-i', file, '-filter_complex', mixFilter(false, { clips: [{ file, start }] }, len, fps),
+      '-map', '[mix]', '-f', 's16le', '-'
+    ], { maxBuffer: len * MIX_RATE * 4 + 1024 })
+    for (let i = 0; i + 1 < pcm.length / 2; i++) if (pcm.readInt16LE(i * 2) !== 0) return Math.floor(i / 2)
+    return -1
+  }
+  it('lands frame 890 at 24 fps on sample 1,780,000', () => {
+    expect(firstSample(890, 24, 38)).toBe(1_780_000)
+  }, 60_000)
+  it('lands fractional frame rates on their own exact sample', () => {
+    // 23.976 fps (24000/1001) is 2002 samples a frame: frame 890 is 1,781,780 samples
+    expect(firstSample(890, 24000 / 1001, 38)).toBe(890 * 2002)
+    // 29.97 fps (30000/1001): 890 * 48000 / (30000/1001) = 1,425,424 samples
+    expect(firstSample(890, 30000 / 1001, 38)).toBe(Math.round((890 * MIX_RATE * 1001) / 30000))
+  }, 60_000)
+  it('conforms a 44.1 kHz sound to the 48 kHz mix before delaying it by samples', () => {
+    // the resampler runs before adelay, so the impulse still starts on sample 1,780,000 at 48 kHz
+    expect(firstSample(890, 24, 38, impulseAt(44100))).toBe(1_780_000)
+  }, 60_000)
 })

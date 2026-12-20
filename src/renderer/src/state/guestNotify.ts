@@ -27,8 +27,19 @@ export function openGuestChat(target: { owner: string; bot: string; chat: string
   window.dispatchEvent(new CustomEvent(GUEST_OPEN_CHAT_EVENT, { detail: target }))
 }
 
-/** The guest chat on screen in this window, set by GuestChat while it's drawn. */
-export const guestOnScreen: { owner: string | null; chat: string | null } = { owner: null, chat: null }
+/** The guest chat on screen in this window, set by GuestChat while it's drawn (`chat` null: a new chat). */
+export const guestOnScreen: { owner: string | null; bot: string | null; chat: string | null } = { owner: null, bot: null, chat: null }
+
+/**
+ * Whether a turn's chat is the one in front of the guest: the window has focus and draws that chat.
+ * A new chat on screen is null, while its turns say 'new' until the owner's accept lands, so a new
+ * chat matches only a 'new' turn of the same bot.
+ */
+export function isWatching(onScreen: typeof guestOnScreen, event: Pick<GuestTurnEvent, 'owner' | 'bot' | 'chat'>, focused: boolean): boolean {
+  if (!focused || onScreen.owner !== event.owner) return false
+  if (onScreen.chat === null) return event.chat === 'new' && onScreen.bot === event.bot
+  return onScreen.chat === event.chat
+}
 
 /** What a turn's change notifies, or null: its close, or a question or approval newly waiting. */
 export function guestNotification(prev: GuestTurnRow | undefined, next: GuestTurnEvent, owner: GuestOwner | undefined,
@@ -64,9 +75,7 @@ export function useGuestNotifications(enabled: boolean, open: (owner: string, bo
       if (seen.current.size > 500) seen.current.delete(seen.current.keys().next().value!)
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       const owner = guestState.owners?.find((o) => o.inbox === event.owner)
-      const watching = document.hasFocus() && guestOnScreen.owner === event.owner
-        // A new chat on screen is null here, while its turns say 'new' until the owner's accept lands.
-        && (guestOnScreen.chat === event.chat || (guestOnScreen.chat === null && event.chat === 'new'))
+      const watching = isWatching(guestOnScreen, event, document.hasFocus())
       const spec = guestNotification(prev, event, owner, watching)
       if (!spec) return
       const n = showSpec(spec)

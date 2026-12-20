@@ -26,6 +26,7 @@ type Event = { type: string; session_id?: string; payload?: unknown }
 function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 'redirected', correctionError?: Error) {
   const corrected: [string, string, string | undefined][] = []
   const adopted: [string | undefined, string, string, string][] = []
+  const adoptedCalls: [string | null | undefined, string | null | undefined][] = []
   const calls: [string, Record<string, unknown>][] = []
   const surfaced: unknown[][] = []
   let handler: (event: Event) => void = () => {}
@@ -50,8 +51,9 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
       if (correctionError) throw correctionError
       return correction
     },
-    async (profile, sid, title, goal) => {
+    async (profile, sid, title, goal, chat, call) => {
       adopted.push([profile, sid, title, goal])
+      adoptedCalls.push([chat, call])
       return true
     },
     async () => undefined,
@@ -65,7 +67,7 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
       }
     }
   )
-  return { jobs, calls, changes, told, corrected, adopted, surfaced, emit: (e: Event) => handler(e) }
+  return { jobs, calls, changes, told, corrected, adopted, adoptedCalls, surfaced, emit: (e: Event) => handler(e) }
 }
 
 describe('background jobs from a call', () => {
@@ -134,6 +136,29 @@ describe('background jobs from a call', () => {
     expect(description).toContain('pass the user\'s words to Hermes with ask_thread')
     expect(description).toContain("On a call kept with one workstream's chat, ask_thread goes to that workstream only")
     expect(description).toContain('changed or stopped from the bot\'s Bot Chat or another chat')
+  })
+
+  it('adopts a job naming the chat it is kept with and the call id, or neither without a chat', async () => {
+    const withBoth = setup()
+    withBoth.jobs.keepWith('chat-a', 'desktop-call')
+    await withBoth.jobs.start('Check the backups')
+    expect(withBoth.adoptedCalls).toEqual([['chat-a', 'desktop-call']])
+
+    const chatOnly = setup()
+    chatOnly.jobs.keepWith('chat-b')
+    await chatOnly.jobs.start('Check the logs')
+    expect(chatOnly.adoptedCalls).toEqual([['chat-b', undefined]])
+
+    const bare = setup()
+    bare.jobs.keepWith(null, 'desktop-call')
+    await bare.jobs.start('Check the disk')
+    expect(bare.adoptedCalls).toEqual([[undefined, undefined]])
+
+    const late = setup()
+    late.jobs.keepWith(null, 'desktop-call')
+    late.jobs.keepWith('chat-late', 'desktop-call')
+    await late.jobs.start('Check the network')
+    expect(late.adoptedCalls).toEqual([['chat-late', 'desktop-call']])
   })
 })
 
@@ -224,21 +249,21 @@ describe('jobs kept past their call', () => {
   it('keeps a running job for the next call in the chat, which reads its reply from the chat', async () => {
     const ledger = memory()
     const first = setup()
-    first.jobs.keepWith('chat-a', ledger.store)
+    first.jobs.keepWith('chat-a', null, ledger.store)
     await first.jobs.start('Check the deploy')
     first.jobs.dispose()
     expect(ledger.get()).toMatchObject([{ profile: 'work', chat: 'chat-a', stored: 'stored1', status: 'running' }])
 
     // Another chat's call doesn't get it.
     const other = setup()
-    other.jobs.keepWith('chat-b', ledger.store, async () => ({ messages: [] }))
+    other.jobs.keepWith('chat-b', null, ledger.store, async () => ({ messages: [] }))
     expect(other.jobs.jobs).toEqual([])
 
     const sentAt = ledger.get()[0]!.sentAt
     let page: unknown = { messages: [{ role: 'user', text: 'Check the deploy', timestamp: sentAt / 1000 }] }
     const paths: string[] = []
     const next = setup()
-    next.jobs.keepWith('chat-a', ledger.store, async (_m, path) => (paths.push(path), page))
+    next.jobs.keepWith('chat-a', null, ledger.store, async (_m, path) => (paths.push(path), page))
     expect(next.jobs.jobs).toMatchObject([{ id: 'job-1', title: 'Check the deploy', status: 'running', restored: true }])
     await new Promise(r => setTimeout(r, 0))
     expect(next.told).toEqual([])
@@ -260,19 +285,19 @@ describe('jobs kept past their call', () => {
   it('tells a job that settled after its call at the next call in that chat, once', async () => {
     const ledger = memory()
     const first = setup()
-    first.jobs.keepWith('chat-a', ledger.store)
+    first.jobs.keepWith('chat-a', null, ledger.store)
     await first.jobs.start('Summarize the logs')
     first.jobs.dispose()
     // Settled while no call listened.
     first.emit({ type: 'message.complete', session_id: 's1', payload: { text: 'Quiet night.' } })
     expect(first.told).toEqual([])
     const next = setup()
-    next.jobs.keepWith('chat-a', ledger.store, async () => ({ messages: [{ role: 'assistant', text: 'Quiet night.', timestamp: Date.now() / 1000 }] }))
+    next.jobs.keepWith('chat-a', null, ledger.store, async () => ({ messages: [{ role: 'assistant', text: 'Quiet night.', timestamp: Date.now() / 1000 }] }))
     await (next.jobs as unknown as { readRestored(): Promise<void> }).readRestored()
     expect(next.told).toEqual([completionPrompt('Summarize the logs', 'Quiet night.')])
     next.jobs.dispose()
     const later = setup()
-    later.jobs.keepWith('chat-a', ledger.store, async () => ({ messages: [] }))
+    later.jobs.keepWith('chat-a', null, ledger.store, async () => ({ messages: [] }))
     expect(later.jobs.jobs).toEqual([])
   })
 

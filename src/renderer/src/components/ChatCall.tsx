@@ -6,6 +6,11 @@ import { VOICE_MODE_EVENT, VOICE_MODE_STORAGE_KEY, setVoiceMode, voiceMode, type
 import { AFTER_CALL_STALL_MS, afterCallStep, afterFailedSend, callChatId, leftByCall, type AfterCall } from '../state/afterCall'
 import { consented, isLive } from '../state/consent'
 import type { CallResume } from '../state/voiceSave'
+import { newCallId } from '../state/voiceSave'
+import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
+import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
+import { sendWorkstreamRequest, workstreamForChat, workstreamSpokenLine, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
+import type { WorkSnapshot } from '../state/work'
 import type { CallTranscript } from '../state/voiceCalls'
 import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } from '../state/callPicture'
 import { modelFrame, stageFile } from '../state/picture'
@@ -71,6 +76,12 @@ export interface ChatCallOptions {
    * Conduit reads (a kept dashboard's socket takes no pet calls).
    */
   pets?: boolean
+  /** The bot's work, so a call kept with a workstream's chat sends its requests into that workstream (workstreamCall.ts). */
+  workSnapshot?: WorkSnapshot | null
+  /** Whether the chat is its bot's Bot Chat, whose coordinator reports the call speaks (chatReports.ts). */
+  botChat?: boolean
+  /** Whether the chat's history is still opening; the report baseline waits for it. */
+  chatLoading?: boolean
 }
 
 /** What the call's screen reads that the chat makes later in its render: its open requests and its send. */
@@ -116,10 +127,24 @@ export interface ChatCallState {
  * words and replies stay in that chat.
  */
 export function useChatCall(options: ChatCallOptions): ChatCallState {
-  const { profile, chatId, liveId, connected, store, running, turnsDone, onStop, onCorrected, tell, context, host, sessionAuthority, title } = options
+  const { profile, chatId, liveId, connected, store, running, turnsDone, onStop, onCorrected, tell, context, host, sessionAuthority, title, botChat = false, chatLoading = false } = options
   // The chat's send and requests as its last render drew the call (view below).
   const late = useRef<ChatCallView | null>(null)
   const [calling, setCalling] = useState(false)
+  const workNow = useRef<WorkSnapshot | null | undefined>(options.workSnapshot)
+  workNow.current = options.workSnapshot
+  // The chat this call is kept with: a short call's chat, a long call's home; none for a scheduled run's own chat.
+  const keepChatNow = useRef<string | null>(null)
+  // Reports the Bot Chat drew during the call, for the live model to relay once quiet.
+  const [reports, setReports] = useState<ChatReport[]>([])
+  const [reportEpoch, setReportEpoch] = useState(0)
+  const reportTracker = useRef<ChatReportTracker | null>(null)
+  // The call id whose end was told to the plugin, so a hang-up tells it once.
+  const endedCall = useRef<string | null>(null)
+  // A side chat's id, kept ref-side for the adopt that names it as the call's own.
+  const sideIdNow = useRef<string | null>(null)
+  // The side chat adopted for this call, so later requests don't adopt it again.
+  const sideAdopted = useRef<string | null>(null)
   // The call's mode, read as it starts: Settings > Voice, or Classic after a GPT-Live call failed.
   const [callMode, setCallMode] = useState<VoiceMode>('classic')
   // A live mode asks once before sending the call to its company; Allow redraws with the call.
@@ -127,6 +152,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const asksConsent = calling && isLive(callMode) && !consented(callMode)
   // Resume call, from a saved call's card: a live call in its chat that continues it, on the mode picked now.
   const [resume, setResume] = useState<CallResume | null>(null)
+  // The call's own id: shared by its voice save and its jobs' adoption, reset for a new call.
+  const callId = useRef(resume?.callId ?? newCallId())
   // The ring of a call from Hermes this call answers: its save hands the chat what was said (notifier#1205).
   const [ringId, setRingId] = useState<string | null>(null)
   // That ring came from a scheduled job's run: the run's chat takes no messages, so the call runs its requests in
@@ -177,6 +204,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The side chat's id and whether it is on, for a callback a call was first drawn with (onLeft).
   const sideNow = useRef<{ side: object | null; id: string | null }>({ side: null, id: null })
   sideNow.current = { side, id: sideId }
+  sideIdNow.current = sideId
   // Asked as the call starts, and answered once the call's own chat is drawn: a call started in another
   // chat sets its target in the same click, so this render's options may still be the last call's.
   const [sideAsk, setSideAsk] = useState<{
@@ -209,6 +237,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setSideOwn(false)
     sideOwnNow.current = false
     setSideId(null)
+    sideAdopted.current = null
     setSideData(null)
     setSideTurnsDone(0)
     sideTurnsNow.current = 0
@@ -283,6 +312,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         // 2026-12-13): the call's chat from the start, as a new side chat is after its first request.
         const going = await continuingSideChat(sideScope, home).catch(() => null)
         if (going && sideDecision.current?.token === token) {
+          sideIdNow.current = going
           setSideId(going)
           sideContext.current = ''
           sideContextHome.current = null
@@ -312,6 +342,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const start = (ring?: string, fromRun = false, why: CallBrief | null = null) => {
     const mode = voiceMode()
     setCallMode(mode)
+    callId.current = newCallId()
+    endedCall.current = null
     setRingId(ring || null)
     setScheduled(!!ring && fromRun)
     setBrief(ring ? why : null)
@@ -322,6 +354,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!calling) {
       const mode = voiceMode()
       setCallMode(mode)
+      callId.current = newCallId()
+      endedCall.current = null
       decideSideChat(mode)
     }
     setResume(null)
@@ -329,9 +363,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setScheduled(false)
     setCalling(!calling)
   }
-  const resumeCall = (callId: string, call: CallTranscript) => {
+  const resumeCall = (id: string, call: CallTranscript) => {
     const mode = voiceMode()
-    setResume({ callId, turns: call.turns, from: call.count })
+    callId.current = id
+    endedCall.current = null
+    setResume({ callId: id, turns: call.turns, from: call.count })
     setCallMode(mode)
     // The call continues in its chat, which is long maybe: its new requests
     // then run in a side chat, as a new call from that chat's would
@@ -391,10 +427,24 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       sideContextHome.current = home
     }
     if (typeof sent === 'string' && sideDecision.current === decision) {
+      sideIdNow.current = sent
       setSideId(sent)
       // One of the call's jobs, filed under the chat it started from, as the phone files it. A scheduled run's
       // call keeps its new chat as its own, a chat like any other, never archived as a job.
       if (!own) void tagVoiceSession(profile, sent, 'job', chatId).catch(() => undefined)
+    }
+    // A side chat a call kept with a home Bot Chat is adopted with that home and the call's id, so its explicit
+    // requests reach the coordinator with a receipt (notifier#1792). A scheduled run's own chat is never adopted.
+    const side = typeof sent === 'string' ? sent : sideIdNow.current
+    if ((sent === true || typeof sent === 'string') && side && !own && chatId && sideDecision.current === decision && sideAdopted.current !== side) {
+      sideAdopted.current = side
+      void adoptJob(profile, side, jobTitle(words), words, chatId, callId.current)
+        .catch(() => false)
+        .then(ok => {
+          // A failed adoption (a capability read or POST that never got through) is tried again on the next
+          // request in this side chat, not given up for the whole call.
+          if (!ok && sideAdopted.current === side) sideAdopted.current = null
+        })
     }
     return sent
   }
@@ -405,6 +455,20 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!calling || mode === callMode) return
     setResume(null)
     setBrief(null)
+    // The call ends in this mode and starts again in the new one, which saves as its own call.
+    const endedId = callId.current
+    callId.current = newCallId()
+    const endedChat = keepChatNow.current
+    if (endedChat && endedId && endedCall.current !== endedId) {
+      endedCall.current = endedId
+      queueMicrotask(() => {
+        void callEndedJob(profile, endedChat, endedId).catch(() => false)
+      })
+    }
+    // The new mode starts a fresh report baseline; nothing the old mode held is relayed by the new one.
+    setReports([])
+    reportTracker.current = null
+    setReportEpoch(n => n + 1)
     setCallMode(mode)
     // Classic stays in the chat; another live mode asks afresh, with a side chat of its own (a ring's stays in
     // the chat; a scheduled run's call takes a new chat in any mode).
@@ -475,11 +539,50 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     setPictureNote({ id: ++pictureIds.current, kind: picture.kind, change: 'removed', frame: null })
   }
   /**
+   * A call's explicit request when its chat is one of the bot's workstreams: sent into that workstream's own
+   * session through its plugin, never as a chat message or a job of its own; null when it isn't one.
+   */
+  const sendToCallWorkstream = async (words: string): Promise<WorkstreamSendResult | null> => {
+    const found = workstreamForChat(workNow.current, chatId)
+    if (!found) return null
+    // A long chat's call sends into its side chat: that side chat is the call's own, not a workstream.
+    if (sideNow.current.side) return null
+    const decision = sideDecision.current
+    if (decision) {
+      const on = await decision.decided.catch(() => false)
+      if (on || sideNow.current.side) return null
+    }
+    const picture = waitingPicture.current
+    const result = await sendWorkstreamRequest(profile, found.ref, words, !!picture)
+    // A workstream takes only words: a picture that waited on a request that went is consumed without the
+    // user-removal note and explained; a refusal leaves it staged for the retry. Only the picture this request
+    // carried is cleared if the user stages another while the send is out.
+    if (result.passedOn && picture) {
+      if (waitingPicture.current === picture) {
+        waitingPicture.current = null
+        setCallPicture(null)
+      }
+      return { ...result, leftPicture: true }
+    }
+    return result
+  }
+  /**
    * A call's request to Hermes: the waiting picture goes with it, once. `intoChat` sends it into the
    * chat even while a side chat is on: what an earlier call left for the chat is the chat's, and a
    * newer call's side chat must not take it.
    */
   const sayToChat = async (words: string, fromCall: object, intoChat = false): Promise<boolean> => {
+    // A classic call kept with a workstream's chat sends its request into that workstream too.
+    if (workstreamForChat(workNow.current, chatId)) {
+      const routed = await sendToCallWorkstream(words)
+      if (callSent.current !== fromCall) return false
+      if (routed) {
+        // Classic hears the outcome from callSay; after-call sends are only told when something needs saying.
+        if (!routed.passedOn || routed.message.startsWith(WORKSTREAM_CALL_UNKNOWN) || routed.leftPicture)
+          tell(workstreamSpokenLine(routed))
+        return routed.passedOn
+      }
+    }
     const picture = waitingPicture.current
     if (picture) {
       waitingPicture.current = null
@@ -528,7 +631,23 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The same id as state: a Classic call files its chat once the send that made it has resolved, and
   // the chat can open before it does (desktop#529: a send still in flight never claims another chat).
   const [createdByCall, setCreatedByCall] = useState<string | null>(null)
-  const callSay = (words: string) => void sayToChat(words, callSent.current)
+  /** Classic's words: a workstream's send answers with the line to say; another chat turns the reply on as before. */
+  const callSay = (words: string): string | null | Promise<string | null> => {
+    if (!workstreamForChat(workNow.current, chatId)) {
+      void sayToChat(words, callSent.current)
+      return null
+    }
+    const fromCall = callSent.current
+    return (async () => {
+      const routed = await sendToCallWorkstream(words)
+      if (callSent.current !== fromCall) return null
+      if (!routed) {
+        await sayToChat(words, fromCall)
+        return null
+      }
+      return workstreamSpokenLine(routed)
+    })()
+  }
   const pictureControls = (
     <CallPictureControls
       waiting={callPicture}
@@ -575,11 +694,23 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   }, [calling, callMode, chatId, profile, createdByCall])
 
   // While a call runs here, its dashboard holds the user's call presence, so a call from Hermes doesn't ring over it.
-  useCallPresence(connected && calling, profile)
+  useCallPresence(connected && calling, profile, host)
 
   // A call's transcript and last reply: a call draws them as they stream, so only a call reads them every frame.
   const items = useTranscriptValue(store, state => (calling ? state.items : null)) ?? NO_ITEMS
   const homeReply = useTranscriptValue(store, state => (calling ? lastReplyOf(state.items) : null))
+  // While a live call is kept with the Bot Chat, the hidden work-update turns it draws are queued for the model.
+  const reportsActive = calling && callMode !== 'classic' && botChat && !scheduled && !sideOwn && !!chatId
+  useEffect(() => {
+    if (!reportsActive || chatLoading) {
+      reportTracker.current = null
+      if (!reportsActive) setReports(current => (current.length ? [] : current))
+      return
+    }
+    if (!reportTracker.current) reportTracker.current = new ChatReportTracker(store.get().items)
+    const fresh = reportTracker.current.push(store.get().items)
+    if (fresh.length) setReports(current => [...current, ...fresh].slice(-MAX_REPORTS))
+  }, [reportsActive, chatLoading, reportEpoch, items, store])
   // A side chat call hears its replies from the side chat, and starts knowing its home.
   const sideStore = sideData?.store ?? EMPTY_SIDE_STORE
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS
@@ -601,6 +732,25 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (createdByCall !== null) setCreatedByCall(null)
   }
   callChat.current = { chatId: callChatId(callChat.current.chatId, callChat.current.calling, calling, chatId, sentCreated.current), calling }
+  // The chat the call is kept with for its jobs and its end: a scheduled run's own chat is kept with none.
+  keepChatNow.current = !scheduled && !sideOwn && !sideOwnNow.current && chatId ? chatId : null
+  const profileNow = useRef(profile)
+  profileNow.current = profile
+  // The call ended (hung up or unmounted while calling): tell the plugin, once, after the voice save was kicked off.
+  useEffect(() => {
+    if (!calling) return
+    return () => {
+      const id = callId.current
+      const chat = keepChatNow.current
+      if (!chat || !id || endedCall.current === id) return
+      endedCall.current = id
+      const prof = profileNow.current
+      // After the committing clean-ups have kicked off the live call's voice save.
+      queueMicrotask(() => {
+        void callEndedJob(prof, chat, id).catch(() => false)
+      })
+    }
+  }, [calling])
   const callLeft = (requests: string[]) => {
     const chat = sideNow.current.side ? sideNow.current.id : callChat.current.chatId
     leftNow.current = leftByCall(leftNow.current, chat, requests)
@@ -652,6 +802,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       // A scheduled run's call is saved with its own chat once its first request made it, and nothing is recapped
       // to the run, which takes no messages.
       chatId: side && sideOwn && sideId ? sideId : chatId,
+      callId: callId.current,
+      keepChatId: scheduled || sideOwn ? null : chatId,
+      reports,
+      onReportSpoken: (id: string) => setReports(current => current.filter(report => report.id !== id)),
+      sendToCallWorkstream,
       items: side ? sideItems : items,
       seed: side ? items : undefined,
       sideChatId: side && !sideOwn ? sideId : null,

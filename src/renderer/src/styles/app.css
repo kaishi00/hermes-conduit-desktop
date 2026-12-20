@@ -13491,21 +13491,12 @@ a.ask-btn[aria-disabled='true'] {
   overflow-y: auto;
 }
 
-/* A chat beside the open one. */
-.beside-chat .ws-head .link {
-  font-size: 13px;
-}
+/* A chat beside the open one, or a workstream in its Bot Chat's Work panel: `ChatScreen` in the side panel's place
+   (the same screen a chat window draws; the chat column's container queries adapt it to the pane's width). */
 .beside-working {
   font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
-}
-.beside-rows {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .beside-chat {
   /* The chat's own composer, fitted to the pane: its full width, with the pane's edges. */
@@ -13514,8 +13505,22 @@ a.ask-btn[aria-disabled='true'] {
   /* The Model and Context panels open over this chat, not the window. */
   position: relative;
 }
-.beside-chat .composer-wrap {
-  padding-bottom: 10px;
+.beside-chat > .chat-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+/* A Back chevron before a pane's title (a workstream in the Work panel). */
+.chat-head.soft > .chat-back {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+.chat-head.soft > .chat-back svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* Skills & tools > Connectors' Apps, through Nous Portal. */
@@ -16634,6 +16639,19 @@ button.ghost:disabled {
   }
 }
 
+/* A narrow chat (the side panel beside a chat, a slim window): the title alone in its pill, the bot or workstream
+   crumb dropped — squeezed beside the title it was a single letter — and a little less room round it, so the title
+   reads. The crumb returns as the chat grows; the text size follows the Chat text size setting alone. */
+@container chat (max-width: 420px) {
+  .chat-head.soft > .chat-titles {
+    padding: 0 12px;
+  }
+
+  .chat-head.soft > .chat-titles > .chat-window-bot {
+    display: none;
+  }
+}
+
 /* A reply's links to its work, drawn as cards under it (the phone's BotWorkLinkCard, app #1637). */
 .work-links {
   display: flex;
@@ -17496,6 +17514,11 @@ main.docked-pulse.pulse-page {
 /* Beside the Chats list the message box ends level with the list's island, the shell's gap under both (desktop#1156). */
 .chats-section .chat .composer-wrap {
   padding-bottom: 0;
+}
+
+/* A chat in the side panel keeps a little room under its own composer, its pane's edge (in a window's pane too). */
+.beside-chat .chat .composer-wrap {
+  padding-bottom: 10px;
 }
 
 .composer {

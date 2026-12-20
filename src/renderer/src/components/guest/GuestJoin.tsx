@@ -1,7 +1,8 @@
 /**
  * Join as guest (Welcome and Join mockups): paste the invite an owner sent, or
  * open its link, see who's sharing which bots, and join. No webcam scanner:
- * the invite comes by paste or by the `conduit://guest#…` link. Conduit on
+ * the invite comes by paste (its `https://hermesconduit.app/join#…` link, or
+ * the older `conduit://guest#…`) or by the conduit:// link the join page opens. Conduit on
  * iPhone's twin is GuestJoinView.
  */
 import { useEffect, useState } from 'react'
@@ -94,7 +95,7 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
                 rows={3}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                placeholder="conduit://guest#…"
+                placeholder="https://hermesconduit.app/join#…"
                 spellCheck={false}
                 autoCapitalize="off"
               />
