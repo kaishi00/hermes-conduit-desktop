@@ -3,7 +3,7 @@
  * `session.resume`, then the live turn's events folded in as they arrive.
  * Pure functions, so the tests can play a turn's events through them.
  */
-import { cleanUserText, isContextEngineSummary, liftClipHints, withoutCompaction, type Attachment } from './text'
+import { cleanUserText, isContextEngineSummary, joinClipParts, liftClipHints, withoutCompaction, type Attachment } from './text'
 
 export { isContextEngineSummary, withoutCompaction }
 import { isPlanTool, parsePlan, type Plan } from './plan'
@@ -616,16 +616,7 @@ function rowText(row: HistoryRow): string {
     // Clip markers are whole lines even when Hermes stores each as a
     // separate part. Don't insert whitespace in ordinary split words.
     if (row.role === 'user' && parts.length > 1) {
-      let text = ''
-      let afterClip = false
-      for (const part of parts) {
-        if (!part) continue
-        const clip = liftClipHints(part).text !== part
-        if ((clip || afterClip) && text && !text.endsWith('\n') && !part.startsWith('\n')) text += '\n'
-        text += part
-        afterClip = clip
-      }
-      return text
+      return joinClipParts(parts)
     }
     return parts.join('')
   }

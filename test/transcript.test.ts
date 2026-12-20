@@ -780,6 +780,17 @@ describe('which of your messages offer Edit and resend (issue 1619)', () => {
     expect([...editTurns(rows)]).toEqual([['row-1', 3]])
   })
 
+  it('separates every video frame but only splits text at marker edges', () => {
+    const parts = (...texts: string[]) => texts.map(text => ({ type: 'text', text }))
+    const marker = '[audio omitted: not kept in saved history]'
+    const rows = fromHistory([
+      { role: 'user', content: parts('Watch', '[Video attached at: /c/w.mov | 4s]', '[Video frames from /c/w.mov | 2 frames]', '[screenshot]', '[screenshot]', marker) },
+      { role: 'user', content: parts('Hel', `lo\n${marker}\nwor`, 'ld') }
+    ])
+    expect(rows).toMatchObject([{ text: 'Watch', attachments: [{ value: '/c/w.mov' }] }, { text: 'Hello\nworld' }])
+    expect(editTurns(rows).size).toBe(0)
+  })
+
   it('counts as Hermes counts turns, and offers none on a steer, a message on its way or one with files', () => {
     const turns = editTurns(items)
     expect([...turns]).toEqual([

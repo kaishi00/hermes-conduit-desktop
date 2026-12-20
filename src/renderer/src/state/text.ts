@@ -272,6 +272,28 @@ const AUDIO_OMITTED_LINE = '[audio omitted: not kept in saved history]'
 /** Hermes' own caption on a clip sent without words. */
 const CLIP_CAPTION = "What's in this attachment?"
 
+/** Only add boundaries at marker edges. A part can start or end mid-word,
+ * and a video frame group can span several consecutive picture parts. */
+export function joinClipParts(parts: string[]): string {
+  let text = ''
+  let frames = false
+  let afterClip = false
+  for (const part of parts) {
+    if (!part) continue
+    const lines = part.split('\n')
+    for (const [index, line] of lines.entries()) {
+      const trimmed = line.trim()
+      const picture: boolean = frames && STORED_PICTURE_LINE.test(trimmed)
+      const clip = picture || liftClipHints(line).text !== line
+      if (index || ((clip || afterClip) && text && !text.endsWith('\n') && line)) text += '\n'
+      text += line
+      if (trimmed) frames = VIDEO_FRAMES_LINE.test(trimmed) || picture
+      afterClip = clip
+    }
+  }
+  return text
+}
+
 /** A user turn's clips as sent files (their chips play them), and its words without the lines above, as Hermes Desktop's `liftMediaHints` (the phone's HermesClient.liftClipHints). */
 export function liftClipHints(text: string): { attachments: Attachment[]; text: string } {
   if (!/ attached at: |\[Video frames from |\[audio omitted: |\[The user (?:attached|sent) a/.test(text)) return { attachments: [], text }
