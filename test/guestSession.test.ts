@@ -335,6 +335,36 @@ describe('guest session', () => {
     expect(mailbox.sent).toEqual([])
   })
 
+  it('suspend aborts the in-flight long poll and resume starts a fresh one from the saved cursor', async () => {
+    const { session, mailbox, store } = fixture()
+    let firstSignal: AbortSignal | undefined
+    let aborted = false
+    const seen: number[] = []
+    const original = mailbox.fetch.bind(mailbox)
+    mailbox.fetch = ((keys, after, limit, wait, signal) => {
+      seen.push(after)
+      if (seen.length === 1) {
+        firstSignal = signal
+        return new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')) })
+        })
+      }
+      return original(keys, after, limit, wait, signal)
+    }) as typeof mailbox.fetch
+    session.start()
+    try {
+      await until(() => seen.length === 1)
+      expect(firstSignal?.aborted).toBe(false)
+      session.pause()
+      await until(() => aborted)
+      expect(firstSignal?.aborted).toBe(true)
+      session.resume()
+      await until(() => seen.length >= 2)
+      expect(seen[1]).toBe(0)
+      expect(store.access(OWNER.inbox)!.cursor).toBe(0)
+    } finally { session.stop() }
+  })
+
   it('suspend pauses the poll and resume reads on', async () => {
     const { session, mailbox, store } = fixture()
     session.start()

@@ -122,7 +122,7 @@ export function useOwnerGuests(client: OwnerClient) {
       ? Promise.resolve() : change(id, (g) => ({ ...g, mode }), () => client.update(id, { mode })),
     // Derive the PATCH from the last confirmed bots *inside* the queue. An
     // earlier failed addition must not ride along on a later removal or edit.
-    setBot(id: string, bot: string, on: boolean, check: ReturnType<typeof useGuestReadiness>['check']) {
+    setBot(id: string, bot: string, on: boolean, readiness: ReturnType<typeof useGuestReadiness>) {
       const apply = (g: OwnerGuest) => ({ ...g, bots: on ? [...new Set([...g.bots, bot])] : g.bots.filter(b => b !== bot) })
       return change(id, apply, async () => {
         const latest = confirmed.current.get(id)
@@ -130,14 +130,14 @@ export function useOwnerGuests(client: OwnerClient) {
         const { bots } = apply(latest)
         if (!bots.length || latest.bots.includes(bot) === on) return latest
         if (on) {
-          const result = await check([bot])
+          const result = await readiness.check([bot])
           if (result === 'unknown') throw new Error(t('Could not check sharing'))
-          if (result !== 'ready') throw new GuestsError('bot_not_ready')
+          if (result !== 'ready') throw new GuestsError('bot_not_ready', readiness.blocker(bot) ?? undefined)
         }
         try {
           return await client.update(id, { bots })
         } catch (error) {
-          if (on && guestsCode(error) === 'bot_not_ready') void check([bot])
+          if (on && guestsCode(error) === 'bot_not_ready') void readiness.check([bot])
           throw error
         }
       })
@@ -204,6 +204,7 @@ function ReadinessRow({ bot, client, readiness, disabled }: {
   const refresh = () => { void readiness.check([bot.id]) }
   const words = status === 'ready' ? t('Ready to share') : status === 'checking' ? t('Checking…')
     : status === 'blocked' ? t('Not ready to share') : t('Could not check sharing')
+  const blocker = status === 'blocked' ? readiness.blocker(bot.id) : null
   return (
     <>
       <div className="guest-readiness">
@@ -214,6 +215,7 @@ function ReadinessRow({ bot, client, readiness, disabled }: {
         ) : null}
         <button type="button" className="link" disabled={disabled || status === 'checking'} onClick={refresh}>{t('Check again')}</button>
       </div>
+      {blocker ? <p className="meta guest-blocker selectable">{blocker}</p> : null}
       {open ? <RoomSetupSection host={client.host} profile={bot.id} profileName={bot.name} setup={client.setup} onSaved={refresh} /> : null}
     </>
   )
@@ -266,7 +268,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
             disabled={working || (guest.bots.includes(bot.id) ? guest.bots.length === 1 : readiness.status(bot.id) !== 'ready')}
             onChange={(on) => {
               setSavingBots(true)
-              void model.setBot(id, bot.id, on, readiness.check).finally(() => setSavingBots(false))
+              void model.setBot(id, bot.id, on, readiness).finally(() => setSavingBots(false))
             }} />
           <ReadinessRow bot={bot} client={model.client} readiness={readiness} disabled={working} />
         </div>

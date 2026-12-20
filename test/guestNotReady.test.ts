@@ -21,9 +21,19 @@ describe('a bot not set up for sharing', () => {
     }
   })
 
-  it("tells the owner how to set it up when the invite is refused", () => {
+  it('tells the owner how to set it up when the invite is refused', () => {
     expect(guestsMessage(new GuestsError('bot_not_ready'))).toBe(
       "A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
+  })
+
+  it('shows the owner the host blocker wording when it gave one, while guests stay generic', () => {
+    expect(guestsMessage(new GuestsError('bot_not_ready', 'bot_not_ready: HERMES_YOLO_MODE is on for this Hermes'))).toBe(
+      'HERMES_YOLO_MODE is on for this Hermes')
+    expect(guestsMessage(new GuestsError('bot_not_ready', 'An administrator pinned settings.platform_toolsets'))).toBe(
+      'An administrator pinned settings.platform_toolsets')
+    // Guest refusals use their own copy and never carry host details.
+    expect(refusal('api_server_off', 'Furina')).toBe(
+      "Furina isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick Furina and click Set up.")
   })
 })
 

@@ -67,6 +67,13 @@ export function guestsCode(error: unknown): string | null {
   return /^([a-z_]+):/.exec(message)?.[1] ?? null
 }
 
+/** The host's own message after a refusal's `code: ` prefix, when it gave one. */
+function guestsDetail(error: unknown, code: string): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const text = (message.startsWith(`${code}:`) ? message.slice(code.length + 1) : message).trim()
+  return text && text !== code ? text : ''
+}
+
 export function parseGuest(value: unknown): OwnerGuest | null {
   const row = obj(value)
   if (typeof row.id !== 'string' || typeof row.name !== 'string' || (row.mode !== 'shared' && row.mode !== 'private')) return null
@@ -182,7 +189,8 @@ export function guestsMessage(error: unknown, guest?: string): string {
     case 'unknown_guest': return t("This guest isn't here anymore.")
     case 'unknown_device': return t("This device isn't this guest's anymore.")
     case 'unknown_bot': return t("One of those bots isn't on this Hermes anymore.")
-    case 'bot_not_ready': return t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
+    case 'bot_not_ready': return guestsDetail(error, 'bot_not_ready')
+      || t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
     case null: return error instanceof Error ? error.message : String(error)
     default: return t("Hermes couldn't change this guest. Try again.")
   }

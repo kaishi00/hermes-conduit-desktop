@@ -69,6 +69,15 @@ describe('guest uploads', () => {
     expect(owner.chunks.at(-1)!.i).toBe(1)
   })
 
+  it('treats an attach that says not stored but nothing missing as stored', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const staged = uploads.stage('menu.jpg', bytes(200_000), 'image/jpeg')
+    const owner = new FakeOwner()
+    owner.attach = async () => ({ stored: false as const, missing: [] })
+    expect(await uploads.store(owner, [staged.upload])).toEqual([{ upload: staged.upload, name: 'menu.jpg' }])
+    expect(owner.chunks.map((c) => c.i).sort()).toEqual([0, 1, 2])
+  })
+
   it('resumes from attach missing after a restart', async () => {
     const root = mkdtempSync(join(tmpdir(), 'gu-'))
     const first = new GuestUploads(root, OWNER)

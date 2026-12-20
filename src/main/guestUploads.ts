@@ -119,7 +119,14 @@ export class GuestUploads {
         progress.onChunk(state.name, of)
         return { upload, name: state.name }
       }
-      owed = held && held.filter((i) => i < of)
+      if (held !== null) {
+        owed = held.filter((i) => i < of)
+        // The owner says not stored yet, but answers that nothing is missing: it holds the file whole.
+        if (!owed.length) {
+          progress.onChunk(state.name, of)
+          return { upload, name: state.name }
+        }
+      }
       // The chunks the owner already holds are stored too (none when it holds none of it: `no_upload`).
       const heldChunks = of - (owed?.length ?? of)
       if (heldChunks > 0) progress.onChunk(state.name, heldChunks)
@@ -136,7 +143,11 @@ export class GuestUploads {
       const held = await this.attach(session, upload)
       if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       if (held === 'stored') return { upload, name: state.name }
-      owed = held && held.filter((i) => i < of)
+      if (held !== null) {
+        owed = held.filter((i) => i < of)
+        // Not stored yet but nothing missing: the owner holds the file whole, so don't resend every chunk.
+        if (!owed.length) return { upload, name: state.name }
+      }
     }
     throw new GuestRequestError('bad_upload')
   }
