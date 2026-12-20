@@ -127,6 +127,20 @@ describe('join as guest', () => {
     expect(mailbox.registered).toEqual([])
   })
 
+  it('a join re-reads first and succeeds once the saved file is readable again, without a reset', async () => {
+    const { mailbox, clock } = fixture()
+    const vault = memoryVault()
+    let fails = true
+    const read = vault.read.bind(vault)
+    vault.read = () => { if (fails) throw new Error('keychain locked'); return read() }
+    const store = new GuestAccessStore(vault)
+    mailbox.respond = welcomeFor
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('store_unreadable')
+    fails = false
+    await joinAsGuest(testInvite(), 'Mac', store, mailbox, clock)
+    expect(store.access(OWNER.inbox)!.guestId).toBe('g_mei')
+  })
+
   it('a read-past save that fails does not ack the refusal', async () => {
     const { mailbox, clock } = fixture()
     const vault = memoryVault()

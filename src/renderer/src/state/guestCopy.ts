@@ -42,7 +42,7 @@ export function joinErrorMessage(code: string, owner: string | null): string {
     case 'unknown': return t("This invite isn't valid anymore. Ask {owner} for a new one.", { owner: name })
     case 'already_joined': return t("This computer already joined. Open Settings to see who's sharing with you.")
     case 'no_safe_storage': return t("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
-    case 'store_unreadable': return t("This computer can't read your saved guest sign-in. Join again with a new invite from {owner}.", { owner: name })
+    case 'store_unreadable': return t("This computer's saved guest sign-in can't be read. Reset guest access to join again.")
     case 'storage_unavailable': return t("Couldn't save your guest sign-in on this computer. Try again.")
     case 'joining': return t('This join is already on its way. Wait a moment.')
     default: return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: name })
@@ -162,6 +162,13 @@ export const leaveTitle = (owner: string | null) => t("Leave {owner}'s bots", { 
 export const leaveQuestion = (owner: string | null) => t("Leave {owner}'s bots?", { owner: ownerLabel(owner) })
 export const leaveNote = (owner: string | null) =>
   t("Leaving signs you out of {owner}'s bots on this computer; your chats stay with {owner}.", { owner: ownerLabel(owner) })
+
+/** The control on the join screen when the saved guest sign-in can't be read. */
+export const resetGuestLabel = () => t('Reset guest access')
+export const resetGuestTitle = () => t('Reset guest access?')
+export const resetGuestNote = () =>
+  t("This removes the saved guest sign-in on this computer. You'll need a new invite to join again.")
+export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from

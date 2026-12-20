@@ -261,19 +261,25 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   /** Stages a recording and sends it as a voice message; a refused send keeps it in the box to send again. */
   async function sendVoice(recording: Recording): Promise<boolean> {
-    const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
-    const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
-    if (!kept.ok) {
-      setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
-      return false
+    // The voice send counts against the files-per-send cap while it runs (like submit's sendingFiles).
+    setSendingFiles((n) => n + 1)
+    try {
+      const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
+      const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
+      if (!kept.ok) {
+        setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+        return false
+      }
+      if (!(await send('', null, [], { upload: kept.value.upload }))) {
+        const previous = stagedVoiceRef.current
+        if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
+        setStagedVoice(kept.value)
+        return false
+      }
+      return true
+    } finally {
+      setSendingFiles((n) => Math.max(0, n - 1))
     }
-    if (!(await send('', null, [], { upload: kept.value.upload }))) {
-      const previous = stagedVoiceRef.current
-      if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
-      setStagedVoice(kept.value)
-      return false
-    }
-    return true
   }
 
   /** The microphone: the recording goes as a voice message, and the owner's Hermes hears its words. */

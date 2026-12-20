@@ -57,6 +57,8 @@ export interface GuestApi {
   owners(): Promise<GuestOwner[]>
   readInvite(text: string): Promise<GuestInvitePreview | null>
   join(text: string): Promise<GuestOutcome<GuestOwner>>
+  /** Clears an unreadable saved guest sign-in (only while unreadable); false when the clear failed. */
+  resetUnreadable(): Promise<boolean>
   turns(owner: string): Promise<GuestTurnRow[]>
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>

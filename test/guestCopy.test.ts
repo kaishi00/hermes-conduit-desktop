@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
 import type { GuestTurnRow } from '../src/shared/guestTypes'
 import {
-  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines,
-  revokedTitle, sharingTitle, startedBy,
+  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
+  resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
 } from '../src/renderer/src/state/guestCopy'
 
 const snap = (state: GuestTurnState, text = '', tools: GuestTurnSnapshot['tools'] = []): GuestTurnSnapshot =>
@@ -43,9 +43,16 @@ describe('guest copy', () => {
 
   it('unreadable storage, a failed save and a join on its way each say so', () => {
     expect(joinErrorMessage('store_unreadable', 'Eric'))
-      .toBe("This computer can't read your saved guest sign-in. Join again with a new invite from Eric.")
+      .toBe("This computer's saved guest sign-in can't be read. Reset guest access to join again.")
     expect(joinErrorMessage('storage_unavailable', 'Eric')).toBe("Couldn't save your guest sign-in on this computer. Try again.")
     expect(joinErrorMessage('joining', 'Eric')).toBe('This join is already on its way. Wait a moment.')
+  })
+
+  it('the reset guest access control and its confirmation say what they do', () => {
+    expect(resetGuestLabel()).toBe('Reset guest access')
+    expect(resetGuestTitle()).toBe('Reset guest access?')
+    expect(resetGuestNote()).toBe("This removes the saved guest sign-in on this computer. You'll need a new invite to join again.")
+    expect(resetGuestFailed()).toBe("Couldn't reset guest access. Try again.")
   })
 
   it('taking a moment after 4s', () => {

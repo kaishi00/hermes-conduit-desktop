@@ -226,6 +226,7 @@ const api: ConduitApi = {
     owners: () => ipcRenderer.invoke(IPC.guestOwners),
     readInvite: text => ipcRenderer.invoke(IPC.guestReadInvite, text),
     join: text => ipcRenderer.invoke(IPC.guestJoin, text),
+    resetUnreadable: () => ipcRenderer.invoke(IPC.guestResetUnreadable),
     turns: owner => ipcRenderer.invoke(IPC.guestTurns, owner),
     bots: owner => ipcRenderer.invoke(IPC.guestBots, owner),
     chats: (owner, bot) => ipcRenderer.invoke(IPC.guestChats, owner, bot),

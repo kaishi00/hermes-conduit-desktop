@@ -384,6 +384,52 @@ describe('guest chat media', () => {
     }
   })
 
+  it('an in-flight voice send counts against the cap, so files attached meanwhile cannot overflow it', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    let n = 0
+    stageAnswer = async (name) => {
+      const isVoice = name.endsWith('.webm')
+      return { ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: isVoice ? 'audio/webm' : 'image/png', kind: isVoice ? 'audio' : 'image' } }
+    }
+    let refuse: (() => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, code: 'busy' }) })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_6')
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const pick = async (names: string[]) => {
+        Object.defineProperty(input, 'files', { value: names.map((name) => new File([new Uint8Array([1])], name, { type: 'image/png' })), configurable: true })
+        await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+        await settle()
+      }
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      // Ten files while the voice is in flight would make eleven once it is restored: refused.
+      await pick(Array.from({ length: 10 }, (_, i) => `more${i}.png`))
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(0)
+      // Nine fit alongside the in-flight voice.
+      await pick(Array.from({ length: 9 }, (_, i) => `fit${i}.png`))
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(9)
+      // The refused voice comes back, making ten staged items; one more is refused.
+      await act(async () => refuse!())
+      await settle()
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      expect([...host.querySelectorAll('.guest-staged-file')].some((chip) => chip.textContent?.includes('voice-message-'))).toBe(true)
+      await pick(['eleventh.png'])
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
   it('the mic stays while a reply runs mid-recording, and a denied mic says why', async () => {
     const restore = withMicrophone(true)
     try {

@@ -119,6 +119,11 @@ export class GuestService {
     return this.options.store.available
   }
 
+  /** The explicit recovery for an unreadable saved file (join screen): true when it cleared. */
+  resetUnreadable(): boolean {
+    return this.options.store.resetUnreadable()
+  }
+
   /** Every owner, a join still finishing too (its row shows "Finishing your join…"). */
   owners(): GuestOwner[] {
     return this.options.store.list().map(ownerOf)
