@@ -24,6 +24,36 @@ function call(dialect: Dialect) {
 }
 
 describe('GPT-Live utterance reservations', () => {
+  it('expires early calls at a boundary, timeout, reconnect or mismatching final', () => {
+    const turn = new DelegatedTurn()
+    expect(turn.waitForWords('stale', '', 0)).toBe(false)
+    turn.speechStarted(1)
+    expect(turn.waitForWords('a', '', 2)).toBe(true)
+    turn.speechStarted(3)
+    expect(turn.retryId('room talk', 4)).toBeNull()
+    expect(turn.waitForWords('b', 'send the file', 4)).toBe(true)
+    expect(turn.retryId('do not send the file', 5)).toBeNull()
+    expect(turn.retryId('send the file', 6)).toBeNull()
+    expect(turn.waitForWords('c', 'send the file', 7)).toBe(true)
+    expect(turn.retryId('send the file', 6000)).toBeNull()
+    expect(turn.waitForWords('d', 'send the file', 6001)).toBe(true)
+    turn.reset()
+    expect(turn.retryId('send the file', 6002)).toBeNull()
+  })
+
+  it('does not revive search results across speech, timeout or reconnect', () => {
+    const turn = new DelegatedTurn()
+    const search = turn.generation
+    turn.input('frameless')
+    turn.foundChats(2, search, 1)
+    expect(turn.takeChat('1', 2)).toBe(false)
+    turn.foundChats(2, turn.generation, 3)
+    expect(turn.takeChat('1', 31_000)).toBe(false)
+    turn.foundChats(2, turn.generation, 32_000)
+    turn.reset()
+    expect(turn.takeChat('1', 32_001)).toBe(false)
+  })
+
   it('reserves all parts before dispatch and rejects fresh ids even long after completion', () => {
     const live = call('frameless')
     live.finish('Which format?')
@@ -60,6 +90,7 @@ describe('GPT-Live utterance reservations', () => {
       expect(directedJobChange(words, 'job-2', false)).toBe(false)
     }
     expect(directedJobChange('Never mind.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('Actually, cancel it please.', 'job-2', false)).toBe(true)
     expect(directedJobChange('Annule cette tâche.', 'job-2', false)).toBe(true)
     expect(directedJobChange('No wait, the door is open', 'job-2', false)).toBe(false)
     expect(directedJobChange('Cancel job 2.', 'job-2', false)).toBe(true)

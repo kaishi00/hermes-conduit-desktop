@@ -496,6 +496,12 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true, reserved?: string) => {
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)
     if (!said) {
+      const number = readChatMarker(text)
+      if (number !== null && delegatedTurn.current.takeChat(number)) {
+        void finder.current.read(number).then(result => !ended.current && append(delegatedRead(result), 'speakable', id))
+        return
+      }
+      if (!askFirst.current.draft && number === null && delegatedTurn.current.waitForWords(id, text)) return
       // A pending consent turn may precede the user's transcript. It may
       // wait, but the model's restatement must never replace the draft.
       if (askFirst.current.draft && (!text.trim() || /^\s*send\s*:/i.test(text))) {
@@ -551,7 +557,12 @@ export function GptLiveCall({
     // Finding and reading the user's earlier chats, answered here.
     const lookFor = findChatMarker(text)
     if (lookFor !== null) {
-      void finder.current.find(lookFor).then(result => !ended.current && append(delegatedSearch(result), 'speakable', id))
+      const turn = delegatedTurn.current.generation
+      void finder.current.find(lookFor).then(result => {
+        if (ended.current) return
+        if (result.chats) delegatedTurn.current.foundChats(finder.current.matchCount, turn)
+        append(delegatedSearch(result), 'speakable', id)
+      })
       return
     }
     const number = readChatMarker(text)
@@ -731,6 +742,10 @@ export function GptLiveCall({
           return current === 'starting' ? 'listening' : current
         })
         return
+      case 'speechStarted':
+        answers.current.input(false)
+        delegatedTurn.current.speechStarted()
+        return
       case 'input':
         heard.current = true
         // The delegated turn's late words went with it: shown and saved, never the next request's.
@@ -749,8 +764,13 @@ export function GptLiveCall({
         if (event.role === 'user') {
           answers.current.input(true)
           closeLine('user', event.transcript)
+          const final = event.transcript.trim() || words.current.open.trim()
+          const retry = delegatedTurn.current.retryId(final)
           if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
-          else userFinished(event.transcript.trim() || words.current.open.trim())
+          else {
+            userFinished(final)
+            if (retry && !ending.current && !askFirst.current.draft && words.current.done.trim()) delegate(retry, '')
+          }
         } else if (event.role === 'assistant') {
           answers.current.finished(event.transcript, Date.now(), playbackAvailable(speaker.current))
           closeLine('assistant', event.transcript)

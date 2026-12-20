@@ -73,6 +73,18 @@ describe('GPT-Live answer delivery', () => {
     expect(heard).toHaveBeenCalledOnce()
   })
 
+  it('does not settle by insertion order when two exposed results match', () => {
+    const answers = new GptLiveAnswers()
+    const heard = vi.fn()
+    answers.add('drive', route, 'd1', heard, 0)
+    answers.add('train', 'The train takes 43 minutes.', 'd2', heard, 0)
+    const send = vi.fn(() => true)
+    for (const time of [500, 6500, 12500]) answers.flush(send, time)
+    expect(send).toHaveBeenLastCalledWith('train', 'd2')
+    answers.finished('43 minutes.', 12600)
+    expect(heard).not.toHaveBeenCalled()
+  })
+
   it('only acknowledges one exposed answer and never repeats a heard result', () => {
     const answers = new GptLiveAnswers()
     const send = vi.fn(() => true)
@@ -113,6 +125,9 @@ describe('GPT-Live answer delivery', () => {
     expect(saidAnswer(route, 'The route takes a few minutes.')).toBe(false)
     expect(saidAnswer(route, 'The route is 43 minutes.')).toBe(true)
     expect(saidAnswer(route, '43 minutes.')).toBe(true)
+    expect(saidAnswer(route, "I can't confirm 43 minutes.")).toBe(false)
+    expect(saidAnswer(route, 'The route won’t take 43 minutes.')).toBe(false)
+    expect(saidAnswer(route, '43 hours and 6 minutes.')).toBe(false)
     expect(saidAnswer(route, 'The route takes 43')).toBe(false)
     expect(saidAnswer('All green.', 'Not green.')).toBe(false)
     expect(saidAnswer('Le trajet dure 43 minutes.', '43 minutes pour le trajet.')).toBe(true)

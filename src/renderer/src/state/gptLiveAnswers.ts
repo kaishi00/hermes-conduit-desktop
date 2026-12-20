@@ -1,7 +1,13 @@
 /** Transcript evidence, not an audio-playback receipt. Match only answer data,
  * never the surrounding instructions, title or user's question. */
 function tokens(text: string) {
-  return new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+  return new Set(text.toLowerCase().replace(/\b[a-z]+n['’]t\b/g, 'not').match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+}
+
+// Bind each quantity to its unit. A different number elsewhere in a multipart
+// reply is not evidence that the requested duration was spoken.
+function quantities(text: string) {
+  return text.toLowerCase().match(/\p{N}+(?:[.,]\p{N}+)?\s*(?:minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)\b/gu)?.map(s => s.replace(/\s+/g, '')) ?? []
 }
 
 export function saidAnswer(answer: string, transcript: string): boolean {
@@ -9,12 +15,15 @@ export function saidAnswer(answer: string, transcript: string): boolean {
   const words = [...tokens(answer)]
   if (!words.length) return false
   // A denial that merely echoes the subject is not an answer.
-  const negates = (word: string) => /^(not|never|don|haven|doesn|isn|pas|nicht)$/.test(word)
+  const negates = (word: string) => /^(not|never|cannot|pas|nicht)$/.test(word)
   if ([...said].some(negates) !== words.some(negates)) return false
   const numbers = words.filter(word => /^\p{N}+$/u.test(word))
   if (numbers.length && !numbers.some(word => said.has(word))) return false
-  const units = words.filter(word => /^(minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)$/.test(word))
-  if (numbers.length && units.length) return units.some(word => said.has(word))
+  const units = quantities(answer)
+  if (units.length) {
+    const heard = new Set(quantities(transcript))
+    return units.every(unit => heard.has(unit))
+  }
   const anchors = words.filter(word => !/^(a|i|it|an|the|is|are|of|in|at|to|and|for|on|you|your|this|that|with|from|as|was|will|be|have|has|all)$/.test(word))
   const evidence = anchors.length ? anchors : words
   return evidence.filter(word => said.has(word)).length >= Math.min(3, evidence.length)
@@ -77,8 +86,9 @@ export class GptLiveAnswers {
       if (this.answers.some(item => item.exposed)) this.trace?.('Output not acknowledged: playback unavailable')
       return
     }
-    const index = this.answers.findIndex(item => item.exposed && saidAnswer(item.data, words))
-    if (index >= 0) {
+    const matches = this.answers.filter(item => item.exposed && saidAnswer(item.data, words))
+    if (matches.length === 1) {
+      const index = this.answers.indexOf(matches[0]!)
       this.trace?.('Result matched completed output transcript')
       this.answers.splice(index, 1)[0]!.heard?.()
     }

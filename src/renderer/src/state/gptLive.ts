@@ -166,6 +166,7 @@ export function teachesPhoneReads(billing: Billing, dialect?: Dialect): boolean 
 
 export type ServerEvent =
   | { type: 'started'; id: string | null }
+  | { type: 'speechStarted' }
   | { type: 'input'; text: string }
   | { type: 'output'; text: string }
   | { type: 'turnDone'; role: string; transcript: string }
@@ -187,6 +188,8 @@ export function decode(text: string): ServerEvent | null {
     case 'session.started':
     case 'session.updated':
       return { type: 'started', id: str(((o.session ?? {}) as Row).id) }
+    case 'input_audio_buffer.speech_started':
+      return { type: 'speechStarted' }
     case 'input_transcript.added':
       return typeof item.text === 'string' ? { type: 'input', text: item.text } : null
     case 'output_transcript.added':
@@ -313,6 +316,60 @@ export class DelegatedTurn {
     return true
   }
 
+  // Invalidate async search results on new input, a new reservation or reconnect.
+  private turn = 0
+  private chat: { count: number; until: number } | null = null
+  private speechAt: number | null = null
+  private early: { id: string; expected: string; until: number } | null = null
+
+  private invalidateSearch(): void {
+    this.turn++
+    this.chat = null
+  }
+
+  get generation(): number {
+    return this.turn
+  }
+
+  foundChats(count: number, turn: number, now = Date.now()): void {
+    if (this.turn === turn && count > 0) this.chat = { count, until: now + 30_000 }
+  }
+
+  takeChat(number: string, now = Date.now()): boolean {
+    if (!this.chat || now > this.chat.until || !Number.isInteger(+number) || +number < 1 || +number > this.chat.count) return false
+    this.chat = null
+    return true
+  }
+
+  speechStarted(now = Date.now()): void {
+    this.invalidateSearch()
+    this.early = null
+    this.speechAt = now
+  }
+
+  private echo(text: string): string {
+    return text.toLowerCase().trim().replace(/\s+/g, ' ').replace(/^[.!?]+|[.!?]+$/g, '')
+  }
+
+  // A timeout by itself cannot associate a model call with future speech.
+  // An empty call needs an already-started turn. Otherwise require the
+  // exact spoken request, never replay a model marker or inferred consent.
+  waitForWords(id: string, text: string, now = Date.now()): boolean {
+    if (this.userOpen || (this.early && this.early.until >= now) || text.includes(':')) return false
+    const expected = this.echo(text)
+    if (!expected && (this.speechAt === null || now < this.speechAt || now - this.speechAt > 5000)) return false
+    this.early = { id, expected, until: now + 5000 }
+    return true
+  }
+
+  retryId(words: string, now = Date.now()): string | null {
+    const pending = this.early
+    this.early = null
+    this.speechAt = null
+    if (!pending || now > pending.until || !this.echo(words)) return null
+    return !pending.expected || pending.expected === this.echo(words) ? pending.id : null
+  }
+
   static readonly TAIL_MS = 2000
   private spent = false
   private tail = false
@@ -333,6 +390,9 @@ export class DelegatedTurn {
 
   /** A delegation was made on the user's words so far. */
   delegated(dialect: Dialect, now = Date.now()): void {
+    this.invalidateSearch()
+    this.early = null
+    this.speechAt = null
     this.spent = dialect === 'ga' || this.userOpen
     this.tail = false
     this.at = now
@@ -345,6 +405,7 @@ export class DelegatedTurn {
       if (now - this.at > DelegatedTurn.TAIL_MS) this.spent = false
       else this.tail = true
     }
+    if (!this.spent) this.invalidateSearch()
     return this.spent
   }
 
@@ -356,6 +417,7 @@ export class DelegatedTurn {
   /** A user turn finished: true when it was the delegated turn (its words already went), or, with the GA events, its tail. */
   userDone(): boolean {
     const was = this.spent
+    if (!was) this.invalidateSearch()
     this.userOpen = false
     this.spent = false
     this.tail = false
@@ -364,6 +426,9 @@ export class DelegatedTurn {
 
   /** A new session: nothing of the last one's turns is open. */
   reset(): void {
+    this.invalidateSearch()
+    this.early = null
+    this.speechAt = null
     this.spent = false
     this.tail = false
     this.userOpen = false
@@ -605,7 +670,7 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
   if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+/.test(words)
-  return /^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|(?:wait )?never mind|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
+  return /^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
 }
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)

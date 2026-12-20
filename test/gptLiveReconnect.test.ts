@@ -11,9 +11,12 @@ const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
 let gaEvents = false
+const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>) => {
+      if (path.startsWith('/api/sessions/search?')) return { results: [{ session_id: 'gpu', title: 'GPU' }] }
+      if (path.startsWith('/api/sessions/gpu/messages?')) chatReads.push(path)
       if (method === 'POST' && String(path).includes('/gpt-live/session')) {
         bodies.push(body ?? {})
         if (refuse) throw new Error('No network.')
@@ -478,6 +481,66 @@ describe("GPT-Live's start window (issue 4487)", () => {
     expect(host.textContent).not.toContain("GPT-Live didn't start the conversation")
     await advance(200)
     expect(host.textContent).toContain("GPT-Live didn't start the conversation")
+    act(() => root.unmount())
+  })
+})
+
+describe('GPT-Live reservations across provider callbacks', () => {
+  const send = (id: string, text: string) =>
+    deliver(channels[0]!, { type: 'delegation.created', item: { id, type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } })
+  const final = (transcript: string) => deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('only lets one valid read continue a successful search without fresh speech', async () => {
+    chatReads.length = 0
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    final('Read my GPU chat')
+    send('search', 'Find chat: GPU')
+    await settle()
+    send('invalid', 'Read chat: 2')
+    send('search', 'Read chat: 1')
+    expect(chatReads).toHaveLength(0)
+    send('read', 'Read chat: 1')
+    expect(chatReads).toHaveLength(1)
+    send('replay', 'Read chat: 1')
+    send('job', 'New job: send this')
+    await settle()
+    expect(chatReads).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses a delayed matching final once even after assistant completion, not unrelated room talk', async () => {
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    send('early', 'Check the route')
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Okay.' } })
+    expect(asked).toEqual([])
+    final('Check the route.')
+    send('early', 'Check the route')
+    send('late', 'Check the route')
+    final('Please pass the salt')
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route.')
+    act(() => root.unmount())
+  })
+
+  it('reserves a textless GA handoff only for an already signalled utterance', async () => {
+    gaEvents = true
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'early' } })
+    deliver(channels[0]!, { type: 'session.input_transcript.delta', delta: 'Check the route' })
+    expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'session.output_transcript.delta', delta: 'Okay.' })
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route')
     act(() => root.unmount())
   })
 })
