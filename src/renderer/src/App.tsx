@@ -1332,6 +1332,20 @@ function Shell({
   const reviewChatKey = reviewChatIds.join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const reviewChat = useMemo(() => ({ profile: selected.profile ?? 'default', sessionIds: reviewChatIds }), [selected.profile, reviewChatKey])
+  // A file path a reply names in the side panel's chat: the pane has no Folder of its own, so the main window's opens
+  // it, as its File link does for the chat on screen (which the Folder is the chat's of).
+  const revealPanelFile = useCallback(
+    (path: string) => {
+      setReveal(current => ({ path, id: (current?.id ?? 0) + 1, chat: revealChatKey(revealChat) }))
+      if (benchShownRef.current) return
+      lastTab.current = 'files'
+      setArtifactsOpen(false)
+      setWorkOpen(false)
+      showBrowser(false)
+      showFiles(true)
+    },
+    [showBrowser, showFiles, revealChat]
+  )
   // Each reply's end reads the open folders again: the agent may have changed files.
   const [turnsDone, setTurnsDone] = useState(0)
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
@@ -4902,6 +4916,10 @@ function Shell({
                       setSelected({ id: sessionId, profile: options?.profile ?? selected.profile, title, ...(options?.botChat ? { botChat: true } : {}) })
                       setSection('chats')
                     }}
+                    onRevealFile={path => {
+                      keepWorkBeside(null)
+                      revealPanelFile(path)
+                    }}
                     onOpenTask={task => {
                       setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
                       setSection('tasks')
@@ -4909,6 +4927,7 @@ function Shell({
                     onOpenPages={() => setSection('pages')}
                     onMoved={() => setProjectsChanged(n => n + 1)}
                     livePages={livePagesHere}
+                    work={work}
                   />
                 ) : null,
                 workPanelUp ? (
@@ -4969,6 +4988,7 @@ function Shell({
                     current ? { id: sessionId, profile: options?.profile ?? current.profile ?? selected.profile, title } : current
                   )
                 }
+                onRevealFile={path => revealPanelFile(path)}
                 onOpenTask={task => {
                   setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
                   setSection('tasks')
@@ -4976,6 +4996,7 @@ function Shell({
                 onOpenPages={() => setSection('pages')}
                 onMoved={() => setProjectsChanged(n => n + 1)}
                 livePages={livePagesHere}
+                work={work}
               />
             ) : null}
             </PanelPresence>

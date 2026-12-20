@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus } from '@shared/ipc'
 import { confirmGatewayRestart } from './HostActions'
-import { onRestartAsked } from '../state/hostActions'
+import { askRestart, onRestartAsked } from '../state/hostActions'
 import { showBackgroundOf } from '../state/background'
 import type { SendExtras } from '../state/voice'
 import { RING_FRESH_MS, usePlanLimits } from '../state/planLimits'
@@ -112,6 +112,8 @@ export interface PanelPlace {
   onSwap?: () => void
   /** Closes the beside pane. */
   onClose?: () => void
+  /** A file path a reply names, opened in the main window's Folder (the pane has none of its own). */
+  onRevealFile?: (path: string) => void
   /** A chat task opened in the Tasks section. */
   onOpenTask?: (task: ChatTask) => void
   /** Live Pages, from a page card's All link. */
@@ -120,6 +122,8 @@ export interface PanelPlace {
   onMoved?: () => void
   /** What the main window knows of Live Pages on this dashboard. */
   livePages?: LivePagesHere
+  /** The work list the pane's checklist comes from (the main window's, so the pane and the list share one read). */
+  work?: ReturnType<typeof useWork>
 }
 
 /** The chat kept beside the open one, or opened in its Bot Chat's Work panel. */
@@ -157,10 +161,12 @@ export function BesideChatPane({
   onClose,
   onOpenInWindow,
   onOpenLinked,
+  onRevealFile,
   onOpenTask,
   onOpenPages,
   onMoved,
-  livePages
+  livePages,
+  work
 }: {
   chat: BesideChat
   /** The dashboard it's on. */
@@ -175,16 +181,20 @@ export function BesideChatPane({
   onOpenChat?: () => void
   /** A chat a card, a link or a branch names, opened in the main window. */
   onOpenLinked?: PanelPlace['onOpenLinked']
+  /** A file path a reply names, opened in the main window's Folder. */
+  onRevealFile?: PanelPlace['onRevealFile']
   onOpenTask?: (task: ChatTask) => void
   onOpenPages?: () => void
   /** A move landed: the main window's project tree reads again. */
   onMoved?: () => void
   livePages?: LivePagesHere
+  /** The main window's work list, so the pane's checklist reads with the Work panel's (and polls once, not twice). */
+  work?: ReturnType<typeof useWork>
 }) {
   // A workstream in the Work panel stands in the list's place (Back and Open Chat); the beside pane keeps Swap and Close.
   const place: PanelPlace = onBack
-    ? { onBack, onOpenChat, onOpenLinked, onOpenTask, onOpenPages, onMoved, livePages, onShow: onOpenChat }
-    : { onSwap, onClose, onOpenInWindow, onOpenLinked, onOpenTask, onOpenPages, onMoved, livePages, onShow: onSwap ?? onClose }
+    ? { onBack, onOpenChat, onOpenLinked, onRevealFile, onOpenTask, onOpenPages, onMoved, livePages, work, onShow: onOpenChat }
+    : { onSwap, onClose, onOpenInWindow, onOpenLinked, onRevealFile, onOpenTask, onOpenPages, onMoved, livePages, work, onShow: onSwap ?? onClose }
   return (
     <aside className="ws-panel beside-chat" aria-label={chat.title || (onBack ? t('Chat') : t('Beside chat'))}>
       <ChatScreen chat={{ id: chat.id, profile: chat.profile, title: chat.title, host }} status={panelStatus(host, connected, sessionAuthority)} place={place} />
@@ -286,8 +296,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A reply in this window's chat sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   // Docked in the main window, only while its pane is shown (dockedShown, below).
   const [dockedShown, setDockedShown] = useState(true)
-  // A beside pane's /restart: this window has no Settings, so it asks here, as its own /restart does.
-  useEffect(() => onRestartAsked(asked => void confirmGatewayRestart(asked)), [])
+  // A beside pane's /restart: a chat window has no Settings, so it asks here, as its own /restart does. In the
+  // main window's side panel the main window hears the ask and opens Connection, as for its own chat.
+  useEffect(() => {
+    if (embedded) return
+    return onRestartAsked(asked => void confirmGatewayRestart(asked))
+  }, [embedded])
   useChatOnScreen(profile, [chat.liveId, chat.storedId], running, !embedded && (!docked || dockedShown), connected, host, docked ? pageWatched : undefined)
 
   // A Bot Chat goes by its bot's name: Hermes titles every one "Bot Chat".
@@ -403,7 +417,8 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // The bot's work: a Bot Chat offers it, and a workstream's chat shows its status and its way back to the bot.
   // A workstream's chat reads it every few seconds too, so its Tasks line follows its checklist (desktop issue 1457).
   const [workstreamChat, setWorkstreamChat] = useState(false)
-  const work = useWork(profile, connected, botChat || embedded || panelOpen === 'work' || workstreamChat)
+  const ownWork = useWork(profile, connected, botChat || embedded || panelOpen === 'work' || workstreamChat, !place?.work)
+  const work = place?.work ?? ownWork
   const openWorkItem = chatId ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined
   useEffect(() => setWorkstreamChat(!!openWorkItem), [openWorkItem])
   const workItem: WorkItem | undefined = openWorkItem ?? (chatId ? work.resolved?.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined)
@@ -479,6 +494,8 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     profile,
     sessionIds: [chatId, chat.storedId],
     reveal: path => {
+      // In the main window's side panel there is no Files tab of its own: the main window's Folder opens it.
+      if (embedded) return place?.onRevealFile?.(path)
       setReveal(current => ({ path, id: (current?.id ?? 0) + 1 }))
       openTab('files')
     },
@@ -839,12 +856,21 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         if (outcome.kind === 'unsent') return false
         // A new chat starts in the main window; this one keeps its chat.
         if (outcome.kind === 'new') {
-          notice(docked ? t('Start a new chat from the chat list. This chat stays open.') : t('Start a new chat in the main window. This window keeps its chat.'), 'info')
+          notice(
+            docked || embedded
+              ? t('Start a new chat from the chat list. This chat stays open.')
+              : t('Start a new chat in the main window. This window keeps its chat.'),
+            'info'
+          )
           return true
         }
         if (outcome.kind === 'model') setModelOpen(true)
-        // This window has no Settings: Restart Gateway asks here, and the window reconnects once it's back (hermes-conduit issue 4292).
-        if (outcome.kind === 'restart') void confirmGatewayRestart(host)
+        // A chat window has no Settings: Restart Gateway asks here, and the window reconnects once it's back
+        // (hermes-conduit issue 4292). In the main window's side panel the main window opens Connection for it.
+        if (outcome.kind === 'restart') {
+          if (embedded) askRestart(host)
+          else void confirmGatewayRestart(host)
+        }
         if (outcome.kind === 'prefill') setQuote(prefillRequest(withoutMentionNote(outcome.text), botTitle))
         return true
       }
@@ -855,7 +881,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       // A fresh docked chat the call's own send made names itself here (issue 550).
       return sent || true
     },
-    [botChat, docked, command, commands, notice, send, roster.bots, profile, botTitle, chat.liveId]
+    [botChat, docked, embedded, command, commands, notice, send, roster.bots, profile, botTitle, chat.liveId, host]
   )
   sendRef.current = onSend
   // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
@@ -1258,6 +1284,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
               host={host}
               sessionAuthority={status.sessionAuthority === true}
               connected={connected}
+              work={work}
               onBack={() => keepWorkBeside(null)}
               onOpenChat={() => {
                 keepWorkBeside(null)

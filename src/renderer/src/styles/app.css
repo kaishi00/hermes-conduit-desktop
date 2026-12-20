@@ -16646,6 +16646,23 @@ button.ghost:disabled {
   }
 }
 
+/* A narrow chat (the side panel beside a chat, a slim window): the title alone in its pill, the bot or workstream
+   crumb dropped — squeezed beside the title it was a single letter — and a little less room round it, so the title
+   reads. The crumb returns as the chat grows. */
+@container chat (max-width: 420px) {
+  .chat-head.soft > .chat-titles {
+    padding: 0 12px;
+  }
+
+  .chat-head.soft > .chat-titles > .chat-window-bot {
+    display: none;
+  }
+
+  .chat-head.soft .chat-title {
+    font-size: 15px;
+  }
+}
+
 /* A reply's links to its work, drawn as cards under it (the phone's BotWorkLinkCard, app #1637). */
 .work-links {
   display: flex;

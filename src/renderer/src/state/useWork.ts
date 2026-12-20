@@ -13,7 +13,7 @@ const readGatewayWork = (path: string): Promise<unknown> =>
  * every few seconds while `live` (its Bot Chat, a workstream's chat or the
  * Work panel is open). Null when the host's plugin has no workstreams.
  */
-export function useWork(profile: string | undefined, connected: boolean, live: boolean) {
+export function useWork(profile: string | undefined, connected: boolean, live: boolean, enabled = true) {
   const [snapshot, setSnapshot] = useState<WorkSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const generation = useRef(0)
@@ -41,7 +41,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
     generation.current += 1
     setSnapshot(null)
     setError(null)
-    if (!connected) return
+    if (!connected || !enabled) return
     void load()
     // Coalesced, and slower while the window is in the background (issue 2102).
     const changes = readOnChanges(() => void load(), 800)
@@ -52,13 +52,13 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
       off()
       changes.stop()
     }
-  }, [bot, connected, load])
+  }, [bot, connected, load, enabled])
 
   useEffect(() => {
-    if (!connected || !live) return
+    if (!connected || !enabled || !live) return
     // Only while the window shows; showing it again reads at once.
     return everyWhileVisible(() => void load(), 6000)
-  }, [connected, live, load])
+  }, [connected, enabled, live, load])
 
   // The first page of the bot's Resolved list, read when a reply's card or
   // ref names work its open list doesn't (the phone's resolvedLists), and
@@ -69,7 +69,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
   const resolvedAsk = useRef(0)
   const resolvedCount = snapshot?.resolvedCount ?? 0
   const readResolved = useCallback(() => {
-    if (!connected || resolvedCount <= 0) return
+    if (!connected || !enabled || resolvedCount <= 0) return
     const key = `${bot}\u001f${resolvedCount}`
     if (resolvedRead.current === key) return
     resolvedRead.current = key
@@ -86,7 +86,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
         // Asked again by the next card or count, not in a loop.
         if (resolvedRead.current === key) resolvedRead.current = null
       })
-  }, [bot, connected, resolvedCount])
+  }, [bot, connected, resolvedCount, enabled])
   useEffect(() => {
     resolvedRead.current = null
     resolvedAsk.current += 1
