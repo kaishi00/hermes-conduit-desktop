@@ -16648,7 +16648,7 @@ button.ghost:disabled {
 
 /* A narrow chat (the side panel beside a chat, a slim window): the title alone in its pill, the bot or workstream
    crumb dropped — squeezed beside the title it was a single letter — and a little less room round it, so the title
-   reads. The crumb returns as the chat grows. */
+   reads. The crumb returns as the chat grows; the text size follows the Chat text size setting alone. */
 @container chat (max-width: 420px) {
   .chat-head.soft > .chat-titles {
     padding: 0 12px;
@@ -16656,10 +16656,6 @@ button.ghost:disabled {
 
   .chat-head.soft > .chat-titles > .chat-window-bot {
     display: none;
-  }
-
-  .chat-head.soft .chat-title {
-    font-size: 15px;
   }
 }
 
