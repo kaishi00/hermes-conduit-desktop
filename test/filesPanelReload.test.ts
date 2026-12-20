@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The host's file: its text and date move on as a scheduled job rewrites it.
 let version = 1
+let dateless = false
+const saves: unknown[] = []
 const reads: string[] = []
 // While set, a text read waits until `release` is called.
 let held: (() => void) | null = null
 let holdReads = false
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
-    http: async (_method: string, path: string) => {
+    http: async (_method: string, path: string, body?: unknown) => {
       const url = new URL(path, 'http://x')
       if (url.pathname.endsWith('/list'))
         return {
@@ -27,7 +29,10 @@ vi.mock('../src/renderer/src/gateway', () => ({
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
         return { path: file, text }
       }
-      if (url.pathname.endsWith('/save')) return { entry: { mtime: 100 } }
+      if (url.pathname.endsWith('/save')) {
+        saves.push(body)
+        return dateless ? {} : { entry: { mtime: 100 } }
+      }
       return {}
     }
   },
@@ -38,6 +43,8 @@ beforeEach(() => {
   holdReads = false
   held = null
   version = 1
+  dateless = false
+  saves.length = 0
   reads.length = 0
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
@@ -127,7 +134,8 @@ describe('a file open in the Folder shows what the host has now', () => {
     act(() => root.unmount())
   })
 
-  it('a read still out when a save lands leaves the saved text alone', async () => {
+  it.each([false, true])('an outstanding read cannot replace saved text or lose its guard (dateless: %s)', async missing => {
+    dateless = missing
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
     const host = document.createElement('div')
@@ -167,6 +175,16 @@ describe('a file open in the Folder shows what the host has now', () => {
     await settle()
     expect(host.querySelector('.ws-code, .ws-markdown')?.textContent).toContain('mine')
     expect(host.querySelector('.ws-viewer [role="status"]')).toBeNull()
+    const click = (label: string) => act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === label) as HTMLButtonElement).click())
+    click('Edit')
+    act(() => {
+      const field = host.querySelector('.ws-editor')!
+      setValue.call(field, 'second edit')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    click('Save')
+    await settle()
+    expect(saves[1]).toMatchObject({ content: 'second edit', expected_mtime: missing ? 1 : 100 })
     act(() => root.unmount())
   })
 

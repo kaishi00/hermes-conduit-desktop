@@ -69,6 +69,8 @@ type OpenFile = {
   /** A Markdown file shown as its source rather than formatted, as the phone's Show Source (issue 1043). */
   source?: boolean
   saving?: boolean
+  /** Last save begun on this tab, even if the response carried no date. */
+  saveID?: symbol
   /** A folder's entries, for a folder a reply named (or one opened from it). */
   folder?: WorkspaceListing
   /** The folders opened before this one in the viewer, newest last: Back returns to them. */
@@ -197,7 +199,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     if (shown.draft !== undefined && shown.draft !== shown.preview.text) {
       if (mine === generation.current && dated.mtime !== undefined && dated.mtime !== shown.entry.mtime) {
         // Saved meanwhile: the save's own date stands, and the file is the user's.
-        setTab(path, tab => (tab.draft !== undefined && tab.entry.mtime === shown.entry.mtime ? { ...tab, changedOnHost: true } : tab))
+        setTab(path, tab => (tab.draft !== undefined && tab.saveID === shown.saveID && tab.entry.mtime === shown.entry.mtime ? { ...tab, changedOnHost: true } : tab))
       }
       return
     }
@@ -205,15 +207,17 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       const preview = parsePreview(await gateway.http('GET', readTextPath(path, profile)))
       if (mine !== generation.current) return
       setTab(path, tab => {
-        // Saved, or read again, since this read began: kept, unless this read dates the file later still.
+        // A refresh started before a save cannot vouch for the saved text,
+        // even if the save kept the old date or the listing looks newer.
+        if (tab.saving || tab.saveID !== shown.saveID || !tab.preview) return tab
         const newer = dated.mtime !== undefined && tab.entry.mtime !== undefined && dated.mtime > tab.entry.mtime
-        if (tab.saving || !tab.preview || (tab.entry.mtime !== shown.entry.mtime && !newer)) return tab
+        if (tab.entry.mtime !== shown.entry.mtime && !newer) return tab
         // Typed into meanwhile: the changes stay, on the text they began from.
         if (tab.draft !== undefined && tab.draft !== tab.preview.text) return tab
         // Text and date both current again: a save no longer asks, so the notice goes.
         // Without a date read just now the save still checks the old one, and asks.
         const changedOnHost = dated.mtime === undefined ? tab.changedOnHost : undefined
-        return { ...tab, entry: dated, preview, error: undefined, stale: false, changedOnHost, draft: tab.draft === undefined ? undefined : preview.text }
+        return { ...tab, entry: dated.mtime === undefined ? tab.entry : dated, preview, error: undefined, stale: false, changedOnHost, draft: tab.draft === undefined ? undefined : preview.text }
       })
     } catch {
       // The text shown stays; a file that's gone shows its failure when opened again.
@@ -464,7 +468,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const save = async (replace = false) => {
     if (!open || open.draft === undefined) return
     const { entry, draft } = open
-    setTab(entry.path, current => ({ ...current, saving: true }))
+    const saveID = Symbol()
+    setTab(entry.path, current => ({ ...current, saving: true, saveID }))
     setNote(null)
     try {
       const answer = (await gateway.http('POST', changePath('save', profile), {
@@ -475,9 +480,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       })) as { entry?: { mtime?: unknown } } | null
       const mtime = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
       // Text typed while the save ran stays as changes on the saved file, as on the phone.
-      setTab(entry.path, current => ({
+      setTab(entry.path, current => current.saveID !== saveID ? current : ({
         ...current,
-        entry: { ...entry, mtime },
+        // Never pair this text with a later listing's date: another writer
+        // may have beaten the listing. Keep the last guard until a fresh read.
+        entry: { ...entry, mtime: mtime ?? entry.mtime },
         preview: current.preview && { ...current.preview, text: draft },
         draft: current.draft === draft ? undefined : current.draft,
         changedOnHost: undefined,
@@ -485,7 +492,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       }))
       void list(parentPath(entry.path))
     } catch (e) {
-      setTab(entry.path, current => ({ ...current, saving: false }))
+      setTab(entry.path, current => current.saveID !== saveID ? current : { ...current, saving: false })
       if ((e as { code?: unknown }).code === 409 && await ask(`${message(e)}\n\n${t('Replace it with your changes?')}`)) void save(true)
       else setNote(message(e))
     }
