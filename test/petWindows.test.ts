@@ -453,11 +453,33 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     expect(walks().at(-1)).toBe(dir)
   })
 
+  it('retires a reply before the new roster arrives, even if the old list arrives late', () => {
+    const { petWindows, tell } = strolling()
+    const window = out(petWindows)
+    const contents = window.webContents as never
+    const reply = { ...pet, activity: { running: true }, said: { id: 'r', text: 'Done!', until: 1e15, chat: { id: 'stored-1', profile: 'furina' } } }
+    petWindows.showHost(host)
+    petWindows.set([reply])
+    expect(petWindows.stateFor(contents)?.said).toEqual(reply.said)
+    const other = 'https://other.example'
+    petWindows.showHost(other)
+    petWindows.set([reply])
+    expect(petWindows.stateFor(contents)).toEqual({ profile: pet.profile, botTitle: pet.botTitle, host: other, activity: {}, needs: 0 })
+    petWindows.act(contents, 'open', host, 'r')
+    expect(tell).not.toHaveBeenCalled()
+    petWindows.set([{ ...reply, host: other }])
+    petWindows.act(contents, 'open', host, 'r')
+    petWindows.act(contents, 'open', other, 'stale')
+    expect(tell).not.toHaveBeenCalled()
+    petWindows.act(contents, 'open', other, 'r')
+    expect(tell).toHaveBeenCalledOnce()
+  })
+
   it('opens the chat of the reply it says', () => {
     const { petWindows, tell } = strolling()
     const window = out(petWindows)
     petWindows.set([{ ...pet, said: { id: 'r', text: 'Done!', until: 1e15, chat: { id: 'stored-1', profile: 'furina' } } }])
-    petWindows.act(window.webContents as never, 'open')
-    expect(tell).toHaveBeenCalledWith({ profile: 'furina', what: 'open', chat: 'stored-1' })
+    petWindows.act(window.webContents as never, 'open', host, 'r')
+    expect(tell).toHaveBeenCalledWith({ profile: 'furina', what: 'open', host, chat: 'stored-1' })
   })
 })

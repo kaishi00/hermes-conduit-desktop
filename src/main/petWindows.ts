@@ -90,8 +90,23 @@ export class PetWindows {
     this.places = readPlaces(deps.placesPath)
   }
 
+  // A switched dashboard can take time to supply its roster. Keep the windows and their
+  // positions, but retire the previous dashboard's bubbles and activity immediately.
+  private dashboard: string | null | undefined
+  showHost(host: string | null): void {
+    this.dashboard = host
+    for (const shown of this.shown.values()) {
+      if (shown.state.host === host || shown.window.isDestroyed()) continue
+      const { profile, botTitle } = shown.state
+      shown.state = { profile, botTitle, host: host ?? '', activity: {}, needs: 0 }
+      shown.window.webContents.send(IPC.petWindowState, shown.state)
+    }
+  }
+
   /** The pets out now, as the main window's page says: new ones open, gone ones close, the rest hear what changed. */
   set(list: readonly PetOut[]): void {
+    // A list queued in the old renderer must not put its replies back after a switch.
+    if (this.dashboard !== undefined && list.some(pet => pet.host !== this.dashboard)) return
     // The main window's page keeps telling the pets out their bots' work while it's hidden: its timers aren't slowed
     // to a minute's then, as a hidden page's are, while any pet is out.
     const main = this.deps.mainWindow()
@@ -215,7 +230,7 @@ export class PetWindows {
   }
 
   /** A click, a double click or the menu on a pet. */
-  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open'): void {
+  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone' | 'open', host?: unknown, line?: unknown): void {
     const shown = this.of(contents)
     if (!shown) return
     const { profile, botTitle } = shown.state
@@ -225,8 +240,10 @@ export class PetWindows {
     else if (what === 'toggle-app') this.deps.toggleApp()
     else if (what === 'needs') this.deps.tell({ profile, what: 'needs' })
     else if (what === 'open') {
+      // The window may still be drawing the previous line when a new one arrives.
+      if (host !== shown.state.host || line !== shown.state.said?.id) return
       const chat = shown.state.said?.chat
-      if (chat && typeof chat.id === 'string' && chat.id && typeof chat.profile === 'string') this.deps.tell({ profile: chat.profile, what: 'open', chat: chat.id })
+      if (chat && typeof chat.id === 'string' && chat.id && typeof chat.profile === 'string') this.deps.tell({ profile: chat.profile, what: 'open', host: shown.state.host, chat: chat.id })
     } else {
       Menu.buildFromTemplate([
         { label: t('Ask {bot}…', { bot: botTitle }), click: () => this.deps.ask(profile) },

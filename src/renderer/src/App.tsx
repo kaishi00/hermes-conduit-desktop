@@ -3475,6 +3475,7 @@ function Shell({
     [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut]
   )
   const petsSent = useRef('')
+  useEffect(() => { petsSent.current = '' }, [status.url])
   useEffect(() => {
     // Before the bots are read (a launch, a reconnect) the windows stay as they are.
     if ((!connected || !roster.bots) && petsShown && petsOut.length) return
@@ -3487,18 +3488,18 @@ function Shell({
     petsSent.current = key
     window.conduit.setPetsOut?.(list)
   }, [petsOutNow, connected, roster.bots, petsShown, petsOut.length])
-  useEffect(
+  useLayoutEffect(
     () =>
       window.conduit.onPetAction?.(action => {
         if (action.what === 'dock') dockPet(action.profile, action.at)
         else if (action.what === 'needs') setSection('needs')
-        else if (action.what === 'open') {
+        else if (action.what === 'open' && action.host === status.url) {
           // A pet's reply line: the chat the reply is in.
           setSection('chats')
           setSelected({ id: action.chat, profile: action.profile })
         }
       }),
-    []
+    [status.url]
   )
   // Running and Needs approval on the list's rows: the gateway's live registry while the list shows, the
   // plugin's waiting list, and the open chat's own turn and requests.
