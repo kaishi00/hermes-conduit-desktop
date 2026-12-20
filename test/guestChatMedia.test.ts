@@ -269,6 +269,42 @@ describe('guest chat media', () => {
     }
   })
 
+  it('an in-flight voice send counts against the file cap, so an attach cannot exceed it', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    stages.length = 0
+    let n = 0
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+    let refuse: (() => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, code: 'busy' }) })
+    try {
+      const { host, unmount } = await mount(['files'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      expect(stages).toHaveLength(1)
+      // Ten files attached while the voice message is on its way would make eleven once it is refused.
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const files = Array.from({ length: 10 }, (_, i) => new File([new Uint8Array([i])], `p${i}.png`, { type: 'image/png' }))
+      Object.defineProperty(input, 'files', { value: files, configurable: true })
+      await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+      await settle()
+      expect(stages).toHaveLength(1)
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(0)
+      await act(async () => refuse!())
+      await settle()
+      // The refused voice comes back alone; the ten files never joined the box.
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
   it('shows a file send’s progress with Cancel, which cancels it', async () => {
     cancels.length = 0
     sends.length = 0

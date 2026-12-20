@@ -267,13 +267,19 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
       return false
     }
-    if (!(await send('', null, [], { upload: kept.value.upload }))) {
-      const previous = stagedVoiceRef.current
-      if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
-      setStagedVoice(kept.value)
-      return false
+    // The voice message counts against the cap while it is on its way, like a message's files.
+    setSendingFiles((n) => n + 1)
+    try {
+      if (!(await send('', null, [], { upload: kept.value.upload }))) {
+        const previous = stagedVoiceRef.current
+        if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
+        setStagedVoice(kept.value)
+        return false
+      }
+      return true
+    } finally {
+      setSendingFiles((n) => Math.max(0, n - 1))
     }
-    return true
   }
 
   /** The microphone: the recording goes as a voice message, and the owner's Hermes hears its words. */
