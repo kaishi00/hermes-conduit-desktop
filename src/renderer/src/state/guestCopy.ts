@@ -61,6 +61,7 @@ export function refusal(code: string, bot: string): string | null {
     case 'upload_budget': return t("You've sent a lot of files today. Try again tomorrow.")
     case 'bad_upload': return t("A file didn't arrive whole. Try sending it again.")
     case 'upload_incomplete': return t('A file is still on its way. Try again in a moment.')
+    case 'upload_missing': return t('This file is no longer on this computer. Add the file again.')
     default: return null
   }
 }

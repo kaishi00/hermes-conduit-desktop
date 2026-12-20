@@ -77,6 +77,7 @@ describe('guest copy', () => {
     expect(replyView(snap({ kind: 'failed', code: 'busy', tools: null }, 'Partly'), 0, 0, 'Furina').kind).toBe('didnt-finish')
     expect(requestErrorMessage('slash_refused', 'Furina', 'Eric')).toBe("Commands aren't available to guests.")
     expect(requestErrorMessage('unreachable', 'Furina', 'Eric')).toBe("Couldn't reach Eric's Hermes. Check your connection and try again.")
+    expect(requestErrorMessage('upload_missing', 'Furina', 'Eric')).toBe('This file is no longer on this computer. Add the file again.')
   })
 
   it('always allow only when offered', () => {

@@ -123,6 +123,13 @@ describe('guest uploads', () => {
     await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'upload_budget' })
   })
 
+  it('a staged copy that is gone locally says so, not that it is still on its way', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const staged = uploads.stage('menu.jpg', bytes(10), 'image/jpeg')
+    uploads.remove(staged.upload)
+    await expect(uploads.store(new FakeOwner(), [staged.upload])).rejects.toMatchObject({ code: 'upload_missing' })
+  })
+
   it('an upload that never completes is bad_upload', async () => {
     const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
     const staged = uploads.stage('menu.jpg', bytes(10), 'image/jpeg')

@@ -80,7 +80,7 @@ export class GuestUploads {
 
   private async storeOne(session: GuestUploading, upload: string): Promise<GuestUploadRef> {
     const state = this.read(upload)
-    if (!state) throw new GuestRequestError('upload_incomplete')
+    if (!state) throw new GuestRequestError('upload_missing')
     const of = chunkCount(state.size)
     // Marked sent before the first chunk goes, so a quit partway through asks the owner what it holds.
     let owed: number[] | null = null
