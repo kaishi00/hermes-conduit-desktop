@@ -2330,7 +2330,7 @@ function Shell({
         if (onScreen)
           setSelected(current =>
             // Back only if nothing else was opened meanwhile.
-            (nextBot ? current.id === (nextBot.botChatId ?? null) && sameProfileAs(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
+            (nextBot ? current.id === (nextBot.botChatId ?? null) && sameBotProfile(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
               ? { id: target.id, profile: target.profile, title: target.title, botChat: target.botChat }
               : current
           )
@@ -2957,7 +2957,7 @@ function Shell({
     (next: string | null) => {
       // Any change of profile closes the chat kept beside; chat windows stay, each a chat of its own bot (Eric, 2026-11-21).
       setChatProfile(next)
-      if (next) setBeside(current => (current && !sameProfileAs(current.profile, next) ? null : current))
+      if (next) setBeside(current => (current && !sameBotProfile(current.profile, next) ? null : current))
       if (!next) return
       const same = (name: string | undefined) => (name ?? 'default').toLowerCase() === next.toLowerCase()
       if (same(selected.profile) && !selected.botChat) return
@@ -3572,11 +3572,11 @@ function Shell({
         const dropped = dropChatTabs(tabsRef.current, row)
         if (dropped.tabs !== tabsRef.current) setTabs(dropped.tabs)
         const next = dropped.show ? tabTarget(dropped.show) : { id: null, profile: newChatBot(), draft: ++draftCount.current }
-        setSelected(current => sameProfileAs(current.profile, row.profile) &&
+        setSelected(current => sameBotProfile(current.profile, row.profile) &&
           (current.id === row.id || (current === selected && chat.storedId === row.id))
           ? next
           : current)
-        setBeside(current => current?.id === row.id && sameProfileAs(current.profile, row.profile) ? null : current)
+        setBeside(current => current?.id === row.id && sameBotProfile(current.profile, row.profile) ? null : current)
         window.conduit.closeChatWindows([row.id])
         if (archived === null) updatePins(current => withoutChat(current, row.profile, row.id))
       }
@@ -3982,9 +3982,9 @@ function Shell({
     const next = profileFollowingOpenChat(chatProfileRef.current, selected)
     if (!next) return
     setChatProfile(next)
-    setBeside(current => (current && !sameProfileAs(current.profile, next) ? null : current))
+    setBeside(current => (current && !sameBotProfile(current.profile, next) ? null : current))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected.id, selected.profile])
+  }, [selected.id, selected.profile, sameBotProfile])
   // So does a chat of this dashboard's opening (New Chat, a Needs you row, a send making one), which the far
   // filter would hide from the list.
   useEffect(() => {
