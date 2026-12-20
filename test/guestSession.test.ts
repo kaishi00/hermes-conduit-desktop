@@ -25,7 +25,7 @@ function access(over: Partial<GuestAccess> = {}): GuestAccess {
 const ok = (o: OpenedEnvelope, data: Record<string, unknown>): [string, Record<string, unknown>][] => [['guest.reply', { req: o.body.req, ok: true, data }]]
 
 function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown>][] = () => [], openTurns: GuestOpenTurn[] = [], over: Partial<GuestAccess> = {},
-  onTurn?: GuestSessionOptions['onTurn']) {
+  onTurn?: GuestSessionOptions['onTurn'], requestWait = 0.05) {
   const clock = new TestClock()
   const a = access({ openTurns, ...over })
   const store = new GuestAccessStore(memoryVault())
@@ -33,7 +33,7 @@ function fixture(respond: (o: OpenedEnvelope) => [string, Record<string, unknown
   const mailbox = new FakeOwnerMailbox(clock, a.keys)
   mailbox.respond = respond
   const revoked: string[] = []
-  const session = new GuestSession(a, store, mailbox, { now: () => clock.now(), requestWait: 0.05, onTurn, onRevoked: (x) => revoked.push(x.ownerInbox) })
+  const session = new GuestSession(a, store, mailbox, { now: () => clock.now(), requestWait, onTurn, onRevoked: (x) => revoked.push(x.ownerInbox) })
   return { clock, store, mailbox, session, revoked }
 }
 
@@ -268,6 +268,31 @@ describe('guest session', () => {
     store.remove(OWNER.inbox)
     session.handle(mailbox.sealedForGuest('guest.done', { turn: 't_open', n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }, 'dev_mei_mac', 5))
     expect(store.access(OWNER.inbox)).toBeNull()
+  })
+
+  it('stop lets a file window waiting for its chunks go and clears its timer', async () => {
+    const offer = 'f.' + 'a'.repeat(32)
+    const { session } = fixture((o) => o.kind === 'guest.file'
+      ? ok(o, { name: 'x', size: 10, sha256: '0'.repeat(64), of: 1, from: 0 }) : [], [], {}, undefined, 5)
+    const scheduled = vi.spyOn(globalThis, 'setTimeout')
+    const cleared = vi.spyOn(globalThis, 'clearTimeout')
+    session.start()
+    try {
+      const window = session.fileWindow(offer, 0)
+      const waits = () => scheduled.mock.calls.filter((call) => call[1] === 5000)
+      // The reply wait is the first 5 s timer; the chunk wait is scheduled after the head arrives.
+      await vi.waitFor(() => expect(waits()).toHaveLength(2))
+      const timer = scheduled.mock.results[scheduled.mock.calls.indexOf(waits()[1])].value
+      session.stop()
+      await vi.waitFor(() => expect(cleared).toHaveBeenCalledWith(timer))
+      const got = await window
+      expect(got.head).toEqual(expect.objectContaining({ file: offer, of: 1 }))
+      expect(got.chunks.size).toBe(0)
+    } finally {
+      session.stop()
+      scheduled.mockRestore()
+      cleared.mockRestore()
+    }
   })
 
   it('the guest inbox is the guest key’s', () => {

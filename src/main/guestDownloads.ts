@@ -44,10 +44,14 @@ export class GuestDownloads {
     return path.startsWith(resolve(this.folder) + sep) ? path : null
   }
 
+  /** A bot's pictures live in a folder of its own, so `work`'s cleanup can't reach `work-2`'s picture. */
+  private avatarDir(bot: string): string {
+    return join(this.folder, 'avatars', safeName(bot))
+  }
+
   private avatarPath(bot: string, avatar: GuestAvatar): string | null {
     const revision = avatar.revision.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 96)
-    const name = safeName(`${bot}-${revision}`)
-    const path = resolve(this.folder, 'avatars', name)
+    const path = resolve(this.avatarDir(bot), safeName(revision))
     return path.startsWith(resolve(this.folder) + sep) ? path : null
   }
 
@@ -68,9 +72,9 @@ export class GuestDownloads {
     const path = this.avatarPath(bot, avatar)
     if (!path) return Promise.resolve({ kind: 'unavailable' })
     return this.once(avatar.file, path, session, () => {
-      const dir = join(this.folder, 'avatars')
+      const dir = this.avatarDir(bot)
       for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-        if (name.startsWith(safeName(`${bot}-`)) && join(dir, name) !== path) rmSync(join(dir, name), { force: true })
+        if (resolve(dir, name) !== path) rmSync(join(dir, name), { force: true })
       }
     })
   }

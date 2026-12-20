@@ -121,6 +121,8 @@ export class GuestSession {
     this.watchdog = null
     for (const resolve of this.waiting.values()) resolve(null)
     this.waiting.clear()
+    // A file window waiting on its chunks has nothing more coming: wake it, which clears its timer too.
+    for (const waiter of this.chunkWaiters.values()) waiter.wake?.()
   }
 
   /** The computer is going to sleep: stop the long poll, keep everything else. */

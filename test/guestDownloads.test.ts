@@ -112,6 +112,19 @@ describe('guest downloads', () => {
     expect(readdirSync(join(root, OWNER, 'avatars'))).toHaveLength(1)
   })
 
+  it("a bot's picture cleanup leaves another bot's picture alone when one name prefixes the other", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gd-'))
+    const downloads = new GuestDownloads(root, OWNER)
+    const owner = new FakeFiles(bytes(50))
+    await downloads.fetchAvatar(owner, 'work', { file: OFFER, revision: 'png:1:50' })
+    await downloads.fetchAvatar(owner, 'work-2', { file: OFFER, revision: 'png:1:50' })
+    const before = [join(root, OWNER, 'avatars', 'work', 'png_1_50'), join(root, OWNER, 'avatars', 'work-2', 'png_1_50')]
+    expect(before.every((path) => existsSync(path))).toBe(true)
+    await downloads.fetchAvatar(owner, 'work', { file: OFFER, revision: 'png:2:50' })
+    expect(readdirSync(join(root, OWNER, 'avatars', 'work'))).toEqual(['png_2_50'])
+    expect(readdirSync(join(root, OWNER, 'avatars', 'work-2'))).toEqual(['png_1_50'])
+  })
+
   it('wipe removes the owner folder', async () => {
     const root = mkdtempSync(join(tmpdir(), 'gd-'))
     const downloads = new GuestDownloads(root, OWNER)
