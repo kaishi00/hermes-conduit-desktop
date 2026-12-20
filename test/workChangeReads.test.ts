@@ -43,6 +43,30 @@ async function mount(focused: boolean) {
 }
 
 describe("a bot's Work read on changes", () => {
+  it('never shows a previous bot’s checklist on the first render after following a link', async () => {
+    const { useWork } = await import('../src/renderer/src/state/useWork')
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    const answer = (step: string) => ({ work: [{ ref: 'W1', session_id: 'same', checklist: [{ step, state: 'doing' }] }] })
+    http.mockResolvedValueOnce(answer('Atlas task')).mockResolvedValueOnce(answer('Luna task'))
+    const seen: (string | undefined)[] = []
+    function Probe({ name }: { name: string }) {
+      const work = useWork(name, true, false)
+      seen.push(work.snapshot?.items[0]?.checklist[0]?.text)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe, { name: 'atlas' })))
+      expect(seen.at(-1)).toBe('Atlas task')
+      seen.length = 0
+      await act(async () => root.render(createElement(Probe, { name: 'luna' })))
+      expect(seen).not.toContain('Atlas task')
+      expect(seen.at(-1)).toBe('Luna task')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('reads after each of its events, at most once a gap', async () => {
     const probe = await mount(true)
     try {

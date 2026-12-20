@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseWork } from '../src/renderer/src/state/work'
 import { settle } from './hookHarness'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -286,9 +287,35 @@ describe('a workstream’s Tasks line in the pane (desktop issue 1457)', () => {
     root.unmount()
   })
 
+  it('follows the linked bot’s own checklist even when the main bot has the same session id', async () => {
+    const work = { bot: 'other', snapshot: { items: [workstream(false)] }, resolved: null, readResolved: () => undefined }
+    const snapshot = (done: boolean) => parseWork({ work: [{ ref: 'W2', session_id: 's1', checklist: [
+      { step: 'Build', state: done ? 'done' : 'doing' }, { step: 'Verify', state: done ? 'doing' : 'todo' }
+    ] }] })
+    chatState.workItems = snapshot(false).items
+    const { root, host, BesideChatPane } = await draw({ work })
+    try {
+      expect(host.querySelector('.plan-toggle')?.textContent).toContain('Build')
+      expect(chatState.workEnabled.at(-1)).toBe(true)
+      expect(chatState.workLive.at(-1)).toBe(true)
+      await act(async () => (host.querySelector('.plan-toggle') as HTMLButtonElement).click())
+      chatState.workItems = snapshot(true).items
+      await act(async () => root.render(createElement(BesideChatPane, {
+        chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, work
+      })))
+      expect(host.querySelector('.plan-item.now')?.textContent).toContain('Verify')
+      expect(host.querySelector('.plan-toggle')?.textContent).toContain('1 of 2')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('reads the main window’s work list when given it (one poll, one snapshot), and its own when not', async () => {
     const shared = {
-      snapshot: { items: [workstream(false)], sessionIds: [], working: 1, needsYou: 0, ready: 0, background: 0, resolvedCount: 0, questions: [], policy: 'on' },
+      bot: 'carl',
+      snapshot: parseWork({ work: [{ ref: 'W1', session_id: 's1', checklist: [
+        { step: 'Read the logs', state: 'done' }, { step: 'Find the cause', state: 'doing' }, { step: 'Write it up', state: 'todo' }
+      ] }] }),
       resolved: null,
       error: null,
       reload: async () => null,

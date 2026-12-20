@@ -14,10 +14,12 @@ const readGatewayWork = (path: string): Promise<unknown> =>
  * Work panel is open). Null when the host's plugin has no workstreams.
  */
 export function useWork(profile: string | undefined, connected: boolean, live: boolean, enabled = true) {
-  const [snapshot, setSnapshot] = useState<WorkSnapshot | null>(null)
+  // A linked pane can switch bots before the load effect runs. Never lend it the previous bot's rows.
+  const [loaded, setLoaded] = useState<{ bot: string; snapshot: WorkSnapshot } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const generation = useRef(0)
   const bot = profile ?? 'default'
+  const snapshot = enabled && loaded?.bot === bot ? loaded.snapshot : null
 
   /** Reads the work again; answers what it read, or null when it read nothing current (a failure, or another bot since). */
   const load = useCallback(async (): Promise<WorkSnapshot | null> => {
@@ -25,13 +27,13 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
     try {
       const answer = parseWork(await readGatewayWork(workPath(WORK, bot)))
       if (generation.current !== mine) return null
-      setSnapshot(answer)
+      setLoaded({ bot, snapshot: answer })
       setError(null)
       return answer
     } catch (e) {
       if (generation.current !== mine) return null
       // An older plugin, or none: no Work panel, rather than an error.
-      if ((e as { code?: unknown }).code === 404) setSnapshot(null)
+      if ((e as { code?: unknown }).code === 404) setLoaded(null)
       else setError(e instanceof Error ? e.message : String(e))
       return null
     }
@@ -39,7 +41,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
 
   useEffect(() => {
     generation.current += 1
-    setSnapshot(null)
+    setLoaded(null)
     setError(null)
     if (!connected || !enabled) return
     void load()
@@ -104,7 +106,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
     }
   }, [resolved, resolvedCount])
 
-  return { snapshot, error, reload: load, resolved: resolved?.bot === bot ? resolved.items : null, readResolved }
+  return { bot, snapshot, error, reload: load, resolved: resolved?.bot === bot ? resolved.items : null, readResolved }
 }
 
 /**

@@ -417,8 +417,10 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // The bot's work: a Bot Chat offers it, and a workstream's chat shows its status and its way back to the bot.
   // A workstream's chat reads it every few seconds too, so its Tasks line follows its checklist (desktop issue 1457).
   const [workstreamChat, setWorkstreamChat] = useState(false)
-  const ownWork = useWork(profile, connected, botChat || embedded || panelOpen === 'work' || workstreamChat, !place?.work)
-  const work = place?.work ?? ownWork
+  // Open Beside can follow a session link to a different bot on this dashboard.
+  const sharedWork = place?.work?.bot === (profile ?? 'default') ? place.work : undefined
+  const ownWork = useWork(profile, connected, botChat || embedded || panelOpen === 'work' || workstreamChat, !sharedWork)
+  const work = sharedWork ?? ownWork
   const openWorkItem = chatId ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined
   useEffect(() => setWorkstreamChat(!!openWorkItem), [openWorkItem])
   const workItem: WorkItem | undefined = openWorkItem ?? (chatId ? work.resolved?.find(item => item.kind === 'workstream' && item.sessionId === chatId) : undefined)

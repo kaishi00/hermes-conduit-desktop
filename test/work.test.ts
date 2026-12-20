@@ -15,9 +15,9 @@ const answer = {
       title: 'Login bug',
       session_id: 's1',
       checklist: [
-        { text: 'Read logs', state: 'done' },
-        { text: 'Patch', state: 'doing' },
-        { text: '', state: 'todo' }
+        { step: 'Read logs', state: 'done' },
+        { step: 'Patch', state: 'doing' },
+        { step: '', state: 'todo' }
       ],
       actions: ['send', 'stop', 'fly'],
       manage: ['pin'],
@@ -38,7 +38,10 @@ describe('workstreams', () => {
   it('reads the rows once each, with only the actions it knows', () => {
     expect(snapshot.items.map(i => i.ref)).toEqual(['W1', 'W2', 'W3', 'A1', 'W4'])
     expect(snapshot.items[0]!.actions).toEqual(['send', 'stop'])
-    expect(snapshot.items[0]!.checklist).toHaveLength(2)
+    expect(snapshot.items[0]!.checklist).toEqual([
+      { text: 'Read logs', state: 'done' },
+      { text: 'Patch', state: 'doing' }
+    ])
     expect(snapshot.items[1]!.approval).toEqual({ requestId: 'r1', command: 'rm -rf build', description: '', approvable: true })
     expect(snapshot.sessionIds).toEqual(['s1', 's2', 's9'])
   })
@@ -57,6 +60,11 @@ describe('workstreams', () => {
     // A kind this app doesn't know yet is drawn as a workstream, so its processes count.
     const unknown = parseWork({ ...answer, work: [{ ...answer.work[0], kind: 'routine', processes: 2 }] })
     expect(unknown.items.map(i => i.processes)).toEqual([2])
+  })
+
+  it('prefers the work_progress step while still accepting text-only rows', () => {
+    const item = parseItem({ ref: 'W1', checklist: [{ step: ' Primary ', text: 'Alternate' }, { text: 'Older' }] })
+    expect(item?.checklist.map(row => row.text)).toEqual(['Primary', 'Older'])
   })
 
   it('says what it is doing and where it stands', () => {
