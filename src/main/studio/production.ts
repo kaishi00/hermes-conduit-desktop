@@ -1600,8 +1600,9 @@ export class Production extends EventEmitter {
       return from !== to ? [{ beat: b.id, before: from, after: to }] : []
     })
     const rest = (p: Plan) => JSON.stringify({ ...p, scenes: undefined })
+    const reordered = before.scenes.length === after.scenes.length && before.scenes.some((sc, i) => after.scenes[i]?.id !== sc.id) && !added.length && !removed.length
     return {
-      scenes: { added, removed, changed },
+      scenes: { added, removed, changed, ...(reordered ? { reordered: true } : {}) },
       ...(beats.length ? { beats } : {}),
       ...(rest(before) !== rest(after) ? { settings_changed: true } : {})
     }

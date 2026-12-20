@@ -2212,6 +2212,10 @@ describe('editorial roles and the start of a Cut', () => {
     const again = p.dryRunPlan({ link: [{ beat: 'b1', scene: 's1', in_s: 1.5 }] }, { files: true })
     expect(again).toMatchObject({ scenes: { added: [], removed: [], changed: ['s1'] } })
     expect(again).not.toHaveProperty('beats')
+    // moving a scene without changing its fields is still a change the dry run reports
+    const moved = p.dryRunPlan({ edit: [{ id: 's2', after: null }] }, { files: true })
+    expect(moved).toMatchObject({ scenes: { added: [], removed: [], changed: [], reordered: true } })
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['s1', 's2'])
   })
 
 })
