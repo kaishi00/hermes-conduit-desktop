@@ -306,6 +306,30 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('aborts outstanding writes and does not restart or sync after stop', async () => {
+    const { session, mailbox, clock } = fixture(() => [], [open()])
+    const send = vi.spyOn(mailbox, 'send')
+    session.start()
+    session.stop()
+    clock.advance(60)
+    session.checkOpenTurns()
+    session.sync('t_open', 0)
+    session.start()
+    await expect(session.bots()).rejects.toMatchObject({ code: 'unavailable' })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0].at(-1)).toMatchObject({ aborted: true })
+  })
+
+  it('does not write an ack after a revoke in a fetched page', async () => {
+    const { session, mailbox } = fixture()
+    mailbox.deliver('guest.revoked', {}, 'dev_mei_mac')
+    session.start()
+    try {
+      await until(() => session.revoked)
+      expect(mailbox.acks).toEqual([])
+    } finally { session.stop() }
+  })
+
   it('a stopped session never saves its record back', () => {
     const { session, mailbox, store } = fixture(() => [], [open()])
     session.start()

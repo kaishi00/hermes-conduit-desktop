@@ -19,6 +19,40 @@ const headers = (call: Call) => call.init.headers as Record<string, string>
 describe('guest mailbox', () => {
   const keys = vectorKeys('guest')
 
+  it('refuses an oversized declaration before reading or parsing a small valid body', async () => {
+    const response = new Response('{"envelopes":[],"next":1}', { headers: { 'content-length': '4194305' } })
+    const { box } = mailbox(() => response)
+    await expect(box.fetch(keys, 0)).rejects.toMatchObject({ code: 'bad_answer', status: 200 })
+    expect(response.bodyUsed).toBe(true) // cancelled
+  })
+
+  it('accepts exactly 4 MiB and cancels decoded overflow even with a small wire length', async () => {
+    const limit = 4 * 1024 * 1024
+    const text = '{"envelopes":[],"next":1}'.padEnd(limit)
+    await expect(mailbox(() => new Response(text)).box.fetch(keys, 0)).resolves.toEqual({ envelopes: [], next: 1 })
+    let cancelled = false
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text))
+        controller.enqueue(new Uint8Array([32]))
+      },
+      cancel() { cancelled = true },
+    })
+    const { box } = mailbox(() => new Response(body, { headers: { 'content-length': '4096' } }))
+    await expect(box.register(keys)).rejects.toMatchObject({ code: 'bad_answer', status: 200 })
+    expect(cancelled).toBe(true)
+  })
+
+  it('bounds refusals separately without losing status, retryability or clock skew', async () => {
+    const refusal = (size: number, status: number, headers = {}) => mailbox(() =>
+      new Response('{"error":"named"}'.padEnd(size), { status, headers })).box.ack(keys, 1)
+    await expect(refusal(4096, 401)).rejects.toMatchObject({ code: 'named', status: 401 })
+    await expect(refusal(4097, 401)).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+    await expect(refusal(4097, 429)).rejects.toMatchObject({ code: 'rate_limited', retryable: true })
+    await expect(refusal(4097, 401, { date: new Date((START + 3600) * 1000).toUTCString() }))
+      .rejects.toMatchObject({ code: 'clock_off', status: 401 })
+  })
+
   it('fetch signs and sends wait', async () => {
     const body = Buffer.from('envelope').toString('base64')
     const { box, calls } = mailbox(() => new Response(JSON.stringify({ envelopes: [{ seq: 13, sender: 'lane', body }], next: 13 })))

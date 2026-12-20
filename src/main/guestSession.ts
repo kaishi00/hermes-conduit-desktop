@@ -84,6 +84,7 @@ export class GuestSession {
   private leaving = false
   /** Set by stop(): work still in flight then changes nothing saved, so a removed record is never written back. */
   private stopped = false
+  private readonly writes = new AbortController()
 
   constructor(access: GuestAccess, private readonly store: GuestAccessStore, private readonly mailbox: GuestMailboxing,
     private readonly options: GuestSessionOptions = {}) {
@@ -103,8 +104,7 @@ export class GuestSession {
   }
 
   start(): void {
-    if (this.reader || this.revoked) return
-    this.stopped = false
+    if (this.reader || this.revoked || this.stopped) return
     // A turn still open from before a relaunch is asked after at once: its text wasn't kept, so from the start.
     for (const open of this.access.openTurns) this.sync(open.turn, -1)
     const reader = new AbortController()
@@ -115,6 +115,8 @@ export class GuestSession {
 
   stop(): void {
     this.stopped = true
+    this.writes.abort()
+    this.syncRequests.clear()
     this.reader?.abort()
     this.reader = null
     if (this.watchdog) clearInterval(this.watchdog)
@@ -147,7 +149,11 @@ export class GuestSession {
         const page = await this.mailbox.fetch(this.access.keys, this.access.cursor, 50, MAX_WAIT_S, signal)
         if (signal.aborted || this.stopped) return
         failures = 0
-        for (const delivered of page.envelopes) this.handle(delivered)
+        for (const delivered of page.envelopes) {
+          this.handle(delivered)
+          // A revoke stops the session synchronously: no later rows or ack for this page.
+          if (signal.aborted || this.stopped) return
+        }
         const last = page.envelopes.at(-1)
         if (last) await this.mailbox.ack(this.access.keys, last.seq).catch(() => undefined)
         if (page.next > this.access.cursor) {
@@ -233,6 +239,7 @@ export class GuestSession {
 
   /** The watchdog's tick: asks after every open turn that needs it, at most once per SYNC_EVERY_S. */
   checkOpenTurns(): void {
+    if (this.stopped || this.revoked || this.leaving) return
     const moment = this.now()
     for (const open of this.access.openTurns) {
       const transcript = this.transcripts.get(open.turn)
@@ -412,6 +419,7 @@ export class GuestSession {
 
   /** Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply. */
   sync(turn: string, after: number): void {
+    if (this.stopped || this.revoked || this.leaving) return
     const req = 's' + randomId(15)
     this.syncRequests.set(req, turn)
     this.lastSync.set(turn, this.now())
@@ -486,8 +494,9 @@ export class GuestSession {
     const id = `q.${req}`
     const data = sealToOwner(this.access, kind, id, body, this.now())
     try {
-      await this.mailbox.send(this.access.ownerInbox, token, data, id)
+      await this.mailbox.send(this.access.ownerInbox, token, data, id, this.writes.signal)
     } catch (error) {
+      if (this.stopped) throw new GuestRequestError(this.revoked ? 'revoked' : 'unavailable')
       if (error instanceof GuestMailboxError && (error.status === 401 || error.status === 403)) {
         this.revokedNow()
         throw new GuestRequestError('revoked')
@@ -503,6 +512,7 @@ export class GuestSession {
       this.early.delete(req)
       return Promise.resolve(early)
     }
+    if (this.stopped) return Promise.resolve(null)
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.waiting.get(req) === done) this.waiting.delete(req)

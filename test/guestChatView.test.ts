@@ -5,7 +5,7 @@
  */
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 
 type Listener = (event: unknown) => void
@@ -31,12 +31,12 @@ const owner = { inbox: 'i_eric', ownerName: 'Eric', guestName: 'Mei', guestId: '
 const bot = { id: 'furina', name: 'Furina' }
 const chatPath = '../src/renderer/src/components/guest/GuestChat.tsx'
 
-async function mount(chat: string | null, onClosed?: () => void) {
+async function mount(chat: string | null, onClosed?: () => void, shared = false) {
   const { GuestChat } = await import(/* @vite-ignore */ chatPath) as { GuestChat: never }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(GuestChat, { owner, bot, chat, shared: false, onClosed } as never)))
+  await act(async () => root.render(createElement(GuestChat, { owner, bot, chat, shared, onClosed } as never)))
   await settle()
   return { host, unmount: () => act(() => root.unmount()) }
 }
@@ -48,6 +48,33 @@ function type(area: HTMLTextAreaElement, text: string) {
 }
 
 describe('guest chat', () => {
+  it('serializes earlier reads and a shared refresh without losing older rows or their cursor', async () => {
+    const answer = (ids: number[], more: boolean) => ({ ok: true as const, value: { more, messages: ids.map((id) => ({
+      id, role: 'user', text: `row-${id}`, at: id, author: null, truncated: false,
+    })) } })
+    let finish!: (page: ReturnType<typeof answer>) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce(answer([3, 4], true))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      .mockResolvedValueOnce(answer([4, 5], true))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_history', undefined, true)
+    try {
+      const button = host.querySelector<HTMLButtonElement>('button.link-button')!
+      await act(async () => { button.click(); button.click() })
+      expect(button.disabled).toBe(true)
+      const tick = timer.mock.calls.find((call) => call[1] === 30_000)![0] as () => void
+      await act(async () => { tick(); tick() })
+      expect(page).toHaveBeenCalledTimes(2)
+      expect(page.mock.calls[1][2]).toBe(3)
+      await act(async () => finish(answer([1, 2, 3], false)))
+      await settle()
+      expect(page).toHaveBeenCalledTimes(3)
+      expect(host.textContent?.match(/row-\d/g)).toEqual(['row-1', 'row-2', 'row-3', 'row-4', 'row-5'])
+      expect(host.textContent).not.toContain('Show earlier messages')
+    } finally { unmount(); page.mockRestore(); timer.mockRestore() }
+  })
+
   it('a refused message goes back in the box, with why', async () => {
     const { host, unmount } = await mount('c_1')
     const area = host.querySelector('textarea')!
