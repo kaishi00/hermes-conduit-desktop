@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { foldRuns } from '../src/renderer/src/state/runs'
 import {
   awaitingResponse,
   withoutCompaction,
@@ -40,8 +41,49 @@ describe('stored history', () => {
     ])
     expect(items.map(i => i.kind)).toEqual(['user', 'thinking', 'assistant', 'tool', 'assistant'])
     expect(items[0]).toMatchObject({ text: 'Total Q3', at: 1_700_000_000_000 })
+    expect(items[1]).toMatchObject({ kind: 'thinking', text: 'Need the export' })
     expect(items[3]).toMatchObject({ name: 'terminal', context: 'cat budget.csv', status: 'done' })
     expect(items[4]).toMatchObject({ text: 'Q3 was $72 over.' })
+  })
+
+  it('keeps a saved progress note outside the steps when the reply has no answer yet', () => {
+    const items = fromHistory([
+      { role: 'user', content: 'Check the export', row_id: 1 },
+      {
+        role: 'assistant', content: '', row_id: 2, timestamp: 1_700_000_000,
+        reasoning: 'Plan\n\nChecking the path.', display_reasoning: ' Plan ', display_commentary: ['Checking the path.']
+      },
+      { role: 'tool', name: 'terminal', tool_call_id: 'c1', row_id: 3 }
+    ])
+    expect(foldRuns(items).map(row => row.type)).toEqual(['item', 'item', 'item', 'item'])
+    expect(items[1]).toMatchObject({ kind: 'thinking', text: 'Plan' })
+    expect(items[2]).toEqual({ kind: 'assistant', key: 'row-2-commentary-0', text: 'Checking the path.', at: 1_700_000_000_000, streaming: false })
+    expect(items[3]).toMatchObject({ kind: 'tool', toolId: 'c1', name: 'terminal' })
+  })
+
+  it.each(['', null, 42])('does not restore raw reasoning when display_reasoning is %j', display_reasoning => {
+    const items = fromHistory([{ role: 'assistant', reasoning: 'Checking.', display_reasoning, display_commentary: ['Checking.'] }])
+    expect(items).toMatchObject([{ kind: 'assistant', text: 'Checking.' }])
+  })
+
+  it('keeps progress notes in order and the stored row and reactions on the answer', () => {
+    const reactions = [{ emoji: '👍', author: 'user' }]
+    const items = fromHistory([{
+      role: 'assistant', content: 'Done.', row_id: 7, timestamp: 1_700_000_000, display_metadata: { reactions },
+      display_reasoning: 'Plan', display_commentary: [' First. ', ' ', 'NO_REPLY', 42, 'Second.']
+    }])
+    const at = 1_700_000_000_000
+    expect(items).toEqual([
+      { kind: 'thinking', key: 'row-7-r', text: 'Plan', streaming: false },
+      { kind: 'assistant', key: 'row-7-commentary-0', text: 'First.', at, streaming: false },
+      { kind: 'assistant', key: 'row-7-commentary-4', text: 'Second.', at, streaming: false },
+      { kind: 'assistant', key: 'row-7', text: 'Done.', at, streaming: false, rowId: 7, reactions }
+    ])
+    const state = { ...emptyTranscript, items }
+    expect(reactionTarget(state, 'row-7')).toEqual({ row_id: 7 })
+    const cleared = setReactions(state, 'row-7', []).items
+    expect(cleared[3]).toMatchObject({ reactions: [] })
+    expect(cleared.slice(0, 3)).toEqual(items.slice(0, 3))
   })
 })
 

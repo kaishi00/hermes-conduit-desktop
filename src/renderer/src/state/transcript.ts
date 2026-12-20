@@ -755,8 +755,16 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         break
       }
       case 'assistant': {
-        if (typeof row.reasoning === 'string' && row.reasoning.trim()) {
-          items.push({ kind: 'thinking', key: `${key}-r`, text: row.reasoning.trim(), streaming: false })
+        // Hermes separates progress notes from reasoning for display. Even an empty projection wins.
+        const thought = 'display_reasoning' in row ? row.display_reasoning : row.reasoning
+        if (typeof thought === 'string' && thought.trim()) {
+          items.push({ kind: 'thinking', key: `${key}-r`, text: thought.trim(), streaming: false })
+        }
+        if (Array.isArray(row.display_commentary)) {
+          row.display_commentary.forEach((note, index) => {
+            const shown = typeof note === 'string' ? silenceShown(note).trim() : ''
+            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, text: shown, at, streaming: false })
+          })
         }
         // A reply that is only Hermes' silence marker shows nothing (issue 2700).
         const text = silenceShown(withoutCompaction(rowText(row), flaggedSummary(row)) ?? '').trim()
