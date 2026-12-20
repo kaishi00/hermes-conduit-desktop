@@ -34,6 +34,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
   const [clients] = useState(() => new Map<string, Terminal>())
   const [retrying, setRetrying] = useState(false)
+  const [reopenKey, setReopenKey] = useState(0)
   const [font, setFont] = useState(12.5)
   const [searching, setSearching] = useState(false)
   const request = useRef(0)
@@ -54,6 +55,9 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const endKey = useCallback((id: string) => terminalEndKey(host, profile, id), [host, profile])
   const screenKind = useRef(screen.kind)
   screenKind.current = screen.kind
+  const screenNow = useRef(screen)
+  screenNow.current = screen
+  const wasConnected = useRef(connected)
   const http = useMemo(() => shownHostHttp(host), [host])
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
@@ -101,6 +105,18 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     reread.current = false
     void read(undefined, true)
   }, [connected, read])
+  // The dashboard connection returned while a resumed shell was disconnected:
+  // open its socket again from the last drawn byte, in the same viewer (as
+  // folder Code and the phone's resumed page do).
+  useEffect(() => {
+    const back = connected && !wasConnected.current
+    wasConnected.current = connected
+    if (!back) return
+    const current = screenNow.current
+    if (current.kind !== 'terminal' || current.status !== 'disconnected') return
+    setScreen({ ...current, status: 'active' })
+    setReopenKey(key => key + 1)
+  }, [connected])
   useEffect(() => {
     if (!retrying || !connected) return
     // A retry reads quietly: a notice or list on screen stays until the answer lands.
@@ -146,7 +162,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     : []
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalID = terminal?.row.id ?? null
-  useEffect(() => { setSearching(false) }, [terminalID])
+  useEffect(() => { setSearching(false); setReopenKey(0) }, [terminalID])
   // The resume screen draws TerminalView without TerminalTabs, so it takes the
   // terminal's own menu actions here: search, and text size, on its terminal.
   const takeAction = useCallback((action: string): boolean => {
@@ -241,11 +257,15 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
                 <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={() => setSearching(true)}><Icon name="search" /></button>
               </>
             )}
-            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
+            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => {
+              setScreen(current => current.kind === 'terminal' && current.status === 'disconnected' ? { ...current, status: 'active' } : current)
+              setReopenKey(key => key + 1)
+            }}>{t('Reconnect')}</button> : null}
           </div>
           {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
           <div className="bench-drawer code-resume-terminal" ref={pane}>
             <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={font}
+              reopenKey={reopenKey}
               onFocus={() => {}}
               onDisconnected={() => terminalStatus('disconnected')}
               onEnded={() => terminalStatus('ended')}

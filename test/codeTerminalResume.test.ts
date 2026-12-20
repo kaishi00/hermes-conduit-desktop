@@ -299,27 +299,92 @@ describe('Code terminal handoff', () => {
     act(() => root.unmount())
   })
 
-  it('keeps a healthy socket through gateway reconnect and waits for the user to reconnect a dropped shell', async () => {
+  it('keeps a healthy socket through gateway reconnect and reattaches a dropped shell at the last drawn byte when the connection returns', async () => {
     http.mockResolvedValue(list(row('chosen'), row('other')))
     const { div, root, render } = await mount()
     await render()
     click(div, 'chosen')
     await settle()
+    act(() => notify({ id: 'socket-1', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) }))
     await render(studio, 'dev', false)
     expect(close).not.toHaveBeenCalled()
     expect(div.textContent).toContain('chosen')
     act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
     expect(div.textContent).toContain('Terminal disconnected.')
     expect([...div.querySelectorAll('button')].find(el => el.textContent === 'Reconnect')?.disabled).toBe(true)
-    await render(studio, 'dev', true)
     expect(open).toHaveBeenCalledTimes(1)
+    await render(studio, 'dev', true)
+    expect(open.mock.calls).toEqual([
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'chosen', profile: 'dev', since: '2' }, studio]
+    ])
+    expect(terminals).toHaveLength(1)
+    expect(div.textContent).not.toContain('Terminal disconnected.')
+    expect(http.mock.calls.every(call => call[1] === 'GET' && call[2] === url + '?profile=dev')).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('Reconnect opens the same shell again at the last drawn byte without dropping the viewer', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => notify({ id: 'socket-1', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) }))
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    expect(div.textContent).toContain('Terminal disconnected.')
+    const reads = http.mock.calls.length
     click(div, 'Reconnect')
     await settle()
     expect(open.mock.calls).toEqual([
       [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'chosen', profile: 'dev', since: '2' }, studio]
+    ])
+    expect(http.mock.calls).toHaveLength(reads)
+    expect(terminals).toHaveLength(1)
+    expect(div.textContent).not.toContain('Terminal disconnected.')
+    act(() => root.unmount())
+  })
+
+  it('says a shell that ended while away is gone when the reopened socket answers gone', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    await render(studio, 'dev', false)
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    await render(studio, 'dev', true)
+    expect(open.mock.calls).toEqual([
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
       [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio]
     ])
-    expect(http.mock.calls.every(call => call[1] === 'GET' && call[2] === url + '?profile=dev')).toBe(true)
+    act(() => notify({ id: 'socket-2', type: 'close', code: 4404 }))
+    expect(div.textContent).toContain('That terminal is no longer running.')
+    expect(div.querySelector('.bench-terminal')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('opens one socket when a new shell is picked after an earlier reconnect', async () => {
+    http.mockResolvedValue(list(row('chosen'), row('other')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    click(div, 'Reconnect')
+    await settle()
+    expect(open).toHaveBeenCalledTimes(2)
+    click(div, 'Running terminals')
+    await settle()
+    click(div, 'other')
+    await settle()
+    expect(open.mock.calls).toEqual([
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'chosen', profile: 'dev', since: '0' }, studio],
+      [socket, { id: 'other', profile: 'dev', since: '0' }, studio]
+    ])
+    expect(terminals).toHaveLength(2)
     act(() => root.unmount())
   })
 

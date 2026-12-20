@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
 import type { GuestTurnRow } from '../src/shared/guestTypes'
 import {
-  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines,
-  revokedTitle, sharingTitle, startedBy,
+  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
+  resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
 } from '../src/renderer/src/state/guestCopy'
 
 const snap = (state: GuestTurnState, text = '', tools: GuestTurnSnapshot['tools'] = []): GuestTurnSnapshot =>
@@ -41,6 +41,20 @@ describe('guest copy', () => {
     expect(joinErrorMessage('no_safe_storage', 'Eric')).toBe("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
   })
 
+  it('unreadable storage, a failed save and a join on its way each say so', () => {
+    expect(joinErrorMessage('store_unreadable', 'Eric'))
+      .toBe("This computer's saved guest sign-in can't be read. Reset guest access to join again.")
+    expect(joinErrorMessage('storage_unavailable', 'Eric')).toBe("Couldn't save your guest sign-in on this computer. Try again.")
+    expect(joinErrorMessage('joining', 'Eric')).toBe('This join is already on its way. Wait a moment.')
+  })
+
+  it('the reset guest access control and its confirmation say what they do', () => {
+    expect(resetGuestLabel()).toBe('Reset guest access')
+    expect(resetGuestTitle()).toBe('Reset guest access?')
+    expect(resetGuestNote()).toBe("This removes the saved guest sign-in on this computer. You'll need a new invite to join again.")
+    expect(resetGuestFailed()).toBe("Couldn't reset guest access. Try again.")
+  })
+
   it('taking a moment after 4s', () => {
     expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS - 1, 'Furina')).toEqual({ kind: 'arriving', text: '' })
     expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS, 'Furina')).toEqual({ kind: 'moment' })
@@ -68,8 +82,13 @@ describe('guest copy', () => {
     expect(replyView(snap({ kind: 'failed', code: 'already_retried', tools: [{ name: 'x', state: 'done' }] }, 'Partly'), 0, 0, 'Furina'))
       .toEqual({ kind: 'refused', words: 'This reply was already retried.' })
     expect(replyView(snap({ kind: 'failed', code: 'busy', tools: null }, 'Partly'), 0, 0, 'Furina').kind).toBe('didnt-finish')
+    // A message that never reached the bot says so and keeps Retry.
+    expect(replyView(snap({ kind: 'failed', code: 'not_sent', tools: null }), 0, 0, 'Furina'))
+      .toEqual({ kind: 'didnt-finish', text: '', tools: [], notice: "This message didn't reach the bot. Retry to send it again." })
     expect(requestErrorMessage('slash_refused', 'Furina', 'Eric')).toBe("Commands aren't available to guests.")
     expect(requestErrorMessage('unreachable', 'Furina', 'Eric')).toBe("Couldn't reach Eric's Hermes. Check your connection and try again.")
+    expect(requestErrorMessage('upload_missing', 'Furina', 'Eric')).toBe('This file is no longer on this computer. Add the file again.')
+    expect(requestErrorMessage('cancelled', 'Furina', 'Eric')).toBe('Sending was cancelled.')
   })
 
   it('always allow only when offered', () => {
@@ -111,6 +130,16 @@ describe('guest copy', () => {
     expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Again']).map((r) => r.snapshot.turn)).toEqual(['t3'])
     // A new chat: this bot's turns whose accept hasn't named it yet.
     expect(chatTurns(turns, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t4'])
+    // Once the accept names the chat it started, that turn stays in the new-chat view until it switches.
+    const named = new Map(turns)
+    named.set('t4', { ...turns.get('t4')!, chat: 'c_9' })
+    expect(chatTurns(named, null, 'furina', [], 0, 't4').map((r) => r.snapshot.turn)).toEqual(['t4'])
+    expect(chatTurns(named, null, 'furina', [], 0, 't_other').map((r) => r.snapshot.turn)).toEqual([])
+    // A turn the owner refused as not ours belongs to no later new chat (its own chat still sees it).
+    const refused = new Map([['t5', { ...row('t5', { chat: 'new' }), snapshot: { ...snap({ kind: 'failed', code: 'not_yours', tools: null }), turn: 't5' } }]])
+    expect(chatTurns(refused, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual([])
+    expect(chatTurns(refused, 'c_1', 'furina', []).length).toBe(0)
+    expect(chatTurns(new Map([['t6', { ...row('t6', { chat: 'c_1' }), snapshot: { ...snap({ kind: 'failed', code: 'not_yours', tools: null }), turn: 't6' } }]]), 'c_1', 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t6'])
   })
 
   it("a finished turn sent before the page's newest message is left to the page", () => {

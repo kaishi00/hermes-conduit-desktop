@@ -41,9 +41,11 @@ devices must be connected to the same dashboard and profile. The list
 comes from the host, not from another computer's tab layout.
 
 Choose **Running terminals** or leave Code to detach without stopping the
-shell. If the connection drops, choose **Reconnect** to check that the same
-shell still exists. If it ended, choose a different shell or return to
-folder Code to start one on purpose. To take over from another device,
+shell. If a shell's socket drops, **Reconnect** opens the same shell again
+from the last byte it drew, keeping its scrollback; when the dashboard
+connection goes and returns, the view does this by itself. If the shell is
+gone it says so; choose a different shell or return to folder Code to start
+one on purpose. To take over from another device,
 leave its terminal view before typing here. Device-local tab ordering
 and unsent input do not follow the shell.
 

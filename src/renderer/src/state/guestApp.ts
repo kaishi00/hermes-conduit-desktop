@@ -19,6 +19,8 @@ class GuestState {
   owners: GuestOwner[] | null = null
   private turns = new Map<string, Map<string, GuestTurnEntry>>()
   private versions = new Map<string, number>()
+  /** Turn ids the main process said are gone (refused), so a hydration read that predates the refusal can't bring them back. */
+  private gone = new Map<string, Set<string>>()
   private listeners = new Set<Listener>()
   private hydrated = new Set<string>()
   private started = false
@@ -51,18 +53,35 @@ class GuestState {
       if (joined.has(owner)) continue
       this.turns.delete(owner)
       this.hydrated.delete(owner)
+      this.gone.delete(owner)
     }
     this.notify()
   }
 
   /** One turn's snapshot, from the main process. Exported through `takeTurn` for the tests. */
   take(event: GuestTurnEvent) {
-    const turns = new Map(this.turns.get(event.owner) ?? [])
-    const { owner: _owner, ...row } = event
-    if (event.gone) turns.delete(event.snapshot.turn)
-    else turns.set(event.snapshot.turn, row)
-    this.turns.set(event.owner, turns)
-    this.versions.set(event.owner, (this.versions.get(event.owner) ?? 0) + 1)
+    this.put(event.owner, [event])
+  }
+
+  /** Takes a batch of turns with one redraw, so hydrating a long list isn't a notify per row. */
+  private put(owner: string, events: GuestTurnEvent[]) {
+    if (!events.length) return
+    const turns = new Map(this.turns.get(owner) ?? [])
+    const gone = this.gone.get(owner) ?? new Set<string>()
+    for (const event of events) {
+      const { owner: _owner, ...row } = event
+      if (event.gone) {
+        turns.delete(event.snapshot.turn)
+        gone.add(event.snapshot.turn)
+        if (gone.size > 500) gone.delete(gone.values().next().value!)
+      } else {
+        turns.set(event.snapshot.turn, row)
+        gone.delete(event.snapshot.turn)
+      }
+    }
+    this.turns.set(owner, turns)
+    this.gone.set(owner, gone)
+    this.versions.set(owner, (this.versions.get(owner) ?? 0) + 1)
     this.notify()
   }
 
@@ -70,7 +89,11 @@ class GuestState {
     if (!this.hydrated.has(owner) && window.conduit?.guest) {
       this.hydrated.add(owner)
       void window.conduit.guest.turns(owner).then((rows) => {
-        for (const row of rows) if (!this.turns.get(owner)?.has(row.snapshot.turn)) this.take({ owner, ...row })
+        const current = this.turns.get(owner)
+        const gone = this.gone.get(owner)
+        this.put(owner, rows
+          .filter((row) => !current?.has(row.snapshot.turn) && !gone?.has(row.snapshot.turn))
+          .map((row) => ({ owner, ...row })))
       }).catch(() => undefined)
     }
     return this.turns.get(owner) ?? EMPTY

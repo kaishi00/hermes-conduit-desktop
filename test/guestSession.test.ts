@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
 import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
+import { GuestMailboxError } from '../src/main/guestMailbox'
 import { guestInbox } from '../src/main/roomEnvelope'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
@@ -95,6 +96,48 @@ describe('guest session', () => {
       await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.snapshot.state)
         .toMatchObject({ kind: 'failed', code: 'cap_reached' }))
     } finally { session.stop() }
+  })
+
+  it.each(['early', 'late'])('routes an %s accept when a new chat POST loses its receipt', async (timing) => {
+    const { session, mailbox, store } = fixture()
+    const accept = () => {
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: true, data: { chat: 'c_9' } }, sent.link, 1))
+    }
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      if (timing === 'early') accept()
+      throw timing === 'early' ? new GuestMailboxError('unreachable') : new GuestMailboxError('bad_answer', 201)
+    }
+    const sent = await session.send('new', 'furina', 'Hello')
+    expect(sent.chat).toBe(timing === 'early' ? 'c_9' : 'new')
+    if (timing === 'late') accept()
+    expect(session.turnRows()[0]?.chat).toBe('c_9')
+    expect(store.access(OWNER.inbox)?.openTurns[0]?.chat).toBe('c_9')
+    expect(mailbox.sent).toHaveLength(1)
+  })
+
+  it('honors a refusal that beats an interrupted POST receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: false, code: 'cap_reached' }, sent.link, 1))
+      throw new GuestMailboxError('unreachable')
+    }
+    await session.send('new', 'furina', 'Hello')
+    expect(session.turnRows()[0]?.snapshot.state).toMatchObject({ kind: 'failed', code: 'cap_reached' })
+    expect(store.access(OWNER.inbox)?.openTurns).toEqual([])
+  })
+
+  it('keeps a sent turn for sync when the mailbox returns an oversized success receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.sendError = () => new GuestMailboxError('bad_answer', 201)
+    const { turn } = await session.send('c_1', 'furina', 'Hello')
+    expect(store.access(OWNER.inbox)?.openTurns.map((open) => open.turn)).toEqual([turn])
+    expect(mailbox.sent).toHaveLength(1)
   })
 
   it('no answer twice is unreachable', async () => {
@@ -240,6 +283,51 @@ describe('guest session', () => {
     expect(store.access(OWNER.inbox)).toBeNull()
   })
 
+  it('leave says storage_unavailable when the record cannot be removed', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.advancesOnEmptyPoll = true
+    session.start()
+    store.remove = () => false
+    await expect(session.leave()).rejects.toMatchObject({ code: 'storage_unavailable' })
+    expect(store.access(OWNER.inbox)).not.toBeNull()
+  })
+
+  it('a request stopped while it waits does not post again', async () => {
+    const { session, mailbox } = fixture(() => [])
+    session.start()
+    try {
+      const asking = session.bots()
+      await until(() => mailbox.sent.length === 1)
+      session.stop()
+      await expect(asking).rejects.toMatchObject({ code: 'unavailable' })
+      expect(mailbox.sent).toHaveLength(1)
+    } finally { session.stop() }
+  })
+
+  it('a finished turn is dropped once the page holds its words, a failed one stays', async () => {
+    const page = (text: string) => ({ messages: [{ id: 1, role: 'user', text, at: START + 1, author: null, truncated: false, files: [], cards: null, missingPictures: 0 }], more: false })
+    const finished = fixture((o) => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]]
+      : [])
+    finished.session.start()
+    try {
+      const sent = await finished.session.send('c_1', 'furina', 'Hi')
+      await until(() => finished.session.snapshot(sent.turn)?.state.kind === 'done')
+      finished.session.pruneClosed('c_1', page('Hi'))
+      expect(finished.session.turnRows()).toEqual([])
+    } finally { finished.session.stop() }
+    const failed = fixture((o) => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.failed', { turn: o.body.turn, n: 0, code: 'turn_failed' }]]
+      : [])
+    failed.session.start()
+    try {
+      const sent = await failed.session.send('c_1', 'furina', 'Hi')
+      await until(() => failed.session.snapshot(sent.turn)?.state.kind === 'failed')
+      failed.session.pruneClosed('c_1', page('Hi'))
+      expect(failed.session.turnRows().map((r) => r.snapshot.turn)).toEqual([sent.turn])
+    } finally { failed.session.stop() }
+  })
+
   it('slash text is refused locally', async () => {
     const { session, mailbox } = fixture()
     await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })
@@ -258,6 +346,30 @@ describe('guest session', () => {
     try {
       await until(() => session.snapshot('t_x')?.text === 'Hi')
       expect(store.access(OWNER.inbox)!.cursor).toBe(1)
+    } finally { session.stop() }
+  })
+
+  it('aborts outstanding writes and does not restart or sync after stop', async () => {
+    const { session, mailbox, clock } = fixture(() => [], [open()])
+    const send = vi.spyOn(mailbox, 'send')
+    session.start()
+    session.stop()
+    clock.advance(60)
+    session.checkOpenTurns()
+    session.sync('t_open', 0)
+    session.start()
+    await expect(session.bots()).rejects.toMatchObject({ code: 'unavailable' })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0].at(-1)).toMatchObject({ aborted: true })
+  })
+
+  it('does not write an ack after a revoke in a fetched page', async () => {
+    const { session, mailbox } = fixture()
+    mailbox.deliver('guest.revoked', {}, 'dev_mei_mac')
+    session.start()
+    try {
+      await until(() => session.revoked)
+      expect(mailbox.acks).toEqual([])
     } finally { session.stop() }
   })
 

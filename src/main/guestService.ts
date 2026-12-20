@@ -4,13 +4,13 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
+import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
-import { finishJoin, GuestJoinError, joinAsGuest, realClock, type JoinClock } from './guestJoin'
+import { finishJoin, GuestJoinError, joinAsGuest, randomId, realClock, type JoinClock } from './guestJoin'
 import type { GuestMailboxing } from './guestMailbox'
 import { GuestRequestError, GuestSession, type GuestChatRow, type GuestPage } from './guestSession'
 
@@ -22,6 +22,8 @@ export interface GuestServiceOptions {
   onRevoked: (notice: GuestRevokedNotice) => void
   /** The owners changed: joined, left or revoked. */
   onOwners: () => void
+  /** A send's files are being stored: how many chunks of the total have gone. */
+  onSendProgress?: (owner: string, progress: GuestSendProgress) => void
   clock?: JoinClock
   requestWait?: number
   /** Where staged uploads and fetched files live (under the app's data folder); each owner has a folder in each. */
@@ -50,6 +52,8 @@ export class GuestService {
   private readonly clock: JoinClock
   private readonly uploadsFor = new Map<string, GuestUploads>()
   private readonly downloadsFor = new Map<string, GuestDownloads>()
+  /** Sends storing files, by owner then send id: cancelling one stops its next chunk. */
+  private readonly sends = new Map<string, Map<string, { cancelled: boolean }>>()
 
   constructor(private readonly options: GuestServiceOptions) {
     this.clock = options.clock ?? realClock
@@ -115,6 +119,11 @@ export class GuestService {
     return this.options.store.available
   }
 
+  /** The explicit recovery for an unreadable saved file (join screen): true when it cleared. */
+  resetUnreadable(): boolean {
+    return this.options.store.resetUnreadable()
+  }
+
   /** Every owner, a join still finishing too (its row shows "Finishing your join…"). */
   owners(): GuestOwner[] {
     return this.options.store.list().map(ownerOf)
@@ -134,7 +143,7 @@ export class GuestService {
   async join(text: string): Promise<GuestOwner> {
     const invite = parseGuestInvite(text)
     if (!invite) throw new GuestJoinError('unknown')
-    if (this.joining.has(invite.inbox)) throw new GuestJoinError('unavailable')
+    if (this.joining.has(invite.inbox)) throw new GuestJoinError('joining')
     this.joining.add(invite.inbox)
     try {
       const access = await joinAsGuest(invite, this.options.deviceName(), this.options.store, this.options.mailboxFor(invite.mailbox), this.clock)
@@ -211,8 +220,12 @@ export class GuestService {
     return this.session(owner).chats(bot)
   }
 
-  page(owner: string, chat: string, before?: number): Promise<GuestPage> {
-    return this.session(owner).page(chat, before)
+  async page(owner: string, chat: string, before?: number): Promise<GuestPage> {
+    const session = this.session(owner)
+    const page = await session.page(chat, before)
+    // The newest page holds a finished turn's words now; main keeps only live and unfinished turns.
+    if (before === undefined) session.pruneClosed(chat, page)
+    return page
   }
 
   /**
@@ -220,16 +233,40 @@ export class GuestService {
    * from what it holds), and the send goes only once all are; then the staged copies go.
    */
   async send(owner: string, chat: string, bot: string | null, text: string, retryOf: string | null = null,
-    uploads: string[] = [], voice: { upload: string; words?: string } | null = null) {
+    uploads: string[] = [], voice: { upload: string; words?: string } | null = null, givenSendId: string | null = null) {
     const session = this.session(owner)
     if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
     const store = this.uploads(owner)
-    const files = await store.store(session, uploads)
-    const voiced = voice ? (await store.store(session, [voice.upload]))[0] : null
-    const sent = await session.send(chat, bot, text, retryOf, files,
-      voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
-    store.finished([...uploads, ...(voice ? [voice.upload] : [])])
-    return sent
+    const sendId = givenSendId || randomId(16)
+    const token = { cancelled: false }
+    const running = this.sends.get(owner) ?? new Map<string, { cancelled: boolean }>()
+    running.set(sendId, token)
+    this.sends.set(owner, running)
+    try {
+      const all = [...uploads, ...(voice ? [voice.upload] : [])]
+      const refs = await store.store(session, all, {
+        onProgress: (done, total, name) => {
+          if (!token.cancelled) this.options.onSendProgress?.(owner, { sendId, done, total, name })
+        },
+        cancelled: () => token.cancelled,
+      })
+      const files = refs.slice(0, uploads.length)
+      const voiced = voice ? refs[uploads.length] ?? null : null
+      if (token.cancelled) throw new GuestRequestError('cancelled')
+      const sent = await session.send(chat, bot, text, retryOf, files,
+        voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
+      store.finished(all)
+      return sent
+    } finally {
+      running.delete(sendId)
+      if (!running.size) this.sends.delete(owner)
+    }
+  }
+
+  /** The person cancelled one send still storing its files: it stops at the next chunk. */
+  cancelSend(owner: string, sendId: string): void {
+    const token = this.sends.get(owner)?.get(sendId)
+    if (token) token.cancelled = true
   }
 
   stage(owner: string, name: string, mime: string, base64: string): GuestStagedRow {

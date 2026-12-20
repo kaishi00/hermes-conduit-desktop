@@ -5,10 +5,11 @@
  * the older `conduit://guest#…`) or by the conduit:// link the join page opens. Conduit on
  * iPhone's twin is GuestJoinView.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestInvitePreview, GuestOwner } from '@shared/guestTypes'
-import { joinErrorMessage, privacyNote, sharingTitle } from '../../state/guestCopy'
+import { joinErrorMessage, privacyNote, resetGuestFailed, resetGuestLabel, resetGuestNote, resetGuestTitle, sharingTitle } from '../../state/guestCopy'
+import { ask } from '../../state/dialogs'
 import { Icon } from '../icons'
 import { GuestBotFaces } from './GuestBotFaces'
 import '../../styles/guest.css'
@@ -41,7 +42,12 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
   const [preview, setPreview] = useState<GuestInvitePreview | null>(null)
   const [available, setAvailable] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The saved guest sign-in can't be read: offer the explicit reset, which asks first. */
+  const [unreadable, setUnreadable] = useState(false)
+  /** Held across the click: a second click before the button redraws must not send a second join. */
+  const joining = useRef(false)
 
   useEffect(() => setText(initialText), [initialText])
   useEffect(() => {
@@ -50,6 +56,7 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
   useEffect(() => {
     let current = true
     setError(null)
+    setUnreadable(false)
     if (!text.trim()) {
       setPreview(null)
       return
@@ -64,13 +71,39 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
 
   const blocked = joinBlocked(preview, available)
   async function join() {
-    if (!preview || blocked) return
+    if (!preview || blocked || joining.current) return
+    joining.current = true
     setBusy(true)
     setError(null)
-    const outcome = await window.conduit.guest.join(text)
-    setBusy(false)
-    if (outcome.ok) onJoined(outcome.value)
-    else setError(joinErrorMessage(outcome.code, preview.ownerName))
+    try {
+      const outcome = await window.conduit.guest.join(text)
+      if (outcome.ok) onJoined(outcome.value)
+      else {
+        setError(joinErrorMessage(outcome.code, preview.ownerName))
+        setUnreadable(outcome.code === 'store_unreadable')
+      }
+    } catch {
+      setError(joinErrorMessage('unavailable', preview.ownerName))
+    } finally {
+      joining.current = false
+      setBusy(false)
+    }
+  }
+
+  async function resetGuestAccess() {
+    if (resetting || busy) return
+    setResetting(true)
+    try {
+      if (!(await ask(`${resetGuestTitle()}\n\n${resetGuestNote()}`, { confirm: t('Reset'), destructive: true }))) return
+      if (await window.conduit.guest.resetUnreadable()) {
+        setError(null)
+        setUnreadable(false)
+      } else setError(resetGuestFailed())
+    } catch {
+      setError(resetGuestFailed())
+    } finally {
+      setResetting(false)
+    }
   }
 
   return (
@@ -103,6 +136,11 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
           </>
         )}
         {blocked || error ? <div className="error-text" role="alert">{blocked ?? error}</div> : null}
+        {unreadable ? (
+          <button className="secondary" type="button" disabled={busy || resetting} onClick={() => void resetGuestAccess()}>
+            {resetGuestLabel()}
+          </button>
+        ) : null}
         {preview ? (
           <>
             <button className="primary" type="button" disabled={busy || !!blocked} onClick={() => void join()}>

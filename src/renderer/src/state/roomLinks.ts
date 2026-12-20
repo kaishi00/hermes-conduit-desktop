@@ -28,6 +28,15 @@ export function readLinkName(): string {
   }
 }
 
+/** Keeps the name for Links and guest invites (Multiplayer's name). */
+export function keepLinkName(name: string): void {
+  try {
+    localStorage.setItem(NAME_KEY, name)
+  } catch {
+    // Kept for this invite only.
+  }
+}
+
 import { t } from '../../../shared/i18n'
 
 const PAYLOAD = /^[A-Za-z0-9_-]+$/

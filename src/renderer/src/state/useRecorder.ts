@@ -27,6 +27,8 @@ interface Parts {
   timer: number
   frame: number
   live?: LiveDictation
+  /** The length cap stopped the recording on its own: its result goes here. */
+  onCapped?: (recording: Recording) => void
 }
 
 /** More of the recording than this missing from the stream (a capture that stalled) sends the whole recording instead. */
@@ -91,7 +93,7 @@ export function useRecorder() {
     })
   }, [])
 
-  const start = useCallback(async (options?: { live?: LiveOptions }): Promise<boolean> => {
+  const start = useCallback(async (options?: { live?: LiveOptions; onCapped?: (recording: Recording) => void }): Promise<boolean> => {
     if (parts.current) return true
     setError(null)
     setElapsed(0)
@@ -138,7 +140,7 @@ export function useRecorder() {
     const samples = new Uint8Array(analyser.fftSize)
     const chunks: Blob[] = []
     const started = performance.now()
-    const current: Parts = { recorder, stream, context, chunks, started, timer: 0, frame: 0 }
+    const current: Parts = { recorder, stream, context, chunks, started, timer: 0, frame: 0, onCapped: options?.onCapped }
     if (streams && options?.live && context.sampleRate === LIVE_SAMPLE_RATE) {
       let live: LiveDictation | undefined
       try {
@@ -187,8 +189,15 @@ export function useRecorder() {
       stopping.current = null
       const result: Recording | null = chunks.length ? { blob: new Blob(chunks, { type }), mime: type.split(';')[0]!, duration } : null
       const live = current.live
-      // Nobody waits for a recording the length cap stopped on its own: its stream goes with it.
-      if (!done) return live?.cancel()
+      // Nobody waits for a recording the length cap stopped on its own: it goes to onCapped (when one
+      // was given), else its stream goes with it.
+      if (!done) {
+        if (!result) return live?.cancel()
+        if (live && duration - live.heardSeconds <= LIVE_GAP_S) result.live = live.end()
+        else live?.cancel()
+        current.onCapped?.(result)
+        return
+      }
       if (live && result && duration - live.heardSeconds <= LIVE_GAP_S) result.live = live.end()
       else live?.cancel()
       done(result)

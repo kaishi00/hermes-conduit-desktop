@@ -123,12 +123,64 @@ describe('guest uploads', () => {
     await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'upload_budget' })
   })
 
+  it('a staged copy that is gone locally says so, not that it is still on its way', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const staged = uploads.stage('menu.jpg', bytes(10), 'image/jpeg')
+    uploads.remove(staged.upload)
+    await expect(uploads.store(new FakeOwner(), [staged.upload])).rejects.toMatchObject({ code: 'upload_missing' })
+  })
+
   it('an upload that never completes is bad_upload', async () => {
     const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
     const staged = uploads.stage('menu.jpg', bytes(10), 'image/jpeg')
     const owner = new FakeOwner()
     owner.uploadChunk = async () => undefined
     await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'bad_upload' })
+  })
+
+  it('reports progress across files and stops when cancelled', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const a = uploads.stage('a.jpg', bytes(200_000), 'image/jpeg')
+    const b = uploads.stage('b.jpg', bytes(10), 'image/jpeg')
+    const seen: [number, number, string][] = []
+    await uploads.store(new FakeOwner(), [a.upload, b.upload], { onProgress: (done, total, name) => seen.push([done, total, name]) })
+    expect(seen[0]).toEqual([0, 4, 'a.jpg'])
+    expect(seen.at(-1)).toEqual([4, 4, 'b.jpg'])
+    const big = uploads.stage('big.bin', bytes(1_000_000), 'application/octet-stream')
+    const owner = new FakeOwner()
+    let cancelled = false
+    const result = await uploads.store(owner, [big.upload], {
+      cancelled: () => cancelled,
+      onProgress: (done) => { if (done >= 1) cancelled = true },
+    }).then(() => 'ok', (error: GuestRequestError) => error.code)
+    expect(result).toBe('cancelled')
+    expect(owner.chunks.length).toBeLessThan(11)
+  })
+
+  it('a marked-sent upload the owner has none of does not count as stored', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const staged = uploads.stage('menu.jpg', bytes(200_000), 'image/jpeg')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    owner.uploadChunk = async () => { throw new GuestRequestError('unreachable') }
+    await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'unreachable' })
+    owner.uploadChunk = send
+    owner.chunks = []
+    const seen: [number, number][] = []
+    await uploads.store(owner, [staged.upload], { onProgress: (done, total) => seen.push([done, total]) })
+    expect(seen[0]).toEqual([0, 3])
+    expect(seen[1]?.[0]).toBe(1)
+  })
+
+  it('a cancel while the last chunk is in flight cancels before attach and send', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const one = uploads.stage('one.txt', bytes(10), 'text/plain')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    let cancelled = false
+    owner.uploadChunk = async (chunk) => { await send(chunk); cancelled = true }
+    await expect(uploads.store(owner, [one.upload], { cancelled: () => cancelled })).rejects.toMatchObject({ code: 'cancelled' })
+    expect(owner.attaches).toBe(0)
   })
 
   it('sweeps folders older than a day and wipes an owner', () => {

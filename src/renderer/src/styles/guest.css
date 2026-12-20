@@ -121,6 +121,7 @@
 .guest-staged { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px; }
 .guest-staged-file { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); }
 .guest-chat .voice-strip { display: flex; gap: 8px; align-items: center; padding: 0 20px; }
+.guest-chat .guest-sending { display: flex; gap: 8px; align-items: center; padding: 0 20px; }
 
 .guest-settings { flex: 1; overflow-y: auto; padding: 20px 28px; max-width: 640px; }
 .guest-settings h1 { font-size: 20px; }
