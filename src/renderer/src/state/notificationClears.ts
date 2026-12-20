@@ -42,7 +42,9 @@ export function notificationClearsPath(profile?: string, after?: number): string
 
 const isNotFound = (error: unknown): boolean => {
   const e = error as { code?: unknown; message?: unknown } | null
-  return e?.code === 404 || /\b404\b/i.test(typeof e?.message === 'string' ? e.message : '') || /not found/i.test(typeof e?.message === 'string' ? e.message : '')
+  if (typeof e?.code === 'number') return e.code === 404
+  const message = typeof e?.message === 'string' ? e.message.trim() : ''
+  return /\b404\b/.test(message) || /^(?:http\s+)?not found$/i.test(message)
 }
 
 const str = (value: unknown) => (typeof value === 'string' ? value : undefined)
@@ -65,7 +67,7 @@ export function clearsFrom(body: unknown): { seq: number | null; clears: Notific
     const room = str(item.room) || undefined
     const slot = str(item.slot) || undefined
     const thread = str(item.thread) || undefined
-    if (!sessionIds.length && !chat && !requestId && !room && !slot) continue
+    if (!sessionIds.length && !chat && !requestId && !room && !slot && !thread) continue
     clears.push({
       ...(typeof item.seq === 'number' ? { seq: item.seq } : {}),
       ...(typeof item.at === 'number' ? { at: item.at } : {}),
@@ -99,31 +101,43 @@ export function applyNotificationClear(clear: NotificationClearItem, onWaitingCl
   return 0
 }
 
-/** A chat read report sent to the plugin; 404 backs off, other failures are ignored. */
-let readMisses = 0
-let readBlockedUntil = 0
+/** A chat read report sent to the plugin; 404 backs off per host+profile, other failures are ignored. */
+const readBackoff = new Map<string, { misses: number; blockedUntil: number }>()
+const readBackoffKey = (host: string | undefined, profile?: string) =>
+  `${host ?? ''}\u0000${!profile || profile.toLowerCase() === 'default' ? '' : profile}`
 
 export function resetNotificationClearState(): void {
-  readMisses = 0
-  readBlockedUntil = 0
+  readBackoff.clear()
 }
+
+type ClearPost = (path: string, body: unknown) => Promise<unknown>
 
 export async function reportNotificationRead(
   profile: string | undefined,
   sessionIds: readonly string[],
-  post: (path: string, body: unknown) => Promise<unknown> = (path, body) => gateway.http('POST', path, body, 10_000)
+  hostOrPost?: string | ClearPost,
+  maybePost?: ClearPost
 ): Promise<boolean> {
+  const host = typeof hostOrPost === 'string' ? hostOrPost : ''
+  const post: ClearPost =
+    typeof hostOrPost === 'function' ? hostOrPost : (maybePost ?? ((path, body) => gateway.http('POST', path, body, 10_000)))
   const ids = [...new Set(sessionIds.filter(Boolean))].slice(0, 16)
-  if (!ids.length || Date.now() < readBlockedUntil) return false
+  if (!ids.length) return false
+  const key = readBackoffKey(host, profile)
+  const state = readBackoff.get(key)
+  if (state && Date.now() < state.blockedUntil) return false
   try {
     await post(notificationClearPath(profile), { session_ids: ids, kind: 'completion' })
-    readMisses = 0
-    readBlockedUntil = 0
+    readBackoff.delete(key)
     return true
   } catch (error) {
     if (isNotFound(error)) {
-      readMisses += 1
-      readBlockedUntil = Date.now() + clearsMissingBackoff(readMisses)
+      const misses = (state?.misses ?? 0) + 1
+      readBackoff.set(key, { misses, blockedUntil: Date.now() + clearsMissingBackoff(misses) })
+      if (readBackoff.size > 64) {
+        const oldest = readBackoff.keys().next().value
+        if (oldest !== undefined) readBackoff.delete(oldest)
+      }
     }
     return false
   }

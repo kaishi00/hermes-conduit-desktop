@@ -14,7 +14,7 @@ import { STATUS_PATH as PLUGIN_STATUS_PATH, pluginStatus } from './state/plugin'
 import { hostName, rememberHostNames } from './state/hostNames'
 import { brandAlert, useAway } from './state/connectionAlert'
 import { HOST_NAME_MAX } from '@shared/hostNames'
-import type { ConnectionStatus, HostSummary, LanguageChoice, MenuAction } from '@shared/ipc'
+import type { ConnectionStatus, DockedCallStart, HostSummary, LanguageChoice, MenuAction } from '@shared/ipc'
 import { BotsHome, useReplyFace, type BotAction, type BotsDraft } from './components/BotsHome'
 import { ProjectsPane } from './components/ProjectsPane'
 import { ArchivedChats } from './components/ArchivedChats'
@@ -289,6 +289,7 @@ import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
 import { ringMissedWhileBusy, declineOnHost, useRings, type Ring, type RingHost } from './state/rings'
+import { ringChatTarget } from './state/ringAnswer'
 import { ringBrief } from './state/callBrief'
 import { heldTestRingLine, isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
@@ -765,6 +766,8 @@ function Shell({
   const closeDocked = useCallback(() => setDocked(null), [])
   // A call in the docked chat, which runs it in its page on its own dashboard (Eric, 2026-11-22).
   const [dockedCalling, setDockedCalling] = useState(false)
+  // A ring answered on a kept dashboard's chat: its docked page starts the call once it is on that chat.
+  const [dockedRingCall, setDockedRingCall] = useState<{ host: string; id: string; profile?: string; title?: string; start: DockedCallStart } | null>(null)
   dockedShown.current = section === 'chats'
   const dockedHost = dockedChat?.host
   useEffect(() => {
@@ -4060,6 +4063,36 @@ function Shell({
       }),
     []
   )
+  // A far ring's answered chat opens docked; its page starts the call on its own host/profile with the ring's opening.
+  useEffect(() => {
+    if (!dockedRingCall) return
+    if (dockedCalling) {
+      setDockedRingCall(null)
+      return
+    }
+    if (!dockedChat) return
+    if (dockedChat.host !== dockedRingCall.host || dockedChat.id !== dockedRingCall.id || !sameProfile(dockedChat.profile, dockedRingCall.profile)) {
+      setDockedRingCall(null)
+      return
+    }
+    let stopped = false
+    let timer: number | undefined
+    const startedAt = Date.now()
+    const attempt = () => {
+      if (stopped) return
+      if (Date.now() - startedAt > 15_000) {
+        setDockedRingCall(null)
+        return
+      }
+      void tellDockedLiveCall(dockedFrame.current, dockedRingCall.start)
+      timer = window.setTimeout(attempt, 250)
+    }
+    attempt()
+    return () => {
+      stopped = true
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [dockedRingCall, dockedChat, dockedCalling])
   // Settings' Try a test call confirms itself: said aloud, or shown when this computer has no voice to say it with.
   // A test ring held back by a call here is shown only, never spoken over the call (desktop issue 2057).
   const confirmTestRing = (call: Ring, line: string, spoken: boolean) => {
@@ -4084,18 +4117,36 @@ function Shell({
       return
     }
     window.conduit.window.show()
-    const known = (list.rows ?? []).find(r => call.sessionIds.includes(r.id))
-    const id = known?.id ?? call.sessionIds.at(-1) ?? null
-    if (!id) return
-    const profile = known?.profile ?? call.profile
-    if (selected.id === id && section === 'chats' && (selected.profile ?? '') === (profile ?? '')) {
+    const target = ringChatTarget(call, statusUrl, list.rows ?? [], otherChats ?? [])
+    if (!target.id) return
+    if (target.far && target.host) {
+      const chat = farChatWindow({ host: target.host, id: target.id, profile: target.profile, title: target.title })
+      // A chat window of its own can't run the call: close it and dock the chat here as Open in Main Window does.
+      if (chatWindowIdsRef.current.includes(target.id)) {
+        window.conduit.closeChatWindows([target.id])
+        openDocked(chat, true)
+      } else {
+        openDocked(chat)
+      }
+      setDockedRingCall({
+        host: target.host,
+        id: target.id,
+        profile: target.profile,
+        title: target.title,
+        start: { ringId: call.id, scheduled: call.scheduled, brief: ringBrief(call) }
+      })
+      return
+    }
+    const id = target.id
+    const profile = target.profile
+    if (selected.id === id && section === 'chats' && sameProfile(selected.profile, profile)) {
       if (!calling) {
         startCallHere(call)
       }
       return
     }
     answeredCall.current = { id, ring: call }
-    setSelected({ id, profile, title: known?.title ?? call.title })
+    setSelected({ id, profile, title: target.title })
     setSection('chats')
   }
   // A call from Hermes during a call here doesn't ring over it: it's missed at once (ringMissedWhileBusy).
@@ -4135,10 +4186,13 @@ function Shell({
     }
   }
   const answerRingChat = (call: Ring) => {
-    const known = (list.rows ?? []).find(r => call.sessionIds.includes(r.id))
-    const id = known?.id ?? call.sessionIds.at(-1) ?? null
-    if (!id) return
-    setSelected({ id, profile: known?.profile ?? call.profile, title: known?.title ?? call.title })
+    const target = ringChatTarget(call, statusUrl, list.rows ?? [], otherChats ?? [])
+    if (!target.id) return
+    if (target.far && target.host) {
+      openDocked(farChatWindow({ host: target.host, id: target.id, profile: target.profile, title: target.title }))
+      return
+    }
+    setSelected({ id: target.id, profile: target.profile, title: target.title })
     setSection('chats')
   }
   // While an update started here has Hermes away, the banner follows it instead of a bare "reconnecting".
@@ -4221,7 +4275,7 @@ function Shell({
     const key = `${status.url ?? ''}\u0000${selected.profile ?? ''}\u0000${selected.id ?? ''}\u0000${chat.storedId ?? ''}\u0000${chat.liveId ?? ''}`
     if (reportedRead.current === key) return
     reportedRead.current = key
-    void reportNotificationRead(selected.profile, list)
+    void reportNotificationRead(selected.profile, list, status.url ?? '')
   }, [connected, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, waiting.rows, status.url])
   useEffect(() => {
     if (section === 'chats' && !dockedChat) return
@@ -4492,8 +4546,18 @@ function Shell({
         <IncomingCall
           key={ring.id}
           ring={ring}
-          bot={roster.bots?.find(b => sameProfileAs(b.name, ring.profile))}
-          chat={isTestRing(ring.sessionIds) ? '' : ((list.rows ?? []).find(r => ring.sessionIds.includes(r.id))?.title ?? ring.title)}
+          bot={
+            ring.host && ring.host !== statusUrl
+              ? otherBots.find(o => o.host === ring.host && sameProfileAs(o.bot.name, ring.profile))?.bot
+              : roster.bots?.find(b => sameProfileAs(b.name, ring.profile))
+          }
+          chat={
+            isTestRing(ring.sessionIds)
+              ? ''
+              : ((ring.host && ring.host !== statusUrl
+                  ? otherChats.find(r => r.host === ring.host && ring.sessionIds.includes(r.id))?.title
+                  : (list.rows ?? []).find(r => ring.sessionIds.includes(r.id))?.title) ?? ring.title)
+          }
           onAnswer={() => answerRing(ring)}
           onDecline={missed => declineRing(ring, missed)}
         />

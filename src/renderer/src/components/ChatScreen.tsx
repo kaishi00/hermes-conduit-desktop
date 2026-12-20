@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
-import type { ChatWindowRequest, ConnectionStatus } from '@shared/ipc'
+import type { ChatWindowRequest, ConnectionStatus, DockedCallStart } from '@shared/ipc'
 import { confirmGatewayRestart } from './HostActions'
 import { askRestart, onRestartAsked } from '../state/hostActions'
 import { showBackgroundOf } from '../state/background'
@@ -556,6 +556,32 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       else if (action === 'end-call') endCallRef.current()
     })
   }, [docked, callWindow])
+  // A ring answered on this docked chat's dashboard starts here, on this chat's own host and profile, with the ring's opening.
+  const startingCall = useRef(false)
+  const incomingCall = useRef<DockedCallStart | null>(null)
+  const [callRequested, setCallRequested] = useState(0)
+  useEffect(() => {
+    if (!docked && !callWindow) return
+    return (
+      window.conduit.onDockedCallStart?.(call => {
+        if (callingNow.current || startingCall.current) return
+        incomingCall.current = call
+        setCallRequested(n => n + 1)
+      }) ?? undefined
+    )
+  }, [docked, callWindow])
+  useEffect(() => {
+    if (!connected || !callRequested) return
+    const call = incomingCall.current
+    if (!call || callingNow.current || startingCall.current) return
+    incomingCall.current = null
+    startingCall.current = true
+    startCall.current(call.ringId, call.scheduled === true, call.brief ?? null)
+  }, [connected, callRequested])
+  useEffect(() => {
+    if (calling) startingCall.current = true
+    else if (!incomingCall.current) startingCall.current = false
+  }, [calling])
   useEffect(() => {
     if (!callAsked.current || !connected) return
     callAsked.current = false

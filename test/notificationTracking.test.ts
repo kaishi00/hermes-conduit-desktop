@@ -4,12 +4,14 @@ import {
   closeTrackedNotifications,
   completionClearedBy,
   clearMatchesNotification,
+  MAX_WAITING_SEEN,
   reconcileWaitingNotifications,
   resetTrackedNotifications,
   trackNotification,
   trackedNotifications,
   waitingClearedBy,
   waitingListIds,
+  waitingSeenBounds,
   type NotificationClearItem,
   type NotificationMeta
 } from '../src/renderer/src/state/notificationTracking'
@@ -143,6 +145,15 @@ describe('tracked local notifications', () => {
       requestIds: ['r1', 'p1', 'p2', 'd1'],
       sessionIds: ['live1', 'live2', 'live3', 'stored3']
     })
+  })
+
+  it('keeps the waiting reconciliation memory bounded to recent ids', () => {
+    for (let i = 0; i < MAX_WAITING_SEEN + 20; i++) {
+      trackNotification(fake(`ask-${i}`), meta({ tag: `ask-${i}`, kind: 'waiting', sessionIds: [`s${i}`], requestId: `req-${i}` }))
+    }
+    expect(waitingSeenBounds()).toEqual({ requests: MAX_WAITING_SEEN, sessions: MAX_WAITING_SEEN })
+    const latest = trackedNotifications().at(-1)!
+    expect(latest.requestId).toBe(`req-${MAX_WAITING_SEEN + 19}`)
   })
 
   it('reset forgets all tracked notifications', () => {

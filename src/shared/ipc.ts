@@ -663,6 +663,8 @@ export interface ConduitApi {
    * Chats is on screen, 'calling' and 'call-ended' as a call starts and ends in its chat, 'gone' when Hermes says its chat isn't there.
    */
   dockedToPane(message: 'moved' | 'closed' | 'ask' | 'calling' | 'call-ended' | 'gone'): void
+  /** The main window asks a docked chat to start a call (answering a ring on its dashboard), with the ring's opening. */
+  onDockedCallStart?(listener: (call: DockedCallStart) => void): () => void
   /** Whether this chat window is kept on top of every other window (issue 608); null outside a chat window. */
   chatWindowOnTop(): Promise<boolean | null>
   /** Keeps this chat window on top or not, remembered for its chat; what it is now, null outside a chat window. */
@@ -862,6 +864,13 @@ export interface ScreenWindowRequest {
   host?: string
 }
 
+/** What a docked chat's call starts with when answered from a ring on its dashboard. */
+export interface DockedCallStart {
+  ringId?: string
+  scheduled?: boolean
+  brief?: { kind: string | null; title: string; reason: string; name: string } | null
+}
+
 /** A chat for a window of its own. */
 export interface ChatWindowRequest {
   id: string
@@ -893,6 +902,7 @@ export interface ChatWindowRequest {
 
 export const IPC = {
   menu: 'conduit:menu',
+  dockedCallStart: 'conduit:docked-call-start',
   navigateBack: 'conduit:navigate-back',
   naturalScroll: 'conduit:natural-scroll',
   setRailSections: 'conduit:set-rail-sections',

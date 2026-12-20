@@ -76,7 +76,8 @@ describe('notification clear paths and parsing', () => {
           },
           { kind: 'other', session_ids: ['x'] },
           { kind: 'waiting' },
-          { kind: 'waiting', request_id: 'r2' }
+          { kind: 'waiting', request_id: 'r2' },
+          { kind: 'completion', thread: 'turn-thread-only' }
         ]
       })
     ).toEqual({
@@ -93,7 +94,8 @@ describe('notification clear paths and parsing', () => {
           room: 'room-1',
           thread: 'thread-1'
         },
-        { kind: 'waiting', sessionIds: [], requestId: 'r2' }
+        { kind: 'waiting', sessionIds: [], requestId: 'r2' },
+        { kind: 'completion', sessionIds: [], thread: 'turn-thread-only' }
       ]
     })
   })
@@ -206,20 +208,34 @@ describe('reporting a local chat read', () => {
     const post = vi.fn(async (path: string, body: unknown) => {
       posts.push({ path, body })
     })
-    expect(await reportNotificationRead('work', ['s1', 's1', 's2'], post)).toBe(true)
+    expect(await reportNotificationRead('work', ['s1', 's1', 's2'], 'https://a.example', post)).toBe(true)
     expect(posts).toEqual([
       { path: '/api/plugins/conduit_push/notifications/clear?profile=work', body: { session_ids: ['s1', 's2'], kind: 'completion' } }
     ])
-    await reportNotificationRead('default', ['s1'], post)
+    await reportNotificationRead('default', ['s1'], 'https://a.example', post)
     expect(posts[1]).toEqual({ path: '/api/plugins/conduit_push/notifications/clear', body: { session_ids: ['s1'], kind: 'completion' } })
   })
 
-  it('ignores errors and backs off on a 404', async () => {
+  it('backs off a 404 per host and profile so another supporting host or profile still reports', async () => {
     const post = vi.fn(async () => {
       throw Object.assign(new Error('not found'), { code: 404 })
     })
-    expect(await reportNotificationRead(undefined, ['s1'], post)).toBe(false)
-    expect(await reportNotificationRead(undefined, ['s1'], post)).toBe(false)
+    expect(await reportNotificationRead('work', ['s1'], 'https://old.example', post)).toBe(false)
+    expect(await reportNotificationRead('work', ['s1'], 'https://old.example', post)).toBe(false)
     expect(post).toHaveBeenCalledTimes(1)
+    const supporting = vi.fn(async () => undefined)
+    expect(await reportNotificationRead('work', ['s1'], 'https://new.example', supporting)).toBe(true)
+    expect(await reportNotificationRead('default', ['s1'], 'https://old.example', supporting)).toBe(true)
+    expect(supporting).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers the structured error code and ignores errors that are not a missing route', async () => {
+    const post = vi.fn(async () => {
+      throw Object.assign(new Error('404'), { code: 500 })
+    })
+    expect(await reportNotificationRead('work', ['s1'], 'https://a.example', post)).toBe(false)
+    expect(await reportNotificationRead('work', ['s1'], 'https://a.example', post)).toBe(false)
+    expect(post).toHaveBeenCalledTimes(2)
   })
 })

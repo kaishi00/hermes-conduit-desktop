@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { PRESENCE_PATH, RINGS_CAPABILITY, RINGS_PATH, useRings, type RingHost } from '../src/renderer/src/state/rings'
+import { PRESENCE_CAPABILITY, PRESENCE_PATH, RINGS_CAPABILITY, RINGS_PATH, OUTCOMES_PATH, declineOnHost, useCallPresence, useRings, type RingHost } from '../src/renderer/src/state/rings'
 
 type Outcome = { ok: true; result: unknown } | { ok: false; error: string; code?: number }
 type HttpCall = { method: string; path: string; body?: unknown }
@@ -232,6 +232,89 @@ describe('ring answer settle (desktop#1237)', () => {
     await flush()
     expect(hook.result().answered.has('r1')).toBe(true)
     expect(hook.result().ringing).toEqual([])
+    hook.unmount()
+  })
+
+  it('keeps a kept host’s ring ringing and polling while the shown host drops', async () => {
+    let farNow = 100
+    onHttp = (method, path) => {
+      if (method === 'GET' && path.startsWith('/api/plugins/conduit_push/capabilities')) return status
+      if (method === 'GET' && path.startsWith(RINGS_PATH)) {
+        return ok({ now: 100, rings: [{ id: 'shown1', at: 98, state: 'ringing', name: 'Shown', session_ids: ['s0'] }] })
+      }
+      return ok({})
+    }
+    onKept = (_host, method, path) => {
+      if ((method ?? 'GET') === 'GET' && path.startsWith('/api/plugins/conduit_push/capabilities')) return status
+      if ((method ?? 'GET') === 'GET' && path.startsWith(RINGS_PATH)) {
+        return ok({ now: farNow, rings: [{ id: 'far1', at: 98, state: 'ringing', name: 'Atlas', session_ids: ['s1'] }] })
+      }
+      return ok({})
+    }
+    const hook = renderHook(
+      ({ connected }: { connected: boolean }) =>
+        useRings(connected, hosts([{ profiles: [''] }, { host: 'https://far.example', profiles: ['atlas'] }])),
+      { connected: true }
+    )
+    await flush()
+    expect(hook.result().ringing.map(r => r.id).sort()).toEqual(['far1', 'shown1'])
+
+    // The shown dashboard drops while the kept one is still live: the kept ring stays and keeps polling (even past
+    // the 30 s first-read freshness window).
+    farNow = 200
+    keptCalls.length = 0
+    hook.rerender({ connected: false })
+    await flush()
+    expect(hook.result().ringing.map(r => r.id)).toEqual(['far1'])
+    expect(keptCalls.some(c => (c.method ?? 'GET') === 'GET' && c.path.startsWith(RINGS_PATH) && c.path.includes('after=100'))).toBe(true)
+    // When the shown host returns, the kept ring is still there once, not duplicated by the reconnect.
+    hook.rerender({ connected: true })
+    await flush()
+    expect(hook.result().ringing.filter(r => r.id === 'far1')).toHaveLength(1)
+    hook.unmount()
+  })
+
+  it('declines a kept-host ring through its own host and profile', async () => {
+    onKept = (_host, method, path) => {
+      if ((method ?? 'GET') === 'GET' && path.startsWith('/api/plugins/conduit_push/capabilities')) return status
+      if ((method ?? 'GET') === 'GET' && path.startsWith(RINGS_PATH)) {
+        return ok({ now: 100, rings: [{ id: 'far1', at: 98, state: 'ringing', name: 'Atlas', session_ids: ['s1'] }] })
+      }
+      return ok({})
+    }
+    const hook = renderHook(
+      ({ connected }: { connected: boolean }) => useRings(connected, hosts([{ profiles: [''] }, { host: 'https://far.example', profiles: ['atlas'] }])),
+      { connected: true }
+    )
+    await flush()
+    const ring = hook.result().ringing.find(r => r.id === 'far1')!
+    keptCalls.length = 0
+    act(() => declineOnHost(ring))
+    await flush()
+    expect(keptCalls).toContainEqual({
+      host: 'https://far.example',
+      method: 'POST',
+      path: `${OUTCOMES_PATH}?profile=atlas`,
+      body: expect.objectContaining({ call_id: 'far1', outcome: 'declined' })
+    })
+    expect(httpCalls.filter(c => c.method === 'POST')).toEqual([])
+    hook.unmount()
+  })
+
+  it('pins call presence (hold and release) to the call’s own dashboard host', async () => {
+    const seen: { method: string; path: string; host?: string }[] = []
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      httpOutcome: (method: string, path: string, _body?: unknown, _timeout?: number, host?: string) => {
+        seen.push({ method, path, host })
+        if (method === 'GET') return Promise.resolve(ok({ version: '1', capabilities: [PRESENCE_CAPABILITY] }))
+        return Promise.resolve(ok({}))
+      }
+    }
+    const hook = renderHook(({ calling }: { calling: boolean }) => useCallPresence(calling, 'atlas', 'https://far.example'), { calling: true })
+    await flush()
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every(c => c.host === 'https://far.example')).toBe(true)
+    expect(seen.some(c => c.method === 'PUT' && c.path === `${PRESENCE_PATH}?profile=atlas`)).toBe(true)
     hook.unmount()
   })
 

@@ -39,9 +39,25 @@ export interface NotificationClearItem {
 }
 
 const tracked = new Map<Notification, TrackedNotification>()
-/** Request ids/sessions known to be listed while a waiting notification was shown. */
+/** Request ids/sessions known to be listed while a waiting notification was shown (recent ones only). */
 const waitingSeenRequests = new Set<string>()
 const waitingSeenSessions = new Set<string>()
+/** Bound on the recent waiting ids kept, so a long-running window's sets don't grow forever. */
+export const MAX_WAITING_SEEN = 256
+
+function rememberSeen(set: Set<string>, id: string): void {
+  if (!id) return
+  if (set.has(id)) set.delete(id)
+  set.add(id)
+  while (set.size > MAX_WAITING_SEEN) {
+    const oldest = set.values().next().value
+    if (oldest === undefined) break
+    set.delete(oldest)
+  }
+}
+
+/** For tests: the bounded waiting-memory sizes. */
+export const waitingSeenBounds = () => ({ requests: waitingSeenRequests.size, sessions: waitingSeenSessions.size })
 
 export function trackNotification(notification: Notification, meta: NotificationMeta): TrackedNotification {
   const entry: TrackedNotification = {
@@ -51,8 +67,8 @@ export function trackNotification(notification: Notification, meta: Notification
   }
   tracked.set(notification, entry)
   if (meta.kind === 'waiting') {
-    if (meta.requestId) waitingSeenRequests.add(meta.requestId)
-    for (const id of entry.sessionIds ?? []) waitingSeenSessions.add(id)
+    if (meta.requestId) rememberSeen(waitingSeenRequests, meta.requestId)
+    for (const id of entry.sessionIds ?? []) rememberSeen(waitingSeenSessions, id)
   }
   const forget = () => {
     tracked.delete(notification)
@@ -198,8 +214,12 @@ export function reconcileWaitingNotifications(
   if (!loaded) return 0
   const requestIds = new Set([...(present.requestIds ?? [])].filter(Boolean))
   const sessionIds = new Set([...(present.sessionIds ?? [])].filter(Boolean))
-  for (const id of requestIds) waitingSeenRequests.add(id)
-  for (const id of sessionIds) waitingSeenSessions.add(id)
+  // Remember only this window's tracked waiting ids still listed, keeping the recent memory bounded.
+  for (const entry of trackedNotifications()) {
+    if (entry.kind !== 'waiting') continue
+    if (entry.requestId && requestIds.has(entry.requestId)) rememberSeen(waitingSeenRequests, entry.requestId)
+    for (const id of entry.sessionIds ?? []) if (sessionIds.has(id)) rememberSeen(waitingSeenSessions, id)
+  }
   return closeTrackedNotifications(entry => {
     if (entry.kind !== 'waiting') return false
     if (entry.requestId) {

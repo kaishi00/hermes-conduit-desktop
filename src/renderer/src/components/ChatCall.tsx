@@ -575,7 +575,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   }, [calling, callMode, chatId, profile, createdByCall])
 
   // While a call runs here, its dashboard holds the user's call presence, so a call from Hermes doesn't ring over it.
-  useCallPresence(connected && calling, profile)
+  useCallPresence(connected && calling, profile, host)
 
   // A call's transcript and last reply: a call draws them as they stream, so only a call reads them every frame.
   const items = useTranscriptValue(store, state => (calling ? state.items : null)) ?? NO_ITEMS

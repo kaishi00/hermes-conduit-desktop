@@ -9,7 +9,7 @@
  * Hermes, as the iPhone's does, and so does a miss when no iPhone is paired.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { gateway, keptGateway } from '../gateway'
+import { gateway, keptGateway, shownHostHttp } from '../gateway'
 import { STATUS_PATH, askPluginStatus, serves, type PluginStatus } from './plugin'
 import { isTestRing } from './callSettings'
 
@@ -285,14 +285,15 @@ export function holdCallPresence(
   }
 }
 
-export function useCallPresence(calling: boolean, profile: string | undefined) {
+export function useCallPresence(calling: boolean, profile: string | undefined, host?: string) {
   useEffect(() => {
     if (!calling) return
+    const http = host ? shownHostHttp(host) : gateway.http
     return holdCallPresence(
-      () => askPluginStatus(() => gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 12_000)),
-      seconds => gateway.http('PUT', withProfile(PRESENCE_PATH, profile), { hold_s: seconds }, 10_000)
+      () => askPluginStatus(() => http('GET', withProfile(STATUS_PATH, profile), undefined, 12_000)),
+      seconds => http('PUT', withProfile(PRESENCE_PATH, profile), { hold_s: seconds }, 10_000)
     )
-  }, [calling, profile])
+  }, [calling, profile, host])
 }
 
 /** One dashboard whose rings are polled: the window's own host, or another kept live dashboard. */
@@ -300,19 +301,27 @@ export interface RingHost {
   /** Omitted for the dashboard this window shows. */
   host?: string
   profiles: readonly string[]
+  /** A kept host is polled while its own connection is live; omitted means live for a kept host, `connected` for the shown one. */
+  live?: boolean
 }
 
 interface RingTarget {
   host?: string
   profiles: string[]
+  live?: boolean
 }
+
+/** Whether this target's own connection is up: the shown host follows `connected`, a kept host its own state. */
+const targetLive = (target: RingTarget, connected: boolean): boolean =>
+  target.live === false ? false : target.live === true ? true : target.host ? true : connected
 
 function normalizeTargets(hosts: readonly RingHost[]): RingTarget[] {
   const source: readonly RingHost[] = hosts.length ? hosts : [{ profiles: [''] }]
-  const byHost = new Map<string, { host?: string; profiles: Map<string, string> }>()
+  const byHost = new Map<string, { host?: string; profiles: Map<string, string>; live?: boolean }>()
   for (const entry of source) {
     const key = entry.host ?? ''
-    const target = byHost.get(key) ?? { host: entry.host || undefined, profiles: new Map<string, string>() }
+    const target = byHost.get(key) ?? { host: entry.host || undefined, profiles: new Map<string, string>(), live: entry.live }
+    if (entry.live !== undefined) target.live = target.live === true || entry.live === true ? true : entry.live
     const names = entry.profiles.length ? entry.profiles : ['']
     for (const raw of names) {
       const name = profileName(raw)
@@ -323,8 +332,20 @@ function normalizeTargets(hosts: readonly RingHost[]): RingTarget[] {
   }
   return [...byHost.values()].map(target => ({
     ...(target.host ? { host: target.host } : {}),
+    ...(target.live !== undefined ? { live: target.live } : {}),
     profiles: [...target.profiles.values()].sort((a, b) => profileToken(a).localeCompare(profileToken(b)))
   }))
+}
+
+/** Forget one dashboard's clock, plugin answer and shown rings, leaving other dashboards' alone. */
+function startOverHost(
+  state: { after: Map<string, number>; served: Map<string, boolean>; seen: Set<string> },
+  host: string | undefined
+): void {
+  const prefix = `${host ?? ''}\u0000`
+  for (const key of [...state.after.keys()]) if (key.startsWith(prefix)) state.after.delete(key)
+  for (const key of [...state.served.keys()]) if (key.startsWith(prefix)) state.served.delete(key)
+  for (const key of [...state.seen]) if (key.startsWith(prefix)) state.seen.delete(key)
 }
 
 /** The calls ringing on this computer, newest last, and a way to let one go or answer it. */
@@ -342,10 +363,17 @@ export function useRings(connected: boolean, hosts: readonly RingHost[], activeH
   const answered = useRef(new Map<string, AnsweredRing>())
   // Moves on at each start over, so a poll asked before it can't write the old host's state back (desktop#216).
   const generation = useRef(0)
+  /** A shown-host drop only drops the shown host's in-flight answers; a kept host's continue. */
+  const hostGeneration = useRef(new Map<string, number>())
+  const connectedRef = useRef(connected)
+  connectedRef.current = connected
   const targets = normalizeTargets(hosts)
   const targetsRef = useRef<RingTarget[]>(targets)
   targetsRef.current = targets
-  const targetsKey = targets.map(t => `${t.host ?? ''}\u0000${t.profiles.map(profileToken).join('\u0001')}`).join('\u0002')
+  const targetsKey = targets
+    .map(t => `${t.host ?? ''}\u0000${t.profiles.map(profileToken).join('\u0001')}\u0000${t.live === undefined ? '' : t.live ? '1' : '0'}`)
+    .join('\u0002')
+  const polling = targets.some(target => targetLive(target, connected))
 
   const dismiss = useCallback((target: Ring | string) => {
     const match =
@@ -372,10 +400,13 @@ export function useRings(connected: boolean, hosts: readonly RingHost[], activeH
 
   const read = useCallback(async () => {
     const asked = generation.current
-    const current = () => asked === generation.current
     await Promise.all(
       targetsRef.current.map(async target => {
         const host = target.host
+        const hostKey = host ?? ''
+        const askedHost = hostGeneration.current.get(hostKey) ?? 0
+        const current = () => asked === generation.current && (hostGeneration.current.get(hostKey) ?? 0) === askedHost
+        if (!targetLive(target, connectedRef.current)) return
         const http = httpOn(host)
         await Promise.all(
           target.profiles.map(async name => {
@@ -421,20 +452,20 @@ export function useRings(connected: boolean, hosts: readonly RingHost[], activeH
   }, [targetsKey])
 
   useEffect(() => {
-    if (!connected) return
+    if (!polling) return
     void read()
     const timer = setInterval(() => void read(), RING_POLL_MS)
     return () => clearInterval(timer)
-  }, [connected, read])
+  }, [connected, polling, read])
 
-  // A dropped connection starts over: the next host's clock and calls are its own.
+  // A shown-host drop starts only the shown host over; kept hosts keep polling and keep their pending rings.
   useEffect(() => {
     if (connected) return
-    generation.current += 1
-    startOver({ after: after.current, served: served.current, seen: seen.current })
+    hostGeneration.current.set('', (hostGeneration.current.get('') ?? 0) + 1)
+    startOverHost({ after: after.current, served: served.current, seen: seen.current }, '')
     // A test ring handled here stays handled: the host still says it rings, and the next answer must not deliver it again.
     handledTest.current.forEach(key => seen.current.add(key))
-    setRinging([])
+    setRinging(current => current.filter(ring => (ring.host ?? '') !== ''))
   }, [connected])
 
   // A switch to another dashboard clears the rings answered on the one left; its calls are not this host's.

@@ -1,6 +1,6 @@
 import { useEffect, type MutableRefObject } from 'react'
 import { dockedChatUrl } from '@shared/chatWindows'
-import { IPC, type ChatWindowRequest } from '@shared/ipc'
+import { IPC, type ChatWindowRequest, type DockedCallStart } from '@shared/ipc'
 import { dockedChatGone } from '../state/keptHosts'
 import { useFrameAt, type TellFrameAt } from '../state/frameAt'
 import { WEBVIEW_POPUPS } from '../state/webviewPopups'
@@ -20,11 +20,12 @@ export function tellDockedShown(frame: DockedFrame | null, shown: boolean): void
   }
 }
 
-/** Tells the docked chat's page the Live call shortcut points at it: it starts the call in its own chat. False when the page isn't there. */
-export async function tellDockedLiveCall(frame: DockedFrame | null): Promise<boolean> {
+/** Tells the docked chat's page the Live call shortcut points at it: it starts the call in its own chat (or a ring's call). False when the page isn't there. */
+export async function tellDockedLiveCall(frame: DockedFrame | null, call?: DockedCallStart): Promise<boolean> {
   if (!frame) return false
   try {
-    await frame.send(IPC.menu, 'live-call')
+    if (call) await frame.send(IPC.dockedCallStart, call)
+    else await frame.send(IPC.menu, 'live-call')
     return true
   } catch {
     // Not attached yet: the page's own key listener can still start it when it has focus.
