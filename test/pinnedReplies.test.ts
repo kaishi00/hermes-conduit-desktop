@@ -26,8 +26,8 @@ describe('pinned replies', () => {
   it('drops a renamed bot chat’s pins under either its old or resolved profile key', () => {
     const bots = botsFromProfiles({ profiles: [{ name: 'riri', display_name: 'Riri', previous_names: ['planner'] }] })
     const pin = (chat: string, at: number, profile = 'default'): PinnedReply => newPin(reply(`row-${at}`, 't'), chat, profile, chat, at)
-    const pins = [pin('a', 1, 'planner'), pin('a', 2, 'riri'), pin('a', 3, 'Riri'), pin('b', 4)]
-    expect(withoutPinsForRenamedProfile(pins, { id: 'a', profile: 'planner' }, bots).map(p => p.chat)).toEqual(['b'])
+    const pins = [pin('a', 1, 'planner'), pin('a', 2, 'riri'), pin('a', 3, 'Riri'), pin('a', 4, 'other'), pin('b', 5)]
+    expect(withoutPinsForRenamedProfile(pins, { id: 'a', profile: 'planner' }, bots).map(p => p.chat)).toEqual(['a', 'b'])
     // An unknown profile drops only its exact key, as before.
     expect(withoutPinsForRenamedProfile(pins, { id: 'a', profile: 'other' }, bots).map(p => p.chat)).toEqual(['a', 'a', 'a', 'b'])
   })

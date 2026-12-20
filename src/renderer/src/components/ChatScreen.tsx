@@ -222,7 +222,8 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // Read before the profile so a chat opened with a bot's title, or with the
   // key it had before a Hermes profile rename, sends the roster's current key.
   const roster = useBots(connected, host, { withSessions: false })
-  const profile = currentBotProfile(request.profile, [...(roster.bots ?? []), ...roster.hidden])
+  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const profile = currentBotProfile(request.profile, rosterAll)
   const botChat = request.botChat === true
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)

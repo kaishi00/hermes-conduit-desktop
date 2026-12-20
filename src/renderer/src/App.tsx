@@ -762,8 +762,28 @@ function Shell({
    * over: anything that opens a chat here (a row, a bot, New Chat, a call)
    * sets `selected` again, which closes it.
    */
+  const roster = useBots(connected, status.url ?? '')
+  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const selectedProfile = useMemo(
+    () => currentBotProfile(selected.profile, rosterAll),
+    [selected.profile, rosterAll]
+  )
+  // Same profile treating a renamed bot's previous key (or display title) as
+  // its roster's current key, so a rewritten selection still matches rows and
+  // pane titles that carry the old key.
+  const sameBotProfile = useCallback(
+    (a?: string, b?: string) =>
+      (currentBotProfile(a, rosterAll) ?? 'default').toLowerCase() ===
+      (currentBotProfile(b, rosterAll) ?? 'default').toLowerCase(),
+    [rosterAll]
+  )
   const [docked, setDocked] = useState<{ chat: DockedChat; over: typeof selected; fromWindow?: boolean } | null>(null)
-  const dockedChat = docked && docked.over === selected ? docked.chat : null
+  // A chat renamed on Hermes rewrites `selected` with the resolved profile
+  // key; keep a pane docked over the same chat open across that rewrite.
+  const dockedChat = docked && (
+    docked.over === selected ||
+    (!!selected.id && docked.over.id === selected.id && sameBotProfile(docked.over.profile, selected.profile))
+  ) ? docked.chat : null
   const dockedRef = useRef(dockedChat)
   dockedRef.current = dockedChat
   // The docked chat's frame, told from here when Chats shows or goes: the pane sits in Chats' KeptPane, which
@@ -788,12 +808,6 @@ function Shell({
   useEffect(() => {
     if (section !== 'chats' || !connected) setArchivedOpen(false)
   }, [section, connected])
-  const roster = useBots(connected, status.url ?? '')
-  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
-  const selectedProfile = useMemo(
-    () => currentBotProfile(selected.profile, rosterAll),
-    [selected.profile, rosterAll]
-  )
   const list = useChatList(connected, status.url ?? '')
   const offerIphone = useOfferIphone(connected, status.url ?? '')
   // Whether a New Chat's tab is still in the strip: past the kept drafts' limit, closed ones lose their picks first.
@@ -2128,15 +2142,6 @@ function Shell({
   }
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
-  // Same profile treating a renamed bot's previous key (or display title) as
-  // its roster's current key, so a rewritten selection still matches rows and
-  // pane titles that carry the old key.
-  const sameBotProfile = useCallback(
-    (a?: string, b?: string) =>
-      (currentBotProfile(a, rosterAll) ?? 'default').toLowerCase() ===
-      (currentBotProfile(b, rosterAll) ?? 'default').toLowerCase(),
-    [rosterAll]
-  )
   // The chats in windows of their own (up to six), from the main process.
   const [chatWindowIds, setChatWindowIds] = useState<string[]>([])
   const chatWindowIdsRef = useRef(chatWindowIds)
@@ -2309,9 +2314,10 @@ function Shell({
   const popOut = useCallback(
     async (target: { id: string; profile?: string; title?: string; botChat?: boolean; host?: string; lineageRoot?: string }) => {
       const far = !!target.host && target.host !== status.url
+      const targetProfile = far ? target.profile : (currentBotProfile(target.profile, rosterAll) ?? target.profile)
       // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
-      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, target.profile))?.lineageRoot
-      const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, target.profile))
+      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, targetProfile))?.lineageRoot
+      const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, targetProfile))
       const onScreen = !far && (target.id === selected.id || target.id === chat.storedId)
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
       // So would one in the docked chat, which a new window of its own would close (one it has already only comes forward).
@@ -2327,11 +2333,11 @@ function Shell({
       const nextBot =
         onScreen && (target.botChat || bot?.botChatId === target.id)
           ? (orderedRoster ?? roster.bots ?? [])
-              .filter(b => !sameProfileAs(b.name, target.profile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
+              .filter(b => !sameProfileAs(b.name, targetProfile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
               .sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0]
           : undefined
       // A chat in a tab gives its place to the tab beside it, as closing that tab would.
-      const besideTab = onScreen && !nextBot ? dropChatTabs(tabsRef.current, target).show : undefined
+      const besideTab = onScreen && !nextBot ? dropRenamedChatTabs(tabsRef.current, target).show : undefined
       if (nextBot) openBot(nextBot)
       else if (besideTab) {
         setTabs(current => ({ ...current, active: besideTab.key }))
@@ -2340,7 +2346,7 @@ function Shell({
       else if (onScreen) setSelected({ id: null, profile: selected.profile, draft: ++draftCount.current })
       const opened = await window.conduit.openChatWindow({
         id: target.id,
-        profile: target.profile,
+        profile: targetProfile,
         title: target.title,
         author: bot?.title ?? 'Hermes',
         host: target.host ?? status.url,
@@ -2353,7 +2359,7 @@ function Shell({
           setSelected(current =>
             // Back only if nothing else was opened meanwhile.
             (nextBot ? current.id === (nextBot.botChatId ?? null) && sameBotProfile(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
-              ? { id: target.id, profile: target.profile, title: target.title, botChat: target.botChat }
+              ? { id: target.id, profile: targetProfile, title: target.title, botChat: target.botChat }
               : current
           )
         // At the limit, say so; otherwise its dashboard went (a sign-out, a switch) as it opened.
