@@ -226,6 +226,26 @@ describe('polling remote notification clears', () => {
     busy.unmount()
   })
 
+  it('restarts polling for a profile set that arrives after connect', async () => {
+    const hook = renderHook(
+      ({ profiles }: { profiles: string[] }) =>
+        useNotificationClears(true, 'https://host.example', { profiles }),
+      { profiles: [''] }
+    )
+    await flush()
+    expect(calls.map(c => c.path)).toEqual(['/api/plugins/conduit_push/notifications/clears'])
+    calls = []
+    hook.rerender({ profiles: ['', 'work'] })
+    await flush()
+    expect(calls.map(c => c.path).sort()).toEqual(
+      [
+        '/api/plugins/conduit_push/notifications/clears',
+        '/api/plugins/conduit_push/notifications/clears?profile=work'
+      ].sort()
+    )
+    hook.unmount()
+  })
+
   it('polls every profile with its own last seq', async () => {
     const seen: Record<string, number> = { '': 0, work: 0 }
     onHttp = (_method, path) => {

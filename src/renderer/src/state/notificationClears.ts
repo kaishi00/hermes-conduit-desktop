@@ -243,5 +243,5 @@ export function useNotificationClears(connected: boolean, host: string, options:
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [connected, host, profileKey])
+  }, [connected, host, profileNamesKey])
 }
