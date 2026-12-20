@@ -91,12 +91,14 @@ export interface DraftClear {
   at: number
 }
 
-export const draftClearsKey = (host: string) => `conduit.chatSync.${host}.draftClears`
+export const draftClearsKey = (host: string) => `conduit.chatSync.draftClears.${host}`
+const legacyDraftClearsKey = (host: string) => `conduit.chatSync.${host}.draftClears`
 
 export function loadDraftClears(host: string): DraftClear[] {
   if (!host) return []
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(draftClearsKey(host)) ?? '[]')
+    const stored = localStorage.getItem(draftClearsKey(host)) ?? localStorage.getItem(legacyDraftClearsKey(host))
+    const raw: unknown = JSON.parse(stored ?? '[]')
     if (!Array.isArray(raw)) return []
     return raw.flatMap((value): DraftClear[] => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return []
@@ -114,6 +116,7 @@ export function saveDraftClears(host: string, clears: readonly DraftClear[]): vo
   try {
     if (clears.length) localStorage.setItem(draftClearsKey(host), JSON.stringify(clears))
     else localStorage.removeItem(draftClearsKey(host))
+    localStorage.removeItem(legacyDraftClearsKey(host))
   } catch {
     // Kept for this window only.
   }
@@ -139,6 +142,7 @@ export function clearDraftClears(host: string): void {
   if (!host) return
   try {
     localStorage.removeItem(draftClearsKey(host))
+    localStorage.removeItem(legacyDraftClearsKey(host))
   } catch {
     // Nothing to clear.
   }
@@ -402,10 +406,13 @@ export class DraftStore {
   carry(from: string, to: string): ComposerDraft | null {
     if (from === to) return this.peek(to)
     const moved = this.drafts.get(from)
+    if (!moved) return this.peek(to)
+    const movedAt = this.timestamps.get(from) ?? 0
     this.drafts.delete(from)
     this.timestamps.delete(from)
+    this.dropTimes.set(from, movedAt)
     this.changed(from)
-    if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], quotes: [] }))
+    this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], quotes: [] }))
     return this.peek(to)
   }
 
@@ -537,6 +544,7 @@ export class DraftStore {
       } else if (change.kind === 'drop') {
         // A clear older than a newer local edit here doesn't drop the words
         // the person is still typing; their next save keeps and uploads them.
+        if (change.at === undefined && this.drafts.has(change.key)) continue
         if (change.at !== undefined && (this.timestamps.get(change.key) ?? 0) > change.at) continue
         const clearedAt = this.dropTimes.get(change.key)
         if (clearedAt !== undefined && change.at !== undefined && change.at < clearedAt) continue
@@ -551,6 +559,7 @@ export class DraftStore {
           this.replaceShown(key, { text: '', attachments: [], quotes: [] })
         }
         for (const key of [...this.dropTimes.keys()]) if (key.startsWith(`${change.host}\u0000`)) this.dropTimes.delete(key)
+        for (const key of [...this.unsent]) if (key.startsWith(`${change.host}\u0000`)) this.unsent.delete(key)
       } else if (change.kind === 'moveHost' && change.from !== change.to) {
         for (const key of [...this.drafts.keys()]) {
           if (!key.startsWith(`${change.from}\u0000`)) continue
@@ -567,6 +576,11 @@ export class DraftStore {
           const at = this.dropTimes.get(key)
           this.dropTimes.delete(key)
           if (at !== undefined) this.dropTimes.set(`${change.to}\u0000${key.slice(change.from.length + 1)}`, at)
+        }
+        for (const key of [...this.unsent]) {
+          if (!key.startsWith(`${change.from}\u0000`)) continue
+          this.unsent.delete(key)
+          this.unsent.add(`${change.to}\u0000${key.slice(change.from.length + 1)}`)
         }
       }
     }
@@ -613,13 +627,31 @@ export class DraftStore {
         }
       : { text: record.text, attachments: [], quotes: record.quotes.map(quote => ({ ...quote })) }
     if (isEmptyDraft(next)) return false
+    const weakest = () => {
+      let gone: string | null = null
+      let oldest = Infinity
+      for (const draftKey of this.drafts.keys()) {
+        const at = this.timestamps.get(draftKey) ?? 0
+        if (at < oldest) {
+          oldest = at
+          gone = draftKey
+        }
+      }
+      return gone === null ? null : { key: gone, at: oldest }
+    }
+    if (!this.drafts.has(key) && this.drafts.size >= this.capacity) {
+      const oldest = weakest()
+      if (!oldest || record.updatedAt <= oldest.at) return false
+    }
     this.dropTimes.delete(key)
     if (!same) {
       this.drafts.delete(key)
       this.drafts.set(key, next)
+      this.timestamps.set(key, record.updatedAt)
       while (this.drafts.size > this.capacity) {
-        const gone = this.drafts.keys().next().value as string
-        this.removePeerKey(gone)
+        const gone = weakest()
+        if (!gone) break
+        this.removePeerKey(gone.key)
       }
     }
     if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
@@ -649,6 +681,18 @@ export class DraftStore {
   /** Edit Connection moved a host to a new address: its drafts go with it, without clearing other devices' drafts. */
   moveHost(from: string, to: string): void {
     if (from === to) return
+    // Clears kept under the old address move with the host too.
+    const oldClears = loadDraftClears(from)
+    if (oldClears.length) {
+      const merged = new Map(loadDraftClears(to).map(clear => [`${clear.chatId}\u0000${clear.profile.toLowerCase()}`, clear]))
+      for (const clear of oldClears) {
+        const name = `${clear.chatId}\u0000${clear.profile.toLowerCase()}`
+        const existing = merged.get(name)
+        if (!existing || clear.at > existing.at) merged.set(name, clear)
+      }
+      saveDraftClears(to, [...merged.values()])
+      clearDraftClears(from)
+    }
     // What this window changed goes under the old address first, so the move carries it.
     this.flush([{ kind: 'moveHost', from, to }])
     for (const [key, draft] of [...this.drafts]) {

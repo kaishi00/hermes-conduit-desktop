@@ -7,6 +7,7 @@ import {
   draftStoreKey,
   loadDraftClears,
   parseDraftKey,
+  recordDraftClear,
   type DraftDisk
 } from '../src/renderer/src/state/composerDrafts'
 import { cleanDraft, type DraftChange, type StoredDraftEntry } from '../src/shared/composerDrafts'
@@ -176,7 +177,7 @@ describe('other windows and open composers', () => {
     expect(store.updatedAtOf(key('work', 's1'))).toBe(200)
     expect(shown.at(-1)).toEqual(words('from the pop-out'))
     expect(heard).toEqual([key('work', 's1')])
-    store.applyPeerChanges([{ kind: 'drop', key: key('work', 's1') }])
+    store.applyPeerChanges([{ kind: 'drop', key: key('work', 's1'), at: 300 }])
     expect(store.peek(key('work', 's1'))).toBeNull()
     expect(shown.at(-1)).toEqual({ text: '', attachments: [], quotes: [] })
     expect(heard).toHaveLength(2)
@@ -270,5 +271,44 @@ describe('cross-window typing and stale writes', () => {
     store.save(key('work', 's1'), words(''))
     store.flush()
     expect(sent).toEqual([{ kind: 'drop', key: key('work', 's1'), at: 950 }])
+  })
+})
+
+
+describe('capacity, moves and carries', () => {
+  it('keeps the newest drafts when the host has more than the store capacity and settles', () => {
+    const store = new DraftStore(2, null, () => 100)
+    store.applyRemote(key('work', 'a'), { text: 'a', quotes: [], updatedAt: 100 })
+    store.applyRemote(key('work', 'b'), { text: 'b', quotes: [], updatedAt: 200 })
+    store.applyRemote(key('work', 'c'), { text: 'c', quotes: [], updatedAt: 300 })
+    expect(store.size).toBe(2)
+    expect(store.peek(key('work', 'a'))).toBeNull()
+    expect(store.peek(key('work', 'b'))?.text).toBe('b')
+    expect(store.peek(key('work', 'c'))?.text).toBe('c')
+    // The next sync re-offers the old host draft: it's ignored without churn.
+    expect(store.applyRemote(key('work', 'a'), { text: 'a', quotes: [], updatedAt: 100 })).toBe(false)
+    expect(store.size).toBe(2)
+    expect(store.peek(key('work', 'b'))?.text).toBe('b')
+  })
+
+  it('moves recorded clears with the host address', () => {
+    const store = new DraftStore()
+    recordDraftClear(host, 'work', 's1', 123)
+    store.moveHost(host, 'https://new')
+    expect(loadDraftClears(host)).toEqual([])
+    expect(loadDraftClears('https://new')).toEqual([{ chatId: 's1', profile: 'work', at: 123 }])
+  })
+
+  it('remaps pending unsent changes when a peer moves the host', () => {
+    const sent: DraftChange[] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => { sent.push(...changes) } })
+    const oldKey = key('work', 's1')
+    const newKey = draftStoreKey('https://new', chatDraft('work', 's1'))
+    store.save(oldKey, words('pending'))
+    store.applyPeerChanges([{ kind: 'moveHost', from: host, to: 'https://new' }])
+    store.flush()
+    expect(sent).toEqual([
+      { kind: 'set', key: newKey, draft: { text: 'pending', attachments: [], quotes: [], updatedAt: expect.any(Number) } }
+    ])
   })
 })

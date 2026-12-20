@@ -163,8 +163,9 @@ export function changeComposerDrafts(
     } else if (change.kind === 'drop') {
       const existing = list.get(change.key)
       // A clear older than a newer edit kept from another window is ignored;
-      // an edit after that clear is newer and simply wins.
-      if (existing && change.at !== undefined && (existing.updatedAt ?? 0) > change.at) {
+      // an edit after that clear is newer and simply wins. A clear with no
+      // time can't prove it is newer than a kept draft, so it is refused too.
+      if (existing && (change.at === undefined || (existing.updatedAt ?? 0) > change.at)) {
         corrections.push({ kind: 'set', key: change.key, draft: withBytes(existing) })
         continue
       }
