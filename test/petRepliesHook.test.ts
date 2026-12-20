@@ -7,6 +7,103 @@ import { PET_REPLY_LIST_RETRY_MS, PET_REPLY_POLL_MS, PET_REPLY_STALE_MS, usePetR
 afterEach(() => vi.useRealTimers())
 
 describe("a desktop pet's reply", () => {
+  const active = (id: string) => ({ id: `rt-${id}`, session_key: id, status: 'working', source: 'desktop' })
+  const words = (content: string) => ({ messages: [{ role: 'assistant', content, row_id: 4 }] })
+  const advance = async (ms = PET_REPLY_POLL_MS) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    await settle()
+  }
+
+  it('clears the first render on B, then shows its own work and reply even when the bot and reply ids match A', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let rows = [active('shared'), active('only-a')]
+    const rpc = () => Promise.resolve({ sessions: rows })
+    const reads: string[] = []
+    const renders: [string, number, number][] = []
+    const h = renderHook((host: string) => {
+      const http = async (_method: string, path: string) => {
+        if (!path.startsWith('/api/sessions/')) return { workstream_sessions: [] }
+        reads.push(`${host}${path.split('?')[0]}`)
+        return words(host)
+      }
+      const result = usePetReplies(rpc, http, ['Furina'], true, true, host)
+      renders.push([host, result.replies.size, result.working.size])
+      return result
+    }, 'A')
+    await settle()
+    rows = [active('only-a')]
+    await advance()
+    const a = h.result().replies.get('furina')!
+    expect(a.text).toBe('A')
+    expect([...h.result().working]).toEqual(['furina'])
+
+    rows = [active('shared')]
+    h.rerender('B')
+    expect(renders.find(([host]) => host === 'B')).toEqual(['B', 0, 0])
+    await settle()
+    expect([...h.result().working]).toEqual(['furina'])
+    expect(h.result().replies.size).toBe(0)
+    rows = []
+    await advance()
+    expect(h.result().working.size).toBe(0)
+    expect(reads).toEqual(['A/api/sessions/rt-shared/messages', 'B/api/sessions/rt-shared/messages'])
+    const b = h.result().replies.get('furina')!
+    expect(b).toMatchObject({ text: 'B', chat: { id: 'rt-shared', profile: 'Furina' } })
+    await advance(a.until - Date.now() + 21)
+    expect(h.result().replies.get('furina')).toEqual(b)
+    await advance(b.until - Date.now() + 21)
+    expect(h.result().replies.size).toBe(0)
+    h.unmount()
+  })
+
+  it.each(['registry', 'work list', 'end classification', 'reply fallback', 'reply after returning to A'])(
+    'discards a pending A read on dashboard switch: %s', async stage => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let release!: (answer: unknown) => void
+      const pending = new Promise<unknown>(resolve => { release = resolve })
+      const wait = vi.fn(() => pending)
+      let working = true
+      const busy = { sessions: [active('only-a')] }
+      const idle = { sessions: [] }
+      const list = { workstream_sessions: [] }
+      const rpcA = vi.fn(async () => working ? (stage === 'registry' ? wait() : busy) : idle)
+      const rpcB = vi.fn(async () => idle)
+      const httpA = vi.fn(async (_method: string, path: string) => {
+        if (path.startsWith('/api/sessions/')) return wait()
+        return stage === (working ? 'work list' : 'end classification') ? wait() : list
+      })
+      const httpB = vi.fn(async (_method: string, _path: string) => list)
+      const h = renderHook((host: string) =>
+        usePetReplies(host === 'A' ? rpcA : rpcB, host === 'A' ? httpA : httpB, ['Furina'], true, true, host), 'A')
+      await settle()
+      working = false
+      if (stage !== 'registry' && stage !== 'work list') await advance()
+      expect(wait).toHaveBeenCalledTimes(1)
+      if (stage.startsWith('reply')) expect(httpA).toHaveBeenCalledWith('GET', expect.stringContaining('/api/sessions/rt-only-a/messages?'))
+      const readsA = httpA.mock.calls.length
+      h.rerender('B')
+      await settle()
+      if (stage === 'reply after returning to A') {
+        h.rerender('A')
+        await settle()
+      }
+      await act(async () => {
+        release(stage === 'registry' ? busy : stage === 'reply fallback' ? { messages: [] } : stage.startsWith('reply') ? words('Old A') : list)
+      })
+      await settle()
+      expect(h.result().working.size).toBe(0)
+      expect(h.result().replies.size).toBe(0)
+      await advance()
+      expect(httpA).toHaveBeenCalledTimes(readsA)
+      expect(httpB).not.toHaveBeenCalled()
+      expect(rpcB).toHaveBeenCalledTimes(stage === 'reply after returning to A' ? 1 : 2)
+      expect(h.result().replies.size).toBe(0)
+      h.unmount()
+    }
+  )
+
   it("says its bot's reply once the chat it answered in stops, whichever chat that is", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let working = true
@@ -14,7 +111,7 @@ describe("a desktop pet's reply", () => {
     const http = vi.fn((_method: string, path: string) =>
       Promise.resolve(path.startsWith('/api/sessions/stored-1/') ? { messages: [{ role: 'assistant', content: 'All done.', row_id: 4 }] } : { messages: [] })
     )
-    const h = renderHook((on: boolean) => usePetReplies(rpc, http, ['Furina'], true, on), true)
+    const h = renderHook((on: boolean) => usePetReplies(rpc, http, ['Furina'], true, on, 'A'), true)
     await settle()
     expect(rpc).toHaveBeenCalledWith('session.active_list', { profile: 'Furina' })
     expect(h.result().replies.size).toBe(0)
@@ -63,7 +160,7 @@ describe("a desktop pet's reply", () => {
             : { messages: [] }
       )
     )
-    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true, 'A'), undefined)
     await settle()
     working = false
     await act(async () => {
@@ -83,7 +180,7 @@ describe("a desktop pet's reply", () => {
         : Promise.resolve({ sessions: state === 'working' ? [{ id: 'rt-1', session_key: 'stored-1', status: 'working', source: 'tui' }] : [] })
     )
     const http = vi.fn((_method: string, _path: string) => Promise.resolve({ messages: [{ role: 'assistant', content: 'Old words.', row_id: 4 }] }))
-    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true, 'A'), undefined)
     await settle()
     state = 'down'
     for (let i = 0; i <= PET_REPLY_STALE_MS / PET_REPLY_POLL_MS; i++) {
@@ -121,7 +218,7 @@ describe("a desktop pet's reply", () => {
             path.startsWith('/api/sessions/rt-b/') ? { messages: [{ role: 'assistant', content: 'Newer words.', row_id: 9 }] } : { messages: [] }
           )
     )
-    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['Furina'], true, true, 'A'), undefined)
     await settle()
     // Chat a's turn ends; its rows are slow to come.
     answering = []
@@ -164,7 +261,7 @@ describe("a desktop pet's reply", () => {
               : { messages: [] }
       )
     )
-    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true, 'A'), undefined)
     await settle()
     await settle()
     // Its Bot Chat works: the pet holds.
@@ -204,7 +301,7 @@ describe("a desktop pet's reply", () => {
                 : { messages: [] }
         )
       )
-      const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+      const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true, 'A'), undefined)
       await settle()
       rows = []
       await act(async () => {
@@ -225,7 +322,7 @@ describe("a desktop pet's reply", () => {
     const http = vi.fn((_method: string, path: string) =>
       Promise.resolve(path.startsWith('/api/plugins/conduit_push/workstreams') ? { workstream_sessions: listed } : { messages: [] })
     )
-    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true, 'A'), undefined)
     await settle()
     await settle()
     // Not listed yet: counted as a chat you talk in for now.
@@ -247,7 +344,7 @@ describe("a desktop pet's reply", () => {
       if (!path.startsWith('/api/plugins/conduit_push/workstreams')) return Promise.resolve({ messages: [] })
       return fails ? Promise.reject(new Error('offline')) : Promise.resolve({ workstream_sessions: ['ws-1'] })
     })
-    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true), undefined)
+    const h = renderHook(() => usePetReplies(rpc, http, ['yae'], true, true, 'A'), undefined)
     await settle()
     await settle()
     expect([...h.result().working]).toEqual(['yae'])

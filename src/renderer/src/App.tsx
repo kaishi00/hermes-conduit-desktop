@@ -3257,7 +3257,8 @@ function Shell({
     gateway.http,
     petsOutOn(petsOut, roster.bots),
     petsShown && connected,
-    petsSayReplies
+    petsSayReplies,
+    status.url ?? ''
   )
   const answering = useAnsweringBots(connected, answeringNames, turnsDone, stepTitle, { hiddenToo: petsOutHere })
   const runningProfiles = useMemo(() => {
