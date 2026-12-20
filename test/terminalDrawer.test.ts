@@ -246,6 +246,41 @@ describe('Code and the Workbench share the terminal drawer', () => {
     act(() => root.unmount())
   })
 
+  it('pages the alternate buffer only once the terminal has a live socket', async () => {
+    http.mockResolvedValue(list('first'))
+    const opened = deferred<{ ok: boolean; id: string }>()
+    ;(window as unknown as { conduit: { liveOpen: () => Promise<{ ok: boolean; id: string }> } }).conduit.liveOpen =
+      () => opened.promise
+    const { host, root } = await mount(true)
+    terminals[0]!.buffer.active.type = 'alternate'
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    const pageKeys = () => sent.mock.calls
+      .map(([id, frame]) => { const msg = JSON.parse(String(frame)); return msg.type === 'input' ? [id, msg.data] as [string, string] : null })
+      .filter((entry): entry is [string, string] => entry !== null)
+    // While liveOpen is still pending the row has no socket to send a key on.
+    page('up')
+    expect(terminals[0]!.inputs).toEqual([])
+    expect(pageKeys()).toEqual([])
+    opened.resolve({ ok: true, id: 'socket-1' })
+    await settle()
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
+    page('down')
+    expect(terminals[0]!.inputs).toEqual(['\x1b[6~'])
+    expect(pageKeys()).toEqual([['socket-1', '\x1b[6~']])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'close', id: 'socket-1', code: 4401})
+    })
+    page('up')
+    expect(terminals[0]!.inputs).toEqual(['\x1b[6~'])
+    expect(sent).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
   it('preserves focus only for primary-button paging from the selected terminal', async () => {
     http.mockResolvedValue(list('first', 'second'))
     const { host, root } = await mount(true)
