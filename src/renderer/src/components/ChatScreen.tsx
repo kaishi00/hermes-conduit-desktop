@@ -12,7 +12,7 @@ import { pinDecision } from '../state/chatWindowPin'
 import { useChatDisplay } from '../state/display'
 import { useBusyMode } from '../state/busyMode'
 import { useBots } from '../state/useBots'
-import { currentBotProfile } from '../state/bots'
+import { allBots, currentBotProfile } from '../state/bots'
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { useChat } from '../state/useChat'
 import { useRequests, useWaiting } from '../state/useNeedsYou'
@@ -222,7 +222,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // Read before the profile so a chat opened with a bot's title, or with the
   // key it had before a Hermes profile rename, sends the roster's current key.
   const roster = useBots(connected, host, { withSessions: false })
-  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const rosterAll = useMemo(() => allBots(roster), [roster])
   const profile = currentBotProfile(request.profile, rosterAll)
   const botChat = request.botChat === true
   const docked = request.docked === true
@@ -277,7 +277,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     removeNote,
     setFolder,
     compressing
-  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
+  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host, undefined, undefined, undefined, request.profile)
   // A chat drawn in a window's side panel notifies from its own screen; the main window's notifier asks
   // state/panelChat.ts and stays quiet for it, so the same question isn't shown twice.
   useEffect(() => {
@@ -637,7 +637,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A reply Hermes answered a turn of its own with, as in the main window's chat column.
   const followedUp = useFollowUps(transcriptStore, connected && !calling ? (chat.liveId ?? undefined) : undefined, profile, !drafting)
   // The bots' names on a message from or to a teammate, as in the main window's chat column.
-  const teammates = useMemo(() => [...(roster.bots ?? []), ...(roster.hidden ?? [])], [roster.bots, roster.hidden])
+  const teammates = useMemo(() => allBots(roster), [roster])
   // Questions Hermes stopped waiting for in this chat, kept to answer in a message.
   const expiredQuestions = useExpiredQuestions(chat.liveId)
   /** Another chat on the chat's dashboard: the main window docks it (or shows it, on the dashboard on screen). */

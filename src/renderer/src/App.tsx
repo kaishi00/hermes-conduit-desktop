@@ -133,7 +133,7 @@ import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './sta
 import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
-import { currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
+import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -763,7 +763,7 @@ function Shell({
    * sets `selected` again, which closes it.
    */
   const roster = useBots(connected, status.url ?? '')
-  const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const rosterAll = useMemo(() => allBots(roster), [roster])
   const selectedProfile = useMemo(
     () => currentBotProfile(selected.profile, rosterAll),
     [selected.profile, rosterAll]
@@ -846,7 +846,7 @@ function Shell({
     removeNote,
     compressing,
     react: reactTo
-  } = useChat(selected.id, selectedProfile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
+  } = useChat(selected.id, selectedProfile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen, selected.profile)
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, selectedProfile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
@@ -1204,7 +1204,7 @@ function Shell({
   const [managingChatCategories, setManagingChatCategories] = useState(false)
   const roomOrder = useSyncedOrder(status.url ?? '', connected, prefsHttp, 'rooms')
   const orderedRoster = useMemo(() => (roster.bots ? orderedBots(roster.bots, botOrder.order) : null), [roster.bots, botOrder.order])
-  const glowBots = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
+  const glowBots = useMemo(() => allBots(roster), [roster])
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
   const chatDisplay = useChatDisplay(selectedProfile, connected, section === 'chats')
   const busyMode = useBusyMode(selectedProfile, connected, section === 'chats')
@@ -2289,7 +2289,7 @@ function Shell({
       const targetProfile = far ? target.profile : (currentBotProfile(target.profile, rosterAll) ?? target.profile)
       // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
       const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameBotProfile(row.profile, targetProfile))?.lineageRoot
-      const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, targetProfile))
+      const bot = far ? undefined : roster.bots?.find(b => sameBotProfile(b.name, targetProfile))
       const onScreen = !far && (target.id === selected.id || target.id === chat.storedId)
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
       // So would one in the docked chat, which a new window of its own would close (one it has already only comes forward).
@@ -2305,7 +2305,7 @@ function Shell({
       const nextBot =
         onScreen && (target.botChat || bot?.botChatId === target.id)
           ? (orderedRoster ?? roster.bots ?? [])
-              .filter(b => !sameProfileAs(b.name, targetProfile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
+              .filter(b => !sameBotProfile(b.name, targetProfile) && (!b.botChatId || (b.botChatId !== target.id && !chatWindowIds.includes(b.botChatId))))
               .sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0]
           : undefined
       // A chat in a tab gives its place to the tab beside it, as closing that tab would.
@@ -3706,7 +3706,7 @@ function Shell({
   // The chat on screen isn't watched while another dashboard's chat is docked over it.
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
-  useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
+  useChatOnScreen(selectedProfile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
   const notify = useCallback(
     async (
       spec: NotificationSpec,

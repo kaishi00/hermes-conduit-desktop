@@ -84,6 +84,18 @@ export function currentBotProfile(profile: string | undefined, bots: readonly Bo
   return bots.find(bot => bot.title.toLowerCase() === wanted)?.name ?? profile
 }
 
+/** Every bot a useBots roster holds: shown bots, then hidden ones. */
+export function allBots(roster: { bots?: Bot[] | null; hidden?: Bot[] } | null | undefined): Bot[] {
+  return [...(roster?.bots ?? []), ...(roster?.hidden ?? [])]
+}
+
+/** Whether two profile keys resolve (through the roster) to the same profile. */
+function sameResolvedProfile(a: string | undefined, b: string | undefined, bots: readonly Bot[] | null | undefined): boolean {
+  const left = currentBotProfile(a, bots) ?? a ?? 'default'
+  const right = currentBotProfile(b, bots) ?? b ?? 'default'
+  return left.toLowerCase() === right.toLowerCase()
+}
+
 /**
  * Drop tabs for a chat whether a tab carries the previous profile key, the
  * resolved key, or a display-title key (selected/active tabs move to the
@@ -95,13 +107,11 @@ export function dropTabsForRenamedProfile(
   bots: readonly Bot[] | null | undefined
 ): { tabs: WorkspaceTabs; show?: WorkspaceTab } {
   const target = currentBotProfile(row.profile, bots) ?? row.profile
-  const sameProfile = (profile?: string) =>
-    ((currentBotProfile(profile, bots) ?? profile ?? 'default').toLowerCase()) ===
-    ((target ?? 'default').toLowerCase())
+  const matches = (profile?: string) => sameResolvedProfile(profile, target, bots)
   let next = current
   let show: WorkspaceTab | undefined
   for (const tab of current.tabs) {
-    if (tab.kind !== 'chat' || row.id === null || tab.chat.id !== row.id || !sameProfile(tab.chat.profile)) continue
+    if (tab.kind !== 'chat' || row.id === null || tab.chat.id !== row.id || !matches(tab.chat.profile)) continue
     const closed = closeWorkspaceTab(next, tab.key)
     if (closed.tabs !== next) {
       next = closed.tabs
@@ -121,8 +131,7 @@ export function withoutPinsForRenamedProfile(
   const target = currentBotProfile(row.profile, bots) ?? row.profile
   return current.filter(pin => {
     if (pin.chat !== (row.id ?? '')) return true
-    const profile = currentBotProfile(pin.profile, bots) ?? pin.profile
-    return (profile || 'default').toLowerCase() !== (target || 'default').toLowerCase()
+    return !sameResolvedProfile(pin.profile, target, bots)
   })
 }
 

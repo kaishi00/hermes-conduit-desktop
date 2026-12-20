@@ -520,7 +520,7 @@ const DELTA_FLUSH_MS = 100
 /** How long a failed approval mode read waits before its one retry. */
 const APPROVAL_MODE_RETRY_MS = 2000
 
-export function useChat(storedId: string | null, profile: string | undefined, sessionAuthority: boolean, connected: boolean, botChat = false, folder?: string, host = '', draft?: number, title?: string, draftOpen?: (draft: number) => boolean) {
+export function useChat(storedId: string | null, profile: string | undefined, sessionAuthority: boolean, connected: boolean, botChat = false, folder?: string, host = '', draft?: number, title?: string, draftOpen?: (draft: number) => boolean, draftProfile?: string) {
   const newChatTitle = useRef(title)
   newChatTitle.current = title
   // A chat this window opens on, kept from before (a dashboard switch remounts it), draws on the first frame.
@@ -687,7 +687,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     shownChat.current++
     // A new chat whose folder alone changed (its Project chip, desktop#605) is the same draft: its model,
     // reasoning, speed and approval picks stay with it. Another New Chat names another `draft` and starts clean.
-    const draftKey = storedId ? null : `${draft ?? ''}\n${botChat}\n${profile ?? ''}\n${host}\n${connected}\n${sessionAuthority}`
+    const draftKey = storedId ? null : `${draft ?? ''}\n${botChat}\n${draftProfile ?? profile ?? ''}\n${host}\n${connected}\n${sessionAuthority}`
     const sameDraft = draftKey !== null && openedDraft.current === draftKey
     if (!sameDraft) keepDraft(keptDrafts.current, openedDraft.current, draftOverrides.current, draftOpen)
     openedDraft.current = draftKey
@@ -836,6 +836,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       })
     // Leaving the chat keeps its transcript for coming back.
     return () => leaveChat(storedId)
+    // `profile` is a dependency so a switch re-runs the open; the draft key
+    // meanwhile uses the stored `draftProfile`, so a roster resolving a renamed
+    // profile to its current name keeps this New Chat's picks instead of
+    // taking them from the new key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedId, profile, sessionAuthority, connected, folder, host, draft])
 
   // Live events for this chat.
