@@ -85,8 +85,8 @@ export function currentBotProfile(profile: string | undefined, bots: readonly Bo
 }
 
 /**
- * Drop tabs for a chat whether a tab carries the previous profile key or the
- * resolved one after a Hermes rename (selected/active tabs move to the
+ * Drop tabs for a chat whether a tab carries the previous profile key, the
+ * resolved key, or a display-title key (selected/active tabs move to the
  * resolved key while chat rows can still carry the old one).
  */
 export function dropTabsForRenamedProfile(
