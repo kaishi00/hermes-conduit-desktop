@@ -759,9 +759,8 @@ function Shell({
   /**
    * Another combined dashboard's chat opened in place, in the chat pane (the
    * phone's no-switch open, stage 2). It shows over the chat it was opened
-   * over: opening a different chat here (a row, a bot, New Chat, a call)
-   * sets `selected` again, which closes it; the same chat stays docked. The
-   * profile rewrite from a Hermes rename also keeps it open.
+   * over: anything that opens a chat here (a row, a bot, New Chat, a call)
+   * sets `selected` again, which closes it.
    */
   const roster = useBots(connected, status.url ?? '')
   const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
@@ -779,12 +778,7 @@ function Shell({
     [rosterAll]
   )
   const [docked, setDocked] = useState<{ chat: DockedChat; over: typeof selected; fromWindow?: boolean } | null>(null)
-  // A chat renamed on Hermes rewrites `selected` with the resolved profile
-  // key; keep a pane docked over the same chat open across that rewrite.
-  const dockedChat = docked && (
-    docked.over === selected ||
-    (!!selected.id && docked.over.id === selected.id && sameBotProfile(docked.over.profile, selected.profile))
-  ) ? docked.chat : null
+  const dockedChat = docked && docked.over === selected ? docked.chat : null
   const dockedRef = useRef(dockedChat)
   dockedRef.current = dockedChat
   // The docked chat's frame, told from here when Chats shows or goes: the pane sits in Chats' KeptPane, which
@@ -853,15 +847,6 @@ function Shell({
     compressing,
     react: reactTo
   } = useChat(selected.id, selectedProfile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
-  // A profile renamed on Hermes leaves an open chat holding its old key (or
-  // title): move the selection to the roster's current key so its next send
-  // names the profile Hermes serves.
-  useEffect(() => {
-    if (!selectedProfile || selectedProfile === selected.profile) return
-    setSelected((current: { id: string | null; profile?: string; title?: string; botChat?: boolean; folder?: string; draft?: number }) =>
-      current.profile === selected.profile ? { ...current, profile: selectedProfile } : current
-    )
-  }, [selectedProfile, selected.profile])
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, selectedProfile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
@@ -2200,24 +2185,10 @@ function Shell({
   )
   const tabCount = useRef(0)
   const nextTabKey = () => `tab-${++tabCount.current}`
-  // A Hermes profile rename leaves saved background tabs on the previous key;
-  // move every tab to the roster's current key when it resolves one.
-  useEffect(() => {
-    setTabs(current => {
-      let changed = false
-      const tabs = current.tabs.map(tab => {
-        const profile = currentBotProfile(tab.chat.profile, rosterAll)
-        if (!profile || profile === tab.chat.profile) return tab
-        changed = true
-        return { ...tab, chat: { ...tab.chat, profile } }
-      })
-      return changed ? { ...current, tabs } : current
-    })
-  }, [rosterAll])
   useEffect(() => {
     if (selected.botChat) return
-    setTabs(current => followChat(current, { id: selected.id, profile: selectedProfile, title: selected.title, folder: selected.folder, draft: selected.draft }, nextTabKey()))
-  }, [selected.id, selectedProfile, selected.title, selected.folder, selected.draft, selected.botChat])
+    setTabs(current => followChat(current, { id: selected.id, profile: selected.profile, title: selected.title, folder: selected.folder, draft: selected.draft }, nextTabKey()))
+  }, [selected.id, selected.profile, selected.title, selected.folder, selected.draft, selected.botChat])
   // A chat with a window of its own shows only there, so its tab closes.
   useEffect(() => {
     if (!chatWindowIds.length) return
@@ -2244,8 +2215,8 @@ function Shell({
       void window.conduit.openChatWindow({ id: row.id, profile: row.profile, title: row.title })
       return
     }
-    const target = { id: row.id, profile: currentBotProfile(row.profile, rosterAll) ?? row.profile, title: row.title }
-    const current = selected.botChat ? undefined : { chat: { id: selected.id, profile: selectedProfile, title: selected.title }, key: nextTabKey() }
+    const target = { id: row.id, profile: row.profile, title: row.title }
+    const current = selected.botChat ? undefined : { chat: { id: selected.id, profile: selected.profile, title: selected.title }, key: nextTabKey() }
     setTabs(tabs => openInNewTab(tabs, target, nextTabKey(), current))
     setSection('chats')
     setSelected(target)
