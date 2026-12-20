@@ -68,7 +68,8 @@ export interface GuestVault {
   /** Null when nothing is saved; throws when what's saved can't be read. */
   read(): string | null
   write(text: string): boolean
-  clear(): void
+  /** False when the saved file couldn't be deleted: the records are still there. */
+  clear(): boolean
 }
 
 export class GuestAccessStore {
@@ -92,6 +93,11 @@ export class GuestAccessStore {
 
   private get records(): GuestAccess[] {
     return this.read() ?? []
+  }
+
+  /** True when a saved file exists but can't be read: the records aren't empty, they're unreadable. */
+  get unreadable(): boolean {
+    return this.vault.available() && this.read() === null
   }
 
   get available(): boolean {
@@ -131,7 +137,7 @@ export class GuestAccessStore {
     // Unavailable: nothing was read, so nothing is written or cleared over what's saved.
     if (!this.vault.available()) return false
     if (!next.length) {
-      this.vault.clear()
+      if (!this.vault.clear()) return false
       this.loaded = []
       return true
     }
@@ -148,6 +154,6 @@ export function memoryVault(available = true): GuestVault & { text: string | nul
     available: () => available,
     read() { return this.text },
     write(text) { this.text = text; return true },
-    clear() { this.text = null },
+    clear() { this.text = null; return true },
   }
 }

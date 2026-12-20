@@ -134,7 +134,7 @@ export class GuestService {
   async join(text: string): Promise<GuestOwner> {
     const invite = parseGuestInvite(text)
     if (!invite) throw new GuestJoinError('unknown')
-    if (this.joining.has(invite.inbox)) throw new GuestJoinError('unavailable')
+    if (this.joining.has(invite.inbox)) throw new GuestJoinError('joining')
     this.joining.add(invite.inbox)
     try {
       const access = await joinAsGuest(invite, this.options.deviceName(), this.options.store, this.options.mailboxFor(invite.mailbox), this.clock)

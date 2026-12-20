@@ -41,6 +41,13 @@ describe('guest copy', () => {
     expect(joinErrorMessage('no_safe_storage', 'Eric')).toBe("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
   })
 
+  it('unreadable storage, a failed save and a join on its way each say so', () => {
+    expect(joinErrorMessage('store_unreadable', 'Eric'))
+      .toBe("This computer can't read your saved guest sign-in. Join again with a new invite from Eric.")
+    expect(joinErrorMessage('storage_unavailable', 'Eric')).toBe("Couldn't save your guest sign-in on this computer. Try again.")
+    expect(joinErrorMessage('joining', 'Eric')).toBe('This join is already on its way. Wait a moment.')
+  })
+
   it('taking a moment after 4s', () => {
     expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS - 1, 'Furina')).toEqual({ kind: 'arriving', text: '' })
     expect(replyView(snap({ kind: 'arriving' }), 0, MOMENT_AFTER_MS, 'Furina')).toEqual({ kind: 'moment' })

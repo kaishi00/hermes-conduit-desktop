@@ -67,6 +67,22 @@ describe('guest service', () => {
     expect(await outcome(() => service.join(inviteText()))).toEqual({ ok: false, code: 'no_safe_storage' })
   })
 
+  it('an unreadable saved file refuses join with store_unreadable', async () => {
+    const vault = memoryVault()
+    vault.read = () => { throw new Error('bad decrypt') }
+    const { service } = fixture(vault)
+    expect(await outcome(() => service.join(inviteText()))).toEqual({ ok: false, code: 'store_unreadable' })
+  })
+
+  it('a join already on its way is refused with joining, not a network failure', async () => {
+    const { service } = fixture()
+    const first = service.join(inviteText())
+    try {
+      expect(await outcome(() => service.join(inviteText()))).toEqual({ ok: false, code: 'joining' })
+      await first
+    } finally { service.stopAll() }
+  })
+
   it('a call for an owner that is gone answers revoked', async () => {
     const { service } = fixture()
     expect(await outcome(() => service.bots(OWNER.inbox))).toEqual({ ok: false, code: 'revoked' })
@@ -106,6 +122,28 @@ describe('guest service', () => {
     await service.leave(OWNER.inbox)
     expect(store.list()).toEqual([])
     expect(service.owners()).toEqual([])
+  })
+
+  it('leave reports storage_unavailable when a pending join cannot be removed', async () => {
+    const vault = memoryVault()
+    const { service, store, mailbox } = fixture(vault)
+    mailbox.respond = () => []
+    mailbox.advancesOnEmptyPoll = true
+    expect(await outcome(() => service.join(inviteText()))).toEqual({ ok: false, code: 'timed_out' })
+    expect(store.list()).toHaveLength(1)
+    vault.clear = () => false
+    expect(await outcome(() => service.leave(OWNER.inbox))).toEqual({ ok: false, code: 'storage_unavailable' })
+    expect(service.owners()).toHaveLength(1)
+  })
+
+  it('leave reports storage_unavailable when a joined owner cannot be removed', async () => {
+    const vault = memoryVault()
+    const { service, mailbox } = fixture(vault)
+    await service.join(inviteText())
+    mailbox.advancesOnEmptyPoll = true
+    vault.clear = () => false
+    expect(await outcome(() => service.leave(OWNER.inbox))).toEqual({ ok: false, code: 'storage_unavailable' })
+    expect(service.owners()).toHaveLength(1)
   })
 
   it('a relaunch finishes a join a quit cut short', async () => {

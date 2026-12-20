@@ -16,7 +16,7 @@ function lateVault(saved: GuestAccess[]): GuestVault & { ready: boolean; text: s
     available() { return this.ready },
     read() { return this.ready ? this.text : null },
     write(text) { if (!this.ready) return false; this.text = text; return true },
-    clear() { this.text = null },
+    clear() { this.text = null; return true },
   }
 }
 
@@ -55,6 +55,28 @@ describe('guest access store', () => {
     expect(store.save(record('i_ana'))).toBe(false)
     store.remove('i_eric')
     fails = false
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
+  })
+
+  it('a removal whose delete fails says it failed and keeps the record', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    vault.clear = () => false
+    const store = new GuestAccessStore(vault)
+    expect(store.list()).toHaveLength(1)
+    expect(store.remove('i_eric')).toBe(false)
+    expect(store.list()).toHaveLength(1)
+  })
+
+  it('an unreadable file is reported as unreadable, not as no records', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    vault.read = () => { throw new Error('bad decrypt') }
+    const store = new GuestAccessStore(vault)
+    expect(store.unreadable).toBe(true)
+    expect(store.save(record('i_ana'))).toBe(false)
+    vault.read = () => vault.text
+    expect(store.unreadable).toBe(false)
     expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
   })
 

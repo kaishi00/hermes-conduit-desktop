@@ -42,6 +42,9 @@ export function joinErrorMessage(code: string, owner: string | null): string {
     case 'unknown': return t("This invite isn't valid anymore. Ask {owner} for a new one.", { owner: name })
     case 'already_joined': return t("This computer already joined. Open Settings to see who's sharing with you.")
     case 'no_safe_storage': return t("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
+    case 'store_unreadable': return t("This computer can't read your saved guest sign-in. Join again with a new invite from {owner}.", { owner: name })
+    case 'storage_unavailable': return t("Couldn't save your guest sign-in on this computer. Try again.")
+    case 'joining': return t('This join is already on its way. Wait a moment.')
     default: return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: name })
   }
 }

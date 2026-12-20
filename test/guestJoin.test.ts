@@ -117,4 +117,43 @@ describe('join as guest', () => {
     expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('no_safe_storage')
     expect(mailbox.registered).toEqual([])
   })
+
+  it('an unreadable saved file refuses join as store_unreadable, not as unreachable', async () => {
+    const { mailbox, clock } = fixture()
+    const vault = memoryVault()
+    vault.read = () => { throw new Error('bad decrypt') }
+    const store = new GuestAccessStore(vault)
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('store_unreadable')
+    expect(mailbox.registered).toEqual([])
+  })
+
+  it('a read-past save that fails does not ack the refusal', async () => {
+    const { mailbox, clock } = fixture()
+    const vault = memoryVault()
+    let failWrites = false
+    const write = vault.write.bind(vault)
+    vault.write = (text) => (failWrites ? false : write(text))
+    const store = new GuestAccessStore(vault)
+    mailbox.respond = (o) => {
+      failWrites = true
+      return [['guest.reply', { req: o.body.req, ok: false, code: 'unavailable' }]]
+    }
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('storage_unavailable')
+    expect(mailbox.acks).toEqual([])
+    expect(store.access(OWNER.inbox)?.cursor).toBe(0)
+  })
+
+  it('a refusal whose record cannot be removed says storage is unavailable', async () => {
+    const { mailbox, clock } = fixture()
+    const vault = memoryVault()
+    let failClear = false
+    vault.clear = () => !failClear
+    const store = new GuestAccessStore(vault)
+    mailbox.respond = (o) => {
+      failClear = true
+      return [['guest.reply', { req: o.body.req, ok: false, code: 'invite_used' }]]
+    }
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('storage_unavailable')
+    expect(store.access(OWNER.inbox)?.pendingJoin).not.toBeNull()
+  })
 })

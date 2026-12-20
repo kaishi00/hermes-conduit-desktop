@@ -240,6 +240,15 @@ describe('guest session', () => {
     expect(store.access(OWNER.inbox)).toBeNull()
   })
 
+  it('leave says storage_unavailable when the record cannot be removed', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.advancesOnEmptyPoll = true
+    session.start()
+    store.remove = () => false
+    await expect(session.leave()).rejects.toMatchObject({ code: 'storage_unavailable' })
+    expect(store.access(OWNER.inbox)).not.toBeNull()
+  })
+
   it('slash text is refused locally', async () => {
     const { session, mailbox } = fixture()
     await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })
