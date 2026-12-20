@@ -3,9 +3,8 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
-
-/** TerminalDrawer's TERMINALS_RETRY_MS (that module is TSX; tests import it dynamically). */
-const TERMINALS_RETRY_MS = 10_000
+import { TERMINALS_RETRY_MS } from '../src/renderer/src/state/terminals'
+import { TERMINAL_MENU_ACTIONS } from '../src/renderer/src/state/terminalMenu'
 
 const http = vi.fn()
 const write = vi.fn()
@@ -256,6 +255,33 @@ describe('Code terminal handoff', () => {
     act(() => button('Search').click())
     expect(div.querySelector('input[type=search]')).not.toBeNull()
     expect([...div.querySelectorAll('button')].find(el => el.textContent === 'Reconnect')).toBeTruthy()
+    act(() => root.unmount())
+  })
+
+  it('takes every action in the shared terminal menu set and leaves the rest to the app', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    const pane = div.querySelector('.code-resume-terminal')!
+    const send = (detail: string) => act(() => {
+      expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail, cancelable: true }))).toBe(false)
+    })
+    send('text-bigger')
+    expect(terminals[0]!.options.fontSize).toBe(13.5)
+    send('text-smaller')
+    expect(terminals[0]!.options.fontSize).toBe(12.5)
+    send('text-bigger')
+    send('text-normal')
+    expect(terminals[0]!.options.fontSize).toBe(12.5)
+    send('search')
+    expect(div.querySelector('input[type=search]')).not.toBeNull()
+    // Adding an action to the shared set without a handler here fails: the resume screen would swallow it.
+    expect([...TERMINAL_MENU_ACTIONS].sort()).toEqual(['search', 'text-bigger', 'text-normal', 'text-smaller'])
+    act(() => {
+      expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'new-chat', cancelable: true }))).toBe(true)
+    })
     act(() => root.unmount())
   })
 

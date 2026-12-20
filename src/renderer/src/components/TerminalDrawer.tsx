@@ -8,6 +8,7 @@ import { gateway, shownHostHttp } from '../gateway'
 import {
   CLOSE_GONE,
   Drawn,
+  TERMINALS_RETRY_MS,
   TERMINALS_SOCKET,
   closePath,
   createPath,
@@ -38,9 +39,6 @@ const BOT_TAB = 'bot'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 type Listed = { available: boolean; reason: string | null; terminals: TerminalRow[] } | { error: string; retry: boolean } | 'loading'
-
-/** How soon a failed list read is tried again while the drawer is up (issue 681). */
-export const TERMINALS_RETRY_MS = 10_000
 
 /**
  * The workbench's terminals (issue 450), in a drawer under its views: shells

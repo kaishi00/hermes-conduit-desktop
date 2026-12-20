@@ -11,6 +11,8 @@ import { dashboardProfilePath, dashboardProfileQuery } from './dashboardProfile'
 export const TERMINALS = '/api/plugins/conduit_push/terminals'
 export const TERMINALS_SOCKET = `${TERMINALS}/socket`
 export const TERMINALS_CAPABILITY = 'terminals'
+/** How soon a failed list read is tried again while a terminal view is up (issue 681). */
+export const TERMINALS_RETRY_MS = 10_000
 
 export interface TerminalRow {
   id: string

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
-import { parseList, resumeListPath, type TerminalRow } from '../state/terminals'
-import { TERMINALS_RETRY_MS, TerminalView } from './TerminalDrawer'
+import { parseList, resumeListPath, TERMINALS_RETRY_MS, type TerminalRow } from '../state/terminals'
+import { TERMINAL_MENU_ACTIONS } from '../state/terminalMenu'
+import { TerminalView } from './TerminalDrawer'
 import { TerminalScrollButtons } from './TerminalScrollButtons'
 import { TerminalSearchForm } from './TerminalSearchForm'
 import { TerminalZoomControls } from './TerminalZoomControls'
@@ -106,12 +107,12 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     if (!node || !terminalID) return
     const action = (event: Event) => {
       const key = (event as CustomEvent<string>).detail
+      if (!TERMINAL_MENU_ACTIONS.has(key)) return
+      event.preventDefault()
       if (key === 'search') setSearching(true)
       else if (key === 'text-bigger') setFont(value => clampFont(value + 1))
       else if (key === 'text-smaller') setFont(value => clampFont(value - 1))
       else if (key === 'text-normal') setFont(12.5)
-      else return
-      event.preventDefault()
     }
     node.addEventListener('terminal-menu', action)
     return () => node.removeEventListener('terminal-menu', action)
