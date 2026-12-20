@@ -74,6 +74,8 @@ import {
   slotVersion,
   type ShelfItem,
   type Need,
+  EDITORIAL_ROLES,
+  type EditorialRole,
   SHELF_FILE,
   NEED_FILE,
   MAX_OWN_BYTES,
@@ -896,12 +898,74 @@ export class Production extends EventEmitter {
     return l && l.stamp === this.stampOf(key) ? l : null
   }
 
-  /** The shelf as Studio and the agents see it: each clip with its own frame rate, once known. */
+  /** The shelf as Studio and the agents see it: each clip with its own frame rate, once known; each slot's role resolved. */
   shelfView(): ShelfItem[] {
+    const plan = this.plan()
     return this.s.shelf.map(e => {
       const fps = VIDEO_FILE.test(e.file) ? this.rateOf(absOf(this.folder, e.file)) : null
-      return fps ? { ...e, fps } : e
+      const role = this.roleOfSlot(e.slot, plan)
+      return { ...e, ...(fps ? { fps } : {}), ...(role ? { role } : {}) }
     })
+  }
+
+  /** The role of a shelf slot: its explicit role, else how the plan uses it, else a beat ref or its kind. */
+  private roleOfSlot(slot: string, plan: Plan = this.plan()): EditorialRole | undefined {
+    const all = this.s.shelf.filter(e => e.slot === slot)
+    if (!all.length) return undefined
+    const explicit = [...all].sort((a, b) => b.version - a.version).find(e => e.role)?.role
+    if (explicit) return explicit
+    const used = (f: string | null | undefined) => {
+      if (!f) return false
+      const abs = resolve(isAbsolute(f) ? f : join(this.folder, f))
+      const e = this.s.shelf.find(x => samePath(resolve(x.file), abs, this.folds))
+      return e?.slot === slot
+    }
+    for (const sc of plan.scenes) {
+      if (used(sc.file)) return 'source'
+      for (const op of sc.ops ?? []) {
+        const file = op.op === 'layer' ? op.file : undefined
+        if (used(file)) return 'overlay'
+      }
+    }
+    if (used(plan.music)) return 'audio'
+    for (const a of plan.audio ?? []) if (used(a.file)) return 'audio'
+    if (this.board().some(b => b.refs?.includes(slot))) return 'reference'
+    const e = [...all].sort((a, b) => b.version - a.version)[0]
+    if (NEED_FILE.audio.includes(e.kind)) return 'audio'
+    if (NEED_FILE.image.includes(e.kind)) return 'reference'
+    return undefined
+  }
+
+  /** An explicit editorial role, checked. */
+  private cleanRole(raw: unknown): EditorialRole {
+    if (typeof raw !== 'string' || !(EDITORIAL_ROLES as readonly string[]).includes(raw)) {
+      throw new Error(`role is one of ${EDITORIAL_ROLES.join(', ')} (reference, source, overlay, audio, review or master)`)
+    }
+    return raw as EditorialRole
+  }
+
+  private cleanSourceCut(raw: unknown): string {
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > 64) throw new Error('source_cut is the Working Cut key a master was exported from, at most 64 characters')
+    return raw.trim()
+  }
+
+  /** Gives a slot its editorial role (and a master version the Cut key it was exported from). */
+  classify(slot: string, role: unknown, o: { sourceCut?: unknown; version?: unknown } = {}): { slot: string; role: EditorialRole; sourceCut?: string; versions: number[] } {
+    const all = this.s.shelf.filter(e => e.slot === slot)
+    if (!all.length) throw new Error(`nothing on the shelf called “${slot}”`)
+    const r = this.cleanRole(role)
+    const cut = o.sourceCut !== undefined && o.sourceCut !== null && o.sourceCut !== '' ? this.cleanSourceCut(o.sourceCut) : undefined
+    if (cut !== undefined && r !== 'master') throw new Error('source_cut belongs to a master: classify it as master')
+    const v = typeof o.version === 'number' && Number.isFinite(o.version) ? o.version : undefined
+    if (v !== undefined && !all.some(e => e.version === v)) throw new Error(`“${slot}” has no version ${v}`)
+    for (const e of all) e.role = r
+    if (cut !== undefined) {
+      const target = v !== undefined ? all.find(e => e.version === v)! : [...all].sort((a, b) => b.version - a.version)[0]
+      target.sourceCut = cut
+    }
+    this.log(`classified “${slot}” as ${r}${cut !== undefined ? ` (from Cut ${cut})` : ''}`)
+    this.push()
+    return { slot, role: r, ...(cut !== undefined ? { sourceCut: cut } : {}), versions: all.map(e => e.version).sort((a, b) => a - b) }
   }
 
   sources(): SourceInfo[] {
@@ -1256,26 +1320,63 @@ export class Production extends EventEmitter {
       const n = newest(u.e.slot)
       if (n && n.version > u.e.version) out.push(`${u.what} plays version ${u.e.version} of “${u.e.slot}”; ${this.person} approved version ${n.version}.`)
     }
-    const played = new Set(uses.map(u => u.e.slot))
-    const refs = new Set(this.board().flatMap(b => b.refs ?? []))
-    const forShot = new Set(this.needs().filter(n => n.beat && n.filled).map(n => n.slot))
-    const idle = [...new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))].filter(slot => {
-      if (played.has(slot) || refs.has(slot)) return false
-      const e = newest(slot)!
-      // its kind is its file's extension
-      return NEED_FILE.video.includes(e.kind) || NEED_FILE.audio.includes(e.kind) || forShot.has(slot)
-    })
+    const used = new Set(uses.map(u => u.e.slot))
+    const beats = this.board()
+    const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const named = (slots: string[]) => `${slots.slice(0, 8).map(x => `“${x}”`).join(', ')}${slots.length > 8 ? ` and ${slots.length - 8} more` : ''}`
-    const approved = new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))
-    // nothing in the plan at all while there's approved work to put there: not behind, missing (Eric, 2026-12-16)
-    if (!plan.scenes.length && approved.size) {
-      const beats = this.board().length
-      const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
-      out.push(
-        `There's no Cut yet: the plan has no shots, though ${this.person} approved ${plural(approved.size, 'shelf asset')} (${named([...approved])})${beats ? ` and the shot list has ${plural(beats, 'shot')}` : ''}. Make the Cut from them.`
-      )
-    } else if (idle.length) out.push(`Approved and not in the Cut: ${named(idle)}.`)
+    const approvedSlots = [...new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))]
+    const idle: string[] = []
+    const masters: ShelfItem[] = []
+    const unknown: string[] = []
+    for (const slot of approvedSlots) {
+      if (used.has(slot)) continue
+      const e = newest(slot)!
+      const role = this.roleOfSlot(slot, plan)
+      // a reference or a review export is never footage to insert (and never idle in the Cut)
+      if (role === 'reference' || role === 'review') continue
+      if (role === 'master') {
+        // a master is compared with the Cut it came from, never appended; its source Cut is tracked apart from approval
+        const key = this.s.cuts.working?.key
+        if (e.sourceCut && key && e.sourceCut === key) continue
+        masters.push(e)
+        continue
+      }
+      if (role === 'source' || role === 'overlay' || role === 'audio') idle.push(slot)
+      // intent is missing: ask to classify the slot, never treat it as footage to insert
+      else unknown.push(slot)
+    }
+    // nothing in the plan at all: offer the two ways to start, and never a timeline built from every approved file
+    if (!plan.scenes.length) {
+      const sources = idle.filter(slot => this.roleOfSlot(slot, plan) === 'source')
+      if (sources.length) {
+        out.push(
+          `There's no Cut yet: the plan has no shots, though ${this.person} approved source ${named(sources)}${beats.length ? ` and the shot list has ${plural(beats.length, 'shot')}` : ''}. Offer ${this.person} “Build editable draft” from chosen beats and source ranges, or “Shelf comparison only”; don't add every approved file to a timeline.`
+        )
+        for (const s of sources) idle.splice(idle.indexOf(s), 1)
+      }
+    }
+    if (idle.length) out.push(`Approved and not in the Cut: ${named(idle)}.`)
+    for (const e of masters) {
+      const key = this.s.cuts.working?.key
+      const where = e.sourceCut ? (key && key !== e.sourceCut ? ` (exported from Cut ${e.sourceCut}; the Working Cut is ${key} now)` : ` (exported from Cut ${e.sourceCut})`) : ''
+      out.push(`Approved master “${e.slot}” v${e.version}${where} is a finished cut, not footage to insert. Compare it with the Working Cut, or reconstruct the Cut from its inputs; don't append the master.`)
+    }
+    if (unknown.length) out.push(`Approved, not classified: ${named(unknown)}. Ask ${this.person} to classify each slot (reference, source, overlay, audio, review or master) before anything is put in the Cut.`)
     return out
+  }
+
+  /** At the first review with footage and no Cut: the two ways to start, never a timeline made of every approved file. */
+  noCutOffer(): { choices: string[]; note: string } | undefined {
+    const plan = this.plan()
+    if (plan.scenes.length) return undefined
+    const footage =
+      this.media.some(f => VIDEO_FILE.test(f)) ||
+      this.s.shelf.some(e => VIDEO_FILE.test(e.file) && ['source', 'overlay', undefined].includes(this.roleOfSlot(e.slot, plan)))
+    if (!footage) return undefined
+    return {
+      choices: ['Build editable draft', 'Shelf comparison only'],
+      note: `There's footage and no Cut yet. Ask ${this.person} to choose “Build editable draft” from chosen beats and their source ranges, or “Shelf comparison only”. Never derive a timeline by adding every approved file; once they authorize a draft, work by scene edits and Stage review, and offer suggest for changes that are their call.`
+    }
   }
 
   /** Start here's part Studio keeps, brought up to date when it changed (written only when there's a Start here). */
@@ -1399,14 +1500,66 @@ export class Production extends EventEmitter {
    * this folder) and music. A shelf name is turned into the file of the exact version it picks, so a newer
    * version never replaces it behind the person's back.
    */
-  setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
-    const plan = this.planFrom(a, o)
-    this.setPlan(plan)
+  setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): { linked?: { beat: string; scene: string }[] } {
+    const info: { links?: { beat: string; scene: string }[] } = {}
+    const before = this.plan()
+    const beforeBeats = this.board()
+    const plan = this.planFrom(a, o, info)
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
+    const links = info.links ?? []
+    if (links.length) {
+      const linked = links.filter(l => beforeBeats.find(b => b.id === l.beat)?.scene !== l.scene)
+      if (linked.length) {
+        const idea = this.idea()
+        writeFileSync(join(this.data, 'board.json'), JSON.stringify({ ...(idea ? { idea } : {}), beats: this.linkedBeats(beforeBeats, links) }, null, 1))
+        this.log(`linked ${linked.length} beat${linked.length === 1 ? '' : 's'} to scene${linked.length === 1 ? '' : 's'}: ${linked.map(l => `${l.beat}→${l.scene}`).join(', ')}`)
+      }
+    }
+    // one transaction: the plan and its beat links are checked whole before either is written
+    if (JSON.stringify(plan) !== JSON.stringify(before)) this.setPlan(plan)
+    else this.push()
     this.log(`${o.by} changed the Cut's plan`)
+    return links.length ? { linked: links } : {}
+  }
+
+  private linkedBeats(beats: Beat[], links: { beat: string; scene: string }[]): Beat[] {
+    const last = new Map<string, string>()
+    for (const l of links) last.set(l.beat, l.scene)
+    return beats.map(b => (last.has(b.id) ? { ...b, scene: last.get(b.id)! } : b))
+  }
+
+  /** What a plan change would do, scene by scene and beat by beat, without writing anything (dry_run). */
+  dryRunPlan(a: Record<string, unknown>, o: { files: boolean }): Record<string, unknown> {
+    const info: { links?: { beat: string; scene: string }[] } = {}
+    const before = this.plan()
+    const beforeBeats = this.board()
+    const after = this.planFrom(a, o, info)
+    const afterBeats = info.links?.length ? this.linkedBeats(beforeBeats, info.links) : beforeBeats
+    return { dry_run: true, ...this.planDiff(before, after, beforeBeats, afterBeats), ...(info.links?.length ? { links: info.links } : {}) }
+  }
+
+  private planDiff(before: Plan, after: Plan, beforeBeats: Beat[], afterBeats: Beat[]): Record<string, unknown> {
+    const was = new Map(before.scenes.map(sc => [sc.id, sc]))
+    const now = new Map(after.scenes.map(sc => [sc.id, sc]))
+    const added = after.scenes.filter(sc => !was.has(sc.id)).map(sc => sc.id)
+    const removed = before.scenes.filter(sc => !now.has(sc.id)).map(sc => sc.id)
+    const changed = after.scenes.filter(sc => was.has(sc.id) && JSON.stringify(was.get(sc.id)) !== JSON.stringify(sc)).map(sc => sc.id)
+    const beats = afterBeats.flatMap(b => {
+      const old = beforeBeats.find(x => x.id === b.id)
+      const from = old?.scene ?? null
+      const to = b.scene ?? null
+      return from !== to ? [{ beat: b.id, before: from, after: to }] : []
+    })
+    const rest = (p: Plan) => JSON.stringify({ ...p, scenes: undefined })
+    return {
+      scenes: { added, removed, changed },
+      ...(beats.length ? { beats } : {}),
+      ...(rest(before) !== rest(after) ? { settings_changed: true } : {})
+    }
   }
 
   /** The plan an agent's change makes, checked whole, without writing it (a suggestion is checked so before it waits). */
-  planFrom(a: Record<string, unknown>, o: { files: boolean }): Plan {
+  planFrom(a: Record<string, unknown>, o: { files: boolean }, info?: { links?: { beat: string; scene: string }[] }): Plan {
     // a change made against an older plan (another agent, or the person, changed it since) is refused, not merged
     if (a.base_version !== undefined && a.base_version !== null && a.base_version !== this.planVersion()) {
       throw new EditError(`the plan changed since version ${String(a.base_version)} (it is ${this.planVersion()} now); read it again and make the change on that`)
@@ -1553,6 +1706,30 @@ export class Production extends EventEmitter {
       // null clears it; a client whose older schema only took text sends "null" for that
       if (a.page !== null && typeof a.page !== 'string') throw new Error('page is the scene page’s address, or null for none')
       plan.page = pageAddressOf(a.page) ?? null
+    }
+    // beats linked to scenes they make or change, in the same transaction as the plan
+    if (a.link !== undefined) {
+      if (!Array.isArray(a.link) || a.link.length > MAX_SCENES) throw new Error(`link is a list of at most ${MAX_SCENES} beats, each { beat, scene, ...like a plan scene }`)
+      const board = this.board()
+      const links: { beat: string; scene: string }[] = []
+      for (const [n, raw] of a.link.entries()) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new EditError(`link ${n + 1} is an object like { "beat": "b3", "scene": "s3", "asset": "Shoreline", "in_s": 2, "out_s": 5 }`)
+        const x = fields(raw)
+        const beat = typeof x.beat === 'string' ? x.beat.trim() : ''
+        if (!beat) throw new Error(`link ${n + 1}: beat is a Board beat's id`)
+        if (!board.some(b => b.id === beat)) throw new Error(`link ${n + 1}: there is no beat ${beat} on the Board; read it with studio_board`)
+        const sceneId = typeof x.scene === 'string' ? x.scene.trim() : ''
+        if (!sceneId) throw new Error(`link ${n + 1}: scene is the scene it makes or links to`)
+        if (!/^[\w-]{1,64}$/.test(sceneId)) throw new Error(`link ${n + 1}: scene id is 1 to 64 letters, digits, - or _`)
+        const { beat: _b, scene: _s, ...rest } = x
+        const at = plan.scenes.findIndex(sc => sc.id === sceneId)
+        const sc = sceneFrom({ ...rest, id: sceneId }, `link ${n + 1}`, at >= 0 ? plan.scenes[at] : undefined)
+        if (at >= 0) plan.scenes[at] = sc
+        else plan.scenes.push(sc)
+        links.push({ beat, scene: sceneId })
+      }
+      if (plan.scenes.length > MAX_SCENES) throw new Error(`the plan holds at most ${MAX_SCENES} scenes`)
+      if (info) info.links = links
     }
     // the music's level and fades, and the sounds under the Cut
     return planSound(plan, a, { strict: true, fileOf })
@@ -3461,7 +3638,11 @@ export class Production extends EventEmitter {
   }
 
   /** Puts a file on the shelf; the same bytes again in a slot are no new version. */
-  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean; mine?: boolean; prompt?: string; tool?: string }): ShelfItem & { unchanged?: boolean } {
+  publish(
+    by: string,
+    file: string,
+    o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean; mine?: boolean; prompt?: string; tool?: string; role?: string; sourceCut?: string }
+  ): ShelfItem & { unchanged?: boolean } {
     if ((o.prompt?.trim().length ?? 0) > MAX_PROMPT) throw new Error(`prompt is at most ${MAX_PROMPT} characters`)
     if ((o.tool?.trim().length ?? 0) > MAX_TOOL) throw new Error(`tool is at most ${MAX_TOOL} characters`)
     // the Activity sheet is the person's: their own files read as theirs, not as the name agents know them by
@@ -3471,6 +3652,9 @@ export class Production extends EventEmitter {
     const ext = extname(file).toLowerCase() || '.bin'
     const slot = o.slot || o.title
     const same = this.s.shelf.filter(x => x.slot === slot)
+    const slotRole = o.role !== undefined ? this.cleanRole(o.role) : [...same].sort((a, b) => b.version - a.version).find(x => x.role)?.role
+    const sourceCut = o.sourceCut !== undefined && o.sourceCut !== '' ? this.cleanSourceCut(o.sourceCut) : undefined
+    if (sourceCut !== undefined && slotRole !== 'master') throw new Error('source_cut belongs to a master: publish with role "master"')
     const dup = same.find(x => x.sha === sha)
     if (dup) {
       // the same file again, now said approved in the agent's chat: marked so, for the person to confirm
@@ -3483,6 +3667,15 @@ export class Production extends EventEmitter {
       }
       if (o.tool?.trim() && !dup.tool) {
         dup.tool = o.tool.trim()
+        changed = true
+      }
+      // a role declared now, or a master's source Cut, is kept on the slot
+      if (slotRole && o.role !== undefined && same.some(x => x.role !== slotRole)) {
+        for (const x of same) x.role = slotRole
+        changed = true
+      }
+      if (sourceCut && dup.sourceCut !== sourceCut) {
+        dup.sourceCut = sourceCut
         changed = true
       }
       if (changed) this.push()
@@ -3504,12 +3697,16 @@ export class Production extends EventEmitter {
       created: this.now(),
       file: dest,
       bytes: buf.length,
+      ...(slotRole ? { role: slotRole } : {}),
+      ...(sourceCut ? { sourceCut } : {}),
       ...(o.agent ? { agent: o.agent } : {}),
       ...(o.saidApproved ? { saidApproved: true } : {}),
       ...(o.mine ? { mine: true } : {}),
       ...(o.prompt?.trim() ? { prompt: o.prompt.trim() } : {}),
       ...(o.tool?.trim() ? { tool: o.tool.trim() } : {})
     }
+    // the role belongs to the slot: every version shares it
+    if (slotRole && o.role !== undefined) for (const x of same) x.role = slotRole
     this.s.shelf.unshift(e)
     this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} v${e.version}`)
     this.push()
@@ -3881,6 +4078,11 @@ export class Production extends EventEmitter {
     }, WORKING_MS + 100)
   }
 
+  /** How to start a film that has footage but no Cut yet, and the default once a draft is authorized. */
+  private startRule(): string {
+    return `When ${this.person} authorizes a draft and the plan still has no shots, offer “Build editable draft” from chosen beats and their source ranges, or “Shelf comparison only”; never derive a timeline by adding every approved file. Once they authorize a draft, default to scene edits and review on the Stage, and offer suggest for changes that are their call (taste, timing, what to cut).`
+  }
+
   brief(remote = false, o: { agent?: string; from?: string } = {}): string {
     const pins = this.pins()
     const chatOf = o.agent ? this.s.agents[o.agent] : undefined
@@ -3900,6 +4102,7 @@ export class Production extends EventEmitter {
         } Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `When a generator made what you publish (an image, video or music model), give publish its prompt and tool, every time: ${this.person} sees it beside that version. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first. Say what you are doing with status.`,
         `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with page. When you and ${this.person} settle something, in your film's chat or anywhere, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
+        this.startRule(),
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -3916,6 +4119,7 @@ export class Production extends EventEmitter {
       } Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish, and when a generator made one (an image, video or music model), give its prompt and tool, every time: ${this.person} sees it beside that version. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first.`,
       `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with studio_page. When you and ${this.person} settle something, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
+      this.startRule(),
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -3965,7 +4169,8 @@ export class Production extends EventEmitter {
       ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       // what the Cut still lacks of what was approved: approving a version doesn't put it in the plan
-      ...((lag => (lag.length ? { out_of_step: { lines: lag, what_to_do: `Put each in the plan with ${a?.kind === 'hermes' ? 'conduit_studio, action plan' : 'studio_plan'} (asset: the slot, version), or tell ${this.person} why it stays out.` } } : {}))(this.outOfStep())),
+      ...((lag => (lag.length ? { out_of_step: { lines: lag, what_to_do: `Nothing is added to the Cut automatically. Update a scene that plays an older approved version with ${a?.kind === 'hermes' ? 'conduit_studio, action plan' : 'studio_plan'}; for approved material, a master or an unclassified slot, ask ${this.person} where it belongs (classify a slot first when its role is unknown), or tell them why it stays out.` } } : {}))(this.outOfStep())),
+      ...((offer => (offer ? { no_cut: offer } : {}))(this.noCutOffer())),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`
         : undefined,

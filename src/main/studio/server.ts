@@ -185,7 +185,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_publish',
     description:
-      'Put an asset you made for the production (image, clip, audio) on its shelf as soon as it exists, before asking the person about it: they review it in Studio, large and beside its other versions, and approve it, ask for changes (a note to you, on that version) or turn it down. A new version in the same slot never replaces an approved one. When a generator made it (an image, video or music model), always give prompt and tool: the person sees what it was made from beside it.',
+      'Put an asset you made for the production (image, clip, audio) on its shelf as soon as it exists, before asking the person about it: they review it in Studio, large and beside its other versions, and approve it, ask for changes (a note to you, on that version) or turn it down. A new version in the same slot never replaces an approved one. When a generator made it (an image, video or music model), always give prompt and tool: the person sees what it was made from beside it. Give the slot its editorial role when you know it, independent of the file type: reference (a look or basis for shots), source (footage or a still meant as a shot), overlay (a picture layered over shots), audio (music or a sound under the Cut), review (a review-only export) or master (a finished cut; give source_cut, the Working Cut key it was exported from). Approved references, reviews and masters are never treated as footage to insert.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -195,9 +195,26 @@ export const STUDIO_TOOLS = [
         note: { type: 'string' },
         approved_in_chat: { type: 'boolean', description: 'true only when the person told you in your chat that they approve this exact file; Studio shows it as approved in chat until they confirm it there' },
         prompt: { type: 'string', description: 'the prompt a generator made it from, at most 4000 characters, given every time one did; the person sees it beside the version and in the shot list' },
-        tool: { type: 'string', description: 'the generator that prompt was for, e.g. Midjourney or Kling' }
+        tool: { type: 'string', description: 'the generator that prompt was for, e.g. Midjourney or Kling' },
+        role: { type: 'string', enum: ['reference', 'source', 'overlay', 'audio', 'review', 'master'], description: 'what the slot is for editorially, independent of the file type; shared by every version of the slot' },
+        source_cut: { type: 'string', description: 'for a master: the Working Cut key it was exported from, tracked apart from approval' }
       },
       required: ['path', 'title']
+    }
+  },
+  {
+    name: 'studio_classify',
+    description:
+      'Give a shelf slot its editorial role, when its intent was missing or changed: reference (look/basis, never inserted), source (footage or a still meant as a shot), overlay (laid over shots), audio (music or sounds under the Cut), review (review-only export) or master (a finished cut, with source_cut: the Working Cut key it was exported from). Roles are independent of file extensions and shared by every version of the slot. Classifying changes no approval and inserts nothing into the Cut.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'string', description: 'the shelf slot to classify' },
+        role: { type: 'string', enum: ['reference', 'source', 'overlay', 'audio', 'review', 'master'] },
+        source_cut: { type: 'string', description: 'for role master: the Working Cut key it was exported from' },
+        version: { type: 'number', description: 'for role master with source_cut: the version it belongs to (default the newest)' }
+      },
+      required: ['slot', 'role']
     }
   },
   {
@@ -253,7 +270,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_plan',
     description:
-      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, counted from 0 as the person sees them in the Shelf, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused.",
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, counted from 0 as the person sees them in the Shelf, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused. link connects Board beats to scenes in one transaction with this change: each { beat, scene, ...the scene's fields } makes or changes that scene (a source range: asset, in_s, out_s, xfade_s...) and sets the beat's scene, validated whole before anything is written. dry_run=true checks the same change and returns the diff (scenes added, removed or changed; beats linked; settings_changed) without writing the plan or the Board.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -301,6 +318,22 @@ export const STUDIO_TOOLS = [
           description: 'values changed alone, each { scene, op (the operation\'s id), param, value } or { sound (its id), param, value }; value a number, keys [{t, v, ease}], or null to take it away. E.g. { "scene": "s12", "op": "transform1", "param": "scale", "value": [{"t":0,"v":1},{"t":3,"v":1.1,"ease":"easeInOut"}] }',
           items: { type: 'object', properties: { scene: { type: 'string' }, op: { type: 'string' }, sound: { type: 'string' }, param: { type: 'string' }, value: { type: ['number', 'array', 'string', 'boolean', 'null'] } }, required: ['param'] }
         },
+        link: {
+          type: 'array',
+          description: 'beats linked to scenes in the same transaction: each names a Board beat (beat) and the scene it makes or changes (scene), plus any scene fields (asset, version, file, in_s, out_s, xfade_s, in, out, xfadeIn, ops, render); validated whole with the rest of the change before anything is written',
+          items: {
+            type: 'object',
+            properties: {
+              beat: { type: 'string', description: 'the Board beat id' },
+              scene: { type: 'string', description: 'the scene id to make or change' },
+              asset: { type: 'string' }, version: { type: 'number' }, file: { type: 'string' },
+              in_s: { type: ['number', 'null'] }, out_s: { type: ['number', 'null'] }, xfade_s: { type: ['number', 'null'] },
+              in: TIME, out: TIME, xfadeIn: TIME, render: RENDER, ops: OPS
+            },
+            required: ['beat', 'scene']
+          }
+        },
+        dry_run: { type: 'boolean', description: 'true: check the change and return its diff without writing the plan or the Board' },
         base_version: { type: 'string', description: 'the plan version (from the last answer) this change is made against: refused if the plan changed since, so two agents never undo each other' },
         page: { type: ['string', 'null'], description: 'the scene page\'s address (your dev server); null for none' }
       }
@@ -786,7 +819,7 @@ export class StudioServer {
         const f = resolve(cwd, str('path') ?? '')
         if (!existsSync(f) || !statSync(f).isFile()) throw new Error(`no such file: ${f}`)
         const by = p.touch(agent)?.name ?? 'an agent'
-        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true, prompt: str('prompt'), tool: str('tool') })
+        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true, prompt: str('prompt'), tool: str('tool'), role: str('role'), sourceCut: str('source_cut') })
         return {
           id: e.id,
           slot: e.slot,
@@ -794,6 +827,8 @@ export class StudioServer {
           version: e.version,
           unchanged: e.unchanged ?? false,
           approved: e.approved,
+          ...(e.role ? { role: e.role } : {}),
+          ...(e.sourceCut ? { sourceCut: e.sourceCut } : {}),
           // agents leave the optional prompt out more often than not, and the person then never sees what made it
           ...(e.mine
             ? {}
@@ -803,6 +838,12 @@ export class StudioServer {
                 ? { prompt_missing: 'No tool given. Publish the same file again with tool, the generator the prompt was for: it is kept on this version, beside the prompt.' }
                 : {})
         }
+      }
+      case 'studio_classify': {
+        const by = p.touch(agent)?.name ?? 'an agent'
+        const c = p.classify(str('slot') ?? '', str('role'), { sourceCut: str('source_cut'), version: a.version })
+        p.log(`${by} classified “${c.slot}” as ${c.role}`)
+        return { ok: true, ...c }
       }
       case 'studio_need': {
         p.touch(agent)
@@ -815,7 +856,7 @@ export class StudioServer {
           assets: p
             .shelfView()
             .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by} ${e.prompt ?? ''}`.toLowerCase().includes(q))
-            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.prompt ? { prompt: e.prompt } : {}), ...(e.tool ? { tool: e.tool } : {}), ...(e.fps ? { fps: e.fps } : {}) }))
+            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.prompt ? { prompt: e.prompt } : {}), ...(e.tool ? { tool: e.tool } : {}), ...(e.fps ? { fps: e.fps } : {}), ...(e.role ? { role: e.role } : {}), ...(e.sourceCut ? { source_cut: e.sourceCut } : {}) }))
         }
       }
       case 'studio_fetch': {
@@ -855,13 +896,15 @@ export class StudioServer {
         if (a.beats !== undefined || a.idea !== undefined) return p.setBoardFrom(a.beats, p.touch(agent)?.name ?? 'an agent', a.idea) as unknown as Out
         return p.boardView() as unknown as Out
       case 'studio_plan': {
+        const by = p.touch(agent)?.name ?? 'an agent'
+        if (a.dry_run === true) return p.dryRunPlan(a, { files: !remote }) as unknown as Out
         const before = p.plan().scenes.map(x => x.id)
-        if (changesPlan(a, remote)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        const linked = changesPlan(a, remote) ? p.setPlanFrom(a, { files: !remote, by }) : {}
         // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
         const now = new Set(p.plan().scenes.map(x => x.id))
         const dropped = before.filter(id => !now.has(id))
         const lag = p.outOfStep()
-        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}), ...(lag.length ? { out_of_step: lag } : {}) }
+        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}), ...(lag.length ? { out_of_step: lag } : {}), ...('linked' in linked && linked.linked ? { linked: linked.linked } : {}) }
       }
       case 'studio_rhythm':
         return (await p.rhythmView(a, { files: !remote })) as unknown as Out
@@ -891,7 +934,7 @@ export class StudioServer {
 }
 
 /** The studio_plan keys that change the plan; a call with none of them only reads it. */
-const PLAN_KEYS = ['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set']
+const PLAN_KEYS = ['scenes', 'edit', 'remove', 'link', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set']
 /** A bot on another computer can't give a scene a page (a file), so `page` alone from it changes nothing. */
 const changesPlan = (a: Record<string, unknown>, remote: boolean) => PLAN_KEYS.some(k => a[k] !== undefined && !(remote && k === 'page'))
 
