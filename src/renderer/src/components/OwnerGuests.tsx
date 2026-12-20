@@ -319,7 +319,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
   const addable = bots.filter((b) => !shared.some((s) => s.id === b.id))
 
   async function make() {
-    if (!trimmed || !shared.length || working) return
+    if (!trimmed || !shared.length || working || (asksOwner && !ownerName.trim())) return
     setWorking(true)
     setError(null)
     try {
@@ -395,7 +395,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
           ) : null}
           {error ? <p className="error-text">{error}</p> : null}
           <div className="link-actions">
-            <button type="submit" className="primary" disabled={working || !trimmed || !shared.length}>
+            <button type="submit" className="primary" disabled={working || !trimmed || !shared.length || (asksOwner && !ownerName.trim())}>
               {working ? t('Working…') : t('Show invite code')}
             </button>
           </div>

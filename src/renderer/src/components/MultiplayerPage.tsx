@@ -4,8 +4,8 @@ import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import {
   MAX_NAME_LENGTH,
-  NAME_KEY,
   keepLinkName,
+  readLinkName,
   findInvite,
   linksMessage,
   previewStop,
@@ -37,14 +37,6 @@ import { ownerLabel } from '../state/guestCopy'
 
 const client = roomLinksClient((method, path, body, timeoutMs) => gateway.http(method, path, body, timeoutMs))
 
-const keptName = (): string => {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-const keepName = keepLinkName
 
 const until = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -213,7 +205,7 @@ export function MultiplayerPage({
 
       {/* The people this Hermes shares bots with (notifier#1751), and the owners sharing with this computer. */}
       {capabilities.includes(GUESTS_CAPABILITY) ? (
-        <GuestsSection key={host} bots={bots.map(b => ({ id: b.name, name: b.title }))} owner={keptName() || null} />
+        <GuestsSection key={host} bots={bots.map(b => ({ id: b.name, name: b.title }))} owner={readLinkName() || null} />
       ) : null}
       {guestOwners?.length ? (
         <section className="pset-section" data-setting="multiplayer.sharedWithYou">
@@ -458,7 +450,7 @@ function Sheet({ title, working, done, onClose, children }: { title: string; wor
  * they've linked.
  */
 function InviteSheet({ onClose }: { onClose: () => void }) {
-  const [name, setName] = useState(keptName)
+  const [name, setName] = useState(readLinkName)
   const [made, setMade] = useState<{ invite: InviteMade; before: Set<string> | null } | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
@@ -474,7 +466,7 @@ function InviteSheet({ onClose }: { onClose: () => void }) {
     const before = await client.list().catch(() => null)
     try {
       const invite = await client.invite(trimmed)
-      keepName(trimmed)
+      keepLinkName(trimmed)
       setMade({ invite, before: before ? new Set(before.links.map(l => l.id)) : null })
     } catch (e) {
       setError(t('Could not make the invite: {error}', { error: linksMessage(e) }))
@@ -567,7 +559,7 @@ function InviteSheet({ onClose }: { onClose: () => void }) {
 function OpenedSheet({ invite, onClose }: { invite: string; onClose: () => void }) {
   const [read, setRead] = useState<{ preview: InvitePreview; existing: RoomLink | null } | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
-  const [name, setName] = useState(keptName)
+  const [name, setName] = useState(readLinkName)
   const [working, setWorking] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
   const [link, setLink] = useState<RoomLink | null>(null)
@@ -622,7 +614,7 @@ function OpenedSheet({ invite, onClose }: { invite: string; onClose: () => void 
     setAcceptError(null)
     try {
       const made = await client.accept(invite, trimmed)
-      keepName(trimmed)
+      keepLinkName(trimmed)
       setLink(made)
     } catch (e) {
       setAcceptError(t('Could not link: {error}', { error: linksMessage(e) }))

@@ -74,7 +74,13 @@ describe("Share with a guest asks the owner's name when there is none", () => {
   it('sends and keeps the typed name', async () => {
     const { host, root, invite } = await render(null)
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Guest\'s name"]')!, 'Mei')
+    const submit = () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    // A guest would otherwise see the invite as from "Your host".
+    expect(submit().disabled).toBe(true)
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!, '  ')
+    expect(submit().disabled).toBe(true)
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!, '  Eric ')
+    expect(submit().disabled).toBe(false)
     await act(async () => {
       host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
       await settle()
