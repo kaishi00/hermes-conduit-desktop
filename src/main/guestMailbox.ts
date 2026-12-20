@@ -10,6 +10,30 @@ import { b64u, ownerAuthorization } from './pairCrypto'
 import { guestInbox, MESSAGE_ID, signingKey, type GuestKeys } from './roomEnvelope'
 
 export const MAX_WAIT_S = 25
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024
+const MAX_REFUSAL_BYTES = 4096
+
+/** Fetch decodes compressed bodies. Bound both the declaration and the bytes we actually read. */
+async function boundedText(response: Response): Promise<string> {
+  const limit = response.ok ? MAX_ANSWER_BYTES : MAX_REFUSAL_BYTES
+  const reader = response.body?.getReader()
+  let size = 0
+  const tooLarge = (): never => {
+    void reader?.cancel().catch(() => undefined)
+    throw new GuestMailboxError('bad_answer', response.status)
+  }
+  if (Number(response.headers.get('content-length')) > limit) tooLarge()
+  if (!reader) return ''
+  const decoder = new TextDecoder()
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    size += value.byteLength
+    if (size > limit) tooLarge()
+    text += decoder.decode(value, { stream: true })
+  }
+}
 /** A 401 whose Date is further off than this is the computer's clock, not its key. */
 const CLOCK_SLACK_S = 300
 const RETRYABLE = new Set([429, 502, 503, 504, 507])
@@ -39,7 +63,7 @@ export interface GuestMailboxing {
   putSender(sender: string, token: string, keys: GuestKeys): Promise<void>
   fetch(keys: GuestKeys, after: number, limit: number, wait: number, signal?: AbortSignal): Promise<{ envelopes: Delivered[]; next: number }>
   ack(keys: GuestKeys, through: number): Promise<void>
-  send(inbox: string, token: string, data: Buffer, idempotencyKey: string): Promise<void>
+  send(inbox: string, token: string, data: Buffer, idempotencyKey: string, signal?: AbortSignal): Promise<void>
 }
 
 export const isToken = (token: string) => token.length >= 1 && token.length <= 512 && /^[\x21-\x7e]+$/.test(token)
@@ -88,13 +112,13 @@ export class GuestMailbox implements GuestMailboxing {
     await this.owner('POST', `/v1/inboxes/${guestInbox(keys)}/ack`, JSON.stringify({ through }), keys)
   }
 
-  async send(inbox: string, token: string, data: Buffer, idempotencyKey: string): Promise<void> {
+  async send(inbox: string, token: string, data: Buffer, idempotencyKey: string, signal?: AbortSignal): Promise<void> {
     if (!/^[A-Za-z0-9_-]{43}$/.test(inbox) || !isToken(token) || !MESSAGE_ID.test(idempotencyKey)) throw new GuestMailboxError('bad_request')
     await this.perform(new URL(`v1/inboxes/${inbox}/envelopes`, this.base()).toString(), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream', 'Idempotency-Key': idempotencyKey },
       body: new Uint8Array(data),
-    }, null, 30_000)
+    }, null, 30_000, signal)
   }
 
   private base() {
@@ -121,7 +145,18 @@ export class GuestMailbox implements GuestMailboxing {
       if (signal?.aborted) throw error
       throw new GuestMailboxError('unreachable')
     }
-    const text = await response.text().catch(() => '')
+    let text = ''
+    try {
+      text = await boundedText(response)
+    } catch (error) {
+      // An unreadable refusal still carries its HTTP status (including clock skew and revocation).
+      if (signal?.aborted) throw error
+      if (response.ok) {
+        // A connection lost after the headers isn't a refusal: a POST may have reached the owner.
+        if (error instanceof GuestMailboxError) throw error
+        throw new GuestMailboxError('unreachable')
+      }
+    }
     if (response.status >= 200 && response.status < 300) return text
     if (response.status === 401 && signedAt !== null) {
       const date = Date.parse(response.headers.get('date') ?? '')
