@@ -342,14 +342,14 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_frames',
     description:
-      "Look at a Cut: its frames at given seconds (at_s, up to 12), each from its scene's own clip or page at the production's full size when that is what the Cut shows, or a contact sheet of a stretch (from_s, to_s, count up to 48) from the Cut itself. Each picture says which scene and how far into it. Check a trim, a crossfade or a whole pass without copying the Cut anywhere. With scene, look at that scene's own frames instead, at scene-local seconds (at_s) or 0-based frames (frame, at the Cut's rate): read-only, it never moves the Stage's playhead. Read the Stage's selected scene with studio_stage_state.",
+      "Look at a Cut: its frames at given seconds (at_s, up to 12), each from its scene's own clip or page at the production's full size when that is what the Cut shows, or a contact sheet of a stretch (from_s, to_s, count up to 48) from the Cut itself. Each picture says which scene and how far into it. Check a trim, a crossfade or a whole pass without copying the Cut anywhere. With scene, look at that scene's own frames instead, at scene-local seconds (at_s) or 0-based frames (frame, at the Cut's rate; frame needs scene): read-only, it never moves the Stage's playhead. Read the Stage's selected scene with studio_stage_state.",
     inputSchema: {
       type: 'object',
       properties: {
         cut: { type: 'string', description: 'working (default), approved, or a saved pass by its name' },
         scene: { type: 'string', description: 'a scene id from the plan: return that scene\'s own frames at scene-local at_s or frame' },
         at_s: { type: ['number', 'array'], items: { type: 'number' }, description: 'seconds in the Cut, or with scene, seconds into that scene' },
-        frame: { type: ['number', 'array'], items: { type: 'number' }, description: 'with scene: a 0-based frame in that scene at the Cut\'s rate, or a list (up to 12)' },
+        frame: { type: ['number', 'array'], items: { type: 'number' }, description: 'with scene (required for frame): a 0-based frame in that scene at the Cut\'s rate, or a list (up to 12)' },
         full: { type: 'boolean', description: 'false: the Cut’s own frames at its preview size, as assembled' },
         from_s: { type: 'number' },
         to_s: { type: 'number' },
