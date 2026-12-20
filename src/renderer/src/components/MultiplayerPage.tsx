@@ -5,6 +5,7 @@ import { gateway } from '../gateway'
 import {
   MAX_NAME_LENGTH,
   NAME_KEY,
+  keepLinkName,
   findInvite,
   linksMessage,
   previewStop,
@@ -43,13 +44,7 @@ const keptName = (): string => {
     return ''
   }
 }
-const keepName = (name: string) => {
-  try {
-    localStorage.setItem(NAME_KEY, name)
-  } catch {
-    // Kept for this run only.
-  }
-}
+const keepName = keepLinkName
 
 const until = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 

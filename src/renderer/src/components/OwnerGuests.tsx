@@ -15,7 +15,7 @@ import {
   permissionsNote, usageLine, type GuestInviteMade, type GuestMode, type GuestsClient, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
-import { keepLinkName, MAX_NAME_LENGTH } from '../state/roomLinks'
+import { keepLinkName, MAX_NAME_LENGTH, readLinkName } from '../state/roomLinks'
 import { inSelectMenu, Select } from './Select'
 import { SwitchRow } from './ModelSheet'
 
@@ -309,7 +309,9 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   // No Multiplayer name yet: ask, so the guest doesn't see the invite as from "Your host".
-  const [asksOwner] = useState(() => !owner?.trim())
+  // Read again when the sheet opens: a name typed in an earlier sheet this visit is kept, not the page's copy.
+  const [keptOwner] = useState(() => owner?.trim() || readLinkName().trim() || null)
+  const asksOwner = !keptOwner
   const [ownerName, setOwnerName] = useState('')
   const trimmed = name.trim()
   const guestName = trimmed || t('Your guest')
@@ -324,7 +326,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
       const typedOwner = ownerName.trim().slice(0, MAX_NAME_LENGTH)
       if (asksOwner && typedOwner) keepLinkName(typedOwner)
       setMade(await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, shared.map((b) => b.id),
-        asksOwner ? typedOwner || null : owner, guest?.id))
+        asksOwner ? typedOwner || null : keptOwner, guest?.id))
     } catch (e) {
       setError(guestsMessage(e))
     }
