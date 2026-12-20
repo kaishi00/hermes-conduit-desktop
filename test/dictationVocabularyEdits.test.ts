@@ -472,6 +472,14 @@ describe('dictation vocabulary per-entry edits (issue 4877)', () => {
     expect(quarantinedVocabularies().some(entry => entry.vocabulary.words.includes('Pending'))).toBe(true)
   })
 
+  it('can save on a legacy host with an unreadable local baseline', async () => {
+    const host = new FakeHermes(undefined, false, ['Remote'])
+    await syncVocabulary('damaged', host.http as never)
+    localStorage.setItem('conduit.dictation.vocabularyBase@damaged', '{bad')
+    await saveVocabulary({ words: ['Remote', 'Local'], corrections: [] }, 'damaged', host.http as never)
+    expect(host.words).toEqual(['Remote', 'Local'])
+  })
+
   it('keeps all corrections accepted in one legacy Remember action', async () => {
     const host = new FakeHermes(undefined, false, [])
     await syncVocabulary('multi', host.http as never)

@@ -585,7 +585,12 @@ function readBase(host: string): Vocabulary | null {
 // Retain touched keys even if the user undoes the edit back to the baseline.
 function pendingDelta(host: string, base: Vocabulary, desired: Vocabulary): VocabularyDelta {
   const delta = vocabularyDelta(base, desired)
-  const uncertain = normalizeQuarantineDelta(JSON.parse(localStorage.getItem(baseKey(host)) ?? 'null')?.uncertain)
+  let uncertain: VocabularyDelta | undefined
+  try {
+    uncertain = normalizeQuarantineDelta(JSON.parse(localStorage.getItem(baseKey(host)) ?? 'null')?.uncertain)
+  } catch {
+    return delta
+  }
   if (!uncertain) return delta
   const words = new Set([...uncertain.add_words, ...uncertain.remove_words].map(w => w.toLowerCase()))
   for (const w of [...delta.add_words, ...delta.remove_words]) words.delete(w.toLowerCase())
@@ -1095,6 +1100,9 @@ function requestFlush(host: string, http: DashboardHttp): Promise<Vocabulary> {
 export async function saveVocabulary(vocabulary: Vocabulary, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<Vocabulary> {
   const cleaned = { words: cleanWords(vocabulary.words), corrections: cleanCorrections(vocabulary.corrections) }
   if (!host || !isShared(host)) return keepVocabulary(cleaned, keyFor(host))
+  // Snapshot the pre-edit list if the baseline was lost. A fresh GET alone
+  // cannot tell which keys the user just removed from that list.
+  if (!readBase(host)) writeBase(host, readRawKey(hostKey(host)))
   writeRawKey(cleaned, hostKey(host))
   window.dispatchEvent(new Event(VOCABULARY_EVENT))
   return requestFlush(host, http)
@@ -1122,6 +1130,7 @@ export async function learnCorrection(pair: DictationCorrection, host: string | 
   }
   const meta = readMeta(host)
   const before = readRawKey(hostKey(host))
+  if (!readBase(host)) writeBase(host, before)
   const base = readBase(host)
   const hadPending = !!base && !deltaEmpty(pendingDelta(host, base, before))
   keepVocabulary({ ...before, corrections: [...before.corrections, clean] }, hostKey(host))
