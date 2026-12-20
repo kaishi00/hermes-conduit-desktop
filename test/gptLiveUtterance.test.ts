@@ -24,6 +24,17 @@ function call(dialect: Dialect) {
 }
 
 describe('GPT-Live utterance reservations', () => {
+  it('a signalled second utterance beats the spent GA tail and its paraphrased early call uses only fresh words', () => {
+    const turn = new DelegatedTurn()
+    turn.delegated('ga', 100)
+    turn.speechStarted(200)
+    expect(turn.waitForWords('early', 'Estimate travel time', 210)).toBe(true)
+    expect(turn.input('ga', 250)).toBe(false)
+    expect(turn.retryId('How long is the route?', 300)).toBe('early')
+    expect(turn.userDone()).toBe(false)
+    expect(turn.retryId('How long is the route?', 400)).toBeNull()
+  })
+
   it('expires early calls at a boundary, timeout, reconnect or mismatching final', () => {
     const turn = new DelegatedTurn()
     expect(turn.waitForWords('stale', '', 0)).toBe(false)

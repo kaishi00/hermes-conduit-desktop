@@ -250,6 +250,10 @@ export class TurnAssembler {
 
   receive(event: ServerEvent): ServerEvent[] {
     switch (event.type) {
+      case 'speechStarted': {
+        const done = this.role === 'user' ? this.flush() : null
+        return done ? [done, event] : [event]
+      }
       case 'input':
         return [...this.take(event.text, 'user'), event]
       case 'output':
@@ -343,7 +347,14 @@ export class DelegatedTurn {
 
   speechStarted(now = Date.now()): void {
     this.invalidateSearch()
-    this.early = null
+    // A distinct speech boundary outranks the fallback GA late-fragment window.
+    if (!this.userOpen) {
+      this.spent = false
+      this.tail = false
+    }
+    // An exact echo can be checked against the first signalled utterance,
+    // but a reservation tied to an earlier speaker cannot cross this edge.
+    if (this.speechAt !== null || !this.early?.expected) this.early = null
     this.speechAt = now
   }
 
@@ -357,8 +368,9 @@ export class DelegatedTurn {
   waitForWords(id: string, text: string, now = Date.now()): boolean {
     if (this.userOpen || (this.early && this.early.until >= now) || text.includes(':')) return false
     const expected = this.echo(text)
-    if (!expected && (this.speechAt === null || now < this.speechAt || now - this.speechAt > 5000)) return false
-    this.early = { id, expected, until: now + 5000 }
+    const started = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
+    if (!expected && !started) return false
+    this.early = { id, expected: started ? '' : expected, until: now + 5000 }
     return true
   }
 
