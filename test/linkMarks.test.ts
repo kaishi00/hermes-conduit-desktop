@@ -240,8 +240,10 @@ describe('a site’s icon on the dark window', () => {
     expect(light).toMatch(/drop-shadow\(0 0 2px rgba\(0, 0, 0, 0\.35\)\)/)
   })
 
-  it('keeps its bare self in your own message’s gold bubble, where either ink reads', () => {
-    expect(css).toMatch(/\.md-bubble \.link-favicon \{\s*filter: none;\s*\}/)
+  it('keeps its bare self in your own message’s gold bubble, where either ink reads, and not in a room’s person bubble on the window’s surface', () => {
+    expect(css).toMatch(/\.user \.md-bubble \.link-favicon \{\s*filter: none;\s*\}/)
+    // Nothing weaker resets the halo: a person bubble (`.md-bubble.person-bubble`, no `.user`) keeps it.
+    expect(css).not.toMatch(/(?<!\.user )\.md-bubble \.link-favicon \{[^}]*filter: none/)
     expect(css).toMatch(/\.link-favicon \{[^}]*width: 14px;[^}]*height: 14px;[^}]*vertical-align: -2px;/)
   })
 })

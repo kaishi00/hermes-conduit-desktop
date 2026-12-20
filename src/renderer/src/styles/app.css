@@ -8165,8 +8165,10 @@ a.file-link:hover {
   }
 }
 
-/* Your own message's bubble is gold in both themes, where either ink of icon reads: no halo there. */
-.md-bubble .link-favicon {
+/* Your own message's gold bubble (`.user`, in chats and rooms) holds either ink already: no halo there.
+ * A group room's person bubble (`.md-bubble.person-bubble`) sits on the window's own surface, not the
+ * gold, so it keeps the halo. */
+.user .md-bubble .link-favicon {
   filter: none;
 }
 
