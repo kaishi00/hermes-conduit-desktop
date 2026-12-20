@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import {
+  MAX_LENGTH,
   VOCABULARY_EVENT,
   cleanCorrection,
   cleanText,
@@ -86,7 +87,7 @@ export function DictationWordsSettings({ host }: { host?: string }) {
           addWord()
         }}
       >
-        <input type="text" value={word} maxLength={100} placeholder={t('Add a word or name')} aria-label={t('Add a word or name')} onChange={e => setWord(e.target.value)} />
+        <input type="text" value={word} maxLength={MAX_LENGTH} placeholder={t('Add a word or name')} aria-label={t('Add a word or name')} onChange={e => setWord(e.target.value)} />
         <button className="secondary" type="submit" disabled={!cleanText(word)}>
           {t('Add')}
         </button>
@@ -121,8 +122,8 @@ export function DictationWordsSettings({ host }: { host?: string }) {
           addCorrection()
         }}
       >
-        <input type="text" value={heard} maxLength={100} placeholder={t('Heard as')} aria-label={t('Heard as')} onChange={e => setHeard(e.target.value)} />
-        <input type="text" value={written} maxLength={100} placeholder={t('Meant')} aria-label={t('Meant')} onChange={e => setWritten(e.target.value)} />
+        <input type="text" value={heard} maxLength={MAX_LENGTH} placeholder={t('Heard as')} aria-label={t('Heard as')} onChange={e => setHeard(e.target.value)} />
+        <input type="text" value={written} maxLength={MAX_LENGTH} placeholder={t('Meant')} aria-label={t('Meant')} onChange={e => setWritten(e.target.value)} />
         <button className="secondary" type="submit" disabled={!cleanCorrection({ heard, written })}>
           {t('Add')}
         </button>

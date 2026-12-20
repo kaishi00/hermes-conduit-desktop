@@ -31,6 +31,15 @@ Settings > Notifications > App icon badge picks. Settings > Windows & startup > 
 computer, with no window (the Microsoft Store's copy is turned on in Windows'
 Startup apps). It speaks the iPhone app's thirteen languages.
 
+Settings > Voice > Dictation keeps your own names and terms and the corrections
+speech to text should make. They live on your Hermes, so your phone, this
+computer and Hermes' own speech to text share them; edits made on one device
+are sent as individual word and correction changes (plugin 0.319 or later), so
+deleting or rewriting one entry here never replaces another device's changes.
+This computer keeps a copy for when Hermes is out of reach, and only sends the
+changes you made when it reconnects. Older plugins still take the whole list on
+save.
+
 **Live Pages** are pages your bot publishes and keeps updating (a tracker, a
 checklist, a calculator, a dashboard of whatever you follow), with the
 plugin's `conduit_page_publish` tool: ask for one and it shows in the reply,

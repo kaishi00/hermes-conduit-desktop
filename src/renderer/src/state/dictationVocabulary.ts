@@ -17,14 +17,16 @@
 import { pinnedHttp, type DashboardHttp } from '../gateway'
 
 export const VOCABULARY_PATH = '/api/plugins/conduit_push/dictation/vocabulary'
+export const EDITS_PATH = '/api/plugins/conduit_push/dictation/vocabulary/edits'
 export const LEARN_PATH = '/api/plugins/conduit_push/dictation/corrections'
 export const VOCABULARY_CAPABILITY = 'dictation-vocabulary'
+export const EDITS_CAPABILITY = 'dictation-vocabulary-edits'
 /** Fired on this window when the list changes. */
 export const VOCABULARY_EVENT = 'conduit:dictation-vocabulary'
 
 export const MAX_WORDS = 100
 export const MAX_CORRECTIONS = 100
-export const MAX_LENGTH = 100
+export const MAX_LENGTH = 60
 
 export interface DictationCorrection {
   heard: string
@@ -36,16 +38,45 @@ export interface Vocabulary {
   corrections: DictationCorrection[]
 }
 
-/** This computer's own list: for a Hermes that doesn't keep one, and merged into each Hermes' list the first time it keeps one. */
+export interface VocabularyDelta {
+  add_words: string[]
+  remove_words: string[]
+  set_corrections: DictationCorrection[]
+  remove_corrections: string[]
+}
+
+export interface HostVocabularyAnswer {
+  vocabulary: Vocabulary
+  hermesId?: string
+  edits: boolean
+}
+
+export interface QuarantinedVocabulary {
+  host: string
+  hermes_id?: string
+  vocabulary: Vocabulary
+  delta?: VocabularyDelta
+  legacy?: boolean
+}
+
+/** This computer's own list: for a Hermes that doesn't keep one, and merged into the first Hermes that keeps one. */
 const STORE_KEY = 'conduit.dictation.vocabulary'
 /** A copy of each Hermes' list, by host, for when it's out of reach: one Hermes' list never serves or merges into another's. */
 const hostKey = (host: string) => `${STORE_KEY}@${host}`
 /** Hosts whose Hermes keeps the list, as last read. */
 const SHARED_KEY = 'conduit.dictation.vocabularyShared'
-/** Hosts this computer's own list has merged into once. */
+/** The host this computer's own list has merged into: it never merges into another Hermes. */
 const MERGED_KEY = 'conduit.dictation.vocabularyMerged'
-/** Hosts whose copy here has a change their Hermes didn't take: the next read merges it in. */
+/** Legacy (before per-host deltas) hosts with an unsent whole list: quarantined, never guessed. */
 const PENDING_KEY = 'conduit.dictation.vocabularyPending'
+/** The last list the host confirmed, per host; pending changes are the delta to the desired copy. */
+const baseKey = (host: string) => `${STORE_KEY}Base@${host}`
+/** The host's Hermes identity and whether it supports per-entry edits, as last read. */
+const metaKey = (host: string) => `${STORE_KEY}Meta@${host}`
+/** This computer's own list as it was while a host's route was missing, to rebase edits made meanwhile. */
+const ownBaseKey = (host: string) => `${STORE_KEY}OwnBase@${host}`
+/** Pending lists whose host identity couldn't be verified: preserved, never sent to a guessed Hermes. */
+export const QUARANTINE_KEY = 'conduit.dictation.vocabularyQuarantine'
 
 // MARK: Lists
 
@@ -92,6 +123,130 @@ export function cleanCorrections(pairs: readonly unknown[]): DictationCorrection
   return result.slice(-MAX_CORRECTIONS)
 }
 
+/** Words without the storage limit, so a rejected excess stays pending instead of evicting another entry. */
+function rawWords(words: readonly unknown[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const value of words) {
+    const word = cleanText(value)
+    const key = word.toLowerCase()
+    if (!word || seen.has(key)) continue
+    seen.add(key)
+    result.push(word)
+  }
+  return result
+}
+
+/** Pairs without the storage limit; a later pair for the same heard words replaces the earlier. */
+function rawCorrections(pairs: readonly unknown[]): DictationCorrection[] {
+  let result: DictationCorrection[] = []
+  for (const value of pairs) {
+    const pair = cleanCorrection(value)
+    if (!pair) continue
+    result = result.filter(each => correctionId(each) !== correctionId(pair))
+    result.push(pair)
+  }
+  return result
+}
+
+function rawVocabulary(vocabulary: Partial<Vocabulary> | null | undefined): Vocabulary {
+  return {
+    words: rawWords(Array.isArray(vocabulary?.words) ? vocabulary.words : []),
+    corrections: rawCorrections(Array.isArray(vocabulary?.corrections) ? vocabulary.corrections : [])
+  }
+}
+
+const deltaEmpty = (delta: VocabularyDelta) =>
+  !delta.add_words.length && !delta.remove_words.length && !delta.set_corrections.length && !delta.remove_corrections.length
+
+/**
+ * The per-key edits turning `from` into `to`, matching words and heard phrases case-insensitively.
+ * Untouched keys are left out, so they never replay over a remote delete or change. A word or
+ * correction rewritten only in spelling is removed and set, and repeated local edits coalesce.
+ */
+export function vocabularyDelta(from: Vocabulary, to: Vocabulary): VocabularyDelta {
+  const old = rawVocabulary(from)
+  const next = rawVocabulary(to)
+  const oldWords = new Map(old.words.map(word => [word.toLowerCase(), word]))
+  const newWords = new Map(next.words.map(word => [word.toLowerCase(), word]))
+  const remove_words: string[] = []
+  const add_words: string[] = []
+  for (const word of old.words) {
+    const key = word.toLowerCase()
+    const replacement = newWords.get(key)
+    if (replacement === undefined || replacement !== word) remove_words.push(word)
+  }
+  for (const word of next.words) {
+    const key = word.toLowerCase()
+    const previous = oldWords.get(key)
+    if (previous === undefined || previous !== word) add_words.push(word)
+  }
+  const oldPairs = new Map(old.corrections.map(pair => [correctionId(pair), pair]))
+  const newPairs = new Map(next.corrections.map(pair => [correctionId(pair), pair]))
+  const remove_corrections: string[] = []
+  const set_corrections: DictationCorrection[] = []
+  for (const pair of old.corrections) {
+    const key = correctionId(pair)
+    const replacement = newPairs.get(key)
+    if (replacement === undefined) remove_corrections.push(pair.heard)
+  }
+  for (const pair of next.corrections) {
+    const key = correctionId(pair)
+    const previous = oldPairs.get(key)
+    if (previous === undefined || previous.heard !== pair.heard || previous.written !== pair.written) set_corrections.push(pair)
+  }
+  return { add_words, remove_words, set_corrections, remove_corrections }
+}
+
+/** `vocabulary` with `delta` applied as the host applies it: removals first, then adds and sets. */
+export function applyVocabularyDelta(vocabulary: Vocabulary, delta: VocabularyDelta): Vocabulary {
+  const removeWords = new Set(
+    delta.remove_words.map(word => cleanText(word).toLowerCase()).filter(Boolean)
+  )
+  const words = rawWords(vocabulary.words).filter(word => !removeWords.has(word.toLowerCase()))
+  for (const raw of delta.add_words) {
+    const word = cleanText(raw)
+    const key = word.toLowerCase()
+    if (!word) continue
+    for (let i = words.length - 1; i >= 0; i--) if (words[i]!.toLowerCase() === key) words.splice(i, 1)
+    words.push(word)
+  }
+  const removeHeard = new Set(
+    delta.remove_corrections.map(heard => cleanText(heard).toLowerCase()).filter(Boolean)
+  )
+  let corrections = rawCorrections(vocabulary.corrections).filter(pair => !removeHeard.has(correctionId(pair)))
+  for (const raw of delta.set_corrections) {
+    const pair = cleanCorrection(raw)
+    if (!pair) continue
+    corrections = corrections.filter(each => correctionId(each) !== correctionId(pair))
+    corrections.push(pair)
+  }
+  return rawVocabulary({ words, corrections })
+}
+
+/** The host's list with the first-merge device list: the host's spellings win collisions, only device-only entries are added. */
+function initialDeviceMerge(host: Vocabulary, device: Vocabulary): Vocabulary {
+  const hostList = rawVocabulary(host)
+  const deviceList = rawVocabulary(device)
+  const words = [...hostList.words]
+  const spelled = new Set(words.map(word => word.toLowerCase()))
+  for (const word of deviceList.words) {
+    const key = word.toLowerCase()
+    if (spelled.has(key)) continue
+    spelled.add(key)
+    words.push(word)
+  }
+  const corrections = [...hostList.corrections]
+  const heard = new Set(corrections.map(correctionId))
+  for (const pair of deviceList.corrections) {
+    const key = correctionId(pair)
+    if (heard.has(key)) continue
+    heard.add(key)
+    corrections.push(pair)
+  }
+  return rawVocabulary({ words, corrections })
+}
+
 /** Where `host`'s list is kept here: its Hermes' copy when it keeps one, else this computer's own. */
 const keyFor = (host: string | null | undefined) => (host && isShared(host) ? hostKey(host) : STORE_KEY)
 
@@ -100,23 +255,33 @@ export function readVocabulary(host: string | null | undefined = shownHost): Voc
   return readKey(keyFor(host))
 }
 
-function readKey(key: string): Vocabulary {
+function readRawKey(key: string): Vocabulary {
   try {
     const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Vocabulary> | null
-    return { words: cleanWords(kept?.words ?? []), corrections: cleanCorrections(kept?.corrections ?? []) }
+    return rawVocabulary(kept)
   } catch {
     return { words: [], corrections: [] }
   }
 }
 
-function keepVocabulary(vocabulary: Vocabulary, key: string): Vocabulary {
-  const kept = { words: cleanWords(vocabulary.words), corrections: cleanCorrections(vocabulary.corrections) }
+function readKey(key: string): Vocabulary {
+  const kept = readRawKey(key)
+  return { words: cleanWords(kept.words), corrections: cleanCorrections(kept.corrections) }
+}
+
+function writeRawKey(vocabulary: Vocabulary, key: string): Vocabulary {
+  const kept = rawVocabulary(vocabulary)
   try {
     if (!kept.words.length && !kept.corrections.length) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(kept))
   } catch {
     // Kept for this session only.
   }
+  return kept
+}
+
+function keepVocabulary(vocabulary: Vocabulary, key: string): Vocabulary {
+  const kept = writeRawKey({ words: cleanWords(vocabulary.words), corrections: cleanCorrections(vocabulary.corrections) }, key)
   window.dispatchEvent(new Event(VOCABULARY_EVENT))
   return kept
 }
@@ -128,6 +293,22 @@ export function parseVocabulary(answer: unknown): Vocabulary | null {
   return {
     words: cleanWords(Array.isArray(vocabulary.words) ? vocabulary.words : []),
     corrections: cleanCorrections(Array.isArray(vocabulary.corrections) ? vocabulary.corrections : [])
+  }
+}
+
+/** The host's lists, install identity and edit support from a GET, edits or PUT answer. */
+export function parseHostAnswer(answer: unknown): HostVocabularyAnswer | null {
+  const body = answer as { vocabulary?: unknown; hermes_id?: unknown; edits?: unknown } | null
+  const vocabulary = body?.vocabulary as Partial<Record<'words' | 'corrections', unknown>> | undefined
+  if (!vocabulary || typeof vocabulary !== 'object') return null
+  const hermesId = typeof body?.hermes_id === 'string' && body.hermes_id.trim() ? body.hermes_id.trim() : undefined
+  return {
+    vocabulary: {
+      words: cleanWords(Array.isArray(vocabulary.words) ? vocabulary.words : []),
+      corrections: cleanCorrections(Array.isArray(vocabulary.corrections) ? vocabulary.corrections : [])
+    },
+    hermesId,
+    edits: body?.edits === true && !!hermesId
   }
 }
 
@@ -344,6 +525,11 @@ export function takeCorrections(key: string, sent: string): DictationCorrection[
 
 // MARK: The Hermes keeping it
 
+interface HostMeta {
+  hermes_id?: string
+  edits: boolean
+}
+
 function hostsIn(key: string): Set<string> {
   try {
     const list = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
@@ -367,71 +553,399 @@ function setHost(key: string, host: string, on: boolean): void {
 /** Whether `host`'s Hermes kept the list when last asked. */
 export const isShared = (host: string | null | undefined) => !!host && hostsIn(SHARED_KEY).has(host)
 
+function readMeta(host: string): HostMeta {
+  try {
+    const raw = JSON.parse(localStorage.getItem(metaKey(host)) ?? 'null') as { hermes_id?: unknown; edits?: unknown } | null
+    const hermesId = typeof raw?.hermes_id === 'string' && raw.hermes_id.trim() ? raw.hermes_id.trim() : undefined
+    return { hermes_id: hermesId, edits: raw?.edits === true && !!hermesId }
+  } catch {
+    return { edits: false }
+  }
+}
+
+function writeMeta(host: string, meta: HostMeta): void {
+  try {
+    if (meta.hermes_id || meta.edits) localStorage.setItem(metaKey(host), JSON.stringify({ hermes_id: meta.hermes_id, edits: meta.edits }))
+    else localStorage.removeItem(metaKey(host))
+  } catch {
+    // Kept for this session only.
+  }
+}
+
+function readBase(host: string): Vocabulary | null {
+  try {
+    const text = localStorage.getItem(baseKey(host))
+    if (text === null) return null
+    const raw = JSON.parse(text) as Partial<Vocabulary> | null
+    if (!raw || typeof raw !== 'object') return null
+    return rawVocabulary(raw)
+  } catch {
+    return null
+  }
+}
+
+function writeBase(host: string, vocabulary: Vocabulary): void {
+  try {
+    localStorage.setItem(baseKey(host), JSON.stringify(rawVocabulary(vocabulary)))
+  } catch {
+    // Kept for this session only.
+  }
+}
+
+function readOwnBase(host: string): Vocabulary | null {
+  try {
+    const text = localStorage.getItem(ownBaseKey(host))
+    if (text === null) return null
+    const raw = JSON.parse(text) as Partial<Vocabulary> | null
+    if (!raw || typeof raw !== 'object') return null
+    return rawVocabulary(raw)
+  } catch {
+    return null
+  }
+}
+
+function writeOwnBase(host: string, vocabulary: Vocabulary): void {
+  try {
+    localStorage.setItem(ownBaseKey(host), JSON.stringify(rawVocabulary(vocabulary)))
+  } catch {
+    // Asked again next time.
+  }
+}
+
+function clearOwnBase(host: string): void {
+  try {
+    localStorage.removeItem(ownBaseKey(host))
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+function normalizeQuarantineDelta(raw: unknown): VocabularyDelta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const body = raw as Record<string, unknown>
+  return {
+    add_words: rawWords(Array.isArray(body.add_words) ? body.add_words : []),
+    remove_words: rawWords(Array.isArray(body.remove_words) ? body.remove_words : []),
+    set_corrections: rawCorrections(Array.isArray(body.set_corrections) ? body.set_corrections : []),
+    remove_corrections: rawWords(Array.isArray(body.remove_corrections) ? body.remove_corrections : [])
+  }
+}
+
+/** Pending lists whose host identity couldn't be verified, preserved rather than sent to a guessed Hermes. */
+export function quarantinedVocabularies(): QuarantinedVocabulary[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(QUARANTINE_KEY) ?? '[]') as unknown
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).host === 'string')
+      .map(entry => ({
+        host: String(entry.host),
+        hermes_id: typeof entry.hermes_id === 'string' ? entry.hermes_id : undefined,
+        vocabulary: rawVocabulary(entry.vocabulary as Partial<Vocabulary> | undefined),
+        delta: normalizeQuarantineDelta(entry.delta),
+        legacy: entry.legacy === true
+      }))
+  } catch {
+    return []
+  }
+}
+
+function quarantinePending(host: string, meta: HostMeta, legacy: boolean, extra?: VocabularyDelta): void {
+  let desired = readRawKey(hostKey(host))
+  const base = readBase(host)
+  if (extra && !deltaEmpty(extra)) desired = applyVocabularyDelta(desired, extra)
+  const delta = base ? vocabularyDelta(base, desired) : undefined
+  try {
+    const list = JSON.parse(localStorage.getItem(QUARANTINE_KEY) ?? '[]') as unknown
+    const entries = Array.isArray(list) ? [...list] : []
+    entries.push({ host, hermes_id: meta.hermes_id, vocabulary: desired, delta, legacy })
+    localStorage.setItem(QUARANTINE_KEY, JSON.stringify(entries))
+  } catch {
+    // Preserved in memory only for this window.
+  }
+}
+
+const hasLegacyPending = (host: string) => hostsIn(PENDING_KEY).has(host)
+const clearLegacyPending = (host: string) => setHost(PENDING_KEY, host, false)
+const claimMerged = (host: string) => setHost(MERGED_KEY, host, true)
+
+function handleMissingRoute(host: string, snapshot?: Vocabulary): void {
+  const wasShared = isShared(host)
+  setHost(SHARED_KEY, host, false)
+  if (readOwnBase(host) === null && (wasShared || hostsIn(MERGED_KEY).has(host))) {
+    writeOwnBase(host, snapshot ?? readRawKey(STORE_KEY))
+  }
+  window.dispatchEvent(new Event(VOCABULARY_EVENT))
+}
+
 const errorCode = (error: unknown): number | undefined => {
   const value = (error as { code?: unknown } | null)?.code
   return typeof value === 'number' ? value : undefined
 }
 
+interface HostRunner {
+  chain: Promise<unknown>
+  flush: Promise<Vocabulary> | null
+  flushAgain: boolean
+  http?: DashboardHttp
+}
+
+const runners = new Map<string, HostRunner>()
+
+function runnerFor(host: string): HostRunner {
+  let runner = runners.get(host)
+  if (!runner) {
+    runner = { chain: Promise.resolve(), flush: null, flushAgain: false }
+    runners.set(host, runner)
+  }
+  return runner
+}
+
+/** Network work for one dashboard goes one at a time; another dashboard's awaits never block or clobber it. */
+function enqueueHost<T>(host: string, task: () => Promise<T>): Promise<T> {
+  const runner = runnerFor(host)
+  const run = runner.chain.catch(() => undefined).then(task)
+  runner.chain = run.then(() => undefined, () => undefined)
+  return run
+}
+
+function editsBody(hermesId: string, delta: VocabularyDelta): Record<string, unknown> {
+  return {
+    hermes_id: hermesId,
+    add_words: delta.add_words,
+    remove_words: delta.remove_words,
+    set_corrections: delta.set_corrections.map(pair => ({ heard: pair.heard, written: pair.written })),
+    remove_corrections: delta.remove_corrections
+  }
+}
+
+/** Sends this host's pending per-key delta through POST edits, reconciling edits made meanwhile. */
+async function deliverNew(host: string, http: DashboardHttp, meta: HostMeta, maxRounds = 3): Promise<boolean> {
+  const hermesId = meta.hermes_id
+  if (!hermesId) return false
+  for (let round = 0; round < maxRounds; round++) {
+    const base = readBase(host)
+    if (!base) return false
+    const desiredBefore = readRawKey(hostKey(host))
+    const delta = vocabularyDelta(base, desiredBefore)
+    if (deltaEmpty(delta)) return true
+    let answer: unknown
+    try {
+      answer = await http('POST', EDITS_PATH, editsBody(hermesId, delta))
+    } catch {
+      return false
+    }
+    const parsed = parseHostAnswer(answer)
+    if (!parsed || parsed.hermesId !== hermesId || !parsed.edits) return false
+    const response = rawVocabulary(parsed.vocabulary)
+    const desiredNow = readRawKey(hostKey(host))
+    const newer = vocabularyDelta(desiredBefore, desiredNow)
+    const merged = deltaEmpty(newer) ? response : applyVocabularyDelta(response, newer)
+    writeBase(host, response)
+    writeRawKey(merged, hostKey(host))
+    writeMeta(host, { hermes_id: hermesId, edits: true })
+    if (deltaEmpty(newer)) return true
+  }
+  return false
+}
+
+interface LegacyDelivery {
+  fresh: boolean
+  maxRounds?: number
+}
+
 /**
- * Reads `host`'s list into its copy here, merging in this computer's own list the first time and a change its Hermes
- * didn't take. 'missing' for a Hermes that doesn't keep one (a plugin without the route), 'failed' when it couldn't be
- * reached: only the first says it isn't shared.
+ * Legacy servers replace the whole list. Read a fresh copy first (when `fresh`) and rebase only
+ * this host's pending delta before PUT, so another device's changes stay. Never send identified
+ * pending edits to an unverified legacy host.
+ */
+async function deliverLegacy(host: string, http: DashboardHttp, meta: HostMeta, options: LegacyDelivery): Promise<boolean> {
+  let currentMeta = meta
+  let freshRequested = options.fresh
+  const maxRounds = options.maxRounds ?? 3
+  for (let round = 0; round < maxRounds; round++) {
+    if (freshRequested) {
+      let answer: unknown
+      try {
+        answer = await http('GET', VOCABULARY_PATH)
+      } catch (error) {
+        if (errorCode(error) === 404) handleMissingRoute(host)
+        return false
+      }
+      const parsed = parseHostAnswer(answer)
+      if (!parsed) return false
+      if (parsed.edits) return false
+      if ((parsed.hermesId ?? undefined) !== (currentMeta.hermes_id ?? undefined)) return false
+      const fresh = rawVocabulary(parsed.vocabulary)
+      const oldBase = readBase(host) ?? { words: [], corrections: [] }
+      const desiredNow = readRawKey(hostKey(host))
+      const pending = vocabularyDelta(oldBase, desiredNow)
+      const rebased = deltaEmpty(pending) ? fresh : applyVocabularyDelta(fresh, pending)
+      writeBase(host, fresh)
+      writeRawKey(rebased, hostKey(host))
+      currentMeta = { hermes_id: parsed.hermesId, edits: false }
+      writeMeta(host, currentMeta)
+      freshRequested = false
+    }
+    const base = readBase(host)
+    if (!base) return false
+    const desiredBefore = readRawKey(hostKey(host))
+    const delta = vocabularyDelta(base, desiredBefore)
+    if (deltaEmpty(delta)) return true
+    let answer: unknown
+    try {
+      answer = await http('PUT', VOCABULARY_PATH, {
+        words: cleanWords(desiredBefore.words),
+        corrections: cleanCorrections(desiredBefore.corrections)
+      })
+    } catch (error) {
+      if (errorCode(error) === 404) handleMissingRoute(host)
+      return false
+    }
+    const parsed = parseHostAnswer(answer)
+    if (!parsed || parsed.edits) return false
+    if ((parsed.hermesId ?? undefined) !== (currentMeta.hermes_id ?? undefined)) return false
+    const response = rawVocabulary(parsed.vocabulary)
+    const desiredNow = readRawKey(hostKey(host))
+    const newer = vocabularyDelta(desiredBefore, desiredNow)
+    const merged = deltaEmpty(newer) ? response : applyVocabularyDelta(response, newer)
+    writeBase(host, response)
+    writeRawKey(merged, hostKey(host))
+    writeMeta(host, { hermes_id: currentMeta.hermes_id, edits: false })
+    if (deltaEmpty(newer)) return true
+    freshRequested = true
+  }
+  return false
+}
+
+/** A correction learned on an unverified legacy server's per-item route. */
+async function sendLearnLegacy(host: string, http: DashboardHttp, pair: DictationCorrection): Promise<void> {
+  if (!isShared(host)) return
+  const meta = readMeta(host)
+  if (meta.hermes_id !== undefined || meta.edits) return
+  const desiredBefore = readRawKey(hostKey(host))
+  let answer: unknown
+  try {
+    answer = await http('POST', LEARN_PATH, pair)
+  } catch {
+    return
+  }
+  const parsed = parseHostAnswer(answer)
+  if (!parsed || parsed.hermesId !== undefined || parsed.edits) return
+  const response = rawVocabulary(parsed.vocabulary)
+  const desiredNow = readRawKey(hostKey(host))
+  const newer = vocabularyDelta(desiredBefore, desiredNow)
+  const merged = deltaEmpty(newer) ? response : applyVocabularyDelta(response, newer)
+  writeBase(host, response)
+  writeRawKey(merged, hostKey(host))
+  window.dispatchEvent(new Event(VOCABULARY_EVENT))
+}
+
+/**
+ * Reads `host`'s list into its copy here. Pending changes are the per-key delta from the host's
+ * last confirmed baseline to the desired copy; only those reapply over a fresh read. 'missing'
+ * for a Hermes that doesn't keep one (a plugin without the route), 'failed' when unreachable.
  */
 async function readHost(host: string, http: DashboardHttp): Promise<'shared' | 'missing' | 'failed'> {
-  const start = editsTouching(host)
+  const startDesired = readRawKey(hostKey(host))
+  const startBase = readBase(host)
+  const meta = readMeta(host)
+  const ownSnapshot = readRawKey(STORE_KEY)
+  const ownBase = readOwnBase(host)
+  const legacyPending = hasLegacyPending(host)
   let answer: unknown
   try {
     answer = await http('GET', VOCABULARY_PATH)
   } catch (error) {
     if (errorCode(error) !== 404) return 'failed'
-    setHost(SHARED_KEY, host, false)
-    // Edits made here from now on go to this computer's own list, merged in again when the route comes back.
-    setHost(MERGED_KEY, host, false)
-    window.dispatchEvent(new Event(VOCABULARY_EVENT))
+    handleMissingRoute(host, ownSnapshot)
     return 'missing'
   }
-  const read = parseVocabulary(answer)
-  if (!read) return 'missing'
-  let acknowledged: Vocabulary = read
-  let list: Vocabulary = read
-  const wasShared = isShared(host)
-  let mergeFailed = false
-  // An edit made here while the merge was on its way is merged in too, before the list counts as shared.
-  for (let round = 0; ; round++) {
-    const before = editsTouching(host)
-    const additions: Vocabulary[] = []
-    if (!hostsIn(MERGED_KEY).has(host)) additions.push(readKey(STORE_KEY))
-    if (hostsIn(PENDING_KEY).has(host)) additions.push(readKey(hostKey(host)))
-    // Each round merges into the list the Hermes last answered with, never a merge it refused, so a newer edit here
-    // wins over it.
-    const merged: Vocabulary = additions.reduce(mergedVocabulary, acknowledged)
-    list = merged
-    mergeFailed = false
-    if (JSON.stringify(merged) !== JSON.stringify(acknowledged)) {
-      try {
-        acknowledged = parseVocabulary(await http('PUT', VOCABULARY_PATH, merged)) ?? merged
-        list = acknowledged
-      } catch {
-        // Its list was read, so it's shared: the merged list is kept as a change it hasn't taken, sent next time. An
-        // edit made while it was on its way merges in below, as after a merge that was taken.
-        mergeFailed = true
-      }
+  const parsed = parseHostAnswer(answer)
+  if (!parsed) return 'missing'
+  const remote = rawVocabulary(parsed.vocabulary)
+  const identityChanged = !!meta.hermes_id && meta.hermes_id !== parsed.hermesId
+  const desiredAfterGet = readRawKey(hostKey(host))
+  const pendingNow = startBase ? vocabularyDelta(startBase, desiredAfterGet) : null
+  const hasPendingNow = !!pendingNow && !deltaEmpty(pendingNow)
+  const pendingNoIdentity = !meta.hermes_id && !!parsed.hermesId && hasPendingNow
+  const reset = identityChanged || legacyPending || pendingNoIdentity
+  if (reset) {
+    const ownBaseReset = readOwnBase(host)
+    const ownResetDelta = ownBaseReset !== null ? vocabularyDelta(ownBaseReset, readRawKey(STORE_KEY)) : null
+    const ownHasPending = !!ownResetDelta && !deltaEmpty(ownResetDelta)
+    if (legacyPending || hasPendingNow || ownHasPending) {
+      quarantinePending(host, meta, legacyPending, ownResetDelta ?? undefined)
     }
-    if (editsTouching(host) === before) break
-    if (round >= 2) return 'failed'
+    if (legacyPending) clearLegacyPending(host)
+    clearOwnBase(host)
+    writeBase(host, remote)
+    writeRawKey(remote, hostKey(host))
+    const nextMeta: HostMeta = { hermes_id: parsed.hermesId, edits: parsed.edits && !!parsed.hermesId }
+    writeMeta(host, nextMeta)
+    if (hostsIn(MERGED_KEY).size === 0) claimMerged(host)
+    setHost(SHARED_KEY, host, true)
+    window.dispatchEvent(new Event(VOCABULARY_EVENT))
+    return 'shared'
   }
-  setHost(MERGED_KEY, host, true)
-  setHost(PENDING_KEY, host, mergeFailed)
+
+  let desired = remote
+  if (ownBase !== null) {
+    const ownNow = readRawKey(STORE_KEY)
+    const ownDelta = vocabularyDelta(ownBase, ownNow)
+    if (!deltaEmpty(ownDelta)) desired = applyVocabularyDelta(desired, ownDelta)
+  }
+  const shouldMergeOwn = hostsIn(MERGED_KEY).size === 0
+  if (shouldMergeOwn) {
+    const ownNow = readRawKey(STORE_KEY)
+    desired = initialDeviceMerge(desired, ownSnapshot)
+    const ownDelta = vocabularyDelta(ownSnapshot, ownNow)
+    if (!deltaEmpty(ownDelta)) desired = applyVocabularyDelta(desired, ownDelta)
+    claimMerged(host)
+  }
+  if (startBase) {
+    const pending = vocabularyDelta(startBase, desiredAfterGet)
+    if (!deltaEmpty(pending)) desired = applyVocabularyDelta(desired, pending)
+  } else {
+    // An edit to the host copy made while the first read was on its way wins over the host's collision.
+    const changedMeanwhile = vocabularyDelta(startDesired, desiredAfterGet)
+    if (!deltaEmpty(changedMeanwhile)) desired = applyVocabularyDelta(desired, changedMeanwhile)
+  }
+  writeBase(host, remote)
+  writeRawKey(desired, hostKey(host))
+  const nextMeta: HostMeta = { hermes_id: parsed.hermesId, edits: parsed.edits && !!parsed.hermesId }
+  writeMeta(host, nextMeta)
+  if (ownBase !== null) clearOwnBase(host)
+
+  const useEdits = nextMeta.edits && !!nextMeta.hermes_id
+  let ownSeen = readRawKey(STORE_KEY)
+  for (let round = 0; round < 3; round++) {
+    const delivered = useEdits
+      ? await deliverNew(host, http, nextMeta, 3)
+      : await deliverLegacy(host, http, nextMeta, { fresh: false, maxRounds: 3 })
+    const ownNow = readRawKey(STORE_KEY)
+    const ownDelta = vocabularyDelta(ownSeen, shouldMergeOwn || ownBase !== null ? ownNow : ownSeen)
+    if (!deltaEmpty(ownDelta)) {
+      const current = readRawKey(hostKey(host))
+      writeRawKey(applyVocabularyDelta(current, ownDelta), hostKey(host))
+      ownSeen = ownNow
+      continue
+    }
+    if (delivered) break
+    break
+  }
   setHost(SHARED_KEY, host, true)
-  // An edit to this copy since the read has its own write on the way, whose answer is kept instead.
-  if (!wasShared || editsTouching(host) === start) keepVocabulary(list, hostKey(host))
-  else window.dispatchEvent(new Event(VOCABULARY_EVENT))
+  window.dispatchEvent(new Event(VOCABULARY_EVENT))
   return 'shared'
+}
+
+function readHostQueued(host: string, http: DashboardHttp): Promise<'shared' | 'missing' | 'failed'> {
+  return enqueueHost(host, () => readHost(host, http))
 }
 
 /** Reads `host`'s list into its copy here. False when its Hermes doesn't keep one or couldn't be reached. */
 export async function syncVocabulary(host: string, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<boolean> {
-  return (await readHost(host, http)) === 'shared'
+  return (await readHostQueued(host, http)) === 'shared'
 }
 
 const readThisSession = new Set<string>()
@@ -439,18 +953,20 @@ const reading = new Map<string, Promise<boolean>>()
 
 /**
  * `host`'s list, read once a session, so a change made on the phone arrives. A Hermes without the route is asked once;
- * a read that failed is tried again next time.
+ * a read that failed is tried again next time. Reopening forces a fresh read even after a 404 or a pending GET.
  */
 export function syncVocabularyOnce(host: string | null | undefined, http?: DashboardHttp): Promise<boolean> {
   if (!host) return Promise.resolve(false)
   if (readThisSession.has(host)) return Promise.resolve(isShared(host))
   const running = reading.get(host)
   if (running) return running
-  const read = readHost(host, http ?? pinnedHttp(host))
+  const read = readHostQueued(host, http ?? pinnedHttp(host))
     .catch(() => 'failed' as const)
     .then(outcome => {
-      reading.delete(host)
-      if (outcome !== 'failed') readThisSession.add(host)
+      if (reading.get(host) === read) {
+        reading.delete(host)
+        if (outcome !== 'failed') readThisSession.add(host)
+      }
       return outcome === 'shared'
     })
   reading.set(host, read)
@@ -477,9 +993,13 @@ export function followVocabularyHost(): void {
     const host = status?.url || null
     const reopened = !open && status?.phase === 'open'
     open = status?.phase === 'open'
+    if (host && reopened) {
+      // The per-host queue orders this GET behind any pre-disconnect read.
+      reading.delete(host)
+      readThisSession.delete(host)
+    }
     showVocabularyHost(host)
     if (host && reopened) {
-      readThisSession.delete(host)
       void syncVocabularyOnce(host).then(() => window.dispatchEvent(new Event(VOCABULARY_EVENT)))
     }
   }
@@ -494,56 +1014,90 @@ export async function vocabularyReady(host: string | null | undefined = shownHos
   clearTimeout(timer)
 }
 
-/**
- * Edits made here, counted per list (a Hermes' copy, or this computer's own under ''): a reply sent before the newest
- * edit to its list doesn't replace it (that edit's own write follows). An edit to another Hermes' copy doesn't count.
- */
-const edits = new Map<string, number>()
-const editCount = (host: string | null | undefined) => edits.get(host || '') ?? 0
-const noteEdit = (host: string | null | undefined) => edits.set(host && isShared(host) ? host : '', editCount(host && isShared(host) ? host : '') + 1)
-/** A read of `host` merges its copy and this computer's own list, so an edit to either counts. */
-const editsTouching = (host: string) => editCount(host) + editCount('')
-/** Writes go one at a time, in the order they were made. */
-let writes: Promise<unknown> = Promise.resolve()
-
-/**
- * `whole`: the write sends the whole list (Settings), so once taken nothing waits. A correction sends its pair alone:
- * after a change that wasn't taken, its answer lacks that change, so the copy here is kept and still waits.
- */
-function send(host: string, write: () => Promise<unknown>, whole: boolean): Promise<Vocabulary | null> {
-  const edit = editCount(host)
-  const sent = writes.then(() => {
-    const waiting = !whole && hostsIn(PENDING_KEY).has(host)
-    return write().then(answer => {
-      const saved = parseVocabulary(answer)
-      if (!saved || waiting || edit !== editCount(host)) return null
-      setHost(PENDING_KEY, host, false)
-      return keepVocabulary(saved, hostKey(host))
-    })
-  }).catch(() => {
-    // The Hermes didn't take it: its next read merges this copy in.
-    setHost(PENDING_KEY, host, true)
-    return null
-  })
-  writes = sent
-  return sent
+/** Sends this host's pending delta, one write at a time, coalescing local changes made meanwhile. */
+async function flushHost(host: string, http: DashboardHttp): Promise<'done' | 'failed'> {
+  if (!isShared(host)) return 'done'
+  const meta = readMeta(host)
+  if (meta.edits && meta.hermes_id) return (await deliverNew(host, http, meta, 3)) ? 'done' : 'failed'
+  return (await deliverLegacy(host, http, meta, { fresh: true, maxRounds: 3 })) ? 'done' : 'failed'
 }
 
-/** Settings' lists, here at once and on `host`'s Hermes when it keeps them. */
+function requestFlush(host: string, http: DashboardHttp): Promise<Vocabulary> {
+  const runner = runnerFor(host)
+  runner.http = http
+  if (runner.flush) {
+    runner.flushAgain = true
+    return runner.flush
+  }
+  let resolve!: (value: Vocabulary) => void
+  const promise = new Promise<Vocabulary>(res => (resolve = res))
+  runner.flush = promise
+  runner.flushAgain = false
+  void enqueueHost(host, async () => {
+    let result = readVocabulary(host)
+    try {
+      for (let round = 0; round < 3; round++) {
+        runner.flushAgain = false
+        const outcome = await flushHost(host, runner.http ?? http)
+        result = readVocabulary(host)
+        if (!runner.flushAgain || outcome === 'failed') break
+      }
+    } catch {
+      result = readVocabulary(host)
+    } finally {
+      runner.flush = null
+      runner.flushAgain = false
+      resolve(result)
+    }
+  }).catch(() => undefined)
+  return promise
+}
+
+/** Settings' lists, here at once and sent as `host`'s pending delta when its Hermes keeps them. */
 export async function saveVocabulary(vocabulary: Vocabulary, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<Vocabulary> {
-  noteEdit(host)
-  const kept = keepVocabulary(vocabulary, keyFor(host))
-  if (!host || !isShared(host)) return kept
-  return (await send(host, () => http('PUT', VOCABULARY_PATH, kept), true)) ?? readVocabulary(host)
+  const cleaned = { words: cleanWords(vocabulary.words), corrections: cleanCorrections(vocabulary.corrections) }
+  if (!host || !isShared(host)) return keepVocabulary(cleaned, keyFor(host))
+  writeRawKey(cleaned, hostKey(host))
+  window.dispatchEvent(new Event(VOCABULARY_EVENT))
+  return requestFlush(host, http)
+}
+
+function onlyLearnedCorrection(delta: VocabularyDelta, pair: DictationCorrection): boolean {
+  return (
+    !delta.add_words.length &&
+    !delta.remove_words.length &&
+    !delta.remove_corrections.length &&
+    delta.set_corrections.length === 1 &&
+    delta.set_corrections[0]!.heard === pair.heard &&
+    delta.set_corrections[0]!.written === pair.written
+  )
 }
 
 /** A correction the person said yes to. On the Hermes it's added to whatever its list holds by then. */
 export async function learnCorrection(pair: DictationCorrection, host: string | null, http: DashboardHttp = pinnedHttp(host ?? undefined)): Promise<void> {
   const clean = cleanCorrection(pair)
   if (!clean) return
-  noteEdit(host)
-  const now = readVocabulary(host)
-  keepVocabulary({ ...now, corrections: [...now.corrections, clean] }, keyFor(host))
-  if (!host || !isShared(host)) return
-  await send(host, () => http('POST', LEARN_PATH, clean), false)
+  if (!host || !isShared(host)) {
+    const now = readVocabulary(host)
+    keepVocabulary({ ...now, corrections: [...now.corrections, clean] }, keyFor(host))
+    return
+  }
+  const meta = readMeta(host)
+  const before = readRawKey(hostKey(host))
+  const base = readBase(host)
+  const hadPending = !!base && !deltaEmpty(vocabularyDelta(base, before))
+  keepVocabulary({ ...before, corrections: [...before.corrections, clean] }, hostKey(host))
+  const after = readRawKey(hostKey(host))
+  if (meta.edits && meta.hermes_id) {
+    await requestFlush(host, http)
+    return
+  }
+  if (!hadPending && meta.hermes_id === undefined && !meta.edits) {
+    const delta = base ? vocabularyDelta(base, after) : null
+    if (delta && onlyLearnedCorrection(delta, clean)) {
+      await enqueueHost(host, () => sendLearnLegacy(host, http, clean))
+      return
+    }
+  }
+  await requestFlush(host, http)
 }
