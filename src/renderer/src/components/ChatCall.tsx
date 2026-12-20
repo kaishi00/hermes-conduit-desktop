@@ -553,7 +553,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       const routed = await sendToCallWorkstream(words)
       if (callSent.current !== fromCall) return false
       if (routed) {
-        if (!routed.passedOn) tell(t('That didn’t reach the chat. Try again.'))
+        if (!routed.passedOn) tell(t('That didn’t reach the workstream, so it wasn’t passed on. Try again.'))
         return routed.passedOn
       }
     }

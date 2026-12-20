@@ -170,7 +170,7 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     await settle()
     expect(homeSends).toEqual([])
     expect(notices).toHaveLength(1)
-    expect(notices[0]).toContain('didn’t reach the chat')
+    expect(notices[0]).toContain('didn’t reach the workstream')
     view.unmount()
   })
 
