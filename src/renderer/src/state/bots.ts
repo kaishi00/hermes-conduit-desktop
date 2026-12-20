@@ -63,6 +63,25 @@ export function botsFromProfiles(body: unknown): Bot[] {
   return rosterFromProfiles(body).bots
 }
 
+/**
+ * The profile key a Bot Chat or roster row should send for `profile`: the
+ * roster's current `name`, not a display title or a name from before a Hermes
+ * profile rename. Current names win; then `previous_names` (an open chat or
+ * session row carrying the old key); then the display title (a caller that
+ * passed the bot's title where Hermes expects its profile key). Unknown names
+ * are kept as given so a host's refusal stays visible.
+ */
+export function currentBotProfile(profile: string | undefined, bots: readonly Bot[] | null | undefined): string | undefined {
+  if (!profile || !bots?.length) return profile
+  const wanted = profile.trim().toLowerCase()
+  if (!wanted) return profile
+  const direct = bots.find(bot => bot.name.toLowerCase() === wanted)
+  if (direct) return direct.name
+  const renamed = bots.find(bot => (bot.previousNames ?? []).some(name => name.toLowerCase() === wanted))
+  if (renamed) return renamed.name
+  return bots.find(bot => bot.title.toLowerCase() === wanted)?.name ?? profile
+}
+
 export interface Roster {
   /** The bots shown, in display order. */
   bots: Bot[]

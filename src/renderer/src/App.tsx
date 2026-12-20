@@ -133,7 +133,7 @@ import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './sta
 import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
-import { rosterFromProfiles, type Bot } from './state/bots'
+import { currentBotProfile, rosterFromProfiles, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -788,6 +788,11 @@ function Shell({
   useEffect(() => {
     if (section !== 'chats' || !connected) setArchivedOpen(false)
   }, [section, connected])
+  const roster = useBots(connected, status.url ?? '')
+  const selectedProfile = useMemo(
+    () => currentBotProfile(selected.profile, [...(roster.bots ?? []), ...roster.hidden]),
+    [selected.profile, roster.bots, roster.hidden]
+  )
   const list = useChatList(connected, status.url ?? '')
   const offerIphone = useOfferIphone(connected, status.url ?? '')
   // Whether a New Chat's tab is still in the strip: past the kept drafts' limit, closed ones lose their picks first.
@@ -831,7 +836,16 @@ function Shell({
     removeNote,
     compressing,
     react: reactTo
-  } = useChat(selected.id, selected.profile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
+  } = useChat(selected.id, selectedProfile, status.sessionAuthority === true, connected, selected.botChat === true, selected.id ? undefined : selected.folder, status.url ?? '', selected.draft, selected.id ? undefined : selected.title, draftTabOpen)
+  // A profile renamed on Hermes leaves an open chat holding its old key (or
+  // title): move the selection to the roster's current key so its next send
+  // names the profile Hermes serves.
+  useEffect(() => {
+    if (!selectedProfile || selectedProfile === selected.profile) return
+    setSelected((current: { id: string | null; profile?: string; title?: string; botChat?: boolean; folder?: string; draft?: number }) =>
+      current.profile === selected.profile ? { ...current, profile: selectedProfile } : current
+    )
+  }, [selectedProfile, selected.profile])
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, selected.profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // What this window shows of the transcript; the transcript itself is drawn by LiveTranscript, so a streaming
@@ -1160,7 +1174,6 @@ function Shell({
     return () => window.removeEventListener('wheel', onWheel)
   }, [])
 
-  const roster = useBots(connected, status.url ?? '')
   rosterBots.current = roster.bots
   useEffect(() => {
     const draft = draftAwaitingRoster.current

@@ -12,6 +12,7 @@ import { pinDecision } from '../state/chatWindowPin'
 import { useChatDisplay } from '../state/display'
 import { useBusyMode } from '../state/busyMode'
 import { useBots } from '../state/useBots'
+import { currentBotProfile } from '../state/bots'
 import { useDashboardProfiles } from '../state/useDashboardProfiles'
 import { useChat } from '../state/useChat'
 import { useRequests, useWaiting } from '../state/useNeedsYou'
@@ -217,7 +218,11 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const host = status.url ?? ''
   // Answers kept on this computer are per dashboard, as in the main window: the plan limits read (and keep) this one's.
   setKeptAnswersHost(host)
-  const profile = request.profile
+  // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
+  // Read before the profile so a chat opened with a bot's title, or with the
+  // key it had before a Hermes profile rename, sends the roster's current key.
+  const roster = useBots(connected, host, { withSessions: false })
+  const profile = currentBotProfile(request.profile, [...(roster.bots ?? []), ...roster.hidden])
   const botChat = request.botChat === true
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)
@@ -227,8 +232,6 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   }, [docked, host, profile])
   const display = useChatDisplay(profile, connected, true)
   const busyMode = useBusyMode(profile, connected, true)
-  // Only this chat's bot is drawn here: its name and face, not every bot's chats (desktop#292).
-  const roster = useBots(connected, host, { withSessions: false })
   const savedOrder = useSavedBotOrder(host)
   const bot = roster.bots?.find(b => b.name === (profile ?? 'default'))
   const face = useReplyFace(bot)
