@@ -1933,7 +1933,7 @@ function registerIpc(): void {
     voice && typeof voice === 'object' && typeof (voice as { upload?: unknown }).upload === 'string'
       ? { upload: (voice as { upload: string }).upload, ...(typeof (voice as { words?: unknown }).words === 'string' ? { words: (voice as { words: string }).words } : {}) }
       : null)))
-  ipcMain.handle(IPC.guestCancelSend, (_event, owner: string) => { guests.cancelSend(String(owner ?? '')) })
+  ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
   ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
     outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })

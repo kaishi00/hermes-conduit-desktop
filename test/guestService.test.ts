@@ -202,13 +202,13 @@ describe('guest service', () => {
 
   it('a send with files reports progress and a cancelled one keeps its files', async () => {
     const roots = { uploadsRoot: mkdtempSync(join(tmpdir(), 'gsu-')) }
-    const progress: { owner: string; done: number; total: number; name: string }[] = []
+    const progress: { owner: string; sendId: string; done: number; total: number; name: string }[] = []
     let serviceRef: GuestService | null = null
     let cancelNext = false
     const { service, mailbox } = fixture(memoryVault(), roots, {
       onSendProgress: (owner, p) => {
         progress.push({ owner, ...p })
-        if (cancelNext && p.done >= 1) serviceRef?.cancelSend(owner)
+        if (cancelNext && p.done >= 1) serviceRef?.cancelSend(owner, p.sendId)
       },
     })
     serviceRef = service
@@ -223,8 +223,9 @@ describe('guest service', () => {
     try {
       const staged = service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
       await service.send(OWNER.inbox, 'c_1', 'furina', '', null, [staged.upload])
-      expect(progress[0]).toEqual({ owner: OWNER.inbox, done: 0, total: 1, name: 'menu.jpg' })
-      expect(progress.at(-1)).toEqual({ owner: OWNER.inbox, done: 1, total: 1, name: 'menu.jpg' })
+      expect(progress[0]).toMatchObject({ owner: OWNER.inbox, done: 0, total: 1, name: 'menu.jpg' })
+      expect(progress[0].sendId).toEqual(expect.any(String))
+      expect(progress.at(-1)).toMatchObject({ owner: OWNER.inbox, done: 1, total: 1, name: 'menu.jpg' })
       const big = service.stage(OWNER.inbox, 'big.bin', 'application/octet-stream', Buffer.alloc(1_000_000, 1).toString('base64'))
       progress.length = 0
       cancelNext = true

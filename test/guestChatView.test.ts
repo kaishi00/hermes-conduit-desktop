@@ -86,6 +86,21 @@ describe('guest chat', () => {
     unmount()
   })
 
+  it('a refused new-chat turn does not close the next new chat', async () => {
+    let closed = 0
+    const first = await mount(null, () => { closed += 1 })
+    const snapshot = { turn: 't_gone', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'failed', code: 'not_yours', tools: null } }
+    await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'new', bot: 'furina', text: 'First', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot })))
+    await settle()
+    expect(closed).toBe(1)
+    first.unmount()
+    let again = 0
+    const second = await mount(null, () => { again += 1 })
+    expect(again).toBe(0)
+    expect(second.host.textContent).not.toContain('First')
+    second.unmount()
+  })
+
   it('a turn refused as not ours closes the chat, as an immediate refusal does', async () => {
     let closed = 0
     const { unmount } = await mount('c_1', () => { closed += 1 })

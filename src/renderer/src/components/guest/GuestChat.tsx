@@ -10,7 +10,7 @@ import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
-import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestCards, GuestFiles } from './GuestMedia'
@@ -50,6 +50,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const canAttach = (owner.features ?? []).includes('files')
   /** Files kept for the next send; `pending` counts the ones still being kept. */
   const [staged, setStaged] = useState<GuestStagedRow[]>([])
+  /** A refused voice recording kept to send again as a voice message, not as a file. */
+  const [stagedVoice, setStagedVoice] = useState<GuestStagedRow | null>(null)
   const [pending, setPending] = useState(0)
   /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
   const [sendingFiles, setSendingFiles] = useState(0)
@@ -81,13 +83,21 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       setNewChatTurn(null)
       return
     }
-    const fresh = [...turns.values()].filter((row) => !row.gone && row.chat === 'new' && row.bot === bot.id)
+    const fresh = [...turns.values()].filter((row) => !row.gone && row.chat === 'new' && row.bot === bot.id && !refusedTurn(row.snapshot.state))
     if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
   }, [turns, chat, bot.id])
   const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn), [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn])
+  // A refused not_yours/revoked new-chat turn that was already there when this chat opened belongs to an
+  // earlier attempt; only one refused while this chat is open closes it.
+  const [staleRefused] = useState(() => new Set([...turns.values()]
+    .filter((row) => row.chat === 'new' && row.bot === bot.id && refusedTurn(row.snapshot.state)).map((row) => row.snapshot.turn)))
   // A turn the owner refused as not ours (or revoked): close the chat as an immediate refusal does.
-  const refused = useMemo(() => rows.some((row) => row.snapshot.state.kind === 'failed'
-    && (row.snapshot.state.code === 'not_yours' || row.snapshot.state.code === 'revoked')), [rows])
+  const refused = useMemo(() => {
+    if (chat && chat !== 'new') return rows.some((row) => refusedTurn(row.snapshot.state))
+    return [...turns.values()].some((row) => !row.gone && refusedTurn(row.snapshot.state) && row.bot === bot.id
+      && !staleRefused.has(row.snapshot.turn)
+      && (row.chat === 'new' || row.snapshot.turn === newTurn || row.snapshot.turn === newChatTurn))
+  }, [rows, turns, chat, bot.id, newTurn, newChatTurn, staleRefused])
   useEffect(() => {
     if (refused) onClosed?.()
   }, [refused, onClosed])
@@ -126,7 +136,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if (!api.onSendProgress) return
     return api.onSendProgress((event) => {
       if (event.owner !== inbox) return
-      setProgress(event.done >= event.total ? null : { done: event.done, total: event.total, name: event.name })
+      setProgress(event.done >= event.total ? null : { sendId: event.sendId, done: event.done, total: event.total, name: event.name })
     })
   }, [api, inbox])
 
@@ -169,19 +179,22 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   async function submit() {
     const text = draft.trim()
-    if ((!text && !staged.length) || running || inFlight.current > 0 || pending) return
+    if ((!text && !staged.length && !stagedVoice) || running || inFlight.current > 0 || pending) return
     const files = staged
+    const voice = stagedVoice
     setDraft('')
     setStaged([])
+    setStagedVoice(null)
     // The sending message's files still count against the cap, so a refusal can put them all back.
     setSendingFiles(files.length)
     try {
       // Refused (busy, too long, a file the owner didn't take, unavailable): the files go back to send
       // again; the words go back unless newer text was typed meanwhile.
-      if (!(await send(text, null, files.map((f) => f.upload)))) {
+      if (!(await send(text, null, files.map((f) => f.upload), voice ? { upload: voice.upload } : null))) {
         setDraft((now) => (now ? now : text))
         // The failed message's files back, ahead of any picked meanwhile.
         setStaged((now) => [...files, ...now.filter((f) => !files.some((g) => g.upload === f.upload))])
+        if (voice) setStagedVoice(voice)
       }
     } finally {
       setSendingFiles(0)
@@ -192,7 +205,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function addFiles(list: readonly File[]) {
     if (!canAttach || !list.length) return
     setNotice(null)
-    if (staged.length + sendingFiles + pending + list.length > MAX_FILES_PER_SEND) {
+    if (staged.length + sendingFiles + pending + (stagedVoice ? 1 : 0) + list.length > MAX_FILES_PER_SEND) {
       setNotice(tooManyFilesMessage())
       return
     }
@@ -239,7 +252,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       return false
     }
     if (!(await send('', null, [], { upload: kept.value.upload }))) {
-      setStaged((rows) => [...rows, kept.value])
+      setStagedVoice(kept.value)
       return false
     }
     return true
@@ -313,7 +326,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {notice ? <div className="error-text" role="alert">{notice}</div> : null}
         <div ref={bottom} />
       </div>
-      {staged.length || pending ? (
+      {staged.length || stagedVoice || pending ? (
         <div className="guest-staged" aria-label={t('Files to send')}>
           {staged.map((file) => (
             <span key={file.upload} className="guest-staged-file">
@@ -323,13 +336,21 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
               <button type="button" className="icon-button" onClick={() => unstage(file)} aria-label={t('Remove {name}', { name: file.name })} title={t('Remove')}><Icon name="close" /></button>
             </span>
           ))}
+          {stagedVoice ? (
+            <span className="guest-staged-file">
+              <Icon name="audio" />
+              <span className="guest-file-name">{stagedVoice.name}</span>
+              <span className="hint">{guestFileSize(stagedVoice.size)}</span>
+              <button type="button" className="icon-button" onClick={() => { setStagedVoice(null); void api.unstage(inbox, stagedVoice.upload) }} aria-label={t('Remove {name}', { name: stagedVoice.name })} title={t('Remove')}><Icon name="close" /></button>
+            </span>
+          ) : null}
           {pending ? <span className="hint">{t('Adding…')}</span> : null}
         </div>
       ) : null}
       {progress ? (
         <div className="guest-sending" role="status">
           <span className="hint">{t('Sending {name}… {percent}%', { name: progress.name, percent: Math.min(100, Math.round((progress.done / progress.total) * 100)) })}</span>
-          <button type="button" className="link-button" onClick={() => void api.cancelSend?.(inbox)}>{t('Cancel')}</button>
+          <button type="button" className="link-button" onClick={() => void api.cancelSend?.(inbox, progress.sendId)}>{t('Cancel')}</button>
         </div>
       ) : null}
       {recorder.recording ? (
@@ -359,7 +380,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {running ? (
           <button type="button" className="guest-send" onClick={() => void stop()} aria-label={t('Stop')} title={t('Stop')}><Icon name="stop" /></button>
         ) : (
-          <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length) || sending > 0 || pending > 0}
+          <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length && !stagedVoice) || sending > 0 || pending > 0}
             aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
         )}
       </div>

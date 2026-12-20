@@ -90,6 +90,8 @@ export class GuestUploads {
     options.onProgress?.(0, total, states[0]?.state.name ?? '')
     const progress = {
       onChunk: (name: string) => {
+        // A worker finishing after the cancel isn't progress any more.
+        if (options.cancelled?.()) return
         done += 1
         options.onProgress?.(done, total, name)
       },
@@ -109,6 +111,7 @@ export class GuestUploads {
     if (state.sent) {
       // Sent before (a quit, or a send that didn't take): ask the owner what it still needs first.
       const held = await this.attach(session, upload)
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       if (held === 'stored') return { upload, name: state.name }
       owed = held && held.filter((i) => i < of)
     } else {
@@ -119,7 +122,10 @@ export class GuestUploads {
     for (let round = 0; round < ROUNDS; round += 1) {
       if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       await this.sendChunks(session, upload, state, data, owed?.length ? owed : Array.from({ length: of }, (_, i) => i), progress)
+      // Cancel while the last chunks were in flight (or while attach waited) still cancels the send.
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       const held = await this.attach(session, upload)
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       if (held === 'stored') return { upload, name: state.name }
       owed = held && held.filter((i) => i < of)
     }

@@ -19,6 +19,8 @@ class GuestState {
   owners: GuestOwner[] | null = null
   private turns = new Map<string, Map<string, GuestTurnEntry>>()
   private versions = new Map<string, number>()
+  /** Turn ids the main process said are gone (refused), so a hydration read that predates the refusal can't bring them back. */
+  private gone = new Map<string, Set<string>>()
   private listeners = new Set<Listener>()
   private hydrated = new Set<string>()
   private started = false
@@ -51,6 +53,7 @@ class GuestState {
       if (joined.has(owner)) continue
       this.turns.delete(owner)
       this.hydrated.delete(owner)
+      this.gone.delete(owner)
     }
     this.notify()
   }
@@ -64,12 +67,20 @@ class GuestState {
   private put(owner: string, events: GuestTurnEvent[]) {
     if (!events.length) return
     const turns = new Map(this.turns.get(owner) ?? [])
+    const gone = this.gone.get(owner) ?? new Set<string>()
     for (const event of events) {
       const { owner: _owner, ...row } = event
-      if (event.gone) turns.delete(event.snapshot.turn)
-      else turns.set(event.snapshot.turn, row)
+      if (event.gone) {
+        turns.delete(event.snapshot.turn)
+        gone.add(event.snapshot.turn)
+        if (gone.size > 500) gone.delete(gone.values().next().value!)
+      } else {
+        turns.set(event.snapshot.turn, row)
+        gone.delete(event.snapshot.turn)
+      }
     }
     this.turns.set(owner, turns)
+    this.gone.set(owner, gone)
     this.versions.set(owner, (this.versions.get(owner) ?? 0) + 1)
     this.notify()
   }
@@ -79,7 +90,10 @@ class GuestState {
       this.hydrated.add(owner)
       void window.conduit.guest.turns(owner).then((rows) => {
         const current = this.turns.get(owner)
-        this.put(owner, rows.filter((row) => !current?.has(row.snapshot.turn)).map((row) => ({ owner, ...row })))
+        const gone = this.gone.get(owner)
+        this.put(owner, rows
+          .filter((row) => !current?.has(row.snapshot.turn) && !gone?.has(row.snapshot.turn))
+          .map((row) => ({ owner, ...row })))
       }).catch(() => undefined)
     }
     return this.turns.get(owner) ?? EMPTY

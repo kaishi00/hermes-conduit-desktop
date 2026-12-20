@@ -128,6 +128,11 @@ describe('guest copy', () => {
     named.set('t4', { ...turns.get('t4')!, chat: 'c_9' })
     expect(chatTurns(named, null, 'furina', [], 0, 't4').map((r) => r.snapshot.turn)).toEqual(['t4'])
     expect(chatTurns(named, null, 'furina', [], 0, 't_other').map((r) => r.snapshot.turn)).toEqual([])
+    // A turn the owner refused as not ours belongs to no later new chat (its own chat still sees it).
+    const refused = new Map([['t5', { ...row('t5', { chat: 'new' }), snapshot: { ...snap({ kind: 'failed', code: 'not_yours', tools: null }), turn: 't5' } }]])
+    expect(chatTurns(refused, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual([])
+    expect(chatTurns(refused, 'c_1', 'furina', []).length).toBe(0)
+    expect(chatTurns(new Map([['t6', { ...row('t6', { chat: 'c_1' }), snapshot: { ...snap({ kind: 'failed', code: 'not_yours', tools: null }), turn: 't6' } }]]), 'c_1', 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t6'])
   })
 
   it("a finished turn sent before the page's newest message is left to the page", () => {

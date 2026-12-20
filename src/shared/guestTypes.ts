@@ -47,7 +47,7 @@ export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapsho
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
 /** A send with files: chunks stored so far of all it names, and the file being sent. */
-export interface GuestSendProgress { done: number; total: number; name: string }
+export interface GuestSendProgress { sendId: string; done: number; total: number; name: string }
 
 /** A guest call's answer: the value, or a refusal's code (guestSession's and guestJoin's codes). */
 export type GuestOutcome<T> = { ok: true; value: T } | { ok: false; code: string }
@@ -64,8 +64,8 @@ export interface GuestApi {
   /** `uploads`: staged files (stage()), stored with the owner before the send; `voice`: a staged recording and its words. */
   send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null, uploads?: string[],
     voice?: { upload: string; words?: string } | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
-  /** Stops the files a send is still storing; the send answers `cancelled` and keeps them staged. */
-  cancelSend(owner: string): Promise<void>
+  /** Stops the files one send is still storing; it answers `cancelled` and keeps them staged. */
+  cancelSend(owner: string, sendId: string): Promise<void>
   /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */
   stage(owner: string, name: string, mime: string, base64: string): Promise<GuestOutcome<GuestStagedRow>>
   unstage(owner: string, upload: string): Promise<void>

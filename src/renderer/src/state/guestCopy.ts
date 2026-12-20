@@ -6,7 +6,7 @@
  */
 import { sizeText } from './kanban'
 import { t } from '../../../shared/i18n'
-import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
+import type { LostTool, GuestPrompt, GuestTurnSnapshot, GuestTurnState } from '../../../shared/guestTranscript'
 import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
@@ -122,6 +122,9 @@ export function replyView(snapshot: GuestTurnSnapshot | undefined, sentAt: numbe
   return { kind: 'arriving', text }
 }
 
+/** A reply the owner refused as not this guest's (any more): its chat closes, as an immediate refusal does. */
+export const refusedTurn = (state: GuestTurnState) => state.kind === 'failed' && (state.code === 'not_yours' || state.code === 'revoked')
+
 /** The tool lines Retry asks about first ("Try again anyway?"), none when nothing ran. */
 export function retryToolLines(snapshot: GuestTurnSnapshot | undefined, bot: string): string[] {
   const state = snapshot?.state
@@ -171,7 +174,7 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   pageNewestAt = 0, newTurn: string | null = null): ChatTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
-      : (row.chat === 'new' && row.bot === bot) || (newTurn !== null && row.snapshot.turn === newTurn)))
+      : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
   const onPage = new Map<string, number>()
   for (const text of pageUserTexts) onPage.set(text, (onPage.get(text) ?? 0) + 1)

@@ -256,6 +256,12 @@ describe('guest chat media', () => {
       expect(sends[0]?.[6]).toEqual({ upload: '20261219-' + 'd'.repeat(32) })
       expect(unstages).toHaveLength(0)
       expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      // Sent again from the box, it still goes as a voice message, not a file.
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(2)
+      expect(sends[1]?.[5]).toEqual([])
+      expect(sends[1]?.[6]).toEqual({ upload: '20261219-' + 'd'.repeat(32) })
       unmount()
     } finally {
       restore()
@@ -266,13 +272,13 @@ describe('guest chat media', () => {
   it('shows a file send’s progress with Cancel, which cancels it', async () => {
     cancels.length = 0
     const { host, unmount } = await mount(['files'])
-    await act(async () => progressListener?.({ owner: 'i_eric', done: 1, total: 4, name: 'menu.png' }))
+    await act(async () => progressListener?.({ owner: 'i_eric', sendId: 's1', done: 1, total: 4, name: 'menu.png' }))
     await settle()
     expect(host.querySelector('.guest-sending')?.textContent).toContain('Sending menu.png… 25%')
     const cancel = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') as HTMLButtonElement
     await act(async () => cancel.click())
-    expect(cancels).toEqual([['i_eric']])
-    await act(async () => progressListener?.({ owner: 'i_eric', done: 4, total: 4, name: 'menu.png' }))
+    expect(cancels).toEqual([['i_eric', 's1']])
+    await act(async () => progressListener?.({ owner: 'i_eric', sendId: 's1', done: 4, total: 4, name: 'menu.png' }))
     await settle()
     expect(host.querySelector('.guest-sending')).toBeNull()
     unmount()

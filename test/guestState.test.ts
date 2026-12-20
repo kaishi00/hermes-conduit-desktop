@@ -35,6 +35,20 @@ describe('guest state', () => {
     expect(guestState.owners).toEqual([])
   })
 
+  it('a gone turn is not brought back by a hydration read that predates it', async () => {
+    const { guestState } = await import('../src/renderer/src/state/guestApp')
+    owners = [{ inbox: 'i_gone', ownerName: 'Eric', guestName: 'Mei', guestId: 'g', bots: [], joined: true }]
+    await guestState.refresh()
+    const row = (turn: string) => ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 1, retryOf: null, gone: false,
+      snapshot: { turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'arriving' }, files: [], cards: null } })
+    guestState.take({ owner: 'i_gone', ...row('t_gone'), gone: true } as never)
+    turnRows = [row('t_gone'), row('t_kept')]
+    guestState.turnsOf('i_gone')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect([...guestState.turnsOf('i_gone').keys()]).toEqual(['t_kept'])
+    turnRows = []
+  })
+
   it('hydrating turns from the main process redraws once, not once per turn', async () => {
     const { guestState } = await import('../src/renderer/src/state/guestApp')
     owners = [{ inbox: 'i_hyd', ownerName: 'Eric', guestName: 'Mei', guestId: 'g', bots: [], joined: true }]

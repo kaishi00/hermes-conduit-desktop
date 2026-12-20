@@ -190,10 +190,12 @@ export class GuestSession {
           const data = body.data as Json | undefined
           if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
           else if (body.ok === false) {
+            const code = typeof body.code === 'string' ? body.code : 'unavailable'
             // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
-            this.transcripts.get(late)?.fail(typeof body.code === 'string' ? body.code : 'unavailable')
+            this.transcripts.get(late)?.fail(code)
             this.changed(late)
             this.closed(late)
+            if (code === 'not_yours' || code === 'revoked') this.drop(late)
           }
         } else if (this.early.size < 64) {
           this.early.set(req, body)
@@ -537,7 +539,7 @@ export class GuestSession {
     for (const [turn, sent] of [...this.sentTurns]) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
       if (this.access.openTurns.some((open) => open.turn === turn)) continue
-      if (this.transcripts.get(turn)?.snapshot().state.kind !== 'done') continue
+      if (this.transcripts.get(turn)?.state.kind !== 'done') continue
       const left = texts.get(sent.text) ?? 0
       if (!left && !(sent.sentAt < newest)) continue
       if (left) texts.set(sent.text, left - 1)
@@ -559,9 +561,19 @@ export class GuestSession {
 
   private forget(turn: string) {
     this.changed(turn, true)
+    this.drop(turn)
+    this.closed(turn)
+  }
+
+  /** Drops a turn's state without a gone event (a refused turn already told the windows its refusal). */
+  private drop(turn: string) {
     this.transcripts.delete(turn)
     this.sentTurns.delete(turn)
-    this.closed(turn)
+    this.chatOfTurn.delete(turn)
+    this.lastHeard.delete(turn)
+    this.lastSync.delete(turn)
+    this.unansweredSyncs.delete(turn)
+    this.resentUnknown.delete(turn)
   }
 
   /** A sync the owner refused. `unknown`: its send never reached the ledger, so it's sent again as the same turn (once). `not_yours`: it can't be read any more. */
@@ -582,6 +594,7 @@ export class GuestSession {
       this.transcripts.get(turn)?.fail(code)
       this.changed(turn)
       this.closed(turn)
+      this.drop(turn)
     }
     // unavailable: asked again on the next tick
   }

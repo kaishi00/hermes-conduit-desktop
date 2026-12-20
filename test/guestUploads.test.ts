@@ -157,6 +157,17 @@ describe('guest uploads', () => {
     expect(owner.chunks.length).toBeLessThan(11)
   })
 
+  it('a cancel while the last chunk is in flight cancels before attach and send', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const one = uploads.stage('one.txt', bytes(10), 'text/plain')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    let cancelled = false
+    owner.uploadChunk = async (chunk) => { await send(chunk); cancelled = true }
+    await expect(uploads.store(owner, [one.upload], { cancelled: () => cancelled })).rejects.toMatchObject({ code: 'cancelled' })
+    expect(owner.attaches).toBe(0)
+  })
+
   it('sweeps folders older than a day and wipes an owner', () => {
     const root = mkdtempSync(join(tmpdir(), 'gu-'))
     let now = Date.now()

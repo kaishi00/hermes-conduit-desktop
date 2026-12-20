@@ -10,7 +10,7 @@ import { GuestUploads } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
-import { finishJoin, GuestJoinError, joinAsGuest, realClock, type JoinClock } from './guestJoin'
+import { finishJoin, GuestJoinError, joinAsGuest, randomId, realClock, type JoinClock } from './guestJoin'
 import type { GuestMailboxing } from './guestMailbox'
 import { GuestRequestError, GuestSession, type GuestChatRow, type GuestPage } from './guestSession'
 
@@ -52,8 +52,8 @@ export class GuestService {
   private readonly clock: JoinClock
   private readonly uploadsFor = new Map<string, GuestUploads>()
   private readonly downloadsFor = new Map<string, GuestDownloads>()
-  /** Sends storing files, by owner: cancelling stops the next chunk. */
-  private readonly sends = new Map<string, Set<{ cancelled: boolean }>>()
+  /** Sends storing files, by owner then send id: cancelling one stops its next chunk. */
+  private readonly sends = new Map<string, Map<string, { cancelled: boolean }>>()
 
   constructor(private readonly options: GuestServiceOptions) {
     this.clock = options.clock ?? realClock
@@ -232,31 +232,36 @@ export class GuestService {
     const session = this.session(owner)
     if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
     const store = this.uploads(owner)
+    const sendId = randomId(16)
     const token = { cancelled: false }
-    const running = this.sends.get(owner) ?? new Set<{ cancelled: boolean }>()
-    running.add(token)
+    const running = this.sends.get(owner) ?? new Map<string, { cancelled: boolean }>()
+    running.set(sendId, token)
     this.sends.set(owner, running)
     try {
       const all = [...uploads, ...(voice ? [voice.upload] : [])]
       const refs = await store.store(session, all, {
-        onProgress: (done, total, name) => this.options.onSendProgress?.(owner, { done, total, name }),
+        onProgress: (done, total, name) => {
+          if (!token.cancelled) this.options.onSendProgress?.(owner, { sendId, done, total, name })
+        },
         cancelled: () => token.cancelled,
       })
       const files = refs.slice(0, uploads.length)
       const voiced = voice ? refs[uploads.length] ?? null : null
+      if (token.cancelled) throw new GuestRequestError('cancelled')
       const sent = await session.send(chat, bot, text, retryOf, files,
         voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
       store.finished(all)
       return sent
     } finally {
-      running.delete(token)
+      running.delete(sendId)
       if (!running.size) this.sends.delete(owner)
     }
   }
 
-  /** The person cancelled a send still storing its files: it stops at the next chunk. */
-  cancelSend(owner: string): void {
-    for (const token of this.sends.get(owner) ?? []) token.cancelled = true
+  /** The person cancelled one send still storing its files: it stops at the next chunk. */
+  cancelSend(owner: string, sendId: string): void {
+    const token = this.sends.get(owner)?.get(sendId)
+    if (token) token.cancelled = true
   }
 
   stage(owner: string, name: string, mime: string, base64: string): GuestStagedRow {
