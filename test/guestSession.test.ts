@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
 import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
+import { GuestMailboxError } from '../src/main/guestMailbox'
 import { guestInbox } from '../src/main/roomEnvelope'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
@@ -95,6 +96,14 @@ describe('guest session', () => {
       await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.snapshot.state)
         .toMatchObject({ kind: 'failed', code: 'cap_reached' }))
     } finally { session.stop() }
+  })
+
+  it('keeps a sent turn for sync when the mailbox returns an oversized success receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.sendError = () => new GuestMailboxError('bad_answer', 201)
+    const { turn } = await session.send('c_1', 'furina', 'Hello')
+    expect(store.access(OWNER.inbox)?.openTurns.map((open) => open.turn)).toEqual([turn])
+    expect(mailbox.sent).toHaveLength(1)
   })
 
   it('no answer twice is unreachable', async () => {

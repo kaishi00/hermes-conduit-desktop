@@ -151,7 +151,11 @@ export class GuestMailbox implements GuestMailboxing {
     } catch (error) {
       // An unreadable refusal still carries its HTTP status (including clock skew and revocation).
       if (signal?.aborted) throw error
-      if (response.ok) throw new GuestMailboxError('bad_answer', response.status)
+      if (response.ok) {
+        // A connection lost after the headers isn't a refusal: a POST may have reached the owner.
+        if (error instanceof GuestMailboxError) throw error
+        throw new GuestMailboxError('unreachable')
+      }
     }
     if (response.status >= 200 && response.status < 300) return text
     if (response.status === 401 && signedAt !== null) {

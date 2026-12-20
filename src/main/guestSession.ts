@@ -501,7 +501,11 @@ export class GuestSession {
         this.revokedNow()
         throw new GuestRequestError('revoked')
       }
-      if (error instanceof GuestMailboxError) throw new GuestRequestError(error.retryable ? 'unreachable' : 'unavailable')
+      if (error instanceof GuestMailboxError) {
+        // Even an oversized success receipt can mean the turn went through. Keep its id for sync.
+        const uncertainSend = kind === 'guest.send' && error.status !== null && error.status >= 200 && error.status < 300
+        throw new GuestRequestError(error.retryable || uncertainSend ? 'unreachable' : 'unavailable')
+      }
       throw error
     }
   }

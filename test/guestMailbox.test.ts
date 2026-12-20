@@ -20,10 +20,22 @@ describe('guest mailbox', () => {
   const keys = vectorKeys('guest')
 
   it('refuses an oversized declaration before reading or parsing a small valid body', async () => {
-    const response = new Response('{"envelopes":[],"next":1}', { headers: { 'content-length': '4194305' } })
+    let cancelled = false
+    const response = new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode('{"envelopes":[],"next":1}')) },
+      cancel() { cancelled = true },
+    }), { headers: { 'content-length': '4194305' } })
     const { box } = mailbox(() => response)
     await expect(box.fetch(keys, 0)).rejects.toMatchObject({ code: 'bad_answer', status: 200 })
-    expect(response.bodyUsed).toBe(true) // cancelled
+    expect(cancelled).toBe(true)
+  })
+
+  it('treats an interrupted success body as uncertain delivery, not a refusal or overflow', async () => {
+    const { box } = mailbox(() => new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('connection reset')) },
+    }), { status: 201 }))
+    await expect(box.send(OWNER.inbox, 'token', Buffer.from('x'), 'q.req_1'))
+      .rejects.toMatchObject({ code: 'unreachable', retryable: true })
   })
 
   it('accepts exactly 4 MiB and cancels decoded overflow even with a small wire length', async () => {
