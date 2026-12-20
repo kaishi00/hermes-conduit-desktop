@@ -47,6 +47,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
   const [anchor, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const menu = anchor?.id === active ? anchor : null
   const [name, setName] = useState('')
+  const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -278,7 +279,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
       <hr />
       {item(t('Close Tab'), () => requestClose(current), busy)}
     </div>}
-    {panel === 'search' && <TerminalSearchForm terminal={clients.get(active)} onClose={end} />}
+    {panel === 'search' && <TerminalSearchForm terminal={clients.get(active)} query={query} onQueryChange={setQuery} onClose={end} />}
     {panel === 'close' && <div className="terminal-inline" role="alertdialog" aria-label={t('End terminal')}>
       <span>{t('End “{name}”? This stops the shell and its running processes on the host.', { name: current.title })}</span>
       <button className="terminal-action" autoFocus onClick={end}>{t('Cancel')}</button>

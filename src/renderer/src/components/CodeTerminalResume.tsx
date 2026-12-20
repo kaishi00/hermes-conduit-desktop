@@ -114,12 +114,17 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     return () => node.removeEventListener('terminal-menu', action)
   }, [terminalID])
   const mod = window.conduit.platform === 'darwin' ? '⌘' : 'Ctrl+Shift+'
+  // Closing search returns focus to the terminal, as the folder tab bar's does.
+  const closeSearch = () => {
+    setSearching(false)
+    if (terminal) clients.get(terminal.row.id)?.focus()
+  }
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 
   return (
     <main className="bench code-resume-page" aria-label={t('Resume terminal')}
-      onKeyDown={event => { if (event.key === 'Escape' && searching) { event.preventDefault(); setSearching(false) } }}>
+      onKeyDown={event => { if (event.key === 'Escape' && searching) { event.preventDefault(); closeSearch() } }}>
       <div className="bench-head">
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>
@@ -150,15 +155,15 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
             <strong className="bench-title" title={terminal.row.root}>{terminal.row.title} · {terminal.row.root}</strong>
             <span className="spacer" />
             {searching ? (
-              <TerminalSearchForm terminal={clients.get(terminal.row.id)} onClose={() => setSearching(false)} />
+              <TerminalSearchForm terminal={clients.get(terminal.row.id)} onClose={closeSearch} />
             ) : (
               <>
                 <TerminalScrollButtons clients={clients} active={terminal.row.id} exited={terminal.row.exited || terminal.status === 'ended'} />
                 <TerminalZoomControls font={font} onChange={value => setFont(clampFont(value))} />
                 <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={() => setSearching(true)}><Icon name="search" /></button>
-                {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
               </>
             )}
+            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => void read(terminal.row)}>{t('Reconnect')}</button> : null}
           </div>
           {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
           <div className="bench-drawer code-resume-terminal" ref={pane}>

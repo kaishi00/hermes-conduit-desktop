@@ -10,11 +10,16 @@ import '../styles/terminalTabs.css'
  * screen (which draws no tab bar of its own). Search reads the terminal's
  * buffer only; it never sends input to the shell.
  */
-export function TerminalSearchForm({ terminal, onClose }: {
+export function TerminalSearchForm({ terminal, onClose, query: held, onQueryChange }: {
   terminal: Terminal | undefined
   onClose: () => void
+  /** A tab bar may keep the query across closing and reopening search. */
+  query?: string
+  onQueryChange?: (query: string) => void
 }) {
-  const [query, setQuery] = useState('')
+  const [own, setOwn] = useState('')
+  const query = held ?? own
+  const change = (value: string) => { if (held === undefined) setOwn(value); onQueryChange?.(value) }
   const [miss, setMiss] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   function find(backwards: boolean) {
@@ -25,7 +30,7 @@ export function TerminalSearchForm({ terminal, onClose }: {
   return (
     <form className="terminal-inline" onSubmit={event => { event.preventDefault(); find(false) }}>
       <input ref={input} onFocus={event => event.target.select()} type="search" aria-label={t('Search')} placeholder={t('Search')} autoFocus value={query}
-        onChange={event => { setQuery(event.target.value); setMiss(false) }}
+        onChange={event => { change(event.target.value); setMiss(false) }}
         onKeyDown={event => { if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); find(true) } }} />
       {miss && <span role="status">{t('No matches')}</span>}
       <button className="terminal-action" type="button" aria-label={t('Previous match')} title={t('Previous match')} onClick={() => find(true)}><Icon name="chevronUp" /></button>
