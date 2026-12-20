@@ -605,7 +605,7 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
   if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add (?:this|that|to)|include) .+/.test(words)
-  return /^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|no wait .+|(?:(?:wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
+  return /^(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)|(?:wait )?never mind|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
 }
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)

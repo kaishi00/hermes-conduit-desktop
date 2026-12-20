@@ -59,6 +59,9 @@ describe('GPT-Live utterance reservations', () => {
     for (const words of ['', 'Can you pass the salt?', 'Sam said cancel that', 'Do not cancel that', 'Cancel job 3', 'Job 2 is still running?']) {
       expect(directedJobChange(words, 'job-2', false)).toBe(false)
     }
+    expect(directedJobChange('Never mind.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('Annule cette tâche.', 'job-2', false)).toBe(true)
+    expect(directedJobChange('No wait, the door is open', 'job-2', false)).toBe(false)
     expect(directedJobChange('Cancel job 2.', 'job-2', false)).toBe(true)
     expect(directedJobChange('Wait, make it for Alex.', 'job-2', false)).toBe(true)
     expect(directedJobChange('Also ask for a quiet table', 'job-2', true)).toBe(true)
