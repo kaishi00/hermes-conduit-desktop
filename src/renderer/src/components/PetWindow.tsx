@@ -154,7 +154,7 @@ export function PetWindow({ profile }: { profile: string }) {
       {bubble ? (
         <div className="pet-window-bubble pet-look" data-bubble={bubbleLook} role="status">
           {said?.chat ? (
-            <button className="pet-line pet-said pet-reply" title={t('Open the chat')} onClick={() => window.conduit.actOnPetWindow?.('open')}>
+            <button className="pet-line pet-said pet-reply" title={t('Open the chat')} onClick={() => window.conduit.actOnPetWindow?.('open', pet?.host, said.id)}>
               {said.text}
             </button>
           ) : said ? (

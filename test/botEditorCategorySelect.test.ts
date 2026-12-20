@@ -151,6 +151,7 @@ describe('Edit Bot Category and translucent-field dropdowns', () => {
       await act(async () => {
         root.render(
           createElement(ShareWithGuestSheet as never, {
+            client: { host: 'shown', setup: { state: async () => ({ ready: true }) } },
             bots: [
               { id: 'worker', name: 'Worker' },
               { id: 'planner', name: 'Planner' }
@@ -162,14 +163,14 @@ describe('Edit Bot Category and translucent-field dropdowns', () => {
         )
         await settle()
       })
-      expect(host.querySelector('select')).toBeNull()
-      const addAnother = host.querySelector<HTMLButtonElement>('button.conduit-select.input-ask-field[aria-label="Add another bot"]')
+      expect(document.body.querySelector('select')).toBeNull()
+      const addAnother = document.body.querySelector<HTMLButtonElement>('button.conduit-select.input-ask-field[aria-label="Add another bot"]')
       expect(addAnother).not.toBeNull()
       await click(addAnother!)
       const guestOptions = Array.from(document.querySelectorAll<HTMLButtonElement>('.conduit-select-menu [role="option"]'))
       expect(guestOptions.map(o => o.textContent?.trim())).toEqual(['Add another bot', 'Planner'])
       await click(guestOptions[1]!)
-      expect(host.textContent).toContain('Planner')
+      expect(document.body.textContent).toContain('Planner')
 
       const changed = vi.fn(async () => undefined)
       ;(window as unknown as { conduit: { rpcOutcome: (method: string) => Promise<unknown> } }).conduit.rpcOutcome = async (method: string) => {

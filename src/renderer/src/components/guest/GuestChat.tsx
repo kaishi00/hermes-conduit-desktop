@@ -147,6 +147,11 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
   const pageUserTexts = useMemo(() => newest.filter((m) => m.role === 'user').map((m) => m.text), [newest])
+  // Rows kept from earlier pages: a busy chat's refresh can push a turn's own message off the newest page.
+  const retainedUserTexts = useMemo(() => {
+    const onNewest = new Set(newest.map((m) => m.id))
+    return messages.filter((m) => m.role === 'user' && !onNewest.has(m.id)).map((m) => m.text)
+  }, [messages, newest])
   const pageNewestAt = useMemo(() => newest.reduce((at, m) => Math.max(at, m.at), 0), [newest])
   // The turn started from a new chat on screen: its accept may name its chat before the screen switches,
   // so the row keeps drawing (and stays the watched chat) until the switch.
@@ -160,7 +165,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     const fresh = [...turns.values()].filter((row) => !row.gone && row.chat === 'new' && row.bot === bot.id && !refusedTurn(row.snapshot.state))
     if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
   }, [turns, chat, bot.id])
-  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn), [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn])
+  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts), [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn, retainedUserTexts])
   // A refused not_yours/revoked new-chat turn that was already there when this chat opened belongs to an
   // earlier attempt; only one refused while this chat is open closes it.
   const [staleRefused] = useState(() => new Set([...turns.values()]

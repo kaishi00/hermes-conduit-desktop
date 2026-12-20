@@ -6,7 +6,7 @@
  * or not, started anywhere, while Conduit's window is hidden too.
  */
 import { atom } from 'nanostores'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { lastLineOf } from './bots'
@@ -32,6 +32,8 @@ export const PET_REPLY_SORT_MS = 30_000
 export const PET_REPLY_LIST_RETRY_MS = 3 * PET_REPLY_POLL_MS
 /** The newest rows read for the reply (a turn's last tool rows come before its words). */
 const REPLY_ROWS = 12
+const NO_REPLIES: ReadonlyMap<string, PetSaid> = new Map()
+const NO_WORKING: ReadonlySet<string> = new Set()
 
 const REPLIES_KEY = 'conduit.pets.replies'
 
@@ -146,12 +148,17 @@ export function usePetReplies(
   http: Http,
   out: readonly string[],
   reading: boolean,
-  saying: boolean
+  saying: boolean,
+  host: string
 ): { replies: ReadonlyMap<string, PetSaid>; working: ReadonlySet<string> } {
-  const [replies, setReplies] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
-  const [working, setWorking] = useState<ReadonlySet<string>>(() => new Set())
-  const calls = useRef({ rpc, http, saying })
-  calls.current = { rpc, http, saying }
+  const [replyState, setReplies] = useState({ host, lines: NO_REPLIES })
+  const [workState, setWorking] = useState({ host, bots: NO_WORKING })
+  const replies = replyState.host === host ? replyState.lines : NO_REPLIES
+  const working = workState.host === host ? workState.bots : NO_WORKING
+  const calls = useRef({ rpc, http, saying, host })
+  useLayoutEffect(() => {
+    calls.current = { rpc, http, saying, host }
+  }, [rpc, http, saying, host])
   const names = reading ? [...new Map(out.map(name => [petOutKey(name), name || 'default'])).values()].sort() : []
   const namesKey = names.join('\n')
 
@@ -159,30 +166,39 @@ export function usePetReplies(
   useEffect(() => {
     const keep = new Set(namesKey && saying ? namesKey.split('\n').map(petOutKey) : [])
     setReplies(current => {
-      if (!current.size) return current
-      const kept = new Map([...current].filter(([key]) => keep.has(key)))
-      return kept.size === current.size ? current : kept
+      if (calls.current.host !== host) return current
+      if (current.host !== host) return { host, lines: NO_REPLIES }
+      if (!current.lines.size) return current
+      const kept = new Map([...current.lines].filter(([key]) => keep.has(key)))
+      return kept.size === current.lines.size ? current : { host, lines: kept }
     })
-  }, [namesKey, saying])
+  }, [host, namesKey, saying])
 
   // Each line goes when its time is up.
   useEffect(() => {
     if (!replies.size) return
     const next = Math.min(...[...replies.values()].map(line => line.until))
     const timer = window.setTimeout(
-      () => setReplies(current => new Map([...current].filter(([, line]) => line.until > Date.now()))),
+      () => setReplies(current => {
+        if (calls.current.host !== host || current.host !== host || current.lines !== replies) return current
+        return { host, lines: new Map([...current.lines].filter(([, line]) => line.until > Date.now())) }
+      }),
       Math.max(0, next - Date.now()) + 20
     )
     return () => window.clearTimeout(timer)
-  }, [replies])
+  }, [host, replies])
 
   useEffect(() => {
-    if (!namesKey) {
-      setWorking(current => (current.size ? new Set() : current))
-      return
-    }
+    setWorking(current => {
+      if (calls.current.host !== host) return current
+      if (current.host === host && ((host && namesKey) || !current.bots.size)) return current
+      return { host, bots: NO_WORKING }
+    })
+    if (!host || !namesKey) return
     const bots = namesKey.split('\n')
     let live = true
+    const active = () => live && calls.current.host === host
+    const get: Http = (method, path) => active() ? calls.current.http(method, path) : Promise.resolve(null)
     let timer: number | undefined
     let was = new Map<string, readonly (readonly string[])[]>()
     // When each bot's registry last answered (this computer's clock); each reply search's turn, in the order the
@@ -208,7 +224,8 @@ export function usePetReplies(
           if (chats.every(ids => settled(chatKey(name, ids)))) return
           const lastFailed = failed.get(name)
           if (lastFailed !== undefined && Date.now() - lastFailed < PET_REPLY_LIST_RETRY_MS) return
-          const workstreams = await workstreamIds(calls.current.http, name)
+          const workstreams = await workstreamIds(get, name)
+          if (!active()) return
           // Unread, a chat counts as one you talk in (its pet holds) and is asked about again a little later.
           if (!workstreams) failed.set(name, Date.now())
           else failed.delete(name)
@@ -224,28 +241,34 @@ export function usePetReplies(
       const newer = () => (shown.get(key) ?? 0) > search
       // A workstream's end isn't said: its report comes back through the chat it was started from (Eric, 2026-12-19).
       // Asked afresh at its end: the list names a workstream by then.
-      if (kinds.get(chatKey(name, ids)) === true || (await isWorkstream(calls.current.http, name, ids))) return
-      if (!live || !calls.current.saying || newer()) return
+      if (kinds.get(chatKey(name, ids)) === true || (await isWorkstream(get, name, ids))) return
+      if (!active() || !calls.current.saying || newer()) return
       for (const id of ids) {
-        const answer = await calls.current.http('GET', replyRowsPath(id, name)).catch(() => null)
+        const answer = await get('GET', replyRowsPath(id, name)).catch(() => null)
         // Gone, turned off, or a turn seen ending later already says its reply for this pet.
-        if (!live || !calls.current.saying || newer()) return
+        if (!active() || !calls.current.saying || newer()) return
         const line = replyLine(answer, id, name, Date.now())
         // A chat with no rows here (another id of it), or whose turn ended on no words: the next chat may have them.
         if (!line) continue
         shown.set(key, search)
-        setReplies(current => (current.get(key)?.id === line.id ? current : new Map(current).set(key, line)))
+        setReplies(current => {
+          if (!active() || !calls.current.saying) return current
+          const lines = current.host === host ? current.lines : NO_REPLIES
+          return lines.get(key)?.id === line.id ? current : { host, lines: new Map(lines).set(key, line) }
+        })
         return
       }
     }
     const read = async () => {
+      if (!active()) return
       const answers = await Promise.all(
-        bots.map(async name => {
+        bots.map(async (name): Promise<[string, unknown]> => {
+          if (!active()) return [name, null]
           const params = name.toLowerCase() !== 'default' ? { profile: name } : {}
-          return [name, await calls.current.rpc('session.active_list', params).catch(() => null)] as [string, unknown]
+          return [name, await calls.current.rpc('session.active_list', params).catch(() => null)]
         })
       )
-      if (!live) return
+      if (!active()) return
       const { now, stopped } = stoppedAnswering(was, answers)
       was = now
       const at = Date.now()
@@ -253,21 +276,25 @@ export function usePetReplies(
       const recent = stopped.filter(([name]) => at - (heard.get(name) ?? at) <= PET_REPLY_STALE_MS)
       for (const [name, answer] of answers) if (answer !== null && !unscopedAnswer(answer)) heard.set(name, at)
       await sort(now)
-      if (!live) return
+      if (!active()) return
       const busy = [...now]
         .filter(([name, chats]) => chats.some(ids => kinds.get(chatKey(name, ids)) !== true))
         .map(([name]) => petOutKey(name))
         .sort()
-      setWorking(current => (current.size === busy.length && busy.every(key => current.has(key)) ? current : new Set(busy)))
-      if (calls.current.saying) for (const [name, ids] of recent) void say(name, ids)
-      timer = window.setTimeout(() => void read(), PET_REPLY_POLL_MS)
+      setWorking(current => {
+        if (!active()) return current
+        if (current.host === host && current.bots.size === busy.length && busy.every(key => current.bots.has(key))) return current
+        return { host, bots: new Set(busy) }
+      })
+      if (active() && calls.current.saying) for (const [name, ids] of recent) void say(name, ids)
+      if (active()) timer = window.setTimeout(() => void read(), PET_REPLY_POLL_MS)
     }
     void read()
     return () => {
       live = false
       window.clearTimeout(timer)
     }
-  }, [namesKey])
+  }, [host, namesKey])
 
   return { replies, working }
 }

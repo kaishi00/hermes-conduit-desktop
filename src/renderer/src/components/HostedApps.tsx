@@ -513,7 +513,7 @@ export function HostedAppPage({ apps, slug, onBack }: { apps: HostedApps; slug: 
                 <div className="cap-row-text">
                   <strong>{tool.name}</strong>
                   {facet ? <span className={`cap-badge ${facet.tone}`}>{facet.text}</span> : null}
-                  {tool.description ? <span className="meta">{tool.description}</span> : null}
+                  {tool.description ? <span className="meta" title={tool.description}>{tool.description}</span> : null}
                 </div>
                 <Switch
                   label={tool.name}

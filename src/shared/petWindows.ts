@@ -48,7 +48,7 @@ export type PetOutAction =
   /** Dropped back over the main window: `at` is where in it (window px), to sit there again. */
   | { profile: string; what: 'dock'; at?: { x: number; y: number } }
   /** Its reply line was clicked: the chat the reply is in. */
-  | { profile: string; what: 'open'; chat: string }
+  | { profile: string; what: 'open'; host: string; chat: string }
 
 /** A pet window's key: one per bot, whatever the case of its profile's name. */
 export const petOutKey = (profile: string) => (profile || 'default').toLowerCase()

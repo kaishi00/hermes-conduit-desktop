@@ -14,9 +14,7 @@ let root: Root | null = null
 
 beforeAll(async () => {
   Object.assign(window, {
-    conduit: new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => () => {}) }),
-    addEventListener() {},
-    removeEventListener() {}
+    conduit: new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => () => {}) })
   })
   const path = '../src/renderer/src/components/HostedApps.tsx'
   ;({ HostedAppPage } = (await import(/* @vite-ignore */ path)) as { HostedAppPage: ComponentType<PageProps> })
@@ -141,11 +139,47 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     expect((host.querySelector('input[aria-label="Supabase tool 5"]') as HTMLInputElement).disabled).toBe(false)
   })
 
-  it('gives the tool rows the lazy CSS rule', () => {
+  it('gives the tool rows the lazy CSS rule, and described rows their taller intrinsic content height', () => {
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     const rule = /\.app-tool-row\s*\{([^}]*)\}/
     const body = css.match(rule)?.[1] ?? ''
     expect(body).toMatch(/content-visibility:\s*auto/)
-    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+\d+px/)
+    expect(body).toMatch(/contain-intrinsic-size:\s*auto\s+18px/)
+    const described = /\.app-tool-row:has\(\.meta\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(described).toMatch(/contain-intrinsic-size:\s*auto\s+34px/)
+  })
+
+  it('keeps a tool row description on one line, so the 34px estimate holds for a long one too', () => {
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
+    // `.pset .meta` (0,2,0) lets a description wrap; this rule must win over it.
+    const clamp = /\.app-tool-row \.cap-row-text > \.meta\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(clamp).toMatch(/white-space:\s*nowrap/)
+    expect(clamp).toMatch(/overflow:\s*hidden/)
+    expect(clamp).toMatch(/text-overflow:\s*ellipsis/)
+    expect(css.indexOf('.app-tool-row .cap-row-text > .meta')).toBeGreaterThan(css.indexOf('.pset .meta {'))
+  })
+
+  it('puts the description in the .meta element the taller-size rule names, and not on a one-line row', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    const rows = [...host.querySelectorAll('.app-tool-row')]
+    const described = rows.filter(row => row.querySelector('.cap-row-text > .meta'))
+    // 160 tools, every third carries a description.
+    expect(described).toHaveLength(54)
+    const description = described[0].querySelector('.meta')!
+    expect(description.textContent).toContain('Reads rows from table')
+    // The one line keeps the full description reachable on hover.
+    expect(description.getAttribute('title')).toBe(description.textContent)
+    expect(rows.filter(row => !row.querySelector('.meta'))).toHaveLength(160 - 54)
+  })
+
+  it('leaves window listeners real: a listener added during this file still hears a window event', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    // The file must not stub window.addEventListener out for its whole run: a listener added now has to fire.
+    const heard: string[] = []
+    const onFocus = () => heard.push('focus')
+    window.addEventListener('focus', onFocus)
+    window.dispatchEvent(new Event('focus'))
+    window.removeEventListener('focus', onFocus)
+    expect(heard).toEqual(['focus'])
   })
 })
