@@ -215,5 +215,9 @@ describe('guest files on the wire', () => {
     expect(long.endsWith('.pdf')).toBe(true)
     expect(isFileName(long)).toBe(true)
     expect(isFileName('\u6587'.repeat(100))).toBe(false)
+    // An owner's megabyte name is cut in one pass, not one code point at a time.
+    const started = Date.now()
+    expect(Buffer.byteLength(safeName('a'.repeat(1_000_000) + '.png'), 'utf8')).toBe(255)
+    expect(Date.now() - started).toBeLessThan(2000)
   })
 })
