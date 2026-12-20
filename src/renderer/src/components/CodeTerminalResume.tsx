@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
-import { parseList, resumeListPath, type TerminalRow } from '../state/terminals'
-import { TERMINALS_RETRY_MS, TerminalView } from './TerminalDrawer'
+import { parseList, resumeListPath, TERMINALS_RETRY_MS, type TerminalRow } from '../state/terminals'
+import { TERMINAL_MENU_ACTIONS, terminalMenuChord } from '../state/terminalMenu'
+import { TerminalView } from './TerminalDrawer'
 import { TerminalScrollButtons } from './TerminalScrollButtons'
 import { TerminalSearchForm } from './TerminalSearchForm'
 import { TerminalZoomControls } from './TerminalZoomControls'
@@ -101,21 +102,23 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   useEffect(() => { setSearching(false) }, [terminalID])
   // The resume screen draws TerminalView without TerminalTabs, so it takes the
   // terminal's own menu actions here: search, and text size, on its terminal.
+  const takeAction = useCallback((action: string): boolean => {
+    if (!TERMINAL_MENU_ACTIONS.has(action)) return false
+    if (action === 'search') setSearching(true)
+    else if (action === 'text-bigger') setFont(value => clampFont(value + 1))
+    else if (action === 'text-smaller') setFont(value => clampFont(value - 1))
+    else if (action === 'text-normal') setFont(12.5)
+    return true
+  }, [])
   useEffect(() => {
     const node = pane.current
     if (!node || !terminalID) return
     const action = (event: Event) => {
-      const key = (event as CustomEvent<string>).detail
-      if (key === 'search') setSearching(true)
-      else if (key === 'text-bigger') setFont(value => clampFont(value + 1))
-      else if (key === 'text-smaller') setFont(value => clampFont(value - 1))
-      else if (key === 'text-normal') setFont(12.5)
-      else return
-      event.preventDefault()
+      if (takeAction((event as CustomEvent<string>).detail)) event.preventDefault()
     }
     node.addEventListener('terminal-menu', action)
     return () => node.removeEventListener('terminal-menu', action)
-  }, [terminalID])
+  }, [terminalID, takeAction])
   const mod = window.conduit.platform === 'darwin' ? '⌘' : 'Ctrl+Shift+'
   // Closing search returns focus to the terminal, as the folder tab bar's does.
   const closeSearch = () => {
@@ -138,19 +141,14 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         clients.get(terminalID)?.focus()
         return
       }
-      const modKey = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey
-      if (!modKey || event.altKey) return
-      if (key === 'f') setSearching(true)
-      else if (key === '+' || key === '=') setFont(value => clampFont(value + 1))
-      else if (key === '-' || key === '_') setFont(value => clampFont(value - 1))
-      else if (key === '0' || event.code === 'Digit0') setFont(12.5)
-      else return
+      const action = terminalMenuChord(event, mac)
+      if (!action || !takeAction(action)) return
       event.preventDefault()
       event.stopPropagation()
     }
     node.addEventListener('keydown', keys, true)
     return () => node.removeEventListener('keydown', keys, true)
-  }, [searching, terminalID, clients])
+  }, [searching, terminalID, clients, takeAction])
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 

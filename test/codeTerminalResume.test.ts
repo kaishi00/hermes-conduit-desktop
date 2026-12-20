@@ -3,9 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
-
-/** TerminalDrawer's TERMINALS_RETRY_MS (that module is TSX; tests import it dynamically). */
-const TERMINALS_RETRY_MS = 10_000
+import { TERMINALS_RETRY_MS } from '../src/renderer/src/state/terminals'
 
 const http = vi.fn()
 const write = vi.fn()

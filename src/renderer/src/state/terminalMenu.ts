@@ -2,6 +2,22 @@
 export const TERMINAL_MENU_ACTIONS: ReadonlySet<string> = new Set(['search', 'text-bigger', 'text-smaller', 'text-normal'])
 
 /**
+ * The terminal menu action a key chord asks for on this platform, if any:
+ * search and text size, the actions a terminal screen takes itself.
+ */
+export function terminalMenuChord(event: KeyboardEvent, mac: boolean): string | null {
+  if (event.isComposing || event.defaultPrevented) return null
+  const key = event.key.toLowerCase()
+  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey
+  if (!mod || event.altKey) return null
+  if (key === 'f') return 'search'
+  if (key === '+' || key === '=') return 'text-bigger'
+  if (key === '-' || key === '_') return 'text-smaller'
+  if (key === '0' || event.code === 'Digit0') return 'text-normal'
+  return null
+}
+
+/**
  * Where a terminal menu action goes for the focused element.
  *
  * Folder Code's tab bar (and a resumed terminal) take their own actions through the

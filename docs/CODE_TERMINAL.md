@@ -26,7 +26,10 @@ there, type `claude` to start it.
   to Bottom** from the tab menu to return to live output.
 
 To leave a shell running, switch away from Code. **Close Tab → End terminal**
-stops the shell and its running processes on the host.
+stops the shell and its running processes on the host. If Hermes refuses, the
+tab stays and Code says so — on the page that asked, or once on the next Code
+page that shows that shell; while the host answers, a fresh Code view leaves
+that shell out.
 
 ## Pick up a running shell on another device
 
