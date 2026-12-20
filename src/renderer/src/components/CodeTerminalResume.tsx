@@ -35,6 +35,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [font, setFont] = useState(12.5)
   const [searching, setSearching] = useState(false)
   const request = useRef(0)
+  const page = useRef<HTMLElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   // Rows whose socket is open now; paging a fullscreen program needs one.
   const liveSockets = useRef(new Set<string>())
@@ -121,12 +122,40 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     setSearching(false)
     if (terminal) clients.get(terminal.row.id)?.focus()
   }
+  // Capture before xterm consumes a shortcut (as the folder tab bar does): search and
+  // text size keys, and Escape while searching, never reach the shell as input.
+  useEffect(() => {
+    const node = page.current
+    if (!node || !terminalID) return
+    const mac = window.conduit.platform === 'darwin'
+    const keys = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return
+      const key = event.key.toLowerCase()
+      if (key === 'escape' && searching) {
+        event.preventDefault()
+        event.stopPropagation()
+        setSearching(false)
+        clients.get(terminalID)?.focus()
+        return
+      }
+      const modKey = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey
+      if (!modKey || event.altKey) return
+      if (key === 'f') setSearching(true)
+      else if (key === '+' || key === '=') setFont(value => clampFont(value + 1))
+      else if (key === '-' || key === '_') setFont(value => clampFont(value - 1))
+      else if (key === '0' || event.code === 'Digit0') setFont(12.5)
+      else return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    node.addEventListener('keydown', keys, true)
+    return () => node.removeEventListener('keydown', keys, true)
+  }, [searching, terminalID, clients])
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 
   return (
-    <main className="bench code-resume-page" aria-label={t('Resume terminal')}
-      onKeyDown={event => { if (event.key === 'Escape' && searching) { event.preventDefault(); closeSearch() } }}>
+    <main ref={page} className="bench code-resume-page" aria-label={t('Resume terminal')}>
       <div className="bench-head">
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>

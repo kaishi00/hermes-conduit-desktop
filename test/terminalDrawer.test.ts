@@ -475,6 +475,20 @@ describe('Code terminal controls', () => {
     act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   }
 
+  it('keeps the search query when the search panel closes and reopens', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    const drawer = host.querySelector('.bench-drawer')!
+    const find = () => drawer.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'search', cancelable: true }))
+    act(() => { find() })
+    typeInto(host.querySelector<HTMLInputElement>('input[type=search]')!, 'needle')
+    key(host.querySelector('input[type=search]')!, 'Escape')
+    expect(host.querySelector('input[type=search]')).toBeNull()
+    act(() => { find() })
+    expect(host.querySelector<HTMLInputElement>('input[type=search]')!.value).toBe('needle')
+    act(() => root.unmount())
+  })
+
   it('joins a split beside the tab shown when the new shell comes back, not the one at the click', async () => {
     const create = deferred<{ terminal: ReturnType<typeof row> }>()
     http.mockImplementation((method: string) => {

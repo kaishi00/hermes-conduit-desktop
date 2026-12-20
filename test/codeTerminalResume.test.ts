@@ -11,6 +11,7 @@ const http = vi.fn()
 const write = vi.fn()
 const pages = vi.fn()
 const shellInput = vi.fn()
+const focusTerminal = vi.fn()
 type MockTerminal = { buffer: { active: { type: 'normal' | 'alternate' } }; options: { fontSize: number } }
 let terminals: MockTerminal[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
@@ -29,7 +30,7 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open() { terminals.push(this) }
     write(data: unknown) { write(data) }
-    focus() {}
+    focus() { focusTerminal() }
     dispose() {}
     onData() { return { dispose() {} } }
     onResize() { return { dispose() {} } }
@@ -49,6 +50,7 @@ beforeEach(() => {
   write.mockClear()
   pages.mockReset()
   shellInput.mockReset()
+  focusTerminal.mockReset()
   terminals = []
   open.mockReset().mockImplementation(async () => ({ ok: true, id: 'socket-' + open.mock.calls.length }))
   close.mockReset()
@@ -208,12 +210,52 @@ describe('Code terminal handoff', () => {
     act(() => { expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'search', cancelable: true }))).toBe(false) })
     const input = div.querySelector<HTMLInputElement>('input[type=search]')!
     expect(input).not.toBeNull()
+    focusTerminal.mockClear()
     act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
     expect(div.querySelector('input[type=search]')).toBeNull()
+    expect(focusTerminal).toHaveBeenCalled()
+    // Escape closes search while the terminal itself has focus, before xterm sends it to the shell.
     act(() => button('Search').click())
-    expect(div.querySelector('input[type=search]')).not.toBeNull()
+    focusTerminal.mockClear()
+    act(() => {
+      const key = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      div.querySelector('.bench-terminal')!.dispatchEvent(key)
+      expect(key.defaultPrevented).toBe(true)
+    })
+    expect(div.querySelector('input[type=search]')).toBeNull()
+    expect(focusTerminal).toHaveBeenCalled()
+    act(() => button('Search').click())
+    focusTerminal.mockClear()
     act(() => button('Close').click())
     expect(div.querySelector('input[type=search]')).toBeNull()
+    expect(focusTerminal).toHaveBeenCalled()
+    // Non-Mac keydown shortcuts are captured before xterm sends them to the shell.
+    terminals[0]!.buffer.active.type = 'normal'
+    const terminalNode = div.querySelector('.bench-terminal')!
+    const chord = (key: string, code = '') => {
+      const event = new KeyboardEvent('keydown', { key, code, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
+      act(() => { terminalNode.dispatchEvent(event) })
+      return event
+    }
+    const start = terminals[0]!.options.fontSize
+    expect(chord('F').defaultPrevented).toBe(true)
+    expect(div.querySelector('input[type=search]')).not.toBeNull()
+    act(() => div.querySelector('input[type=search]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(div.querySelector('input[type=search]')).toBeNull()
+    expect(chord('=', '').defaultPrevented).toBe(true)
+    expect(terminals[0]!.options.fontSize).toBe(start + 1)
+    expect(chord('0', 'Digit0').defaultPrevented).toBe(true)
+    expect(terminals[0]!.options.fontSize).toBe(start)
+    expect(chord('f', 'KeyF').defaultPrevented).toBe(true)
+    act(() => div.querySelector('input[type=search]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(div.querySelector('input[type=search]')).toBeNull()
+
+    // Reconnect stays beside the open search form when the shell drops.
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    expect(div.textContent).toContain('Terminal disconnected.')
+    act(() => button('Search').click())
+    expect(div.querySelector('input[type=search]')).not.toBeNull()
+    expect([...div.querySelectorAll('button')].find(el => el.textContent === 'Reconnect')).toBeTruthy()
     act(() => root.unmount())
   })
 
