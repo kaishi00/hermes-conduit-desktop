@@ -312,6 +312,17 @@ describe('capacity, moves and carries', () => {
     expect(loadDraftClears(target)).toEqual([{ chatId: 's1', profile: 'work', at: 200 }])
   })
 
+  it('merges clears in the sign-in order (copy → finish → moveHost) too', () => {
+    const target = 'https://new'
+    recordDraftClear(host, 'work', 's1', 100)
+    recordDraftClear(target, 'work', 's1', 200)
+    copyHostData(host, target)
+    finishHostMove(host, target)
+    new DraftStore().moveHost(host, target)
+    expect(loadDraftClears(host)).toEqual([])
+    expect(loadDraftClears(target)).toEqual([{ chatId: 's1', profile: 'work', at: 200 }])
+  })
+
   it('doesn’t leave an at-less drop behind when a pending draft is evicted', () => {
     const sent: DraftChange[][] = []
     let first = true
