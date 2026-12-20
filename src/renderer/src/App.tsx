@@ -759,8 +759,9 @@ function Shell({
   /**
    * Another combined dashboard's chat opened in place, in the chat pane (the
    * phone's no-switch open, stage 2). It shows over the chat it was opened
-   * over: anything that opens a chat here (a row, a bot, New Chat, a call)
-   * sets `selected` again, which closes it.
+   * over: opening a different chat here (a row, a bot, New Chat, a call)
+   * sets `selected` again, which closes it; the same chat stays docked. The
+   * profile rewrite from a Hermes rename also keeps it open.
    */
   const roster = useBots(connected, status.url ?? '')
   const rosterAll = useMemo(() => [...(roster.bots ?? []), ...roster.hidden], [roster.bots, roster.hidden])
@@ -2316,7 +2317,7 @@ function Shell({
       const far = !!target.host && target.host !== status.url
       const targetProfile = far ? target.profile : (currentBotProfile(target.profile, rosterAll) ?? target.profile)
       // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
-      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameProfileAs(row.profile, targetProfile))?.lineageRoot
+      const lineageRoot = far ? target.lineageRoot : list.rows?.find(row => row.id === target.id && sameBotProfile(row.profile, targetProfile))?.lineageRoot
       const bot = far ? undefined : roster.bots?.find(b => sameProfileAs(b.name, targetProfile))
       const onScreen = !far && (target.id === selected.id || target.id === chat.storedId)
       // A call in the chat on screen would end with it: the header says so, and a row's menu does the same.
@@ -2369,7 +2370,7 @@ function Shell({
       }
       setBeside(current => (current?.id === target.id ? null : current))
     },
-    [roster.bots, list.rows, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds]
+    [roster.bots, rosterAll, sameBotProfile, list.rows, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds, dropRenamedChatTabs]
   )
   /** A row whose chat has a window of its own brings that window to the front; any other opens here. */
   const selectRow = useCallback(
