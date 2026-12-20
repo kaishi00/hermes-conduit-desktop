@@ -99,6 +99,16 @@ describe("the open chat's profile", () => {
     })
   })
 
+  it("scopes the opening window reads to the chat's profile", async () => {
+    resumes.a = { messages: [{ role: 'assistant', content: 'hello', row_id: 2 }] }
+    mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', profile: 'furina' })
+    await settle()
+    const usage = rpcCalls.find(call => call.method === 'session.usage')
+    expect(usage?.params).toEqual({ session_id: 'live-a', profile: 'furina' })
+    const breakdown = rpcCalls.find(call => call.method === 'session.context_breakdown')
+    expect(breakdown?.params).toEqual({ session_id: 'live-a', profile: 'furina' })
+  })
+
   it('does not send a profile for a default chat', async () => {
     resumes.a = { messages: [{ role: 'assistant', content: 'hello', row_id: 2 }] }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
