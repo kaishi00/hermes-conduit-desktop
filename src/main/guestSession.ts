@@ -590,6 +590,7 @@ export class GuestSession {
     if (this.revoked) return
     this.revoked = true
     this.stop()
+    // Best effort: the session is stopped, and a failed delete leaves the record for a later read.
     this.store.remove(this.access.ownerInbox)
     if (!this.leaving) this.options.onRevoked?.(this.access)
   }
