@@ -38,6 +38,9 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
   const [sending, setSending] = useState(0)
   const inFlight = useRef(0)
+  /** The send ids this chat started, so another chat's progress never shows here. */
+  const activeSends = useRef(new Set<string>())
+  const sendSeq = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   /** The files of a send still being stored with the owner: its progress, and a Cancel. */
@@ -52,6 +55,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const [staged, setStaged] = useState<GuestStagedRow[]>([])
   /** A refused voice recording kept to send again as a voice message, not as a file. */
   const [stagedVoice, setStagedVoice] = useState<GuestStagedRow | null>(null)
+  const stagedVoiceRef = useRef<GuestStagedRow | null>(null)
+  stagedVoiceRef.current = stagedVoice
   const [pending, setPending] = useState(0)
   /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
   const [sendingFiles, setSendingFiles] = useState(0)
@@ -135,7 +140,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   useEffect(() => {
     if (!api.onSendProgress) return
     return api.onSendProgress((event) => {
-      if (event.owner !== inbox) return
+      // Only a send this chat started shows here; another window's or chat's doesn't.
+      if (event.owner !== inbox || !activeSends.current.has(event.sendId)) return
       setProgress(event.done >= event.total ? null : { sendId: event.sendId, done: event.done, total: event.total, name: event.name })
     })
   }, [api, inbox])
@@ -157,10 +163,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
     if (inFlight.current > 0) return false
     inFlight.current += 1
+    const sendId = `w${(sendSeq.current += 1)}`
+    activeSends.current.add(sendId)
     setSending((n) => n + 1)
     setNotice(null)
     try {
-      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice)
+      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice, sendId)
       if (!outcome.ok) {
         take(outcome.code)
         return false
@@ -172,8 +180,9 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       return true
     } finally {
       inFlight.current -= 1
+      activeSends.current.delete(sendId)
       setSending((n) => Math.max(0, n - 1))
-      setProgress(null)
+      setProgress((now) => (now?.sendId === sendId ? null : now))
     }
   }
 
@@ -185,8 +194,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     setDraft('')
     setStaged([])
     setStagedVoice(null)
-    // The sending message's files still count against the cap, so a refusal can put them all back.
-    setSendingFiles(files.length)
+    // The sending message's files (and voice) still count against the cap, so a refusal can put them all back.
+    setSendingFiles(files.length + (voice ? 1 : 0))
     try {
       // Refused (busy, too long, a file the owner didn't take, unavailable): the files go back to send
       // again; the words go back unless newer text was typed meanwhile.
@@ -194,7 +203,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         setDraft((now) => (now ? now : text))
         // The failed message's files back, ahead of any picked meanwhile.
         setStaged((now) => [...files, ...now.filter((f) => !files.some((g) => g.upload === f.upload))])
-        if (voice) setStagedVoice(voice)
+        if (voice) {
+          // A newer recording kept meanwhile stays; this one's staged copy goes.
+          const newer = stagedVoiceRef.current
+          if (newer && newer.upload !== voice.upload) void api.unstage(inbox, voice.upload)
+          else setStagedVoice((now) => now ?? voice)
+        }
       }
     } finally {
       setSendingFiles(0)
@@ -252,6 +266,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       return false
     }
     if (!(await send('', null, [], { upload: kept.value.upload }))) {
+      const previous = stagedVoiceRef.current
+      if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
       setStagedVoice(kept.value)
       return false
     }

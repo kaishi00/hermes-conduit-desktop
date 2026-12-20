@@ -230,8 +230,8 @@ const api: ConduitApi = {
     bots: owner => ipcRenderer.invoke(IPC.guestBots, owner),
     chats: (owner, bot) => ipcRenderer.invoke(IPC.guestChats, owner, bot),
     page: (owner, chat, before) => ipcRenderer.invoke(IPC.guestPage, owner, chat, before),
-    send: (owner, chat, bot, text, retryOf, uploads, voice) =>
-      ipcRenderer.invoke(IPC.guestSend, owner, chat, bot, text, retryOf ?? null, uploads ?? [], voice ?? null),
+    send: (owner, chat, bot, text, retryOf, uploads, voice, sendId) =>
+      ipcRenderer.invoke(IPC.guestSend, owner, chat, bot, text, retryOf ?? null, uploads ?? [], voice ?? null, sendId ?? null),
     cancelSend: (owner, sendId) => ipcRenderer.invoke(IPC.guestCancelSend, owner, sendId),
     stage: (owner, name, mime, base64) => ipcRenderer.invoke(IPC.guestStage, owner, name, mime, base64),
     unstage: (owner, upload) => ipcRenderer.invoke(IPC.guestUnstage, owner, upload),

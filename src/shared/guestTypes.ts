@@ -63,7 +63,7 @@ export interface GuestApi {
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>
   /** `uploads`: staged files (stage()), stored with the owner before the send; `voice`: a staged recording and its words. */
   send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null, uploads?: string[],
-    voice?: { upload: string; words?: string } | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+    voice?: { upload: string; words?: string } | null, sendId?: string | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
   /** Stops the files one send is still storing; it answers `cancelled` and keeps them staged. */
   cancelSend(owner: string, sendId: string): Promise<void>
   /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */

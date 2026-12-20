@@ -271,17 +271,41 @@ describe('guest chat media', () => {
 
   it('shows a file send’s progress with Cancel, which cancels it', async () => {
     cancels.length = 0
-    const { host, unmount } = await mount(['files'])
-    await act(async () => progressListener?.({ owner: 'i_eric', sendId: 's1', done: 1, total: 4, name: 'menu.png' }))
-    await settle()
-    expect(host.querySelector('.guest-sending')?.textContent).toContain('Sending menu.png… 25%')
-    const cancel = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') as HTMLButtonElement
-    await act(async () => cancel.click())
-    expect(cancels).toEqual([['i_eric', 's1']])
-    await act(async () => progressListener?.({ owner: 'i_eric', sendId: 's1', done: 4, total: 4, name: 'menu.png' }))
-    await settle()
-    expect(host.querySelector('.guest-sending')).toBeNull()
-    unmount()
+    sends.length = 0
+    let finish: ((value: unknown) => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { finish = resolve })
+    try {
+      const { host, unmount } = await mount(['files'])
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, 'Hi')
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      const sendId = sends[0]?.[7] as string
+      expect(typeof sendId).toBe('string')
+      // Another send's progress doesn't show in this chat.
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId: 'other', done: 1, total: 4, name: 'other.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')).toBeNull()
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId, done: 1, total: 4, name: 'menu.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')?.textContent).toContain('Sending menu.png… 25%')
+      const cancel = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') as HTMLButtonElement
+      await act(async () => cancel.click())
+      expect(cancels).toEqual([['i_eric', sendId]])
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId, done: 4, total: 4, name: 'menu.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')).toBeNull()
+      await act(async () => finish!({ ok: true, value: { turn: 't1', chat: 'c_1' } }))
+      await settle()
+      unmount()
+    } finally {
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
   })
 
   it('a second submit while one send is in flight is ignored', async () => {
@@ -308,6 +332,31 @@ describe('guest chat media', () => {
       expect(host.querySelector('textarea')!.value).toBe('')
       unmount()
     } finally {
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('a second refused recording replaces the first and unstages it', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    let n = 0
+    const ids = ['e'.repeat(32), 'f'.repeat(32)]
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + ids[n++], name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_3')
+      for (let i = 0; i < 2; i++) {
+        await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+        await settle()
+        await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+        await settle()
+      }
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      expect(unstages).toEqual([['i_eric', '20261219-' + ids[0]]])
+      unmount()
+    } finally {
+      restore()
       sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
     }
   })

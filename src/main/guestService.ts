@@ -228,11 +228,11 @@ export class GuestService {
    * from what it holds), and the send goes only once all are; then the staged copies go.
    */
   async send(owner: string, chat: string, bot: string | null, text: string, retryOf: string | null = null,
-    uploads: string[] = [], voice: { upload: string; words?: string } | null = null) {
+    uploads: string[] = [], voice: { upload: string; words?: string } | null = null, givenSendId: string | null = null) {
     const session = this.session(owner)
     if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
     const store = this.uploads(owner)
-    const sendId = randomId(16)
+    const sendId = givenSendId || randomId(16)
     const token = { cancelled: false }
     const running = this.sends.get(owner) ?? new Map<string, { cancelled: boolean }>()
     running.set(sendId, token)
