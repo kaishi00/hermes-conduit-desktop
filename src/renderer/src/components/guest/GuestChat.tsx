@@ -22,6 +22,8 @@ import { Icon } from '../icons'
 
 
 interface History {
+  /** Only the newest read can account for a newly sent turn. */
+  newest: GuestMessageRow[]
   messages: GuestMessageRow[]
   /** A page can be as short as one large message. Keep a cursor at every unfilled gap. */
   earlier: Set<number>
@@ -41,9 +43,9 @@ function mergePage(previous: History, page: GuestPageRows, before?: number): His
     if (row.id !== before && previous.earlier.has(row.id)) earlier.add(row.id)
   }
   // A disjoint refresh must not strand messages between the loaded history and the newest page.
-  if (page.more && (previous.earlier.has(first) || !previous.messages.some((row) => row.id === first))) earlier.add(first)
+  if (page.more && older.at(-1)?.id !== first - 1 && (previous.earlier.has(first) || !previous.messages.some((row) => row.id === first))) earlier.add(first)
   const messages = [...older, ...new Map(incoming.map((row) => [row.id, row])).values(), ...newer]
-  return { messages, earlier }
+  return { messages, earlier, newest: before === undefined ? incoming : previous.newest }
 }
 
 export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed }: {
@@ -58,7 +60,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
-  const [{ messages, earlier }, setPage] = useState<History>({ messages: [], earlier: new Set() })
+  const [{ messages, earlier, newest }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [] })
   const [reading, setReading] = useState(false)
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
   const [sending, setSending] = useState(0)
@@ -99,7 +101,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   // fetch history); a second click must never reread the same cursor.
   const flight = useRef<{ refresh: boolean } | null>(null)
   useEffect(() => {
-    setPage({ messages: [], earlier: new Set() })
+    setPage({ messages: [], earlier: new Set(), newest: [] })
     setReading(false)
     return () => { flight.current = null }
   }, [inbox, chat])
@@ -120,7 +122,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         if (flight.current !== active) return
         if (page.ok) {
           setPage((previous) => mergePage(previous, page.value, cursor))
-        } else if (cursor === undefined) return take(page.code)
+        } else {
+          take(page.code)
+          if (page.code === 'revoked' || page.code === 'not_yours') return
+        }
         before = undefined
       } while (active.refresh)
     } catch {
@@ -134,8 +139,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }, [api, inbox, chat, take])
 
   // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
-  const pageUserTexts = useMemo(() => messages.filter((m) => m.role === 'user').map((m) => m.text), [messages])
-  const pageNewestAt = useMemo(() => messages.reduce((newest, m) => Math.max(newest, m.at), 0), [messages])
+  const pageUserTexts = useMemo(() => newest.filter((m) => m.role === 'user').map((m) => m.text), [newest])
+  const pageNewestAt = useMemo(() => newest.reduce((at, m) => Math.max(at, m.at), 0), [newest])
   // The turn started from a new chat on screen: its accept may name its chat before the screen switches,
   // so the row keeps drawing (and stays the watched chat) until the switch.
   const [newChatTurn, setNewChatTurn] = useState<string | null>(null)

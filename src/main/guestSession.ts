@@ -193,17 +193,10 @@ export class GuestSession {
           // The accept of a send that stopped waiting: its turn runs in the chat it names.
           const late = this.lateSends.get(req)!
           this.lateSends.delete(req)
-          const data = body.data as Json | undefined
-          if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
-          else if (body.ok === false) {
-            const code = typeof body.code === 'string' ? body.code : 'unavailable'
-            // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
-            this.transcripts.get(late)?.fail(code)
-            this.changed(late)
-            this.closed(late)
-            if (code === 'not_yours' || code === 'revoked') this.drop(late)
-          }
-        } else if (this.early.size < 64) {
+          this.resolveLateSend(late, body)
+        } else {
+          // A stale reply backlog must not permanently lock out new replies racing their POST.
+          if (this.early.size >= 64) this.early.delete(this.early.keys().next().value!)
           this.early.set(req, body)
         }
         return
@@ -341,7 +334,7 @@ export class GuestSession {
       this.accept(turn, accepted)
       return { turn, chat: accepted }
     } catch (error) {
-      if (error instanceof GuestRequestError && error.code === 'unreachable') return { turn, chat } // it may have gone: the watchdog asks after it
+      if (error instanceof GuestRequestError && error.code === 'unreachable') return { turn, chat: this.chatOfTurn.get(turn) ?? chat }
       this.forget(turn)
       throw error
     }
@@ -476,14 +469,44 @@ export class GuestSession {
     const req = givenReq ?? 'q' + randomId(15)
     const body = { req, ...fields }
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      await this.post(kind, req, body)
+      try {
+        await this.post(kind, req, body)
+      } catch (error) {
+        if (lateTurn && error instanceof GuestRequestError && error.code === 'unreachable') this.trackLateSend(req, lateTurn)
+        throw error
+      }
       const reply = await this.waitReply(req)
       if (!reply) continue
       if (reply.ok !== true) throw new GuestRequestError(typeof reply.code === 'string' ? reply.code : 'unavailable')
       return (reply.data && typeof reply.data === 'object' ? reply.data : {}) as Json
     }
-    if (lateTurn && this.lateSends.size < 64) this.lateSends.set(req, lateTurn)
+    if (lateTurn) this.trackLateSend(req, lateTurn)
     throw new GuestRequestError('unreachable')
+  }
+
+  /** The owner can answer before the HTTP receipt fails, or any time afterwards. */
+  private trackLateSend(req: string, turn: string) {
+    const reply = this.early.get(req)
+    if (reply) {
+      this.early.delete(req)
+      this.resolveLateSend(turn, reply)
+      return
+    }
+    if (this.lateSends.size >= 64) this.lateSends.delete(this.lateSends.keys().next().value!)
+    this.lateSends.set(req, turn)
+  }
+
+  private resolveLateSend(late: string, body: Json) {
+    const data = body.data as Json | undefined
+    if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
+    else if (body.ok === false) {
+      const code = typeof body.code === 'string' ? body.code : 'unavailable'
+      // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
+      this.transcripts.get(late)?.fail(code)
+      this.changed(late)
+      this.closed(late)
+      if (code === 'not_yours' || code === 'revoked') this.drop(late)
+    }
   }
 
   private async post(kind: string, req: string, body: Json): Promise<void> {

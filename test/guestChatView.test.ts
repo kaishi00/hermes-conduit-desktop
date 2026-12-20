@@ -58,7 +58,8 @@ describe('guest chat', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
       .mockResolvedValueOnce(answer([4, 5], true))
       .mockResolvedValueOnce(answer([8, 9], true))
-      .mockResolvedValueOnce(answer([5, 6, 7], true))
+      .mockResolvedValueOnce(answer([6, 7], true))
+      .mockResolvedValueOnce(answer([10], true))
     const timer = vi.spyOn(globalThis, 'setInterval')
     const { host, unmount } = await mount('c_history', undefined, true)
     try {
@@ -81,7 +82,43 @@ describe('guest chat', () => {
       expect(page.mock.calls[4][2]).toBe(8)
       expect(host.textContent?.match(/row-\d/g)).toEqual(Array.from({ length: 9 }, (_, i) => `row-${i + 1}`))
       expect(host.textContent).not.toContain('Show earlier messages')
+      await act(async () => { tick() })
+      expect(host.textContent).toContain('row-10')
+      expect(host.textContent).not.toContain('Show earlier messages')
     } finally { unmount(); page.mockRestore(); timer.mockRestore() }
+  })
+
+  it('keeps earlier reads retryable after a failure and closes on a revoked page', async () => {
+    const row = { id: 2, role: 'user', text: 'Still here', at: 2, author: null, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [row], more: true } })
+      .mockResolvedValueOnce({ ok: false, code: 'unavailable' })
+      .mockResolvedValueOnce({ ok: false, code: 'revoked' })
+    const closed = vi.fn()
+    const { host, unmount } = await mount('c_retry', closed)
+    try {
+      const button = host.querySelector<HTMLButtonElement>('button.link-button')!
+      await act(async () => button.click())
+      expect(host.querySelector('[role="alert"]')?.textContent).toBeTruthy()
+      expect(host.textContent).toContain('Still here')
+      expect(button.disabled).toBe(false)
+      await act(async () => button.click())
+      expect(closed).toHaveBeenCalledOnce()
+    } finally { unmount(); page.mockRestore() }
+  })
+
+  it('does not hide a new turn whose words match retained history', async () => {
+    const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [row], more: true } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [{ ...row, id: 1, text: 'Yes' }], more: false } })
+    const { host, unmount } = await mount('c_repeat')
+    try {
+      await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      const snapshot = { turn: 't_repeat', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_repeat', bot: 'furina', text: 'Yes', sentAt: 3, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore() }
   })
 
   it('a refused message goes back in the box, with why', async () => {

@@ -98,6 +98,40 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it.each(['early', 'late'])('routes an %s accept when a new chat POST loses its receipt', async (timing) => {
+    const { session, mailbox, store } = fixture()
+    const accept = () => {
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: true, data: { chat: 'c_9' } }, sent.link, 1))
+    }
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      if (timing === 'early') accept()
+      throw timing === 'early' ? new GuestMailboxError('unreachable') : new GuestMailboxError('bad_answer', 201)
+    }
+    const sent = await session.send('new', 'furina', 'Hello')
+    expect(sent.chat).toBe(timing === 'early' ? 'c_9' : 'new')
+    if (timing === 'late') accept()
+    expect(session.turnRows()[0]?.chat).toBe('c_9')
+    expect(store.access(OWNER.inbox)?.openTurns[0]?.chat).toBe('c_9')
+    expect(mailbox.sent).toHaveLength(1)
+  })
+
+  it('honors a refusal that beats an interrupted POST receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: false, code: 'cap_reached' }, sent.link, 1))
+      throw new GuestMailboxError('unreachable')
+    }
+    await session.send('new', 'furina', 'Hello')
+    expect(session.turnRows()[0]?.snapshot.state).toMatchObject({ kind: 'failed', code: 'cap_reached' })
+    expect(store.access(OWNER.inbox)?.openTurns).toEqual([])
+  })
+
   it('keeps a sent turn for sync when the mailbox returns an oversized success receipt', async () => {
     const { session, mailbox, store } = fixture()
     mailbox.sendError = () => new GuestMailboxError('bad_answer', 201)
