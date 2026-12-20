@@ -18,10 +18,20 @@ import {
   withoutChat,
   type PinnedReply
 } from '../src/renderer/src/state/pinnedReplies'
+import { botsFromProfiles, withoutPinsForRenamedProfile } from '../src/renderer/src/state/bots'
 
 const reply = (key: string, text: string) => ({ kind: 'assistant', key, text })
 
 describe('pinned replies', () => {
+  it('drops a renamed bot chat’s pins under either its old or resolved profile key', () => {
+    const bots = botsFromProfiles({ profiles: [{ name: 'riri', display_name: 'Riri', previous_names: ['planner'] }] })
+    const pin = (chat: string, at: number, profile = 'default'): PinnedReply => newPin(reply(`row-${at}`, 't'), chat, profile, chat, at)
+    const pins = [pin('a', 1, 'planner'), pin('a', 2, 'riri'), pin('b', 3)]
+    expect(withoutPinsForRenamedProfile(pins, { id: 'a', profile: 'planner' }, bots).map(p => p.chat)).toEqual(['b'])
+    // An unknown profile drops only its exact key, as before.
+    expect(withoutPinsForRenamedProfile(pins, { id: 'a', profile: 'other' }, bots).map(p => p.chat)).toEqual(['a', 'a', 'b'])
+  })
+
   it('keeps a reply’s start on one line, and labels trimmed', () => {
     expect(excerptOf('  First line\n\n  second   line ')).toBe('First line second line')
     expect(excerptOf('x'.repeat(400))).toHaveLength(280)

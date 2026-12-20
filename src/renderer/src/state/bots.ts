@@ -9,6 +9,8 @@ import { silenceShown } from './silence'
 import { toMillis } from './chats'
 import { assignFaces, faceColor, starterFace } from './starterFaces'
 import { categoryOf, type BotCategory } from './botCategories'
+import { dropChatTabs, type WorkspaceTab, type WorkspaceTabs } from './workspaceTabs'
+import { withoutChat, type PinnedReply } from './pinnedReplies'
 
 import { BOTS_META_KEY } from '../../../shared/botsMeta'
 export { BOTS_META_KEY }
@@ -80,6 +82,35 @@ export function currentBotProfile(profile: string | undefined, bots: readonly Bo
   const renamed = bots.find(bot => (bot.previousNames ?? []).some(name => name.toLowerCase() === wanted))
   if (renamed) return renamed.name
   return bots.find(bot => bot.title.toLowerCase() === wanted)?.name ?? profile
+}
+
+/**
+ * Drop tabs for a chat whether a tab carries the previous profile key or the
+ * resolved one after a Hermes rename (selected/active tabs move to the
+ * resolved key while chat rows can still carry the old one).
+ */
+export function dropTabsForRenamedProfile(
+  current: WorkspaceTabs,
+  row: { id: string | null; profile?: string },
+  bots: readonly Bot[] | null | undefined
+): { tabs: WorkspaceTabs; show?: WorkspaceTab } {
+  const first = dropChatTabs(current, row)
+  const canonical = currentBotProfile(row.profile, bots)
+  if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
+  const second = dropChatTabs(first.tabs, { ...row, profile: canonical })
+  return { tabs: second.tabs, show: second.show ?? first.show }
+}
+
+/** Drop a deleted chat's pins under either the previous or resolved profile key. */
+export function withoutPinsForRenamedProfile(
+  current: PinnedReply[],
+  row: { id: string | null; profile?: string },
+  bots: readonly Bot[] | null | undefined
+): PinnedReply[] {
+  const canonical = currentBotProfile(row.profile, bots)
+  const first = withoutChat(current, row.profile, row.id ?? '')
+  if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
+  return withoutChat(first, canonical, row.id ?? '')
 }
 
 export interface Roster {

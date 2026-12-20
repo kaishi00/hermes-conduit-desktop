@@ -133,7 +133,7 @@ import { chatDraft, claimedDraftKey, composerDrafts, draftStoreKey } from './sta
 import { giveBackQueueWords } from './state/queueReturn'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
-import { currentBotProfile, rosterFromProfiles, type Bot } from './state/bots'
+import { currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -315,7 +315,7 @@ import { ProjectForm } from './components/NewProjectForm'
 import { useChatFolder } from './components/ChatFolder'
 import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useKeptLiveStatus, useLiveStatus, type KeptLiveTarget } from './state/liveStatus'
-import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply } from './state/pinnedReplies'
+import { loadPins, newPin, pinsOfChat, savePins, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
@@ -2187,13 +2187,11 @@ function Shell({
   // Drop tabs for a chat whether the tab carries the previous profile key or
   // the resolved one after a Hermes rename (selected and active tabs move to
   // the resolved key while chat rows can still hold the old one).
-  const dropRenamedChatTabs = useCallback((current: WorkspaceTabs, row: { id: string | null; profile?: string }) => {
-    const first = dropChatTabs(current, row)
-    const canonical = currentBotProfile(row.profile, rosterAll)
-    if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
-    const second = dropChatTabs(first.tabs, { ...row, profile: canonical })
-    return { tabs: second.tabs, show: second.show ?? first.show }
-  }, [rosterAll])
+  const dropRenamedChatTabs = useCallback(
+    (current: WorkspaceTabs, row: { id: string | null; profile?: string }) =>
+      dropTabsForRenamedProfile(current, row, rosterAll),
+    [rosterAll]
+  )
   const tabCount = useRef(0)
   const nextTabKey = () => `tab-${++tabCount.current}`
   useEffect(() => {
@@ -2423,12 +2421,8 @@ function Shell({
     [pins, rosterAll]
   )
   const withoutChatPins = useCallback(
-    (current: PinnedReply[], row: { id: string | null; profile?: string }) => {
-      const canonical = currentBotProfile(row.profile, rosterAll)
-      const first = withoutChat(current, row.profile, row.id ?? '')
-      if (!canonical || (canonical || 'default').toLowerCase() === (row.profile || 'default').toLowerCase()) return first
-      return withoutChat(first, canonical, row.id ?? '')
-    },
+    (current: PinnedReply[], row: { id: string | null; profile?: string }) =>
+      withoutPinsForRenamedProfile(current, row, rosterAll),
     [rosterAll]
   )
   const [pinSheet, setPinSheet] = useState<{ scope: 'chat' | 'all'; editing?: string } | null>(null)

@@ -15,6 +15,7 @@ import {
   tabTarget,
   type WorkspaceTabs
 } from '../src/renderer/src/state/workspaceTabs'
+import { botsFromProfiles, dropTabsForRenamedProfile } from '../src/renderer/src/state/bots'
 
 const chat = (id: string | null, profile?: string) => ({ id, profile, title: id ?? undefined })
 const ids = (tabs: WorkspaceTabs) => tabs.tabs.map(tab => tab.chat.id)
@@ -24,6 +25,23 @@ let n = 0
 const key = () => `k${++n}`
 
 describe('the tabs over the chat column', () => {
+  it('closes a renamed bot’s chat tab when the row carries either its old or resolved key', () => {
+    const bots = botsFromProfiles({ profiles: [{ name: 'riri', display_name: 'Riri', previous_names: ['planner'] }] })
+    // Active tab carries the resolved key; the chat row still carries the old key.
+    let tabs = followChat(NO_WORKSPACE_TABS, chat('a', 'riri'), key())
+    tabs = openInNewTab(tabs, chat('b', 'default'), key())
+    tabs = followChat(tabs, chat('a', 'riri'), key())
+    let drop = dropTabsForRenamedProfile(tabs, { id: 'a', profile: 'planner' }, bots)
+    expect(ids(drop.tabs)).toEqual(['b'])
+    expect(drop.show?.chat.id).toBe('b')
+    // A background tab still on the old key is dropped too.
+    let old = followChat(NO_WORKSPACE_TABS, chat('a', 'default'), key())
+    old = openInNewTab(old, chat('a', 'planner'), key())
+    old = followChat(old, chat('a', 'default'), key())
+    drop = dropTabsForRenamedProfile(old, { id: 'a', profile: 'planner' }, bots)
+    expect(ids(drop.tabs)).toEqual(['a'])
+  })
+
   it('starts with one tab for the chat on screen, and no strip until a second', () => {
     const tabs = followChat(NO_WORKSPACE_TABS, chat('a'), key())
     expect(ids(tabs)).toEqual(['a'])
