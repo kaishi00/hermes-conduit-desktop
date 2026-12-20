@@ -959,9 +959,13 @@ export class Production extends EventEmitter {
     if (cut !== undefined && r !== 'master') throw new Error('source_cut belongs to a master: classify it as master')
     const v = typeof o.version === 'number' && Number.isFinite(o.version) ? o.version : undefined
     if (v !== undefined && !all.some(e => e.version === v)) throw new Error(`“${slot}” has no version ${v}`)
-    for (const e of all) e.role = r
+    for (const e of all) {
+      e.role = r
+      // a slot that is no longer a master keeps no source Cut
+      if (r !== 'master') delete e.sourceCut
+    }
     if (cut !== undefined) {
-      const target = v !== undefined ? all.find(e => e.version === v)! : [...all].sort((a, b) => b.version - a.version)[0]
+      const target = v !== undefined ? all.find(e => e.version === v)! : (all.find(e => e.approved) ?? [...all].sort((a, b) => b.version - a.version)[0])
       target.sourceCut = cut
     }
     this.push()
@@ -4370,7 +4374,10 @@ export class Production extends EventEmitter {
 
   /** What the Room tells an agent Studio runs when the Cut lags behind what the person approved (outOfStep). */
   stepNote(lag: string[]): string {
-    return `[Studio: the Cut is behind what ${this.person} approved. ${lag.join(' ')} Nothing is added to the Cut automatically: update a scene that plays an older approved version with studio_plan, and for approved material, a master or an unclassified slot ask ${this.person} where it belongs (classify it first when its role is unknown), or tell them why it stays out.]`
+    const stale = lag.some(l => / plays version \d+ of “/.test(l) && /; .* approved version \d+\.$/.test(l))
+    const update = stale ? ' Update a scene that plays an older approved version with studio_plan.' : ''
+    const ask = `For approved material, a master or an unclassified slot, ask ${this.person} where it belongs (classify it first when its role is unknown), or tell them why it stays out.`
+    return `[Studio: the Cut is behind what ${this.person} approved. ${lag.join(' ')} Nothing is added to the Cut automatically.${update} ${ask}]`
   }
 
   /**

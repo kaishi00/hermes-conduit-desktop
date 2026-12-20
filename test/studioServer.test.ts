@@ -2150,6 +2150,16 @@ describe('editorial roles and the start of a Cut', () => {
     expect(() => p.classify('Shore', 'master', { sourceCut: 'k', version: 9 })).toThrow(/no version 9/)
     expect(p.classify('Shore', 'master', { sourceCut: 'cut-1', version: 2 })).toMatchObject({ role: 'master', sourceCut: 'cut-1' })
     expect(p.shelfItems().find(e => e.version === 2)?.sourceCut).toBe('cut-1')
+    // without a version, a master's source Cut goes to the approved version (the one outOfStep reads), else the newest
+    p.approveAsset(p.shelfItems().find(e => e.version === 1)!.id)
+    p.classify('Shore', 'master', { sourceCut: 'cut-2' })
+    expect(p.shelfItems().find(e => e.version === 1)?.sourceCut).toBe('cut-2')
+    // reclassifying away from master clears every version's source Cut
+    p.classify('Shore', 'source')
+    expect(p.shelfItems().filter(e => e.slot === 'Shore').every(e => e.sourceCut === undefined)).toBe(true)
+    // the Room nudge only tells the agent to update a scene when a stale version is actually playing
+    expect(p.stepNote(['Shot s1 plays version 1 of “Shore”; Eric approved version 2.'])).toContain('Update a scene that plays an older approved version')
+    expect(p.stepNote(['Approved master “Final” v1 is a finished cut, not footage to insert.'])).not.toContain('Update a scene')
   })
 
   it('offers Build editable draft or Shelf comparison only at the first review with footage and no Cut', () => {
