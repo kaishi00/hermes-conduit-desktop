@@ -193,17 +193,20 @@ interface Props {
   onOpen: (bot: Bot) => void;
   onOpenRoom: (room: Room) => void;
   onCreateRoom: (roomId: string, name: string, bots: Bot[]) => Promise<Room>;
-  /** Edit Bot, from a bot's right-click menu. */
-  onEdit?: (bot: Bot) => void;
-  /** Share with a guest, on a plugin that keeps guests (notifier#1751). */
-  onShareWithGuest?: (bot: Bot) => void;
+  /** Edit Bot, from a bot's right-click menu; `host`: another combined dashboard's bot, whose editor opens there. */
+  onEdit?: (bot: Bot, host?: string) => void;
+  /** Share with a guest, on the hosts whose plugin keeps guests (notifier#1751): the one on screen or another combined one. */
+  shareWithGuest?: {
+    hosts: ReadonlySet<string>;
+    open: (bot: Bot, host: string) => void;
+  };
   /** Each bot's workstreams: what needs you and what's working. */
   work?: ReadonlyMap<string, BotWork>;
   /** Bots hidden from the list, shown under Hidden with Show. */
   hidden?: Bot[];
   onNewBot?: () => void;
-  /** Pin, Duplicate, Hide, Show or Delete; answers what went wrong, if anything. */
-  onAction?: (kind: BotAction, bot: Bot) => Promise<string | null>;
+  /** Pin, Duplicate, Hide, Show or Delete, each on the bot's own host (`host`: another combined dashboard's); answers what went wrong, if anything. */
+  onAction?: (kind: BotAction, bot: Bot, host?: string) => Promise<string | null>;
   notice?: string | null;
   onDismissNotice?: () => void;
   /** Invites to rooms people you've linked host, as Group chats lists them. */
@@ -353,7 +356,7 @@ export function BotsHome({
   onOpenRoom,
   onCreateRoom,
   onEdit,
-  onShareWithGuest,
+  shareWithGuest,
   work,
   hidden,
   onNewBot,
@@ -400,12 +403,12 @@ export function BotsHome({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
-  const act = (kind: BotAction, bot: Bot) => {
+  const act = (kind: BotAction, bot: Bot, host?: string) => {
     if (!onAction) return;
     setMenu(null);
     setBusy(true);
     setActionError(null);
-    void onAction(kind, bot)
+    void onAction(kind, bot, host)
       .then(setActionError)
       .finally(() => setBusy(false));
   };
@@ -464,10 +467,10 @@ export function BotsHome({
     if (mixed) onMoveMixed?.(dragged, target, shownKeys);
     else onMoveBot?.(dragged, target, shownKeys);
   };
-  /** Move Earlier or Move Later from a bot's menu, or null at that end. */
-  const step = (bot: Bot, by: -1 | 1): (() => void) | null => {
+  /** Move Earlier or Move Later from a bot's menu, or null at that end. Takes the tile: another dashboard's bot moves in the group's one order like this dashboard's. */
+  const step = (tile: MixedTile, by: -1 | 1): (() => void) | null => {
     if (!canMove) return null;
-    const key = mixed ? mixedBotKey(hostUrl!, bot.name) : bot.name;
+    const key = mixed ? tile.key : tile.bot.name;
     // A bot steps only within the grid that draws it: the pinned band, its category heading, or the rest, as
     // dragging keeps it; a step across would reorder nothing on screen, since the band re-splits by pin and the
     // headings by category (hermes-conduit#3743).
@@ -1091,59 +1094,68 @@ export function BotsHome({
           </div>
         </DropForm>
       ) : null;
-  const menuOwn = !menu?.tile || menu.tile.own;
-  const menuEl = menu && onEdit ? (
-        <div
-          className="host-menu row-menu"
-          role="menu"
-          style={{
-            left: Math.min(menu.x, window.innerWidth - 200),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - (menuOwn ? (onAction ? 220 : 80) + (canMove ? 72 : 0) + (onShareWithGuest ? 36 : 0) : 0) - (categories ? 36 * (categoryNames.length + 3) : 0))),
-          }}
-        >
-          {menuOwn ? (
-          <>
-          <button role="menuitem" onClick={() => onEdit(menu.bot)}>
-            {t("Edit Bot")}
+  // A bot's menu: the same items for every bot, this dashboard's or another combined dashboard's; a far bot's
+  // actions go to its own host (`menuHost`). Only Share with a guest depends on the bot's host serving guests.
+  const menuHostFor = (tile?: MixedTile) => (tile && !tile.own ? tile.host : undefined);
+  const menuEl = menu && onEdit ? (() => {
+    const host = menuHostFor(menu.tile);
+    const tileHost = menu.tile?.host ?? hostUrl ?? "";
+    const canShare = !!shareWithGuest?.hosts.has(tileHost);
+    const rows =
+      1 +
+      (canShare ? 1 : 0) +
+      (canMove && menu.tile ? 2 : 0) +
+      (onAction ? 3 + (canDelete(menu.bot) ? 1 : 0) : 0) +
+      (categories ? categoryNames.length + 3 + (manageableCategoryNames.length ? 1 : 0) : 0);
+    return (
+      <div
+        className="host-menu row-menu"
+        role="menu"
+        style={{
+          left: Math.min(menu.x, window.innerWidth - 200),
+          top: Math.max(8, Math.min(menu.y, window.innerHeight - 36 * rows)),
+        }}
+      >
+        <button role="menuitem" data-bot-menu="edit" onClick={() => onEdit(menu.bot, host)}>
+          {t("Edit Bot")}
+        </button>
+        {shareWithGuest && canShare ? (
+          <button role="menuitem" data-bot-menu="share" onClick={() => { setMenu(null); shareWithGuest.open(menu.bot, tileHost); }}>
+            {t("Share with a guest")}
           </button>
-          {onShareWithGuest ? (
-            <button role="menuitem" onClick={() => { setMenu(null); onShareWithGuest(menu.bot); }}>
-              {t("Share with a guest")}
+        ) : null}
+        {canMove && menu.tile ? (
+          <>
+            <button role="menuitem" data-bot-menu="earlier" disabled={!step(menu.tile, -1)} onClick={() => step(menu.tile!, -1)?.()}>
+              {t("Move Earlier")}
             </button>
-          ) : null}
-          {canMove ? (
-            <>
-              <button role="menuitem" disabled={!step(menu.bot, -1)} onClick={() => step(menu.bot, -1)?.()}>
-                {t("Move Earlier")}
-              </button>
-              <button role="menuitem" disabled={!step(menu.bot, 1)} onClick={() => step(menu.bot, 1)?.()}>
-                {t("Move Later")}
-              </button>
-            </>
-          ) : null}
-          {onAction ? (
-            <>
-              <button role="menuitem" disabled={busy} onClick={() => act(menu.bot.pinned ? "unpin" : "pin", menu.bot)}>
-                {menu.bot.pinned ? t("Unpin") : t("Pin")}
-              </button>
-              <button role="menuitem" disabled={busy} onClick={() => act("duplicate", menu.bot)}>
-                {t("Duplicate")}
-              </button>
-              <button role="menuitem" disabled={busy} onClick={() => act("hide", menu.bot)}>
-                {t("Hide")}
-              </button>
-              {canDelete(menu.bot) ? (
-                <button role="menuitem" className="danger" disabled={busy} onClick={() => act("delete", menu.bot)}>
-                  {t("Delete Bot")}
-                </button>
-              ) : null}
-            </>
-          ) : null}
+            <button role="menuitem" data-bot-menu="later" disabled={!step(menu.tile, 1)} onClick={() => step(menu.tile!, 1)?.()}>
+              {t("Move Later")}
+            </button>
           </>
-          ) : null}
-          {categories && menu.tile ? categoryItems(menu.tile) : null}
-        </div>
-      ) : headingMenuEl ?? roomMenuEl ?? farRoomMenuEl;
+        ) : null}
+        {onAction ? (
+          <>
+            <button role="menuitem" data-bot-menu="pin" disabled={busy} onClick={() => act(menu.bot.pinned ? "unpin" : "pin", menu.bot, host)}>
+              {menu.bot.pinned ? t("Unpin") : t("Pin")}
+            </button>
+            <button role="menuitem" data-bot-menu="duplicate" disabled={busy} onClick={() => act("duplicate", menu.bot, host)}>
+              {t("Duplicate")}
+            </button>
+            <button role="menuitem" data-bot-menu="hide" disabled={busy} onClick={() => act("hide", menu.bot, host)}>
+              {t("Hide")}
+            </button>
+            {canDelete(menu.bot) ? (
+              <button role="menuitem" data-bot-menu="delete" className="danger" disabled={busy} onClick={() => act("delete", menu.bot, host)}>
+                {t("Delete Bot")}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        {categories && menu.tile ? categoryItems(menu.tile) : null}
+      </div>
+    );
+  })() : headingMenuEl ?? roomMenuEl ?? farRoomMenuEl;
 
   const roomRow = (key: string, faces: ReactNode, name: string, line: string | null, onClick: () => void, extra?: { className?: string; current?: boolean; waiting?: boolean; sorts?: boolean; unread?: boolean; onContextMenu?: (e: MouseEvent) => void }) => (
     <SortableButton
@@ -1272,7 +1284,7 @@ export function BotsHome({
           if (draftFar.some((m) => m.key === tile.key)) leaveFar(tile.key);
           else joinMixed([], [far]);
         }}
-        onContextMenu={tile.own || categories ? openMenu?.(bot, tile) : undefined}
+        onContextMenu={openMenu?.(bot, tile)}
       >
         <FaceDrop tileKey={tile.key} center={pinned}>
           <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />

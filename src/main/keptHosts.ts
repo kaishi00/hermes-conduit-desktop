@@ -147,6 +147,34 @@ export function keptTapDropWritable(method: string, path: string): boolean {
   }
 }
 /**
+ * Whether a change deletes a bot on another dashboard: `DELETE /api/profiles/<name>` alone, from a far bot's
+ * Delete Bot (the same route the phone's delete uses). One profile name, nothing else.
+ */
+export function keptProfileDeleteWritable(method: string, path: string, body?: unknown): boolean {
+  if (method !== 'DELETE' || body !== undefined || /\.\.|%2e|%2f/i.test(path)) return false
+  try {
+    const url = new URL(path, 'http://kept.invalid')
+    return url.search === '' && /^\/api\/profiles\/[^/]+$/.test(url.pathname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether a change makes a guest invite on another dashboard: `POST /api/plugins/conduit_push/guests/invites`
+ * alone, from a far bot's Share with a guest (the sheet's one call to its host).
+ */
+export function keptGuestInviteWritable(method: string, path: string, body?: unknown): boolean {
+  if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body) || /\.\.|%2e/i.test(path)) return false
+  try {
+    const url = new URL(path, 'http://kept.invalid')
+    return url.pathname === '/api/plugins/conduit_push/guests/invites' && url.search === ''
+  } catch {
+    return false
+  }
+}
+
+/**
  * Whether a window's request pinned to `asked` (a host's URL) may go through the connection that now serves
  * `through`: one that names no host goes wherever the window's requests go, one that names a host goes only there.
  * A send queued before a dashboard switch would otherwise land on the dashboard shown after it (issue 1024).
@@ -270,7 +298,14 @@ export class KeptHosts {
    * what Tasks changes in place there (KEPT_WRITE_PATHS); the rest opens through a switch.
    */
   async http<T>(url: string, path: string, method = 'GET', body?: unknown, timeoutMs?: number): Promise<T> {
-    if (method !== 'GET' && !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) && !keptPinWritable(method, path, body) && !keptTapDropWritable(method, path))
+    if (
+      method !== 'GET' &&
+      !(KEPT_WRITE_METHODS.includes(method) && keptWritable(path)) &&
+      !keptPinWritable(method, path, body) &&
+      !keptTapDropWritable(method, path) &&
+      !keptProfileDeleteWritable(method, path, body) &&
+      !keptGuestInviteWritable(method, path, body)
+    )
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)
     if (!kept || kept.state !== 'live') throw notConnected()

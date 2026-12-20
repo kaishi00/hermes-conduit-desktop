@@ -145,7 +145,7 @@ interface Props {
   profile?: string | null
   onProfile?: (profile: string | null) => void
   /** Edit profile from a face's right-click in the column. */
-  onEditProfile?: (bot: Bot) => void
+  onEditProfile?: (bot: Bot, host?: string) => void
   /** A face dragged, or moved from its menu, to another place in the column (ProfileColumn's onMove). */
   onMoveProfile?: (dragged: string, target: string | null, shown: string[]) => void
   /**

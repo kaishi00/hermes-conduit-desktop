@@ -29,6 +29,7 @@ import type { BotWork } from './useWork'
 import type { NewChatLink } from '../../../shared/linkUrls'
 import { keepsFor } from './savedHosts'
 import { keptWaitsCounted } from '../../../shared/dashboardWindows'
+import { GUESTS_CAPABILITY } from './guests'
 
 export const keptStateLabel = (state: KeptHostState): string =>
   state === 'live'
@@ -489,6 +490,46 @@ export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): Reado
 /** How long a far host whose room capabilities couldn't be read waits before it's asked again. */
 export const KEPT_CAPABILITIES_RETRY_MS = 30_000
 
+/**
+ * The other combined dashboards whose plugin keeps guests, read once while the bots list shows: a far bot's
+ * right-click menu offers Share with a guest where its own host serves it (`GUESTS_CAPABILITY`), as this
+ * dashboard's bots do. A failed read keeps what the host showed before; Bots showing again reads every host anew.
+ */
+export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): ReadonlySet<string> {
+  const live = kept
+    .filter(h => h.state === 'live')
+    .map(h => h.url)
+    .join('\n')
+  const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    if (!on || !live) return
+    let stopped = false
+    const urls = live.split('\n')
+    const read = async (url: string) => {
+      const outcome = await window.conduit.keptHttp(url, STATUS_PATH).catch(() => ({ ok: false as const, error: '' }))
+      if (!outcome.ok) return { url, can: null as boolean | null }
+      const status = pluginStatus(outcome.result)
+      return { url, can: status.state === 'reported' && status.capabilities.includes(GUESTS_CAPABILITY) }
+    }
+    void Promise.all(urls.map(read)).then(found => {
+      if (stopped) return
+      setHosts(before => {
+        const after = new Set(
+          urls.filter(url => {
+            const f = found.find(r => r.url === url)
+            return f?.can === null ? before.has(url) : !!f?.can
+          })
+        )
+        return after.size === before.size && [...after].every(url => before.has(url)) ? before : after
+      })
+    })
+    return () => {
+      stopped = true
+    }
+  }, [live, on])
+  return hosts
+}
+
 /** A copy deleted where it's open in place leaves that host's list now, not at the next minute's read. */
 export function dropKeptCopy(url: string, copyId: string): void {
   const kept = keptRoomsByHost.get(url)
@@ -878,6 +919,22 @@ export function takeProfileAfterSwitch(host: string, bots: readonly Bot[] | null
   if (!pendingProfile || pendingProfile.host !== host || !bots) return null
   const name = pendingProfile.name.toLowerCase()
   pendingProfile = null
+  return bots.find(b => b.name.toLowerCase() === name) ?? null
+}
+
+/** Edit Bot for another dashboard's bot: the new host's window opens its editor once its bots are read. */
+let pendingEdit: { host: string; name: string; at: number } | null = null
+
+export function editProfileAfterSwitch(other: OtherBot, now = Date.now()): void {
+  pendingEdit = { host: other.host, name: other.bot.name, at: now }
+}
+
+/** The bot to edit on `host`, once its roster is read; nil when none, it left the roster, or the switch didn't land in time. */
+export function takeEditProfileAfterSwitch(host: string, bots: readonly Bot[] | null | undefined, now = Date.now()): Bot | null {
+  if (expired(pendingEdit, now)) pendingEdit = null
+  if (!pendingEdit || pendingEdit.host !== host || !bots) return null
+  const name = pendingEdit.name.toLowerCase()
+  pendingEdit = null
   return bots.find(b => b.name.toLowerCase() === name) ?? null
 }
 
