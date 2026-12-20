@@ -86,7 +86,7 @@ export function TerminalDrawer({
   const drawer = useRef<HTMLElement>(null)
   const [clients] = useState(() => new Map<string, Terminal>())
   // Rows whose socket is open now; paging a fullscreen program needs one.
-  const live = useRef(new Set<string>())
+  const liveSockets = useRef(new Set<string>())
   const scope = terminalScope(hostKey, profile, root)
   const [order, setOrder] = useState(() => readOrder(scope))
   const [splits, setGroups] = useState<Pane[]>([])
@@ -255,7 +255,7 @@ export function TerminalDrawer({
     <section ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
         font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
-        connected={id => live.current.has(id)}
+        connected={id => liveSockets.current.has(id)}
         pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}
         detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
@@ -327,7 +327,7 @@ export function TerminalDrawer({
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
             font={code ? font : 12.5} onFocus={() => pick(row.id)}
             onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)}
-            onLive={value => { if (value) live.current.add(row.id); else live.current.delete(row.id) }} />
+            onLive={value => { if (value) liveSockets.current.add(row.id); else liveSockets.current.delete(row.id) }} />
         ))}
         {group && geometry.dividers.map((divider, index) => (
           <TerminalDivider key={index} divider={divider} change={ratio =>
@@ -436,6 +436,7 @@ function TerminalView({
           if (fresh) term.write(fresh)
         } else if (frame.type === 'exit') {
           exited = true
+          callbacks.current.onLive(false)
           term.write(`\r\n\x1b[2m${t('[The shell ended with code {code}]', { code: frame.code ?? 0 })}\x1b[0m\r\n`)
           callbacks.current.onEnded(frame.code)
         }
