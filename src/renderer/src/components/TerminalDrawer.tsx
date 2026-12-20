@@ -417,7 +417,6 @@ function TerminalView({
       }
       if (!opened.ok) return later()
       socket = opened.id
-      callbacks.current.onLive(true)
     }
     const later = () => {
       window.clearTimeout(retry)
@@ -427,6 +426,7 @@ function TerminalView({
       if (event.id !== socket) return
       if (event.type === 'open') {
         attempt = 0
+        callbacks.current.onLive(true)
         send(resizeFrame(term.cols, term.rows))
       } else if (event.type === 'message') {
         const frame = parseFrame(event.data)

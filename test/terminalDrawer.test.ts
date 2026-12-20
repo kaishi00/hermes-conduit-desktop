@@ -14,7 +14,7 @@ type MockTerminal = {
 }
 let terminals: MockTerminal[] = []
 const sent = vi.fn<(id: string, data: string) => void>()
-let liveListeners: Set<(event: {type: 'close' | 'message'; id: string; code?: number; data?: string}) => void>
+let liveListeners: Set<(event: {type: 'open' | 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
@@ -185,10 +185,20 @@ describe('Code and the Workbench share the terminal drawer', () => {
 
     terminals[0]!.buffer.active.type = 'alternate'
     act(() => host.querySelector<HTMLButtonElement>('[role="tab"][title="first"]')!.click())
+    const pageKeys = () => sent.mock.calls
+      .map(([id, frame]) => { const msg = JSON.parse(frame); return msg.type === 'input' ? [id, msg.data] as [string, string] : null })
+      .filter((entry): entry is [string, string] => entry !== null)
+    page('up')
+    page('down')
+    expect(pageKeys()).toEqual([])
+    expect(terminals[0]!.inputs).toEqual([])
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
     page('up')
     page('down')
     expect(terminals[0]!.scrollPages).not.toHaveBeenCalled()
-    expect(sent.mock.calls.map(([id, frame]) => [id, JSON.parse(frame).data])).toEqual([
+    expect(pageKeys()).toEqual([
       ['socket-1', '\x1b[5~'], ['socket-1', '\x1b[6~']
     ])
     sent.mockClear()
@@ -211,9 +221,18 @@ describe('Code and the Workbench share the terminal drawer', () => {
     const page = (direction: 'up' | 'down') => act(() =>
       host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
     )
+    const pageKeys = () => sent.mock.calls
+      .map(([, frame]) => JSON.parse(String(frame)))
+      .filter(msg => msg.type === 'input')
+      .map(msg => msg.data)
     terminals[0]!.buffer.active.type = 'alternate'
     page('up')
-    expect(sent.mock.calls.map(call => JSON.parse(String(call[1])).data)).toEqual(['\x1b[5~'])
+    expect(pageKeys()).toEqual([])
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
+    page('up')
+    expect(pageKeys()).toEqual(['\x1b[5~'])
     sent.mockClear()
     act(() => {
       for (const listener of liveListeners) {
@@ -222,7 +241,7 @@ describe('Code and the Workbench share the terminal drawer', () => {
     })
     page('up')
     page('down')
-    expect(sent).not.toHaveBeenCalled()
+    expect(pageKeys()).toEqual([])
     expect(terminals[0]!.inputs).toEqual(['\x1b[5~'])
     act(() => root.unmount())
   })
