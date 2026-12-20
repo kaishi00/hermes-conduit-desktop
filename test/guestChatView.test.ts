@@ -31,12 +31,12 @@ const owner = { inbox: 'i_eric', ownerName: 'Eric', guestName: 'Mei', guestId: '
 const bot = { id: 'furina', name: 'Furina' }
 const chatPath = '../src/renderer/src/components/guest/GuestChat.tsx'
 
-async function mount(chat: string | null) {
+async function mount(chat: string | null, onClosed?: () => void) {
   const { GuestChat } = await import(/* @vite-ignore */ chatPath) as { GuestChat: never }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(GuestChat, { owner, bot, chat, shared: false } as never)))
+  await act(async () => root.render(createElement(GuestChat, { owner, bot, chat, shared: false, onClosed } as never)))
   await settle()
   return { host, unmount: () => act(() => root.unmount()) }
 }
@@ -69,6 +69,21 @@ describe('guest chat', () => {
     expect(host.textContent).toContain('Hello Mei')
     // It's running here too, so this window offers Stop, not a second send.
     expect(host.querySelector('button.guest-send')?.getAttribute('aria-label')).toBe('Stop')
+    unmount()
+  })
+
+  it('a turn refused as not ours closes the chat, as an immediate refusal does', async () => {
+    let closed = 0
+    const { unmount } = await mount('c_1', () => { closed += 1 })
+    const emit = async (turn: string, code: string) => {
+      const snapshot = { turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'failed', code, tools: null } }
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot })))
+      await settle()
+    }
+    await emit('t_busy', 'busy')
+    expect(closed).toBe(0)
+    await emit('t_late', 'not_yours')
+    expect(closed).toBe(1)
     unmount()
   })
 })

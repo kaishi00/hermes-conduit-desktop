@@ -69,6 +69,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const pageUserTexts = useMemo(() => messages.filter((m) => m.role === 'user').map((m) => m.text), [messages])
   const pageNewestAt = useMemo(() => messages.reduce((newest, m) => Math.max(newest, m.at), 0), [messages])
   const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt), [turns, chat, bot.id, pageUserTexts, pageNewestAt])
+  // A turn the owner refused as not ours (or revoked): close the chat as an immediate refusal does.
+  const refused = useMemo(() => rows.some((row) => row.snapshot.state.kind === 'failed'
+    && (row.snapshot.state.code === 'not_yours' || row.snapshot.state.code === 'revoked')), [rows])
+  useEffect(() => {
+    if (refused) onClosed?.()
+  }, [refused, onClosed])
   // A reply that finishes is read back from the page, so the chat shows what the owner keeps.
   const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
 
