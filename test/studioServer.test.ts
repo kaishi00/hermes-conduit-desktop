@@ -2262,6 +2262,7 @@ describe('Stage observability and Start here', () => {
     expect(st.page).toContain('127.0.0.1:5173')
     expect(st.url).toContain('s13')
     expect(st.scenes.map(x => [x.id, !!x.on_stage])).toEqual([['s13', true], ['s14', false]])
+    expect(st.version).toBe(st.scenes.find(x => x.on_stage)!.version)
     expect(st.note).toMatch(/playhead is not kept/i)
     // scene-local frame 32 at 24 fps is 32/24 s into s13, read from the scene itself
     const local = await p.framesFor({ scene: 's13', frame: 32 })
@@ -2282,6 +2283,75 @@ describe('Stage observability and Start here', () => {
     await expect(p.framesFor({ scene: 's13', frame: 1.5 })).rejects.toThrow(/whole frame number/)
     await expect(p.framesFor({ scene: 's13', frame: 1, at_s: 1 })).rejects.toThrow(/not both/)
     await expect(p.framesFor({ scene: 's13', frame: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] })).rejects.toThrow(/up to 12/)
+  })
+
+  it('says version 0 in both places for a selected scene that has no state yet', () => {
+    const { p } = production()
+    p.setPlanFrom({ scenes: [{ id: 's13' }] }, { files: true, by: 'Codex' })
+    p.setStage({ scene: 's13', w: 1280, h: 720, dur: 4 })
+    delete (p as any).s.scenes.s13
+    const st = p.stageState()
+    expect(st.version).toBe(0)
+    expect(st.scenes).toEqual([{ id: 's13', version: 0, on_stage: true }])
+  })
+
+  it('rejects scene frames past the scene’s length, offsets scene-local time by its in, and reads the Board once', async () => {
+    const { p } = production()
+    const asked: { id: string; times: number[] }[] = []
+    ;(p as any).shots = async (id: string, ts: number[]) => (asked.push({ id, times: ts }), ts.map(() => PNG))
+    p.setPlanFrom(
+      {
+        rate: 24,
+        scenes: [
+          { id: 'code', in_s: 2 },
+          { id: 'full', in_s: 2, render: { cmd: 'tool', args: ['--whole', '{out}'] } },
+          { id: 'range', in_s: 2, render: { cmd: 'tool', args: ['--from', '{from}', '--out', '{out}'] } }
+        ]
+      },
+      { files: true, by: 'Codex' }
+    )
+    // a frame without a scene is not a Cut request: it must not fall through to the contact sheet
+    await expect(p.framesFor({ frame: 3 })).rejects.toThrow(/frame needs scene/)
+    // a code page starts at page time 0, so the scene's in offsets its scene-local frames
+    await p.framesFor({ scene: 'code', frame: 0 })
+    expect(asked.at(-1)).toEqual({ id: 'code', times: [2] })
+    // a command that renders the whole timeline keeps that offset too
+    await p.framesFor({ scene: 'full', frame: 1 })
+    expect(asked.at(-1)).toEqual({ id: 'full', times: [+(2 + +(1 / 24).toFixed(6)).toFixed(6)] })
+    // a range command's file already starts at in, so its scene-local frames have no offset
+    await p.framesFor({ scene: 'range', frame: 1 })
+    expect(asked.at(-1)).toEqual({ id: 'range', times: [+(1 / 24).toFixed(6)] })
+    // the last render gives the code scene's length: 144 frames at 24 fps = 6 s, less its 2 s in = 4 s
+    ;(p as any).s.scenes.code = { id: 'code', hash: 'h', version: 1, renders: [{ hash: 'h', version: 1, file: join(p.folder, 'code.mp4'), frames: 144, at: 1, fps: 24 }], approved: null, error: null }
+    await expect(p.framesFor({ scene: 'code', frame: 96 })).rejects.toThrow(/scene code is 4 s long/)
+    await expect(p.framesFor({ scene: 'code', at_s: 4 })).rejects.toThrow(/scene code is 4 s long/)
+    await p.framesFor({ scene: 'code', frame: 95 })
+    expect(asked.at(-1)!.times).toEqual([+(2 + +(95 / 24).toFixed(6)).toFixed(6)])
+    // a clip's probed length bounds its scene as well: 3 s clip, in 1 s, out 2.5 s → 1.5 s
+    const clip = join(p.folder, 'clip.mp4')
+    writeFileSync(clip, 'clip')
+    const st = statSync(clip)
+    ;(p as any).lengths.set(clip, { stamp: `${st.size}:${st.mtimeMs}`, s: 3 })
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'clip.mp4', in_s: 1, out_s: 2.5 }] }, { files: true, by: 'Codex' })
+    await expect(p.framesFor({ scene: 'clip', frame: 36 })).rejects.toThrow(/scene clip is 1\.5 s long/)
+    await p.framesFor({ scene: 'clip', frame: 35 })
+    expect(asked.at(-1)).toEqual({ id: 'clip', times: [+(1 + +(35 / 24).toFixed(6)).toFixed(6)] })
+  })
+
+  it('reads the Board once for the pending-slot split and the shelf roles', () => {
+    const { p } = production()
+    const src = tmp()
+    for (const f of ['one.mp4', 'two.mp4', 'three.mp4']) writeFileSync(join(src, f), f)
+    for (const slot of ['One', 'Two', 'Three']) p.publish('Nahida', join(src, `${slot.toLowerCase()}.mp4`), { title: slot, slot })
+    let reads = 0
+    const orig = p.board.bind(p)
+    ;(p as any).board = () => ((reads += 1), orig())
+    const facts = p.facts()
+    expect(facts).toContain('3 shelf assets waiting for Eric’s review.')
+    expect(reads).toBe(1)
+    reads = 0
+    p.shelfView()
+    expect(reads).toBe(1)
   })
 
   it('shows slot and version in Start here and counts technical inputs apart from review requests', () => {
