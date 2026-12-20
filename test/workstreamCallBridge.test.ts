@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState } from 'react'
+import { act, createElement, useState, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,13 +13,21 @@ vi.mock('../src/renderer/src/state/voiceList', () => ({
   archiveClassicChat: async () => undefined,
   tagVoiceSession: async () => undefined
 }))
+vi.mock('../src/renderer/src/state/picture', async original => ({
+  ...(await original<typeof import('../src/renderer/src/state/picture')>()),
+  stageFile: async (file: File, id: string) => ({ kind: 'image', id, name: file.name }),
+  modelFrame: async () => 'frame'
+}))
 vi.mock('../src/renderer/src/state/callSideChat', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/callSideChat')>()),
   callWantsSideChat: async () => false,
   continuingSideChat: async () => null
 }))
 
-type ClassicProps = { onSay: (words: string) => void }
+type ClassicProps = {
+  onSay: (words: string) => string | null | Promise<string | null | void>
+  pictureControls: ReactElement<{ onPick: (file: File) => void; waiting: unknown }>
+}
 type LiveProps = {
   onSay: (words: string) => void
   sendToCallWorkstream?: (request: string) => Promise<{ message: string; passedOn: boolean } | null>
@@ -27,10 +35,14 @@ type LiveProps = {
   keepChatId?: string | null
 }
 let classicDrawn: ClassicProps | null = null
+let pickPicture: ((file: File) => void) | null = null
+let waitingPicture: unknown = null
 let gptDrawn: LiveProps | null = null
 vi.mock('../src/renderer/src/components/VoiceCall', () => ({
   VoiceCall: (props: ClassicProps) => {
     classicDrawn = props
+    pickPicture = props.pictureControls.props.onPick
+    waitingPicture = props.pictureControls.props.waiting
     return null
   }
 }))
@@ -126,6 +138,8 @@ beforeEach(() => {
   http.mockReset()
   postError = null
   classicDrawn = null
+  pickPicture = null
+  waitingPicture = null
   gptDrawn = null
   homeSends.length = 0
   notices.length = 0
@@ -152,12 +166,16 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     const view = mount()
     act(() => view.call().start())
     await settle()
-    act(() => classicDrawn?.onSay('use the staging database'))
+    let said: string | null | void = null
+    await act(async () => {
+      said = await classicDrawn!.onSay('use the staging database')
+    })
     await settle()
     const sent = posts().find(call => String(call[1]).includes('/workstreams/W3/send'))
     expect(sent).toBeDefined()
     expect(sent![2]).toEqual({ text: 'use the staging database' })
     expect(homeSends).toEqual([])
+    expect(said).toContain('Sent to this workstream')
     view.unmount()
   })
 
@@ -166,11 +184,13 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     const view = mount()
     act(() => view.call().start())
     await settle()
-    act(() => classicDrawn?.onSay('use the staging database'))
+    let said: string | null | void = null
+    await act(async () => {
+      said = await classicDrawn!.onSay('use the staging database')
+    })
     await settle()
     expect(homeSends).toEqual([])
-    expect(notices).toHaveLength(1)
-    expect(notices[0]).toContain("didn't reach the bot")
+    expect(said).toContain("didn't reach the bot")
     view.unmount()
   })
 
@@ -179,11 +199,48 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     const view = mount()
     act(() => view.call().start())
     await settle()
-    act(() => classicDrawn?.onSay('use the staging database'))
+    let said: string | null | void = null
+    await act(async () => {
+      said = await classicDrawn!.onSay('use the staging database')
+    })
     await settle()
     expect(homeSends).toEqual([])
-    expect(notices.join(' ')).toContain('may have')
+    expect(said).toContain('may have')
     expect(posts().filter(call => String(call[1]).includes('/workstreams/W3/send'))).toHaveLength(1)
+    view.unmount()
+  })
+
+  it('clears and explains a staged picture when a Classic workstream send went, and keeps it on refusal', async () => {
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    const pick = (name: string) =>
+      act(async () => {
+        pickPicture!(new File(['x'], name, { type: 'image/png' }))
+      })
+    await pick('one.png')
+    expect(waitingPicture).toBeTruthy()
+    let said: string | null | void = null
+    await act(async () => {
+      said = await classicDrawn!.onSay('use the staging database')
+    })
+    await settle()
+    expect(waitingPicture).toBeFalsy()
+    expect(said).toContain('Sent to this workstream')
+    expect(said).toContain('picture didn’t go')
+    expect(posts().find(call => String(call[1]).includes('/workstreams/W3/send'))?.[2]).toEqual({ text: 'use the staging database' })
+
+    postError = new GatewayError('W3 refused it', 409)
+    await pick('two.png')
+    expect(waitingPicture).toBeTruthy()
+    said = null
+    await act(async () => {
+      said = await classicDrawn!.onSay('try again')
+    })
+    await settle()
+    expect(waitingPicture).toBeTruthy()
+    expect(said).toContain("didn't reach the bot")
+    expect(said).not.toContain('picture didn’t go')
     view.unmount()
   })
 
@@ -213,7 +270,7 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     const view = mount({ workSnapshot: other })
     act(() => view.call().start())
     await settle()
-    act(() => classicDrawn?.onSay('hello'))
+    act(() => { void classicDrawn?.onSay('hello') })
     await settle()
     expect(homeSends).toEqual(['hello'])
     expect(posts().filter(call => String(call[1]).includes('/send'))).toEqual([])
@@ -225,7 +282,7 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     const view = mount({ workSnapshot: resolved })
     act(() => view.call().start())
     await settle()
-    act(() => classicDrawn?.onSay('hello'))
+    act(() => { void classicDrawn?.onSay('hello') })
     await settle()
     expect(homeSends).toEqual(['hello'])
     expect(posts().filter(call => String(call[1]).includes('/send'))).toEqual([])

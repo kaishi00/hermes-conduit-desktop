@@ -284,7 +284,7 @@ import { useChatCall } from './components/ChatCall'
 import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
-import { shownTitle, type WorkItem } from './state/work'
+import { shownTitle, type WorkItem, type WorkSnapshot } from './state/work'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
@@ -1414,6 +1414,7 @@ function Shell({
     liveId: chat.liveId,
     storedId: chat.storedId ?? selected.id,
     running,
+    loading,
     send: mainCallSend,
     stop: () => void stop(),
     noteCorrection
@@ -1425,6 +1426,7 @@ function Shell({
     liveId: null,
     storedId: callTarget?.id ?? null,
     running: false,
+    loading: true,
     send: async () => false,
     stop: () => undefined,
     noteCorrection: () => undefined
@@ -1454,6 +1456,13 @@ function Shell({
   const callBotChat = callTarget
     ? callTarget.botChat === true || (!!callTarget.id && !!roster.bots?.some(bot => bot.botChatId === callTarget.id))
     : selected.botChat === true || !!openBotChat
+  // Keep the call's own bot's work snapshot when another profile's chat opens during the call.
+  const callWorkSame = !callTarget || (callProfile ?? 'default') === (selected.profile ?? 'default')
+  const callOwnWork = useWork(callProfile, connected, !callWorkSame, !callWorkSame)
+  const callWorkRemembered = useRef<WorkSnapshot | null>(null)
+  if (callTarget && callWorkSame && work.snapshot) callWorkRemembered.current = work.snapshot
+  if (callTarget && !callWorkSame && callOwnWork.snapshot) callWorkRemembered.current = callOwnWork.snapshot
+  const callWorkSnapshot = callWorkSame ? work.snapshot : callOwnWork.snapshot ?? callWorkRemembered.current
   const chatCall = useChatCall({
     profile: callProfile,
     chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
@@ -1471,8 +1480,8 @@ function Shell({
     pets: !callTarget?.host || callTarget.host === status.url,
     title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || ''),
     botChat: callBotChat,
-    workSnapshot: !callTarget || (callProfile ?? 'default') === (selected.profile ?? 'default') ? work.snapshot : null,
-    chatLoading: !callTarget || callTargetSelected ? loading : false
+    workSnapshot: callWorkSnapshot,
+    chatLoading: callData.loading
   })
   const calling = chatCall.calling
   const endCall = chatCall.end

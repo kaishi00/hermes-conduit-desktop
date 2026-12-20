@@ -9,7 +9,7 @@ import type { CallResume } from '../state/voiceSave'
 import { newCallId } from '../state/voiceSave'
 import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
 import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
-import { sendWorkstreamRequest, workstreamForChat, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
+import { sendWorkstreamRequest, workstreamForChat, workstreamSpokenLine, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
 import type { WorkSnapshot } from '../state/work'
 import type { CallTranscript } from '../state/voiceCalls'
 import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } from '../state/callPicture'
@@ -541,7 +541,15 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       const on = await decision.decided.catch(() => false)
       if (on || sideNow.current.side) return null
     }
-    return sendWorkstreamRequest(profile, found.ref, words, !!waitingPicture.current)
+    const hadPicture = !!waitingPicture.current
+    const result = await sendWorkstreamRequest(profile, found.ref, words, hadPicture)
+    // A workstream takes only words: a picture waiting on a request that went is consumed and explained.
+    // A refusal leaves it staged for the retry.
+    if (result.passedOn && hadPicture) {
+      removeCallPicture()
+      return { ...result, leftPicture: true }
+    }
+    return result
   }
   /**
    * A call's request to Hermes: the waiting picture goes with it, once. `intoChat` sends it into the
@@ -554,13 +562,9 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       const routed = await sendToCallWorkstream(words)
       if (callSent.current !== fromCall) return false
       if (routed) {
-        if (!routed.passedOn) tell(t("This message didn't reach the bot. Retry to send it again."))
-        else if (routed.message === WORKSTREAM_CALL_UNKNOWN)
-          tell(t('Hermes didn’t say whether that reached the workstream, and it may have. Check its chat in the Work panel before sending it again.'))
-        if (waitingPicture.current) {
-          removeCallPicture()
-          tell(t('The picture didn’t go: a workstream takes only words.'))
-        }
+        // Classic hears the outcome from callSay; after-call sends are only told when something needs saying.
+        if (!routed.passedOn || routed.message === WORKSTREAM_CALL_UNKNOWN || routed.leftPicture)
+          tell(workstreamSpokenLine(routed))
         return routed.passedOn
       }
     }
@@ -612,7 +616,23 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // The same id as state: a Classic call files its chat once the send that made it has resolved, and
   // the chat can open before it does (desktop#529: a send still in flight never claims another chat).
   const [createdByCall, setCreatedByCall] = useState<string | null>(null)
-  const callSay = (words: string) => void sayToChat(words, callSent.current)
+  /** Classic's words: a workstream's send answers with the line to say; another chat turns the reply on as before. */
+  const callSay = (words: string): string | null | Promise<string | null> => {
+    if (!workstreamForChat(workNow.current, chatId)) {
+      void sayToChat(words, callSent.current)
+      return null
+    }
+    const fromCall = callSent.current
+    return (async () => {
+      const routed = await sendToCallWorkstream(words)
+      if (callSent.current !== fromCall) return null
+      if (!routed) {
+        await sayToChat(words, fromCall)
+        return null
+      }
+      return workstreamSpokenLine(routed)
+    })()
+  }
   const pictureControls = (
     <CallPictureControls
       waiting={callPicture}

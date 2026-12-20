@@ -77413,5 +77413,20 @@
     "tr": "Görsel gönderilmedi: bir workstream yalnızca metin alır.",
     "zh-Hans": "图片未发送：工作流只接受文字。",
     "zh-Hant": "圖片未傳送：工作流程只接受文字。"
+  },
+  "Sent to this workstream; its reply will show in its chat in the Work panel, not here.": {
+    "de": "An den Workstream gesendet; seine Antwort erscheint in seinem Chat im Work-Panel, nicht hier.",
+    "es": "Enviado al workstream; su respuesta aparecerá en su chat del panel Work, no aquí.",
+    "fr": "Envoyé au workstream ; sa réponse s’affichera dans sa discussion du panneau Work, pas ici.",
+    "id": "Terkirim ke workstream; balasannya akan muncul di chatnya di panel Work, bukan di sini.",
+    "it": "Inviato al workstream; la sua risposta apparirà nella sua chat nel pannello Work, non qui.",
+    "ja": "ワークストリームに送信しました。返信は Work パネルのそのチャットに表示され、ここには表示されません。",
+    "ko": "워크스트림으로 보냈습니다. 답장은 Work 패널의 해당 채팅에 표시되며 여기에는 표시되지 않습니다.",
+    "pl": "Wysłano do workstreamu; odpowiedź pojawi się w jego czacie w panelu Work, nie tutaj.",
+    "pt-BR": "Enviado ao workstream; a resposta aparecerá no chat dele no painel Work, não aqui.",
+    "ru": "Отправлено в воркстрим; ответ появится в его чате на панели Work, а не здесь.",
+    "tr": "Workstream'e gönderildi; yanıtı burada değil, Work panelindeki sohbetinde görünecek.",
+    "zh-Hans": "已发送到工作流；回复会显示在 Work 面板中的该工作流聊天里，而不是这里。",
+    "zh-Hant": "已傳送到工作流程；回覆會顯示在 Work 面板中的該工作流程聊天裡，而不是這裡。"
   }
 }

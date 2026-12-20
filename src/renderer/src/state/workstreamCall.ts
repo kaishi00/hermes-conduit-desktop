@@ -6,6 +6,7 @@
  * question it waits on, queues it behind an approval, interrupts running
  * work, or starts its next turn.
  */
+import { t } from '../../../shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { WORK, workPath, type WorkItem, type WorkSnapshot } from './work'
 
@@ -14,6 +15,8 @@ export interface WorkstreamSendResult {
   message: string
   /** Whether the request went into the workstream's session. */
   passedOn: boolean
+  /** A picture waiting on the call couldn't go in (only known when it went). */
+  leftPicture?: boolean
 }
 
 export const WORKSTREAM_CALL_SENT =
@@ -78,6 +81,19 @@ export async function sendWorkstreamRequest(
     message: WORKSTREAM_CALL_SENT + (leftPicture ? ` ${WORKSTREAM_CALL_LEFT_PICTURE}` : ''),
     passedOn: true
   }
+}
+
+/** What a Classic or Local Live call says about a routed request (not UI copy for a model). */
+export function workstreamSpokenLine(result: WorkstreamSendResult): string {
+  const lines = [
+    !result.passedOn
+      ? t("This message didn't reach the bot. Retry to send it again.")
+      : result.message === WORKSTREAM_CALL_UNKNOWN
+        ? t('Hermes didn’t say whether that reached the workstream, and it may have. Check its chat in the Work panel before sending it again.')
+        : t('Sent to this workstream; its reply will show in its chat in the Work panel, not here.')
+  ]
+  if (result.passedOn && result.leftPicture) lines.push(t('The picture didn’t go: a workstream takes only words.'))
+  return lines.join(' ')
 }
 
 /** The tool-call answer for a workstream send, as the phone's workstreamResponse. */

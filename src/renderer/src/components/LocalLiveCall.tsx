@@ -85,7 +85,7 @@ import { FIND_CHAT, READ_CHAT, chatFinder } from '../state/chatFinder'
 import { pictureNoteText, type PictureNote } from '../state/callPicture'
 import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJob } from '../state/voiceJobs'
 import { useChatReports, type ChatReport } from '../state/chatReports'
-import { workstreamToolResponse, type WorkstreamSendResult } from '../state/workstreamCall'
+import { workstreamSpokenLine, workstreamToolResponse, type WorkstreamSendResult } from '../state/workstreamCall'
 import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardProfile'
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
@@ -725,6 +725,15 @@ export function LocalLiveCall({
         if (next) return say(id, spokenQuestion(next, clarifyQuestions(clarify.params).length > 1))
         return goOn(id)
       }
+    }
+    // A workstream's chat takes an explicit request through its send, interrupting its work or waiting on its
+    // question, never as a chat turn that a busy chat would refuse.
+    const routed = live.current.sendToCallWorkstream ? await live.current.sendToCallWorkstream(words) : null
+    if (ended.current || turn.current?.id !== id) return
+    if (routed) {
+      follow.current = null
+      say(id, workstreamSpokenLine(routed))
+      return
     }
     // The user spoke again while Hermes was still on the call's last turn: the words go into that reply.
     const sessionId = live.current.liveId
