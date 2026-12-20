@@ -6,7 +6,7 @@ import { ROOM_LEAVE_CAPABILITY } from './state/roomCopies'
 import { isPanePick, notificationTitleFor } from './state/notifications'
 import { ROOM_FILES_CAPABILITY, ROOM_FILES_LINKED_CAPABILITY, ROOM_FILE_PICTURES_CAPABILITY, ROOM_FILE_READS_CAPABILITY } from './state/roomFiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type ComponentProps, type RefObject } from 'react'
-import { gateway, keptGateway, shownHostHttp, dashboardHttp } from './gateway'
+import { gateway, keptGateway, shownHostHttp } from './gateway'
 import { liveCallTarget } from './state/liveCallTarget'
 import { draftAgents, type OwnHermesBot } from './state/roomDrafts'
 import { arrange, farBotFor, mixedTiles, orderedBots, useBotOrder, useMixedBotOrder, useSyncedOrder, type MixedTile } from './state/botOrder'
@@ -372,7 +372,8 @@ import { GuestApp } from './components/guest/GuestApp'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
 import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
-import { GUESTS_CAPABILITY, guestsClient, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
+import { ownerClient, type OwnerClient } from './state/guestReadiness'
+import { GUESTS_CAPABILITY, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
@@ -3113,7 +3114,7 @@ function Shell({
   const orderedRooms = useMemo(() => (groupRooms.rooms ? arrange(groupRooms.rooms, roomOrder.order, r => r.roomId, 'rooms') : groupRooms.rooms), [groupRooms.rooms, roomOrder.order])
   const roomInvites = useRoomInvites(connected, status.url ?? '')
   // Share with a guest from a bot's menu: the bot it was opened from comes first; `host`: another combined dashboard's.
-  const [guestShare, setGuestShare] = useState<(OwnBot & { host?: string }) | null>(null)
+  const [guestShare, setGuestShare] = useState<(OwnBot & { host: string; client: OwnerClient }) | null>(null)
   const [openInvite, setOpenInvite] = useState<string | null>(null)
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
@@ -4634,7 +4635,15 @@ function Shell({
     onCreateRoom: groupRooms.create,
     // Beside a chat or a group chat, Edit Bot and New Bot open on Bots, and closing goes back.
     onEdit: connected ? editBot : undefined,
-    shareWithGuest: connected ? { hosts: guestShareHosts, open: (bot, host) => setGuestShare({ id: bot.name, name: bot.title, host }) } : undefined,
+    shareWithGuest: connected ? {
+      hosts: guestShareHosts,
+      open: (bot, host = statusUrl) => {
+        const client = host === statusUrl
+          ? ownerClient(host, shownHostHttp(host), roomInvites.capabilities)
+          : ownerClient(host, keptGateway(host).http)
+        setGuestShare({ id: bot.name, name: bot.title, host, client })
+      },
+    } : undefined,
     hidden: roster.hidden,
     onNewBot: connected ? newBotFromSide : undefined,
     onAction: connected ? botAction : undefined,
@@ -5409,13 +5418,13 @@ function Shell({
         {guestShare ? (
           <ShareWithGuestSheet
             bots={
-              guestShare.host && guestShare.host !== statusUrl
+              guestShare.host !== statusUrl
                 ? otherBots.filter(o => o.host === guestShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))
                 : (roster.bots ?? []).map(b => ({ id: b.name, name: b.title }))
             }
             bot={guestShare}
             owner={readLinkName() || null}
-            client={guestsClient(guestShare.host && guestShare.host !== statusUrl ? dashboardHttp(guestShare.host) : guestsHttp)}
+            client={guestShare.client}
             onClose={() => setGuestShare(null)}
           />
         ) : null}

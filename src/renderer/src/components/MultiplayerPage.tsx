@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { locale, t } from '@shared/i18n'
-import { gateway } from '../gateway'
+import { gateway, shownHostHttp } from '../gateway'
+import { ownerClient } from '../state/guestReadiness'
 import {
   MAX_NAME_LENGTH,
   keepLinkName,
@@ -205,7 +206,7 @@ export function MultiplayerPage({
 
       {/* The people this Hermes shares bots with (notifier#1751), and the owners sharing with this computer. */}
       {capabilities.includes(GUESTS_CAPABILITY) ? (
-        <GuestsSection key={host} bots={bots.map(b => ({ id: b.name, name: b.title }))} owner={readLinkName() || null} />
+        <GuestsSection key={host} client={ownerClient(host, shownHostHttp(host), capabilities)} bots={bots.map(b => ({ id: b.name, name: b.title }))} owner={readLinkName() || null} />
       ) : null}
       {guestOwners?.length ? (
         <section className="pset-section" data-setting="multiplayer.sharedWithYou">

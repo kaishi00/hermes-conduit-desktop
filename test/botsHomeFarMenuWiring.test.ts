@@ -34,8 +34,10 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
   it("offers Share with a guest per host and points the sheet at the bot's own host's guest routes", () => {
     const source = squash(app())
     expect(source).toContain('const keptGuestHosts = useKeptGuestHosts(keptHosts, botsListShown)')
-    expect(source).toContain('shareWithGuest: connected ? { hosts: guestShareHosts, open: (bot, host) => setGuestShare({ id: bot.name, name: bot.title, host }) } : undefined')
-    expect(source).toContain('guestsClient(guestShare.host && guestShare.host !== statusUrl ? dashboardHttp(guestShare.host) : guestsHttp)')
+    expect(source).toContain('shareWithGuest: connected ? { hosts: guestShareHosts, open: (bot, host = statusUrl)')
+    expect(source).toContain('host === statusUrl ? ownerClient(host, shownHostHttp(host), roomInvites.capabilities) : ownerClient(host, keptGateway(host).http)')
+    expect(source).toContain('setGuestShare({ id: bot.name, name: bot.title, host, client })')
+    expect(source).toContain('client={guestShare.client}')
     expect(source).toContain('otherBots.filter(o => o.host === guestShare.host).map(o => ({ id: o.bot.name, name: o.bot.title }))')
   })
 

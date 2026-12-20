@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from '../src/renderer/src/state/guests'
@@ -108,9 +108,13 @@ describe('owner guests', () => {
     await hook.result().load()
     await settle()
     expect(hook.result().guests[0]!.commands).toBe(false)
-    const html = renderToStaticMarkup(createElement(GuestSheet as never, { guest: hook.result().guests[0], bots: [{ id: 'furina', name: 'Furina' }], owner: 'Eric', model: hook.result(), onClose: () => {} }))
-    expect(html).toMatch(/Can run commands and schedule jobs<\/span><input type="checkbox" role="switch"\/>/)
-    expect(html).toContain('Lets Mei&#x27;s turns use the terminal')
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(createElement(GuestSheet as never, { guest: hook.result().guests[0], bots: [{ id: 'furina', name: 'Furina' }], owner: 'Eric', model: hook.result(), onClose: () => {} })) })
+    const commands = document.querySelector('.guest-owner-group input[role="switch"]') as HTMLInputElement
+    expect(commands.checked).toBe(false)
+    expect(commands.closest('label')?.textContent).toContain('Can run commands and schedule jobs')
+    expect(document.querySelector('.guest-owner-group')?.textContent).toContain("Lets Mei's turns use the terminal")
+    act(() => root.unmount())
     await hook.result().setCommands('g_mei', true)
     await settle()
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { commands: true } })
