@@ -109,7 +109,7 @@ describe('a held test ring’s confirmation in App (desktop issue 2057)', () => 
 
   it('dismisses the held test ring here and confirms it by notification only when notifications are on', () => {
     const source = heldCall()
-    expect(source).toContain('if (line) { rings.dismiss(call.id)')
+    expect(source).toContain('if (line) { rings.dismiss(call)')
     expect(source).toContain('if (notificationsEnabled()) confirmTestRing(call, line, false)')
     // One confirmation, and it sits inside the gate above.
     expect(source.match(/confirmTestRing\(call, line, false\)/g)).toHaveLength(1)
