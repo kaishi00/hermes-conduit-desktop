@@ -1,6 +1,6 @@
 /**
- * An invite an owner's Share with a guest made: `conduit://guest#` and
- * base64url JSON (hermes-conduit-notifier guest_handlers.invite_link), good
+ * An invite an owner's Share with a guest made: `https://hermesconduit.app/join#`
+ * (or the older `conduit://guest#`) and base64url JSON (hermes-conduit-notifier guest_handlers.invite_link), good
  * for one join within 24 hours. Kept in the main process: the renderer only
  * sees who is sharing which bots (GuestInviteCard).
  */
@@ -10,6 +10,10 @@ import { isToken } from './guestMailbox'
 import type { GuestAvatar } from '../shared/guestFiles'
 
 export const INVITE_PREFIX = 'conduit://guest#'
+/** The link the plugin makes: tappable anywhere, and the invite after `#` never reaches the site. */
+export const WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
+const escape = (prefix: string) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+const INVITE_PATTERN = new RegExp(`(?:${[WEB_INVITE_PREFIX, INVITE_PREFIX].map(escape).join('|')})([A-Za-z0-9_-]*)`, 'i')
 const MAX_LENGTH = 4096
 
 export interface GuestBot {
@@ -35,9 +39,7 @@ export interface GuestInvite {
 
 /** The invite inside pasted or opened text, if there is one. */
 export function parseGuestInvite(text: string): GuestInvite | null {
-  const start = text.indexOf(INVITE_PREFIX)
-  if (start < 0) return null
-  const payload = /^[A-Za-z0-9_-]*/.exec(text.slice(start + INVITE_PREFIX.length))?.[0] ?? ''
+  const payload = INVITE_PATTERN.exec(text)?.[1] ?? ''
   if (!payload || payload.length > MAX_LENGTH) return null
   let json: Record<string, unknown>
   try {

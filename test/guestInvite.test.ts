@@ -25,6 +25,15 @@ describe('guest invites', () => {
     expect(parseGuestInvite('no invite here')).toBeNull()
   })
 
+  it('the https link and the older conduit:// one read as the same invite', () => {
+    const payload = vector.url.split('#').pop()!
+    const old = parseGuestInvite('conduit://guest#' + payload)
+    expect(old).not.toBeNull()
+    expect(parseGuestInvite('https://hermesconduit.app/join#' + payload)).toEqual(old)
+    expect(parseGuestInvite('Join my bots: HTTPS://hermesconduit.app/join#' + payload + ' (Eric)')).toEqual(old)
+    expect(parseGuestInvite('https://example.com/join#' + payload)).toBeNull()
+  })
+
   it('invite refuses other versions and bad fields', () => {
     const fields = vector.fields
     expect(parseGuestInvite(encode({ ...fields, v: 2 }))).toBeNull()

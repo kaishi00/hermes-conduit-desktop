@@ -94,7 +94,7 @@ export function GuestJoin({ initialText = '', onCancel, onJoined }: {
                 rows={3}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                placeholder="conduit://guest#…"
+                placeholder="https://hermesconduit.app/join#…"
                 spellCheck={false}
                 autoCapitalize="off"
               />

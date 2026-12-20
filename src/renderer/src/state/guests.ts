@@ -13,6 +13,8 @@ export const GUESTS_PATH = '/api/plugins/conduit_push/guests'
 /** Past the plugin's own 50 s for a call that waits on the mailbox. */
 export const GUESTS_MAILBOX_TIMEOUT_MS = 55_000
 export const GUEST_INVITE_PREFIX = 'conduit://guest#'
+/** The https invite the plugin makes now; the older conduit:// one still reads. */
+export const GUEST_WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
 /** The daily limits offered, `null` for off (the phone's). */
 export const DAILY_LIMITS: (number | null)[] = [null, 10, 25, 50, 100]
 export const MAX_GUEST_NAME = 64
@@ -125,7 +127,7 @@ export function guestsClient(http: GuestsHttp) {
       const response = await call('POST', `${GUESTS_PATH}/invites`, body, GUESTS_MAILBOX_TIMEOUT_MS)
       const invite = obj(response.invite)
       const expires = num(invite.expires_at)
-      if (typeof response.url !== 'string' || !response.url.startsWith(GUEST_INVITE_PREFIX) || typeof invite.id !== 'string' || expires === null) {
+      if (typeof response.url !== 'string' || ![GUEST_WEB_INVITE_PREFIX, GUEST_INVITE_PREFIX].some(prefix => (response.url as string).startsWith(prefix)) || typeof invite.id !== 'string' || expires === null) {
         throw new GuestsError('invalid_response')
       }
       return { url: response.url, id: invite.id, name: typeof invite.name === 'string' ? invite.name : name, expiresAt: expires }

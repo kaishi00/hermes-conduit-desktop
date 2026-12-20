@@ -31,7 +31,7 @@ describe('guests client', () => {
   it('client requests and parses every route', async () => {
     const { calls, client } = recorder((method, path) => {
       if (method === 'GET' && path.endsWith('/guests')) return { guests: [row(), row({ id: 'g_x', revoked: true })], private_sessions: ['s_private'] }
-      if (path.endsWith('/invites')) return { url: 'conduit://guest#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1_797_686_400 } }
+      if (path.endsWith('/invites')) return { url: 'https://hermesconduit.app/join#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1_797_686_400 } }
       if (path.includes('chat-authors')) return { c1: { name: 'Mei' }, c2: {} }
       if (method === 'PATCH' || path.includes('/allowed')) return { guest: row({ commands: true }) }
       return { ok: true }
@@ -40,7 +40,7 @@ describe('guests client', () => {
     expect(list.guests[0]).toMatchObject({ id: 'g_mei', commands: false, turnsToday: 2, turnsThisMonth: 40, capPerDay: null })
     expect(list.guests[0]!.devices[0]).toEqual({ id: 'd1', name: 'Mei’s iPhone', lastSeen: 1_797_600_000 })
     expect([...list.privateSessions]).toEqual(['s_private'])
-    expect(await client.invite('Mei', 'private', ['furina'], 'Eric')).toEqual({ url: 'conduit://guest#abc', id: 'inv1', name: 'Mei', expiresAt: 1_797_686_400 })
+    expect(await client.invite('Mei', 'private', ['furina'], 'Eric')).toEqual({ url: 'https://hermesconduit.app/join#abc', id: 'inv1', name: 'Mei', expiresAt: 1_797_686_400 })
     expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { name: 'Mei', mode: 'private', bots: ['furina'], owner: 'Eric' }, timeoutMs: 55_000 })
     await client.invite('Mei', 'shared', ['furina'], null, 'g_mei')
     expect(calls.at(-1)!.body).toEqual({ name: 'Mei', mode: 'shared', bots: ['furina'], guest_id: 'g_mei' })
