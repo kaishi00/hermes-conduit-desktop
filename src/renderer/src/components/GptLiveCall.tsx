@@ -99,6 +99,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply. */
   lastReply: string | null
+  /** The chat's newest visible words, including display progress notes, for an explicit read-last. */
+  readableReply?: string | null
   /** Why the request's turn failed, when it gave no reply: the model tells it (hermes-conduit issue 4376). */
   lastFailure?: string | null
   onEnd: () => void
@@ -175,6 +177,7 @@ export function GptLiveCall({
   running,
   turnsDone,
   lastReply,
+  readableReply = lastReply,
   lastFailure,
   onEnd,
   modeMenu,
@@ -270,8 +273,8 @@ export function GptLiveCall({
   /** The watchdog of the request last sent. */
   const stall = useRef<number | null>(null)
   // The latest props, for the data channel's handlers.
-  const live = useRef({ running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream })
-  live.current = { running, turnsDone, lastReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream }
+  const live = useRef({ running, turnsDone, lastReply: readableReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream })
+  live.current = { running, turnsDone, lastReply: readableReply, onSay, chatId, sideChatId, requestChatId, requests, sendToCallWorkstream }
   // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
   // The chat the requests run in, as it was last drawn: a request sent before the side chat was decided took the
   // home chat's turn count, while the chat it went into is the one its reply is matched against (issue 1501).

@@ -111,7 +111,7 @@ import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
 import { $petReplies, petLines, usePetReplies } from './state/petReplies'
 import { petOutKey } from '@shared/petWindows'
-import { lastReplyOf } from './state/transcriptReads'
+import { settledReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
 import { panelChatDrawn } from './state/panelChat'
@@ -1764,7 +1764,7 @@ function Shell({
   useEffect(() => {
     if (readTurn.current === turnsDone) return
     readTurn.current = turnsDone
-    const reply = lastReplyOf(transcriptStore.get().items)
+    const reply = settledReplyOf(transcriptStore.get().items)
     if (!calling && !dockedCalling && !windowCalling && readsRepliesAloud() && reply && document.hasFocus()) void readAloud(`turn-${turnsDone}`, reply, selected.profile).catch(() => undefined)
   }, [turnsDone])
   const wasRunning = useRef(false)

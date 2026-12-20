@@ -38,12 +38,15 @@ type Drawn = {
   sideChatId?: string | null
   ringId?: string | null
   resume?: { callId: string; from: number }
+  lastReply?: string | null
+  readableReply?: string | null
+  lastFailure?: string | null
   onSay: (words: string) => Promise<boolean>
   onLeft?: (requests: string[]) => void
 }
 let drawn: Drawn | null = null
 // A Classic call's props as it was last drawn.
-type ClassicDrawn = { onSay: (words: string) => void; running: boolean; lastFailure?: string | null }
+type ClassicDrawn = { onSay: (words: string) => void; running: boolean; lastReply?: string | null; lastFailure?: string | null }
 let classicDrawn: ClassicDrawn | null = null
 vi.mock('../src/renderer/src/components/VoiceCall', () => ({
   VoiceCall: (props: ClassicDrawn) => {
@@ -469,6 +472,77 @@ describe("a long chat's call runs its requests in a side chat (notifier issue 12
     expect(sideSends).toEqual([])
     expect(bridgeMounts).toBe(0)
     expect(asked).toEqual(['chat-1'])
+    view.unmount()
+  })
+})
+
+describe("a call hears settled replies, not display progress notes (desktop#2227)", () => {
+  const user = (key: string, text: string) => ({ kind: 'user', key, text })
+  const answer = (key: string, text: string) => ({ kind: 'assistant', key, text, streaming: false })
+  const note = (key: string, text: string, of: string) => ({ kind: 'assistant', key, text, commentaryOf: of, streaming: false })
+
+  it('home: a note is never automatic speech, but explicit readback keeps it; notes after an answer or failure change neither', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    long = false
+    const view = mount()
+    act(() => view.store.set({ ...view.store.get(), items: [user('u1', 'Hi'), note('n1', 'Checking', 'row-1')] as never }))
+    act(() => view.call().start())
+    await settle()
+    expect(drawn).toMatchObject({ lastReply: null, readableReply: 'Checking', lastFailure: null })
+    act(() => view.store.set({
+      ...view.store.get(),
+      items: [user('u1', 'Hi'), answer('a1', 'Hello'), note('n1', 'Checking', 'row-2')] as never
+    }))
+    await settle()
+    expect(drawn).toMatchObject({ lastReply: 'Hello', readableReply: 'Checking' })
+    act(() => view.store.set({
+      ...view.store.get(),
+      items: [
+        user('u1', 'Hi'),
+        { kind: 'notice', key: 'f1', text: "That request couldn't run.", tone: 'error' },
+        note('n1', 'Checking', 'row-3')
+      ] as never
+    }))
+    await settle()
+    expect(drawn).toMatchObject({ lastReply: null, readableReply: 'Checking', lastFailure: "That request couldn't run." })
+    view.unmount()
+  })
+
+  it('side chat: its answers and notes are read the same way', async () => {
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    localStorage.setItem(consentKey('gpt'), 'true')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    act(() => void drawn?.onSay('First'))
+    await settle()
+    const side = (globalThis as { sideStore?: TranscriptStore }).sideStore!
+    act(() => side.set({
+      ...side.get(),
+      items: [user('u1', 'Hi'), answer('a1', 'Hello'), note('n1', 'Checking', 'row-7')] as never
+    }))
+    await settle()
+    expect(drawn).toMatchObject({ lastReply: 'Hello', readableReply: 'Checking' })
+    act(() => side.set({ ...side.get(), items: [user('u1', 'Hi'), note('n1', 'Checking', 'row-8')] as never }))
+    await settle()
+    expect(drawn).toMatchObject({ lastReply: null, readableReply: 'Checking' })
+    view.unmount()
+  })
+
+  it('Classic: the automatic voice gets the settled answer, never the trailing note', async () => {
+    localStorage.setItem('conduit.voiceMode', 'classic')
+    const view = mount()
+    act(() => view.store.set({
+      ...view.store.get(),
+      items: [user('u1', 'Hi'), answer('a1', 'Hello'), note('n1', 'Checking', 'row-2')] as never
+    }))
+    act(() => view.call().start())
+    await settle()
+    expect(classicDrawn?.lastReply).toBe('Hello')
+    act(() => view.store.set({ ...view.store.get(), items: [user('u1', 'Hi'), note('n1', 'Checking', 'row-3')] as never }))
+    await settle()
+    expect(classicDrawn?.lastReply).toBeNull()
     view.unmount()
   })
 })

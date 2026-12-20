@@ -118,6 +118,8 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply. */
   lastReply: string | null
+  /** The chat's newest visible words, including display progress notes, for an explicit read-last. */
+  readableReply?: string | null
   /** Why the request's turn failed, when it gave no reply: the model tells it (hermes-conduit issue 4376). */
   lastFailure?: string | null
   onEnd: () => void
@@ -200,6 +202,7 @@ export function LocalLiveCall({
   running,
   turnsDone,
   lastReply,
+  readableReply = lastReply,
   lastFailure,
   onEnd,
   modeMenu,
@@ -333,8 +336,8 @@ export function LocalLiveCall({
   const callConnection = useRef(new Map<string, number>())
   // Answers the fast model may have stopped waiting for, by call: said as an update when the plugin says so.
   const answers = useRef(new Map<string, { name: string; result: Record<string, string> }>())
-  const live = useRef({ items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream })
-  live.current = { items, running, turnsDone, lastReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream }
+  const live = useRef({ items, running, turnsDone, lastReply: readableReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream })
+  live.current = { items, running, turnsDone, lastReply: readableReply, onSay, onCorrected, chatId, sideChatId, requestChatId, requests, liveId, sendToCallWorkstream }
   // A side chat's first request makes its session: its watch, if the call asked for one, starts then.
   // The chat the requests run in, as it was last drawn: a request sent before the side chat was decided took the
   // home chat's turn count, while the chat it went into is the one its reply is matched against (issue 1501).
@@ -681,7 +684,7 @@ export function LocalLiveCall({
     closeTurn(id)
   }
 
-  const assistantItems = () => live.current.items.filter((item): item is Extract<TranscriptItem, { kind: 'assistant' }> => item.kind === 'assistant')
+  const assistantItems = () => live.current.items.filter((item): item is Extract<TranscriptItem, { kind: 'assistant' }> => item.kind === 'assistant' && !item.commentaryOf)
 
   /** Follows the reply running now: only what it writes from here on is spoken. */
   const followRunning = () => {
@@ -1094,7 +1097,7 @@ export function LocalLiveCall({
     if (!current || ended.current) return
     if (running) current.started = true
     for (const item of items) {
-      if (item.kind !== 'assistant' || current.before.has(item.key)) continue
+      if (item.kind !== 'assistant' || item.commentaryOf || current.before.has(item.key)) continue
       const said = current.spoken.get(item.key)
       if (said === undefined) {
         // A new paragraph of the reply, after a tool ran.
