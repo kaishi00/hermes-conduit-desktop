@@ -41,6 +41,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /** The send ids this chat started, so another chat's progress never shows here. */
   const activeSends = useRef(new Set<string>())
   const sendSeq = useRef(0)
+  /** Unique per chat mount and window: ids from another mount or window never collide in main's send map. */
+  const sendPrefix = useRef(`${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`)
   const [notice, setNotice] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   /** The files of a send still being stored with the owner: its progress, and a Cancel. */
@@ -163,7 +165,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
     if (inFlight.current > 0) return false
     inFlight.current += 1
-    const sendId = `w${(sendSeq.current += 1)}`
+    const sendId = `${sendPrefix.current}-${(sendSeq.current += 1)}`
     activeSends.current.add(sendId)
     setSending((n) => n + 1)
     setNotice(null)

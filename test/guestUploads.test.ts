@@ -157,6 +157,21 @@ describe('guest uploads', () => {
     expect(owner.chunks.length).toBeLessThan(11)
   })
 
+  it('a marked-sent upload the owner has none of does not count as stored', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const staged = uploads.stage('menu.jpg', bytes(200_000), 'image/jpeg')
+    const owner = new FakeOwner()
+    const send = owner.uploadChunk.bind(owner)
+    owner.uploadChunk = async () => { throw new GuestRequestError('unreachable') }
+    await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'unreachable' })
+    owner.uploadChunk = send
+    owner.chunks = []
+    const seen: [number, number][] = []
+    await uploads.store(owner, [staged.upload], { onProgress: (done, total) => seen.push([done, total]) })
+    expect(seen[0]).toEqual([0, 3])
+    expect(seen[1]?.[0]).toBe(1)
+  })
+
   it('a cancel while the last chunk is in flight cancels before attach and send', async () => {
     const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
     const one = uploads.stage('one.txt', bytes(10), 'text/plain')

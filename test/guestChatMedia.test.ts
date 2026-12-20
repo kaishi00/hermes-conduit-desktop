@@ -336,6 +336,29 @@ describe('guest chat media', () => {
     }
   })
 
+  it('a remounted chat sends with a new send id', async () => {
+    sends.length = 0
+    sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    const sendDraft = async (host: HTMLElement, text: string) => {
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, text)
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+    }
+    const first = await mount(['files'], 'c_4')
+    await sendDraft(first.host, 'One')
+    first.unmount()
+    const second = await mount(['files'], 'c_5')
+    await sendDraft(second.host, 'Two')
+    second.unmount()
+    expect(sends).toHaveLength(2)
+    expect(sends[0]?.[7]).not.toBe(sends[1]?.[7])
+  })
+
   it('a second refused recording replaces the first and unstages it', async () => {
     const restore = withMicrophone(true)
     sends.length = 0

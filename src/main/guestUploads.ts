@@ -120,8 +120,9 @@ export class GuestUploads {
         return { upload, name: state.name }
       }
       owed = held && held.filter((i) => i < of)
-      // The chunks the owner already holds are stored too.
-      progress.onChunk(state.name, of - (owed?.length ?? 0))
+      // The chunks the owner already holds are stored too (none when it holds none of it: `no_upload`).
+      const heldChunks = of - (owed?.length ?? of)
+      if (heldChunks > 0) progress.onChunk(state.name, heldChunks)
     } else {
       state.sent = true
       writeFileSync(join(this.dir(upload), 'state.json'), JSON.stringify(state), { mode: 0o600 })
