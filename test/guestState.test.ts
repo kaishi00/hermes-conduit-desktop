@@ -2,12 +2,13 @@
 import { describe, expect, it } from 'vitest'
 
 let owners: unknown[] | null = []
+let turnRows: unknown[] = []
 ;(window as unknown as { conduit: unknown }).conduit = {
   guest: {
     onTurn: () => () => undefined,
     onOwners: () => () => undefined,
     owners: async () => owners,
-    turns: async () => [],
+    turns: async () => turnRows,
   },
 }
 
@@ -32,5 +33,24 @@ describe('guest state', () => {
     owners = null
     await expect(guestState.refresh()).resolves.toBeUndefined()
     expect(guestState.owners).toEqual([])
+  })
+
+  it('hydrating turns from the main process redraws once, not once per turn', async () => {
+    const { guestState } = await import('../src/renderer/src/state/guestApp')
+    owners = [{ inbox: 'i_hyd', ownerName: 'Eric', guestName: 'Mei', guestId: 'g', bots: [], joined: true }]
+    await guestState.refresh()
+    const row = (turn: string) => ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 1, retryOf: null, gone: false,
+      snapshot: { turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'arriving' }, files: [], cards: null } })
+    turnRows = [row('t1'), row('t2'), row('t3')]
+    let redraws = 0
+    const unsubscribe = guestState.subscribe(() => { redraws += 1 })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    redraws = 0
+    guestState.turnsOf('i_hyd')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(guestState.turnsOf('i_hyd').size).toBe(3)
+    expect(redraws).toBe(1)
+    unsubscribe()
+    turnRows = []
   })
 })

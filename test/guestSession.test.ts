@@ -249,6 +249,42 @@ describe('guest session', () => {
     expect(store.access(OWNER.inbox)).not.toBeNull()
   })
 
+  it('a request stopped while it waits does not post again', async () => {
+    const { session, mailbox } = fixture(() => [])
+    session.start()
+    try {
+      const asking = session.bots()
+      await until(() => mailbox.sent.length === 1)
+      session.stop()
+      await expect(asking).rejects.toMatchObject({ code: 'unavailable' })
+      expect(mailbox.sent).toHaveLength(1)
+    } finally { session.stop() }
+  })
+
+  it('a finished turn is dropped once the page holds its words, a failed one stays', async () => {
+    const page = (text: string) => ({ messages: [{ id: 1, role: 'user', text, at: START + 1, author: null, truncated: false, files: [], cards: null, missingPictures: 0 }], more: false })
+    const finished = fixture((o) => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]]
+      : [])
+    finished.session.start()
+    try {
+      const sent = await finished.session.send('c_1', 'furina', 'Hi')
+      await until(() => finished.session.snapshot(sent.turn)?.state.kind === 'done')
+      finished.session.pruneClosed('c_1', page('Hi'))
+      expect(finished.session.turnRows()).toEqual([])
+    } finally { finished.session.stop() }
+    const failed = fixture((o) => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.failed', { turn: o.body.turn, n: 0, code: 'turn_failed' }]]
+      : [])
+    failed.session.start()
+    try {
+      const sent = await failed.session.send('c_1', 'furina', 'Hi')
+      await until(() => failed.session.snapshot(sent.turn)?.state.kind === 'failed')
+      failed.session.pruneClosed('c_1', page('Hi'))
+      expect(failed.session.turnRows().map((r) => r.snapshot.turn)).toEqual([sent.turn])
+    } finally { failed.session.stop() }
+  })
+
   it('slash text is refused locally', async () => {
     const { session, mailbox } = fixture()
     await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })

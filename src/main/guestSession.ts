@@ -477,6 +477,8 @@ export class GuestSession {
   }
 
   private async post(kind: string, req: string, body: Json): Promise<void> {
+    // A stopped or revoked session sends nothing more (a request woken by stop() would otherwise post again).
+    if (this.stopped || this.revoked) throw new GuestRequestError(this.revoked ? 'revoked' : 'unavailable')
     const token = this.access.sendToken
     if (!token) throw new GuestRequestError('revoked')
     const id = `q.${req}`
@@ -520,6 +522,33 @@ export class GuestSession {
       this.persist()
     }
     this.changed(turn)
+  }
+
+  /**
+   * Drops finished turns whose chat's newest page already holds their message: the page is their
+   * record now, as `chatTurns` draws it. Failed and lost turns stay for their notice and Retry.
+   */
+  pruneClosed(chat: string, page: GuestPage): void {
+    const texts = new Map<string, number>()
+    for (const message of page.messages) {
+      if (message.role === 'user') texts.set(message.text, (texts.get(message.text) ?? 0) + 1)
+    }
+    const newest = page.messages.reduce((at, message) => Math.max(at, message.at), 0)
+    for (const [turn, sent] of [...this.sentTurns]) {
+      if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
+      if (this.access.openTurns.some((open) => open.turn === turn)) continue
+      if (this.transcripts.get(turn)?.snapshot().state.kind !== 'done') continue
+      const left = texts.get(sent.text) ?? 0
+      if (!left && !(sent.sentAt < newest)) continue
+      if (left) texts.set(sent.text, left - 1)
+      this.transcripts.delete(turn)
+      this.sentTurns.delete(turn)
+      this.chatOfTurn.delete(turn)
+      this.lastHeard.delete(turn)
+      this.lastSync.delete(turn)
+      this.unansweredSyncs.delete(turn)
+      this.resentUnknown.delete(turn)
+    }
   }
 
   private closed(turn: string) {

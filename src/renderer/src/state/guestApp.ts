@@ -57,12 +57,20 @@ class GuestState {
 
   /** One turn's snapshot, from the main process. Exported through `takeTurn` for the tests. */
   take(event: GuestTurnEvent) {
-    const turns = new Map(this.turns.get(event.owner) ?? [])
-    const { owner: _owner, ...row } = event
-    if (event.gone) turns.delete(event.snapshot.turn)
-    else turns.set(event.snapshot.turn, row)
-    this.turns.set(event.owner, turns)
-    this.versions.set(event.owner, (this.versions.get(event.owner) ?? 0) + 1)
+    this.put(event.owner, [event])
+  }
+
+  /** Takes a batch of turns with one redraw, so hydrating a long list isn't a notify per row. */
+  private put(owner: string, events: GuestTurnEvent[]) {
+    if (!events.length) return
+    const turns = new Map(this.turns.get(owner) ?? [])
+    for (const event of events) {
+      const { owner: _owner, ...row } = event
+      if (event.gone) turns.delete(event.snapshot.turn)
+      else turns.set(event.snapshot.turn, row)
+    }
+    this.turns.set(owner, turns)
+    this.versions.set(owner, (this.versions.get(owner) ?? 0) + 1)
     this.notify()
   }
 
@@ -70,7 +78,8 @@ class GuestState {
     if (!this.hydrated.has(owner) && window.conduit?.guest) {
       this.hydrated.add(owner)
       void window.conduit.guest.turns(owner).then((rows) => {
-        for (const row of rows) if (!this.turns.get(owner)?.has(row.snapshot.turn)) this.take({ owner, ...row })
+        const current = this.turns.get(owner)
+        this.put(owner, rows.filter((row) => !current?.has(row.snapshot.turn)).map((row) => ({ owner, ...row })))
       }).catch(() => undefined)
     }
     return this.turns.get(owner) ?? EMPTY
