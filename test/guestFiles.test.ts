@@ -6,7 +6,7 @@ import { GuestAccessStore, memoryVault, type GuestAccess } from '../src/main/gue
 import { GuestSession } from '../src/main/guestSession'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import { GuestTranscript } from '../src/shared/guestTranscript'
-import { CHUNK_BYTES, chunkCount, newUploadId, safeName } from '../src/shared/guestFiles'
+import { CHUNK_BYTES, chunkCount, isFileName, newUploadId, safeName } from '../src/shared/guestFiles'
 import { FakeOwnerMailbox, OWNER, TestClock, vectorKeys } from './guestFakes'
 
 interface Envelope { kind: string; id: string; body: Record<string, unknown> }
@@ -201,5 +201,19 @@ describe('guest files on the wire', () => {
     expect(chunkCount(CHUNK_BYTES + 1)).toBe(2)
     expect(safeName('a/b\u202ec.png')).toBe('a_b_c.png')
     expect(safeName('..')).toBe('file')
+  })
+
+  it('cleans what the owner refuses, as room_files_link._name_ok', () => {
+    expect(safeName("Eric's: plan?.pdf")).toBe('Eric_s_ plan_.pdf')
+    for (const bad of ['a*b', 'a"b', 'a`b', 'a<b>', 'a|b', 'a\u200bb', 'a\u2028b', 'C:x']) {
+      expect(isFileName(bad)).toBe(false)
+      expect(isFileName(safeName(bad))).toBe(true)
+    }
+    // 100 CJK characters are 300 UTF-8 bytes: cut to 255, keeping the extension.
+    const long = safeName('\u6587'.repeat(100) + '.pdf')
+    expect(Buffer.byteLength(long, 'utf8')).toBeLessThanOrEqual(255)
+    expect(long.endsWith('.pdf')).toBe(true)
+    expect(isFileName(long)).toBe(true)
+    expect(isFileName('\u6587'.repeat(100))).toBe(false)
   })
 })

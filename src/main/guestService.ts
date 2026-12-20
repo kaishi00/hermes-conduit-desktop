@@ -5,7 +5,7 @@
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
 import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
-import type { GuestFileRow } from '../shared/guestFiles'
+import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
@@ -55,8 +55,15 @@ export class GuestService {
     this.clock = options.clock ?? realClock
   }
 
+  /** An owner the renderer names: only an owner inbox ever names a folder. */
+  private checked(owner: string): string {
+    if (!isOwnerInbox(owner)) throw new GuestRequestError('revoked')
+    return owner
+  }
+
   private uploads(owner: string): GuestUploads {
     if (!this.options.uploadsRoot) throw new GuestRequestError('unavailable')
+    this.checked(owner)
     let uploads = this.uploadsFor.get(owner)
     if (!uploads) this.uploadsFor.set(owner, (uploads = new GuestUploads(this.options.uploadsRoot, owner)))
     return uploads
@@ -64,6 +71,7 @@ export class GuestService {
 
   private downloads(owner: string): GuestDownloads {
     if (!this.options.filesRoot) throw new GuestRequestError('unavailable')
+    this.checked(owner)
     let downloads = this.downloadsFor.get(owner)
     if (!downloads) this.downloadsFor.set(owner, (downloads = new GuestDownloads(this.options.filesRoot, owner)))
     return downloads
@@ -282,6 +290,7 @@ export class GuestService {
   }
 
   async leave(owner: string): Promise<void> {
+    this.checked(owner)
     const session = this.sessions.get(owner)
     try {
       if (session) {

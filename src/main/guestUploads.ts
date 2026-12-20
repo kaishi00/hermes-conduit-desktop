@@ -7,7 +7,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHUNK_BYTES, MAX_FILE_BYTES, chunkCount, isUploadId, kindOfName, newUploadId, safeName, type GuestFileKind, type GuestUploadRef } from '../shared/guestFiles'
+import { CHUNK_BYTES, MAX_FILE_BYTES, chunkCount, isOwnerInbox, isUploadId, kindOfName, newUploadId, safeName, type GuestFileKind, type GuestUploadRef } from '../shared/guestFiles'
 import { GuestRequestError } from './guestSession'
 
 /** Unfinished uploads are swept after a day, as the owner sweeps its half (guest_files.INCOMING_TTL_S). */
@@ -27,7 +27,10 @@ export interface GuestUploading {
 
 export class GuestUploads {
   /** `root`: the uploads folder; each owner's files live in a folder of its own under it. */
-  constructor(private readonly root: string, private readonly owner: string, private readonly now: () => number = Date.now) {}
+  constructor(private readonly root: string, private readonly owner: string, private readonly now: () => number = Date.now) {
+    // The owner's folder is root/<inbox>: nothing else may name it.
+    if (!isOwnerInbox(owner)) throw new Error('not an owner inbox')
+  }
 
   private get folder() {
     return join(this.root, this.owner)

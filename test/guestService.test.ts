@@ -172,4 +172,22 @@ describe('guest service', () => {
     await service.leave(OWNER.inbox)
     expect(existsSync(join(roots.uploadsRoot, OWNER.inbox))).toBe(false)
   })
+
+  it('never touches files for an owner id that is not an owner inbox', async () => {
+    // Deep in a sandbox: even '../..' from a root stays inside it, so a run without the check deletes nothing else.
+    const sandbox = mkdtempSync(join(tmpdir(), 'gsp-'))
+    const roots = { uploadsRoot: join(sandbox, 'a', 'b', 'uploads'), filesRoot: join(sandbox, 'a', 'b', 'files') }
+    const { service, mailbox } = fixture(memoryVault(), roots)
+    mailbox.advancesOnEmptyPoll = true
+    await service.join(inviteText())
+    service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+    try {
+      for (const owner of ['', '..', '../..', `${OWNER.inbox}/..`]) {
+        await expect(service.leave(owner)).rejects.toThrow()
+        expect(() => service.unstage(owner, 'x')).toThrow()
+        await expect(service.fetchFile(owner, { file: `f.${'a'.repeat(32)}`, name: 'a.png', size: 1, mime: 'image/png', kind: 'image' })).rejects.toThrow()
+      }
+      expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toHaveLength(1)
+    } finally { service.stopAll() }
+  })
 })

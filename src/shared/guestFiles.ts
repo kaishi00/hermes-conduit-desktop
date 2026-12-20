@@ -21,20 +21,34 @@ export interface GuestVoiceRef { upload: string; name: string; words?: string }
 
 const OFFER_ID = /^f\.[0-9a-f]{32}$/
 const UPLOAD_ID = /^\d{8}-[0-9a-f]{32}$/
-// No separators, controls or bidi marks, as room_files_link._name_ok.
-const BAD_NAME = /[\\/\u0000-\u001f\u007f"\u200e\u200f\u202a-\u202e\u2066-\u2069]/
+// What room_files_link._name_ok refuses: separators, : * ? " ' ` < > |, controls, zero-width and bidi marks.
+const BAD_NAME = /[\\/\u0000-\u001f\u007f-\u009f:*?"'`<>|\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/
+const MAX_NAME_BYTES = 255
+const utf8 = new TextEncoder()
+const bytes = (value: string) => utf8.encode(value).length
 const KINDS = new Set<GuestFileKind>(['image', 'audio', 'video', 'file'])
 
+/** An owner's guest inbox, as invites carry it: the only owner id a folder is named by. */
+export const isOwnerInbox = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
 export const isOfferId = (value: unknown): value is string => typeof value === 'string' && OFFER_ID.test(value)
 export const isUploadId = (value: unknown): value is string => typeof value === 'string' && UPLOAD_ID.test(value)
 export const isFileName = (value: unknown): value is string =>
-  typeof value === 'string' && value.length >= 1 && [...value].length <= 255 && !BAD_NAME.test(value) && value !== '.' && value !== '..'
+  typeof value === 'string' && value.length >= 1 && bytes(value) <= MAX_NAME_BYTES && !BAD_NAME.test(value) && value !== '.' && value !== '..'
 
-/** A name the owner takes: separators, controls, quotes and bidi marks become `_`, cut to 255 characters. */
+/** A name the owner takes: what it refuses becomes `_`, and a name past 255 UTF-8 bytes is cut at the end of its stem, keeping its extension. */
 export function safeName(name: string): string {
   const cleaned = [...name].map((c) => (BAD_NAME.test(c) ? '_' : c)).join('').trim()
-  const cut = [...cleaned].slice(-255).join('')
+  const cut = fit(cleaned)
   return cut && cut !== '.' && cut !== '..' ? cut : 'file'
+}
+
+function fit(name: string): string {
+  if (bytes(name) <= MAX_NAME_BYTES) return name
+  const dot = name.lastIndexOf('.')
+  const suffix = dot > 0 && bytes(name.slice(dot)) <= 17 ? name.slice(dot) : ''
+  const stem = [...(suffix ? name.slice(0, dot) : name)]
+  while (stem.length && bytes(stem.join('')) + bytes(suffix) > MAX_NAME_BYTES) stem.pop()
+  return stem.join('') + suffix
 }
 
 /** Chunks a file of `size` bytes is sent in: at least one, as the owner checks it. */

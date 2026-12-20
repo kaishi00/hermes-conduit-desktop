@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { FILE_WINDOW, isFileName, isOfferId, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
+import { FILE_WINDOW, isFileName, isOfferId, isOwnerInbox, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
 import { GuestRequestError, type FileHead } from './guestSession'
 
 export type DownloadOutcome =
@@ -27,7 +27,10 @@ const EMPTY_WINDOWS = 2
 export class GuestDownloads {
   private readonly running = new Map<string, Promise<DownloadOutcome>>()
 
-  constructor(private readonly root: string, private readonly owner: string) {}
+  constructor(private readonly root: string, private readonly owner: string) {
+    // The owner's folder is root/<inbox>: nothing else may name it.
+    if (!isOwnerInbox(owner)) throw new Error('not an owner inbox')
+  }
 
   private get folder() {
     return join(this.root, this.owner)
