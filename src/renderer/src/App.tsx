@@ -55,7 +55,7 @@ import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
 import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, clampWidth, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
-import { BesideChatPane, type BesideChat } from './components/BesideChat'
+import { BesideChatPane, type BesideChat } from './components/ChatScreen'
 import { WorkspaceTabStrip, type TabLabel } from './components/WorkspaceTabStrip'
 import {
   NO_WORKSPACE_TABS,
@@ -1734,7 +1734,6 @@ function Shell({
     if (resolvedChatOpen) readResolvedForChat()
   }, [resolvedChatOpen, readResolvedForChat])
   /** The open bot's workstream whose chat this is, on its open list. */
-  const workstreamOf = (sessionId: string) => work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === sessionId)
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
   const delegates = useAgents(chat.liveId, connected, running)
@@ -1747,7 +1746,6 @@ function Shell({
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
-  const workBesideFace = useReplyFace(workBot)
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
@@ -2032,8 +2030,6 @@ function Shell({
   }
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
   const [beside, setBeside] = useState<BesideChat | null>(null)
-  const besideBot = beside ? roster.bots?.find(b => b.name === (beside.profile ?? 'default')) : undefined
-  const besideFace = useReplyFace(besideBot)
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
   // The chats in windows of their own (up to six), from the main process.
@@ -4888,17 +4884,25 @@ function Shell({
                     host={status.url ?? ''}
                     sessionAuthority={status.sessionAuthority === true}
                     connected={connected}
-                    author={workBot?.title ?? 'Hermes'}
-                    face={workBesideFace}
-                    display={chatDisplay}
                     onBack={() => keepWorkBeside(null)}
                     onOpenChat={() => {
                       keepWorkBeside(null)
                       setBotsSide(true)
                       setSelected({ id: workBeside.id, profile: workBeside.profile, title: workBeside.title })
                     }}
+                    onOpenLinked={(sessionId, title, options) => {
+                      keepWorkBeside(null)
+                      if (options?.workstream) setBotsSide(true)
+                      setSelected({ id: sessionId, profile: options?.profile ?? selected.profile, title, ...(options?.botChat ? { botChat: true } : {}) })
+                      setSection('chats')
+                    }}
+                    onOpenTask={task => {
+                      setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                      setSection('tasks')
+                    }}
+                    onOpenPages={() => setSection('pages')}
                     onMoved={() => setProjectsChanged(n => n + 1)}
-                    work={workstreamOf(workBeside.id)}
+                    livePages={livePagesHere}
                   />
                 ) : null,
                 workPanelUp ? (
@@ -4951,14 +4955,21 @@ function Shell({
                 host={status.url ?? ''}
                 sessionAuthority={status.sessionAuthority === true}
                 connected={connected}
-                author={besideBot?.title ?? 'Hermes'}
-                face={besideFace}
-                display={chatDisplay}
                 onSwap={swapBeside}
                 onClose={() => setBeside(null)}
                 onOpenInWindow={() => void popOut(beside)}
+                onOpenLinked={(sessionId, title, options) =>
+                  setBeside(current =>
+                    current ? { id: sessionId, profile: options?.profile ?? current.profile ?? selected.profile, title } : current
+                  )
+                }
+                onOpenTask={task => {
+                  setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                  setSection('tasks')
+                }}
+                onOpenPages={() => setSection('pages')}
                 onMoved={() => setProjectsChanged(n => n + 1)}
-                work={(beside.profile ?? 'default') === (selected.profile ?? 'default') ? workstreamOf(beside.id) : undefined}
+                livePages={livePagesHere}
               />
             ) : null}
             </PanelPresence>

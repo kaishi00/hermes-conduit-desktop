@@ -19,33 +19,59 @@ const chatState = vi.hoisted(() => ({
   command: null as null | ((...args: unknown[]) => Promise<unknown>),
   editQueued: null as null | ((...args: unknown[]) => Promise<void>),
   replies: [] as string[],
-  predictedFor: [] as (string | undefined)[]
+  predictedFor: [] as (string | undefined)[],
+  workItems: [] as unknown[],
+  workLive: [] as boolean[],
+  // The last props the shared screen gave the transcript (beside's own or the main column's).
+  transcript: { current: null as null | Record<string, unknown> },
+  requests: [] as unknown[],
+  waitingRows: [] as unknown[]
 }))
 const folderChip = vi.hoisted(() => ({ onPick: vi.fn(), options: null as null | Record<string, unknown> }))
+const loadOlderMock = vi.hoisted(() => vi.fn())
 vi.mock('../src/renderer/src/state/usePredictions', () => ({
   usePredictions: (_store: unknown, sessionId: string | undefined) => {
     chatState.predictedFor.push(sessionId)
     return { replies: chatState.replies }
-  }
+  },
+  useFollowUps: () => new Set<string>()
 }))
-vi.mock('../src/renderer/src/state/useBots', () => ({ useBots: () => ({ bots: chatState.bots }) }))
+vi.mock('../src/renderer/src/state/useBots', () => ({ useBots: () => ({ bots: chatState.bots, hidden: [] }) }))
+vi.mock('../src/renderer/src/components/BotsHome', () => ({ useReplyFace: () => null }))
 vi.mock('../src/renderer/src/state/useChat', () => ({
   useChat: () => ({
     transcriptStore: {},
     chat: { title: 'Fix the login', storedId: 's1', liveId: 'r1', model: 'gpt-5.5', context: chatState.context },
     loading: false,
+    chatOpening: false,
     error: null,
+    chatGone: false,
     send: chatState.send,
     stop: () => undefined,
     command: (...args: unknown[]) => chatState.command!(...args),
     notice: () => undefined,
+    takeover: null,
+    takeOver: async () => false,
+    respondConnection: async () => undefined,
+    reissueConnection: async () => undefined,
+    wakeConnection: async () => undefined,
     queue: chatState.queue,
     cancelQueued: () => undefined,
     editQueued: (...args: unknown[]) => chatState.editQueued!(...args),
     sendQueuedNow: chatState.sendQueuedNow,
+    steerQueued: async () => undefined,
+    interruptQueued: async () => undefined,
     discardLost: () => undefined,
     resendLost: async () => null,
     applyLiveWork: () => undefined,
+    loadOlder: loadOlderMock,
+    loadingOlder: false,
+    olderRows: true,
+    seekRow: () => undefined,
+    react: undefined,
+    liveSession: null,
+    noteCorrection: () => undefined,
+    removeNote: () => undefined,
     compressing: false,
     setModel: vi.fn(),
     setReasoning: vi.fn(),
@@ -53,7 +79,8 @@ vi.mock('../src/renderer/src/state/useChat', () => ({
     setYolo: vi.fn(),
     setApprovalMode: vi.fn(),
     setFolder: vi.fn()
-  })
+  }),
+  sessionCreate: vi.fn()
 }))
 vi.mock('../src/renderer/src/components/ModelPicker', async () => {
   const { createElement } = await import('react')
@@ -80,21 +107,92 @@ vi.mock('../src/renderer/src/components/ChatFolder', async () => {
   }
 })
 vi.mock('../src/renderer/src/state/transcriptStore', () => ({
-  useTranscript: () => ({ items: [], running: chatState.running })
+  useTranscriptValue: (_store: unknown, pick: (state: Record<string, unknown>) => unknown) =>
+    pick({ items: [], plan: null, status: undefined, running: chatState.running })
 }))
 vi.mock('../src/renderer/src/state/useReplySpeeds', () => ({ useReplySpeeds: () => ({ rows: {}, composer: chatState.speed }) }))
 vi.mock('../src/renderer/src/state/useCommands', () => ({ useCommands: () => [] }))
 vi.mock('../src/renderer/src/state/planLimits', () => ({ RING_FRESH_MS: 0, usePlanLimits: () => ({ inUse: null, others: [], alert: chatState.planAlert }) }))
 vi.mock('../src/renderer/src/state/useLiveWork', () => ({ useLiveWork: () => null }))
 vi.mock('../src/renderer/src/components/LiveWorkDock', () => ({ LiveWorkDock: () => null }))
-vi.mock('../src/renderer/src/components/Transcript', () => ({
-  Transcript: () => null,
-  prefillRequest: (text: string) => ({ id: 1, draft: text })
+vi.mock('../src/renderer/src/components/Transcript', async () => {
+  const { createElement } = await import('react')
+  return {
+    LiveTranscript: (props: Record<string, unknown>) => {
+      chatState.transcript.current = props
+      return createElement('div', { 'data-testid': 'transcript' })
+    },
+    Transcript: () => null,
+    prefillRequest: (text: string) => ({ id: 1, draft: text }),
+    quoteRequest: (value: unknown) => value,
+    revealMessage: () => undefined
+  }
+})
+vi.mock('../src/renderer/src/state/useRequests', () => ({ useRequests: () => chatState.requests }))
+vi.mock('../src/renderer/src/state/useNeedsYou', () => ({
+  useRequests: () => chatState.requests,
+  useWaiting: () => ({ rows: chatState.waitingRows, refresh: () => undefined })
 }))
+vi.mock('../src/renderer/src/state/useAgents', () => ({
+  useAgents: () => ({ agents: [], processes: [], steer: async () => undefined, stop: async () => undefined, tail: () => null, kill: async () => undefined })
+}))
+vi.mock('../src/renderer/src/state/useChatTasks', () => ({ useChatTasks: () => ({ tasks: [], refresh: async () => undefined }) }))
+vi.mock('../src/renderer/src/state/useWork', () => ({
+  useWork: (_profile: unknown, _connected: unknown, live: boolean) => {
+    chatState.workLive.push(live)
+    return {
+      snapshot: chatState.workItems.length ? { items: chatState.workItems, sessionIds: [], working: 1, needsYou: 0, ready: 0, background: 0, resolvedCount: 0, questions: [], policy: 'on' } : null,
+      resolved: null,
+      error: null,
+      reload: async () => null,
+      readResolved: () => undefined
+    }
+  }
+}))
+vi.mock('../src/renderer/src/state/linkOpener', () => ({ useLinkOpener: () => ({ open: async () => true }) }))
+vi.mock('../src/renderer/src/components/ChatCall', () => ({
+  useChatCall: () => ({ calling: false, end: () => undefined, start: () => undefined, resume: () => undefined, header: undefined, view: () => null, afterCall: false })
+}))
+vi.mock('../src/renderer/src/state/useDashboardProfiles', () => ({ useDashboardProfiles: () => undefined }))
+vi.mock('../src/renderer/src/state/chatOnScreen', () => ({ useChatOnScreen: () => undefined }))
+vi.mock('../src/renderer/src/state/pluginHostState', () => ({ useHostChatState: () => undefined }))
+vi.mock('../src/renderer/src/state/botsUnread', () => ({ useSeesBotChat: () => undefined }))
+vi.mock('../src/renderer/src/state/display', () => ({ useChatDisplay: () => ({}) }))
+vi.mock('../src/renderer/src/state/useWindowChatMenu', () => ({ useWindowChatMenu: () => undefined }))
+vi.mock('../src/renderer/src/state/chatCategories', () => ({ useChatCategories: () => ({ categories: [] }), chatCategoryNames: () => [] }))
+vi.mock('../src/renderer/src/state/cardActions', async () => {
+  const real = (await vi.importActual('../src/renderer/src/state/cardActions')) as Record<string, unknown>
+  return { ...real, useCardTapCapabilities: () => ({}), useCardChat: () => null }
+})
+vi.mock('../src/renderer/src/components/WorkPanel', () => ({ AskedQuestionBar: () => null, WorkPanel: () => null }))
+vi.mock('../src/renderer/src/components/LivePages', async () => {
+  const real = (await vi.importActual('../src/renderer/src/components/LivePages')) as Record<string, unknown>
+  return { ...real }
+})
+vi.mock('../src/renderer/src/state/browserButton', () => ({ browserHeaderButton: () => undefined, useBrowserOpens: () => ({}) }))
+vi.mock('../src/renderer/src/state/sharedBrowser', async () => {
+  const real = (await vi.importActual('../src/renderer/src/state/sharedBrowser')) as Record<string, unknown>
+  return { ...real, useChatBrowser: () => ({ viewing: undefined }) }
+})
 
 beforeEach(() => {
   localStorage.clear()
-  ;(window as unknown as { conduit: unknown }).conduit = { platform: 'win32' }
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    platform: 'win32',
+    onEvent: () => () => undefined,
+    onScreenWindows: () => () => undefined,
+    screenWindows: async () => [],
+    onMenu: () => () => undefined,
+    onDockedShown: () => () => undefined,
+    pageWatched: async () => true,
+    chatWindowOnTop: async () => false,
+    setChatWindowOnTop: async () => false,
+    chatWindows: async () => [],
+    dockedToPane: () => undefined,
+    onChatWindows: () => () => undefined,
+    openScreenWindow: () => undefined,
+    browser: { onState: () => () => undefined, state: async () => null }
+  }
   chatState.running = false
   chatState.queue = []
   chatState.send = vi.fn(async () => null)
@@ -104,6 +202,12 @@ beforeEach(() => {
   chatState.editQueued = vi.fn(async () => undefined)
   chatState.replies = []
   chatState.predictedFor = []
+  chatState.workItems = []
+  chatState.workLive = []
+  chatState.transcript.current = null
+  chatState.requests = []
+  chatState.waitingRows = []
+  loadOlderMock.mockReset()
   folderChip.onPick.mockReset()
   folderChip.options = null
 })
@@ -114,33 +218,66 @@ afterEach(() => {
 
 async function draw(props: Record<string, unknown>) {
   // The node test tsconfig has no JSX; resolve the component as the other render tests do.
-  const component = '../src/renderer/src/components/BesideChat.tsx'
+  const component = '../src/renderer/src/components/ChatScreen.tsx'
   const { BesideChatPane } = (await import(/* @vite-ignore */ component)) as { BesideChatPane: ComponentType<Record<string, unknown>> }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => {
-    root.render(createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, author: 'Carl', ...props }))
+    root.render(createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, ...props }))
   })
   return { host, root, BesideChatPane }
 }
 
+const workstream = (closed: boolean) => ({
+  ref: 'W1',
+  kind: 'workstream',
+  status: closed ? 'done' : 'running',
+  title: 'Fix the login',
+  goal: 'Fix the login test',
+  sessionId: 's1',
+  closed,
+  resolvedBy: '',
+  pinned: false,
+  leftAlone: false,
+  result: '',
+  error: '',
+  step: '',
+  agents: 0,
+  processes: 0,
+  branch: '',
+  model: '',
+  bot: '',
+  far: '',
+  delivered: true,
+  screenAsk: '',
+  approval: null,
+  actions: [],
+  manage: [],
+  updatedAt: 0,
+  checklist: [
+    { text: 'Read the logs', state: 'done' },
+    { text: 'Find the cause', state: 'doing' },
+    { text: 'Write it up', state: 'todo' }
+  ]
+})
+
 describe('a workstream’s Tasks line in the pane (desktop issue 1457)', () => {
   it('shows its checklist above the composer, and none once the work is resolved', async () => {
-    const checklist = [
-      { text: 'Read the logs', state: 'done' },
-      { text: 'Find the cause', state: 'doing' },
-      { text: 'Write it up', state: 'todo' }
-    ]
-    const { host, root, BesideChatPane } = await draw({ onBack: vi.fn(), work: { closed: false, checklist } })
+    chatState.workItems = [workstream(false)]
+    const { host, root, BesideChatPane } = await draw({ onBack: vi.fn() })
     const line = host.querySelector('.plan-dock')
     expect(line?.textContent).toContain('Tasks')
     expect(line?.textContent).toContain('1 of 3')
     expect(line?.textContent).toContain('Find the cause')
+    // The panel reads the work list live while it shows, so the checklist follows (as the phone's).
+    expect(chatState.workLive.at(-1)).toBe(true)
+    // Its own screen's plan dock sits above its own composer.
+    const dock = [...host.querySelectorAll('.plan-dock, .composer-wrap')].map(n => n.className)
+    expect(dock.indexOf('plan-dock')).toBeLessThan(dock.findIndex(c => c.startsWith('composer-wrap')))
+    chatState.workItems = [workstream(true)]
     await act(async () => {
-      root.render(
-        createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, author: 'Carl', onBack: vi.fn(), work: { closed: true, checklist } })
-      )
+      root.render(createElement(BesideChatPane, { chat: { id: 's1', profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, onBack: vi.fn() }))
     })
     expect(host.querySelector('.plan-dock')).toBeNull()
     root.unmount()
@@ -168,7 +305,41 @@ describe('a workstream in its Bot Chat’s Work panel (issue 3771)', () => {
     const { host, root } = await draw({ onSwap: vi.fn(), onClose: vi.fn() })
     const names = [...host.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))
     expect(names).toContain('Swap Chats')
+    expect(names).toContain('Close Chat Beside')
     expect(names).not.toContain('Back')
+    act(() => root.unmount())
+  })
+})
+
+describe('the pane draws the same chat screen as the main column (Eric, 2026-12-19)', () => {
+  it('gives its transcript the main column’s cards, actions, questions and older pages', async () => {
+    const request = { id: 'req-1', sessionId: 'r1', method: 'clarify', params: { questions: [{ question: 'Ship it?' }] } }
+    chatState.requests = [request]
+    const { root } = await draw({ onBack: vi.fn() })
+    const props = chatState.transcript.current!
+    // Approvals and questions, the questions Hermes stopped waiting for, teammates, follow-ups: as in the column.
+    expect(props.requests).toEqual([request])
+    expect(props.expired).toBeDefined()
+    expect(props.teammates).toBeDefined()
+    expect(props.followedUp).toBeDefined()
+    // Quote, Retry and Edit and resend, Branch, reactions, notes and pages through the chat's history.
+    expect(typeof props.onQuote).toBe('function')
+    expect(typeof props.onCommand).toBe('function')
+    expect(typeof props.onBranch).toBe('function')
+    expect(typeof props.onRemoveNote).toBe('function')
+    expect(props.quoteDesk).toBeDefined()
+    expect(props.onLoadOlder).toBe(loadOlderMock)
+    expect(props.olderRows).toBe(true)
+    expect(props.loadingOlder).toBe(false)
+    // No 60-row cut: the pane keeps the chat's own state, paging through the transcript as the column does.
+    expect(props.state).toBeUndefined()
+    act(() => root.unmount())
+  })
+
+  it('supplies the contexts the main column gives the transcript', async () => {
+    const { root } = await draw({ onBack: vi.fn() })
+    // The providers wrap the transcript (the file links, work links, live pages, connection cards and review/card chats).
+    expect(chatState.transcript.current).not.toBeNull()
     act(() => root.unmount())
   })
 })
@@ -369,16 +540,7 @@ describe('the pane’s composer chips', () => {
 
   it('closes its panels when the pane’s chat changes', async () => {
     const { host, root, BesideChatPane } = await draw({ onBack: vi.fn(), onOpenChat: vi.fn() })
-    const pane = (id: string) =>
-      createElement(BesideChatPane, {
-        chat: { id, profile: 'carl' },
-        host: 'h',
-        sessionAuthority: false,
-        connected: true,
-        author: 'Carl',
-        onBack: vi.fn(),
-        onOpenChat: vi.fn()
-      })
+    const pane = (id: string) => createElement(BesideChatPane, { chat: { id, profile: 'carl' }, host: 'h', sessionAuthority: false, connected: true, onBack: vi.fn(), onOpenChat: vi.fn() })
     act(() => host.querySelector<HTMLButtonElement>('.composer .model-chip')!.click())
     expect(host.querySelector('[data-testid="model-picker"]')).not.toBeNull()
     // Swap or open another chat in the pane: the panel was the old chat's.

@@ -22,9 +22,15 @@ export interface HostChatState {
   usage: unknown
 }
 
-export function useHostChatState(state: HostChatState): void {
+/**
+ * Writes the chat on screen for Hermes Desktop plugins. `enabled` false leaves
+ * it alone: a chat in the main window's side panel isn't the window's chat,
+ * and the main column's chat keeps what it wrote.
+ */
+export function useHostChatState(state: HostChatState, enabled = true): void {
   const { profile, focusedProfile, connectionId, liveId, storedId, cwd, model, running, awaitingFirstReply, usage } = state
   useEffect(() => {
+    if (!enabled) return
     hostState.profile.set(profile)
     hostState.activeSessionId.set(liveId)
     hostState.focusedSessionId.set(liveId)
@@ -37,5 +43,5 @@ export function useHostChatState(state: HostChatState): void {
     hostState.busyBySession.set(liveId && running ? { [liveId]: true } : {})
     hostState.awaitingResponse.set(awaitingFirstReply)
     hostState.focusedUsage.set(usage)
-  }, [profile, focusedProfile, connectionId, liveId, storedId, cwd, model, running, awaitingFirstReply, usage])
+  }, [enabled, profile, focusedProfile, connectionId, liveId, storedId, cwd, model, running, awaitingFirstReply, usage])
 }

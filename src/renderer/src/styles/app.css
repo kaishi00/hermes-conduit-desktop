@@ -13465,21 +13465,12 @@ a.ask-btn[aria-disabled='true'] {
   overflow-y: auto;
 }
 
-/* A chat beside the open one. */
-.beside-chat .ws-head .link {
-  font-size: 13px;
-}
+/* A chat beside the open one, or a workstream in its Bot Chat's Work panel: `ChatScreen` in the side panel's place
+   (the same screen a chat window draws; the chat column's container queries adapt it to the pane's width). */
 .beside-working {
   font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
-}
-.beside-rows {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .beside-chat {
   /* The chat's own composer, fitted to the pane: its full width, with the pane's edges. */
@@ -13488,8 +13479,29 @@ a.ask-btn[aria-disabled='true'] {
   /* The Model and Context panels open over this chat, not the window. */
   position: relative;
 }
-.beside-chat .composer-wrap {
+.beside-chat > .chat-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.beside-chat .chat .composer-wrap {
   padding-bottom: 10px;
+}
+/* The pane sits in the main window's chats section: its chat's composer keeps the pane's edge unlike the column's. */
+.chats-section .beside-chat .chat .composer-wrap {
+  padding-bottom: 10px;
+}
+/* A Back chevron before a pane's title (a workstream in the Work panel). */
+.chat-head.soft > .chat-back {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+.chat-head.soft > .chat-back svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* Skills & tools > Connectors' Apps, through Nous Portal. */
