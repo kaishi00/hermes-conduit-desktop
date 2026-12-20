@@ -30,6 +30,11 @@ export const fileGuestVault: GuestVault = {
     }
   },
   clear() {
-    rmSync(path(), { force: true })
+    try {
+      rmSync(path(), { force: true })
+      return true
+    } catch {
+      return false
+    }
   },
 }

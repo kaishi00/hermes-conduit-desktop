@@ -709,7 +709,7 @@ export class Production extends EventEmitter {
   stageState(): {
     read_only: true
     scene: string | null
-    version: number | null
+    version: number
     url: string
     page: string
     fps: number
@@ -724,7 +724,7 @@ export class Production extends EventEmitter {
     return {
       read_only: true,
       scene: scene ?? null,
-      version: sc?.version ?? null,
+      version: sc?.version ?? 0,
       url: this.stageUrl(),
       page: this.s.sceneUrl,
       fps: this.fps(plan),
@@ -944,7 +944,7 @@ export class Production extends EventEmitter {
   }
 
   /** The role of a shelf slot: its explicit role, else how the plan uses it, else a beat ref or its kind. */
-  private roleOfSlot(slot: string, plan: Plan = this.plan()): EditorialRole | undefined {
+  private roleOfSlot(slot: string, plan: Plan = this.plan(), board: Beat[] = this.board()): EditorialRole | undefined {
     const all = this.s.shelf.filter(e => e.slot === slot)
     if (!all.length) return undefined
     const explicit = [...all].sort((a, b) => b.version - a.version).find(e => e.role)?.role
@@ -964,7 +964,7 @@ export class Production extends EventEmitter {
     }
     if (used(plan.music)) return 'audio'
     for (const a of plan.audio ?? []) if (used(a.file)) return 'audio'
-    if (this.board().some(b => b.refs?.includes(slot))) return 'reference'
+    if (board.some(b => b.refs?.includes(slot))) return 'reference'
     const e = [...all].sort((a, b) => b.version - a.version)[0]
     if (NEED_FILE.audio.includes(e.kind)) return 'audio'
     if (NEED_FILE.image.includes(e.kind)) return 'reference'
@@ -1318,7 +1318,7 @@ export class Production extends EventEmitter {
       return e && !e.approved && !e.declined
     })
     // technical inputs (sources, overlays, sounds) are dependencies of the assembly, not review requests: count them apart
-    const reviewPending = pendingSlots.filter(all => !isTechnicalRole(this.roleOfSlot(all[0].slot, plan)))
+    const reviewPending = pendingSlots.filter(all => !isTechnicalRole(this.roleOfSlot(all[0].slot, plan, beats)))
     const technicalPending = pendingSlots.length - reviewPending.length
     if (reviewPending.length) out.push(`${plural(reviewPending.length, 'shelf asset')} waiting for ${this.person}’s review.`)
     if (technicalPending) out.push(`${plural(technicalPending, 'technical input')} not approved yet (sources, overlays and sounds); they can be planned without a review.`)
@@ -1378,7 +1378,7 @@ export class Production extends EventEmitter {
     for (const slot of approvedSlots) {
       if (used.has(slot)) continue
       const e = newest(slot)!
-      const role = this.roleOfSlot(slot, plan)
+      const role = this.roleOfSlot(slot, plan, beats)
       // a reference or a review export is never footage to insert (and never idle in the Cut)
       if (role === 'reference' || role === 'review') continue
       if (role === 'master') {
@@ -1394,7 +1394,7 @@ export class Production extends EventEmitter {
     }
     // nothing in the plan at all: offer the two ways to start, and never a timeline built from every approved file
     if (!plan.scenes.length) {
-      const sources = idle.filter(slot => this.roleOfSlot(slot, plan) === 'source')
+      const sources = idle.filter(slot => this.roleOfSlot(slot, plan, beats) === 'source')
       if (sources.length) {
         out.push(
           `There's no Cut yet: the plan has no shots, though ${this.person} approved source ${named(sources)}${beats.length ? ` and the shot list has ${plural(beats.length, 'shot')}` : ''}. Offer ${this.person} “Build editable draft” from chosen beats and source ranges, or “Shelf comparison only”; don't add every approved file to a timeline.`
@@ -1593,6 +1593,18 @@ export class Production extends EventEmitter {
     const added = after.scenes.filter(sc => !was.has(sc.id)).map(sc => sc.id)
     const removed = before.scenes.filter(sc => !now.has(sc.id)).map(sc => sc.id)
     const changed = after.scenes.filter(sc => was.has(sc.id) && JSON.stringify(was.get(sc.id)) !== JSON.stringify(sc)).map(sc => sc.id)
+    // the maps above keep only the last of a repeated id, so a hand-edited plan that lists a scene twice would diff as
+    // unchanged while the real call rewrites it: name the repeated ids instead of hiding them
+    const repeated = (p: Plan) => {
+      const seen = new Set<string>()
+      const dup = new Set<string>()
+      for (const sc of p.scenes) {
+        if (seen.has(sc.id)) dup.add(sc.id)
+        seen.add(sc.id)
+      }
+      return dup
+    }
+    const duplicate_ids = [...new Set([...repeated(before), ...repeated(after)])]
     const beats = afterBeats.flatMap(b => {
       const old = beforeBeats.find(x => x.id === b.id)
       const from = old?.scene ?? null
@@ -1602,7 +1614,13 @@ export class Production extends EventEmitter {
     const rest = (p: Plan) => JSON.stringify({ ...p, scenes: undefined })
     const reordered = before.scenes.length === after.scenes.length && before.scenes.some((sc, i) => after.scenes[i]?.id !== sc.id) && !added.length && !removed.length
     return {
-      scenes: { added, removed, changed, ...(reordered ? { reordered: true } : {}) },
+      scenes: {
+        added,
+        removed,
+        changed,
+        ...(reordered ? { reordered: true } : {}),
+        ...(duplicate_ids.length ? { duplicate_ids } : {})
+      },
       ...(beats.length ? { beats } : {}),
       ...(rest(before) !== rest(after) ? { settings_changed: true } : {})
     }
@@ -3041,15 +3059,28 @@ export class Production extends EventEmitter {
     else if (a.at_s !== undefined) reqs = nums(a.at_s, 'at_s').map(t => ({ frame: Math.floor(t * fps + 1e-6), t }))
     else throw new Error('scene frames: give at_s (seconds into the scene) or frame (0-based frame in the scene)')
     const version = this.s.scenes[id]?.version ?? 0
-    const composed = !!this.renderOf(id, plan) || composes(sc)
-    const offset = !composed && this.isClip(id, plan) ? secondsOf(sc.in ?? { value: 0, rate: 1 }) : 0
-    const shots = await this.shots(id, reqs.map(r => offset + r.t), { jpeg: true })
+    const spec = this.renderOf(id, plan)
+    const madeByStudio = composes(sc)
+    const whole = madeByStudio || (!!spec && rendersRange(spec))
+    const offset = whole ? 0 : secondsOf(sc.in ?? { value: 0, rate: 1 })
     const r = this.s.scenes[id]?.renders.at(-1)
+    const renderDur = r?.frames ? r.frames / (r.fps ?? fps) : undefined
+    const length = (() => {
+      if (whole) return renderDur ?? (sc.out ? secondsOf(sc.out) - secondsOf(sc.in ?? { value: 0, rate: 1 }) : undefined)
+      const sourceDur = renderDur ?? (this.isClip(id, plan) ? (this.secondsOf(this.clipFile(id, plan) ?? '') ?? undefined) : undefined)
+      const out = sc.out ? secondsOf(sc.out) : undefined
+      const inS = secondsOf(sc.in ?? { value: 0, rate: 1 })
+      return sourceDur !== undefined ? Math.min(sourceDur, out ?? sourceDur) - inS : out !== undefined ? out - inS : undefined
+    })()
+    if (length !== undefined && reqs.some(x => x.t > length - 1e-6)) {
+      throw new Error(`scene ${id} is ${+length.toFixed(2)} s long; at_s and frame must be inside it`)
+    }
+    const shots = await this.shots(id, reqs.map(x => offset + x.t), { jpeg: true })
     return {
       scene: id,
       version,
       fps,
-      ...(r?.frames ? { seconds: +(r.frames / (r.fps ?? fps)).toFixed(4) } : {}),
+      ...(renderDur !== undefined ? { seconds: +renderDur.toFixed(4) } : {}),
       frames: reqs.map(x => ({ scene: id, version, frame: x.frame, time_s: +x.t.toFixed(4) })),
       images: shots.map((buf, i) => ({
         caption: `scene ${id} v${version} at ${reqs[i].t.toFixed(2)} s (frame ${reqs[i].frame} at ${+fps.toFixed(3)} fps)`,
@@ -3066,6 +3097,7 @@ export class Production extends EventEmitter {
    */
   async framesFor(a: Record<string, unknown>): Promise<{ cut?: string; scene?: string; version?: number; fps: number; seconds?: number; frames: object[]; images: Image[] }> {
     if (a.scene !== undefined) return this.sceneFrames(a)
+    if (a.frame !== undefined) throw new Error('frame needs scene: give scene with frame, or at_s/from_s for the Cut')
     const id = typeof a.cut === 'string' && a.cut.trim() ? a.cut.trim() : 'working'
     const pass = this.s.passes.find(p => p.id === id || p.name === id)
     const c = pass ?? this.cutById(id)

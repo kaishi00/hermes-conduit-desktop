@@ -320,8 +320,9 @@ export function LocalLiveCall({
   const updates = useRef<string[]>([])
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
   // Reports need a quiet, server-initiated text turn: agent mode has one; non-agent Local only speaks in a
-  // turn the server opened, so it leaves reports for ChatCall (they are not marked spoken and can relay if the
-  // call switches to a mode that can say them).
+  // turn the server opened, so it leaves them unspoken. They relay if agent mode becomes active in this same
+  // call, whose quiet server turn can say them. A voice-mode switch is not that path: switchMode clears
+  // ChatCall's reports and resets the tracker, so the new mode starts a fresh baseline and relays none of them.
   const reportSent = useChatReports(reports, onReportSpoken, prompt => { updates.current.push(prompt); return true }, !ended.current && agentMode, updates.current)
   const queue = useRef<string[]>([])
   const active = useRef<{ from: number; at: number; started: boolean } | null>(null)

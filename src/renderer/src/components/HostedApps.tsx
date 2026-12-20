@@ -509,7 +509,7 @@ export function HostedAppPage({ apps, slug, onBack }: { apps: HostedApps; slug: 
             const facet = facetWord(tool.facet)
             const on = !off.has(tool.slug) && !locked.has(tool.slug)
             return (
-              <div key={tool.slug} className={`cap-row${on ? '' : ' off'}`}>
+              <div key={tool.slug} className={`cap-row app-tool-row${on ? '' : ' off'}`}>
                 <div className="cap-row-text">
                   <strong>{tool.name}</strong>
                   {facet ? <span className={`cap-badge ${facet.tone}`}>{facet.text}</span> : null}

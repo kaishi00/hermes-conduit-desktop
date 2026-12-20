@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useRecorder } from '../src/renderer/src/state/useRecorder'
+import { useRecorder, MAX_RECORDING_S } from '../src/renderer/src/state/useRecorder'
 
 const { liveMock, availableMock } = vi.hoisted(() => ({ liveMock: vi.fn(), availableMock: vi.fn(() => true) }))
 vi.mock('../src/renderer/src/state/liveDictation', () => ({ LIVE_SAMPLE_RATE: 16000, liveDictation: liveMock, liveDictationAvailable: availableMock }))
@@ -162,4 +162,21 @@ it('a profile with no live speech to text records only', async () => {
   await act(async () => { await hook.start({ live: { profile: 'zhongli' } }) })
   expect(liveMock).not.toHaveBeenCalled()
   expect(contexts[0]!.options).toBeUndefined()
+})
+
+it('hands a recording the length cap stopped to onCapped instead of dropping it', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  try {
+    const capped: { blob: Blob }[] = []
+    await act(async () => { await hook.start({ onCapped: (recording) => { capped.push(recording) } }) })
+    recorders[0]!.ondataavailable!({ data: new Blob(['long']) })
+    await act(async () => { vi.advanceTimersByTime(MAX_RECORDING_S * 1000 + 250) })
+    expect(recorders[0]!.state).toBe('inactive')
+    act(() => recorders[0]!.onstop!())
+    expect(capped).toHaveLength(1)
+    expect(await capped[0]!.blob.text()).toBe('long')
+    expect(hook.recording).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
 })

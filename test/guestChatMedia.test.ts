@@ -12,20 +12,26 @@ import { settle } from './hookHarness'
 const sends: unknown[][] = []
 const stages: unknown[][] = []
 const saves: unknown[][] = []
+const unstages: unknown[][] = []
+const cancels: unknown[][] = []
+let progressListener: ((event: unknown) => void) | null = null
+let turnListener: ((event: unknown) => void) | null = null
 let page: unknown = { messages: [], more: false }
 let sendAnswer: () => Promise<unknown> = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
 let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
 
 ;(window as unknown as { conduit: unknown }).conduit = {
   guest: {
-    onTurn: () => () => undefined,
+    onTurn: (listener: (event: unknown) => void) => { turnListener = listener; return () => undefined },
     onOwners: () => () => undefined,
     owners: async () => [],
     turns: async () => [],
     page: async () => ({ ok: true, value: page }),
     send: (...args: unknown[]) => { sends.push(args); return sendAnswer() },
+    cancelSend: async (...args: unknown[]) => { cancels.push(args) },
     stage: (...args: unknown[]) => { stages.push(args); return stageAnswer(args[1] as string) },
-    unstage: async () => undefined,
+    unstage: async (...args: unknown[]) => { unstages.push(args) },
+    onSendProgress: (listener: (event: unknown) => void) => { progressListener = listener; return () => undefined },
     file: async () => ({ kind: 'ready', url: 'conduit-file://gabc/file.png' }),
     avatar: async (_owner: string, bot: string) => (bot === 'furina' ? 'conduit-file://gface/avatar.png' : null),
     saveFile: async (...args: unknown[]) => { saves.push(args); return 'saved' },
@@ -50,6 +56,42 @@ async function mount(features: string[], chat: string | null = 'c_1') {
 }
 
 const label = (host: HTMLElement, name: string) => host.querySelector(`[aria-label="${name}"]`)
+
+class FakeRecorder {
+  static isTypeSupported = () => true
+  state = 'inactive'
+  mimeType = 'audio/webm'
+  ondataavailable: ((event: { data: Blob }) => void) | null = null
+  onstop: (() => void) | null = null
+  start() { this.state = 'recording' }
+  stop() {
+    this.state = 'inactive'
+    this.ondataavailable?.({ data: new Blob(['speech']) })
+    this.onstop?.()
+  }
+}
+
+function withMicrophone(granted: boolean) {
+  const track = { stop() {} }
+  ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
+    getUserMedia: async () => {
+      if (!granted) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+      return { getTracks: () => [track] }
+    },
+  }
+  class Context {
+    sampleRate = 16000
+    createMediaStreamSource() { return { connect() {} } }
+    createAnalyser() { return { fftSize: 512, getByteTimeDomainData() {} } }
+    close() { return Promise.resolve() }
+  }
+  ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
+  ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeRecorder
+  return () => {
+    delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    delete (globalThis as unknown as { AudioContext?: unknown }).AudioContext
+  }
+}
 
 describe('guest chat media', () => {
   it('keeps the text composer without features', async () => {
@@ -195,5 +237,222 @@ describe('guest chat media', () => {
     expect(host.querySelector('img.guest-face')?.getAttribute('src')).toBe('conduit-file://gface/avatar.png')
     expect(host.querySelectorAll('span.guest-face')).toHaveLength(1)
     act(() => root.unmount())
+  })
+
+  it('a refused voice send keeps its recording in the box to send again', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + 'd'.repeat(32), name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(label(host, 'Send voice message')).not.toBeNull()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      expect(sends[0]?.[6]).toEqual({ upload: '20261219-' + 'd'.repeat(32) })
+      expect(unstages).toHaveLength(0)
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      // Sent again from the box, it still goes as a voice message, not a file.
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(2)
+      expect(sends[1]?.[5]).toEqual([])
+      expect(sends[1]?.[6]).toEqual({ upload: '20261219-' + 'd'.repeat(32) })
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('shows a file send’s progress with Cancel, which cancels it', async () => {
+    cancels.length = 0
+    sends.length = 0
+    let finish: ((value: unknown) => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { finish = resolve })
+    try {
+      const { host, unmount } = await mount(['files'])
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, 'Hi')
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      const sendId = sends[0]?.[7] as string
+      expect(typeof sendId).toBe('string')
+      // Another send's progress doesn't show in this chat.
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId: 'other', done: 1, total: 4, name: 'other.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')).toBeNull()
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId, done: 1, total: 4, name: 'menu.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')?.textContent).toContain('Sending menu.png… 25%')
+      const cancel = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') as HTMLButtonElement
+      await act(async () => cancel.click())
+      expect(cancels).toEqual([['i_eric', sendId]])
+      await act(async () => progressListener?.({ owner: 'i_eric', sendId, done: 4, total: 4, name: 'menu.png' }))
+      await settle()
+      expect(host.querySelector('.guest-sending')).toBeNull()
+      await act(async () => finish!({ ok: true, value: { turn: 't1', chat: 'c_1' } }))
+      await settle()
+      unmount()
+    } finally {
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('a second submit while one send is in flight is ignored', async () => {
+    sends.length = 0
+    let finish: ((value: unknown) => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { finish = resolve })
+    try {
+      const { host, unmount } = await mount(['files'])
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, 'Hi Furina')
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => {
+        const button = host.querySelector('button.guest-send') as HTMLButtonElement
+        button.click()
+        button.click()
+      })
+      await settle()
+      expect(sends).toHaveLength(1)
+      await act(async () => finish!({ ok: true, value: { turn: 't1', chat: 'c_1' } }))
+      await settle()
+      expect(host.querySelector('textarea')!.value).toBe('')
+      unmount()
+    } finally {
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('a remounted chat sends with a new send id', async () => {
+    sends.length = 0
+    sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    const sendDraft = async (host: HTMLElement, text: string) => {
+      const area = host.querySelector('textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      await act(async () => {
+        setter.call(area, text)
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+      await settle()
+    }
+    const first = await mount(['files'], 'c_4')
+    await sendDraft(first.host, 'One')
+    first.unmount()
+    const second = await mount(['files'], 'c_5')
+    await sendDraft(second.host, 'Two')
+    second.unmount()
+    expect(sends).toHaveLength(2)
+    expect(sends[0]?.[7]).not.toBe(sends[1]?.[7])
+  })
+
+  it('a second refused recording replaces the first and unstages it', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    let n = 0
+    const ids = ['e'.repeat(32), 'f'.repeat(32)]
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + ids[n++], name, size: 4, mime: 'audio/webm', kind: 'audio' } })
+    sendAnswer = async () => ({ ok: false, code: 'busy' })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_3')
+      for (let i = 0; i < 2; i++) {
+        await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+        await settle()
+        await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+        await settle()
+      }
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(1)
+      expect(unstages).toEqual([['i_eric', '20261219-' + ids[0]]])
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('an in-flight voice send counts against the cap, so files attached meanwhile cannot overflow it', async () => {
+    const restore = withMicrophone(true)
+    sends.length = 0
+    unstages.length = 0
+    let n = 0
+    stageAnswer = async (name) => {
+      const isVoice = name.endsWith('.webm')
+      return { ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: isVoice ? 'audio/webm' : 'image/png', kind: isVoice ? 'audio' : 'image' } }
+    }
+    let refuse: (() => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, code: 'busy' }) })
+    try {
+      const { host, unmount } = await mount(['files'], 'c_6')
+      const input = host.querySelector('input[type="file"]') as HTMLInputElement
+      const pick = async (names: string[]) => {
+        Object.defineProperty(input, 'files', { value: names.map((name) => new File([new Uint8Array([1])], name, { type: 'image/png' })), configurable: true })
+        await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+        await settle()
+      }
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      await act(async () => (label(host, 'Send voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(sends).toHaveLength(1)
+      // Ten files while the voice is in flight would make eleven once it is restored: refused.
+      await pick(Array.from({ length: 10 }, (_, i) => `more${i}.png`))
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(0)
+      // Nine fit alongside the in-flight voice.
+      await pick(Array.from({ length: 9 }, (_, i) => `fit${i}.png`))
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(9)
+      // The refused voice comes back, making ten staged items; one more is refused.
+      await act(async () => refuse!())
+      await settle()
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      expect([...host.querySelectorAll('.guest-staged-file')].some((chip) => chip.textContent?.includes('voice-message-'))).toBe(true)
+      await pick(['eleventh.png'])
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+      expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(10)
+      unmount()
+    } finally {
+      restore()
+      sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
+    }
+  })
+
+  it('the mic stays while a reply runs mid-recording, and a denied mic says why', async () => {
+    const restore = withMicrophone(true)
+    try {
+      const { host, unmount } = await mount(['files'])
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      const snapshot = { turn: 't_run', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListener?.({ owner: 'i_eric', chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: Date.now() / 1000, retryOf: null, gone: false, snapshot }))
+      await settle()
+      expect(label(host, 'Send voice message')).not.toBeNull()
+      unmount()
+    } finally {
+      restore()
+    }
+    const restoreDenied = withMicrophone(false)
+    try {
+      const { host, unmount } = await mount(['files'], 'c_2')
+      await act(async () => (label(host, 'Record a voice message') as HTMLButtonElement).click())
+      await settle()
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("can't use the microphone")
+      unmount()
+    } finally {
+      restoreDenied()
+    }
   })
 })

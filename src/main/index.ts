@@ -1114,6 +1114,7 @@ const guests = new GuestService({
   onTurn: event => send(IPC.guestTurn, event),
   onRevoked: notice => send(IPC.guestRevoked, notice),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
   fileUrl: (path, name) => viewGuestFile(path, name),
@@ -1921,17 +1922,20 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestOwners, () => guests.owners())
   ipcMain.handle(IPC.guestReadInvite, (_event, text: string) => guests.readInvite(String(text ?? '')))
   ipcMain.handle(IPC.guestJoin, (_event, text: string) => outcome(() => guests.join(String(text ?? ''))))
+  ipcMain.handle(IPC.guestResetUnreadable, () => guests.resetUnreadable())
   ipcMain.handle(IPC.guestTurns, (_event, owner: string) => guests.turns(owner))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
     outcome(() => guests.page(owner, chat, typeof before === 'number' ? before : undefined)))
   ipcMain.handle(IPC.guestSend, (_event, owner: string, chat: string, bot: string | null, text: string, retryOf: string | null,
-    uploads: unknown, voice: unknown) => outcome(() => guests.send(owner, chat, bot, String(text ?? ''), retryOf,
+    uploads: unknown, voice: unknown, sendId: unknown) => outcome(() => guests.send(owner, chat, bot, String(text ?? ''), retryOf,
     Array.isArray(uploads) ? uploads.filter((u): u is string => typeof u === 'string').slice(0, MAX_FILES_PER_SEND) : [],
     voice && typeof voice === 'object' && typeof (voice as { upload?: unknown }).upload === 'string'
       ? { upload: (voice as { upload: string }).upload, ...(typeof (voice as { words?: unknown }).words === 'string' ? { words: (voice as { words: string }).words } : {}) }
-      : null)))
+      : null,
+    typeof sendId === 'string' && sendId ? sendId.slice(0, 64) : null)))
+  ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
   ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
     outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })

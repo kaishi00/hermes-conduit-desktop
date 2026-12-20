@@ -25,6 +25,13 @@ export interface GuestUploading {
   attach(upload: string): Promise<{ stored: true; size: number; name: string } | { stored: false; missing: number[] }>
 }
 
+export interface StoreOptions {
+  /** Chunks sent so far of every chunk this send names, and the file they belong to. */
+  onProgress?: (done: number, total: number, name: string) => void
+  /** The person cancelled: stop between chunks. */
+  cancelled?: () => boolean
+}
+
 export class GuestUploads {
   /** `root`: the uploads folder; each owner's files live in a folder of its own under it. */
   constructor(private readonly root: string, private readonly owner: string, private readonly now: () => number = Date.now) {
@@ -72,31 +79,62 @@ export class GuestUploads {
   }
 
   /** Stores every upload with the owner, resuming each from what it already holds. Throws the owner's code. */
-  async store(session: GuestUploading, uploads: string[]): Promise<GuestUploadRef[]> {
+  async store(session: GuestUploading, uploads: string[], options: StoreOptions = {}): Promise<GuestUploadRef[]> {
+    const states = uploads.map((upload) => {
+      const state = this.read(upload)
+      if (!state) throw new GuestRequestError('upload_missing')
+      return { upload, state }
+    })
+    const total = states.reduce((sum, { state }) => sum + chunkCount(state.size), 0)
+    let done = 0
+    options.onProgress?.(0, total, states[0]?.state.name ?? '')
+    const progress = {
+      /** `count` chunks are stored (sent, or the owner already held them): one for each chunk gone. */
+      onChunk: (name: string, count = 1) => {
+        // A worker finishing after the cancel isn't progress any more.
+        if (options.cancelled?.()) return
+        done = Math.min(total, done + count)
+        options.onProgress?.(done, total, name)
+      },
+      cancelled: options.cancelled,
+    }
     const refs: GuestUploadRef[] = []
-    for (const upload of uploads) refs.push(await this.storeOne(session, upload))
+    for (const { upload, state } of states) refs.push(await this.storeOne(session, upload, state, progress))
+    // Everything this send names is stored now, even when chunks were resumed or retried.
+    if (states.length && !options.cancelled?.()) options.onProgress?.(total, total, states.at(-1)!.state.name)
     return refs
   }
 
-  private async storeOne(session: GuestUploading, upload: string): Promise<GuestUploadRef> {
-    const state = this.read(upload)
-    if (!state) throw new GuestRequestError('upload_incomplete')
+  private async storeOne(session: GuestUploading, upload: string, state: UploadState,
+    progress: { onChunk: (name: string, count?: number) => void; cancelled?: () => boolean }): Promise<GuestUploadRef> {
+    if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
     const of = chunkCount(state.size)
     // Marked sent before the first chunk goes, so a quit partway through asks the owner what it holds.
     let owed: number[] | null = null
     if (state.sent) {
       // Sent before (a quit, or a send that didn't take): ask the owner what it still needs first.
       const held = await this.attach(session, upload)
-      if (held === 'stored') return { upload, name: state.name }
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
+      if (held === 'stored') {
+        progress.onChunk(state.name, of)
+        return { upload, name: state.name }
+      }
       owed = held && held.filter((i) => i < of)
+      // The chunks the owner already holds are stored too (none when it holds none of it: `no_upload`).
+      const heldChunks = of - (owed?.length ?? of)
+      if (heldChunks > 0) progress.onChunk(state.name, heldChunks)
     } else {
       state.sent = true
       writeFileSync(join(this.dir(upload), 'state.json'), JSON.stringify(state), { mode: 0o600 })
     }
     const data = readFileSync(join(this.dir(upload), 'data'))
     for (let round = 0; round < ROUNDS; round += 1) {
-      await this.sendChunks(session, upload, state, data, owed?.length ? owed : Array.from({ length: of }, (_, i) => i))
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
+      await this.sendChunks(session, upload, state, data, owed?.length ? owed : Array.from({ length: of }, (_, i) => i), progress)
+      // Cancel while the last chunks were in flight (or while attach waited) still cancels the send.
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       const held = await this.attach(session, upload)
+      if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
       if (held === 'stored') return { upload, name: state.name }
       owed = held && held.filter((i) => i < of)
     }
@@ -114,15 +152,18 @@ export class GuestUploads {
     }
   }
 
-  private async sendChunks(session: GuestUploading, upload: string, state: UploadState, data: Buffer, owed: number[]): Promise<void> {
+  private async sendChunks(session: GuestUploading, upload: string, state: UploadState, data: Buffer, owed: number[],
+    progress: { onChunk: (name: string, count?: number) => void; cancelled?: () => boolean }): Promise<void> {
     const queue = [...owed]
     const of = chunkCount(state.size)
     const worker = async () => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        if (progress.cancelled?.()) throw new GuestRequestError('cancelled')
         await session.uploadChunk({
           upload, name: state.name, size: state.size, sha256: state.sha256, i, of,
           data: data.subarray(i * CHUNK_BYTES, Math.min(state.size, (i + 1) * CHUNK_BYTES)),
         })
+        progress.onChunk(state.name)
       }
     }
     await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, queue.length) }, worker))

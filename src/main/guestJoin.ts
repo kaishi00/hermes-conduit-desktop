@@ -21,7 +21,7 @@ export const JOIN_ANSWER_WAIT_S = 20
 export const JOIN_TOTAL_WAIT_S = 60
 const MAX_DEVICE_NAME = 80
 
-export type GuestJoinErrorCode = 'expired' | 'used' | 'unknown' | 'already_joined' | 'unavailable' | 'unreachable' | 'timed_out' | 'no_safe_storage'
+export type GuestJoinErrorCode = 'expired' | 'used' | 'unknown' | 'already_joined' | 'joining' | 'unavailable' | 'unreachable' | 'timed_out' | 'no_safe_storage' | 'store_unreadable' | 'storage_unavailable'
 
 export class GuestJoinError extends Error {
   constructor(readonly code: GuestJoinErrorCode) {
@@ -83,11 +83,13 @@ export const botsOf = (rows: unknown): GuestBot[] | null => Array.isArray(rows)
 export async function joinAsGuest(invite: GuestInvite, deviceName: string, store: GuestAccessStore, mailbox: GuestMailboxing,
   clock: JoinClock = realClock): Promise<GuestAccess> {
   if (!store.available) throw new GuestJoinError('no_safe_storage')
+  if (store.unreadable) throw new GuestJoinError('store_unreadable')
   if (inviteExpired(invite, clock.now())) throw new GuestJoinError('expired')
   const existing = store.access(invite.inbox)
   if (existing) {
     if (isJoined(existing)) throw new GuestJoinError('already_joined')
     if (existing.pendingJoin?.invite === invite.invite) return finishJoin(existing, store, mailbox, clock)
+    // The save below replaces this record; a failed remove leaves nothing behind that save doesn't overwrite.
     store.remove(invite.inbox)
   }
   const req = 'j' + randomId(15)
@@ -101,7 +103,7 @@ export async function joinAsGuest(invite: GuestInvite, deviceName: string, store
     },
     sendToken: null, guestId: null, guestName: null, bots: invite.bots, cursor: 0, openTurns: [],
   }
-  if (!store.save(access)) throw new GuestJoinError('unavailable')
+  if (!store.save(access)) throw new GuestJoinError(store.unreadable ? 'store_unreadable' : 'storage_unavailable')
   return finishJoin(access, store, mailbox, clock)
 }
 
@@ -128,7 +130,13 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
   let resent = false
   // Left (or replaced by another invite) while this waited: it's no longer the join to finish.
   const current = () => {
-    if (store.access(access.ownerInbox)?.pendingJoin?.req !== pending.req) throw new GuestJoinError('unavailable')
+    if (store.access(access.ownerInbox)?.pendingJoin?.req !== pending.req) {
+      throw new GuestJoinError(store.unreadable ? 'store_unreadable' : 'unavailable')
+    }
+  }
+  /** A record that should go, or the local storage failure that kept it. */
+  const removeSaved = () => {
+    if (!store.remove(access.ownerInbox)) throw new GuestJoinError(store.unreadable ? 'store_unreadable' : 'storage_unavailable')
   }
   while (clock.now() - started < JOIN_TOTAL_WAIT_S) {
     current()
@@ -139,7 +147,7 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
         if (error instanceof GuestMailboxError && (error.status === 401 || error.status === 404)) {
           // The invite's sender is gone: used, expired or cancelled.
           current()
-          store.remove(access.ownerInbox)
+          removeSaved()
           throw new GuestJoinError(pending.exp <= clock.now() ? 'expired' : 'used')
         }
         if (error instanceof GuestMailboxError && error.retryable) {
@@ -176,17 +184,17 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
       } else if (opened.kind === 'guest.reply' && b.ok === false) {
         const code = typeof b.code === 'string' ? b.code : 'unavailable'
         current()
-        if (code !== 'unavailable') store.remove(access.ownerInbox)
+        if (code !== 'unavailable') removeSaved()
         else {
           // Read past it, so a later try reaches the owner's next answer rather than this one again.
           access.cursor = Math.max(access.cursor, delivered.seq)
-          store.save(access)
+          if (!store.save(access)) throw new GuestJoinError(store.unreadable ? 'store_unreadable' : 'storage_unavailable')
           await mailbox.ack(access.keys, delivered.seq).catch(() => undefined)
         }
         throw GuestJoinError.fromOwner(code)
       } else if (opened.kind === 'guest.revoked') {
         current()
-        store.remove(access.ownerInbox)
+        removeSaved()
         throw new GuestJoinError('used')
       }
     }
@@ -195,7 +203,7 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
     if (last) await mailbox.ack(access.keys, last.seq).catch(() => undefined)
     if (isJoined(access)) {
       current()
-      if (!store.save(access)) throw new GuestJoinError('unavailable')
+      if (!store.save(access)) throw new GuestJoinError(store.unreadable ? 'store_unreadable' : 'storage_unavailable')
       return access
     }
   }

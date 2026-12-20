@@ -9992,6 +9992,15 @@ button.cap-row-text {
 .cap-row-block.off .cap-row-text strong {
   opacity: 0.6;
 }
+/* An app's tool rows in Skills & tools > Connectors: a hosted app can bring
+   100+ tools, so rows off screen skip layout and paint until they scroll in
+   (content-visibility: auto, the web's lazy stack). The DOM, switches,
+   accessibility tree and find-in-page stay as they were; the intrinsic size
+   is the height a one-line row takes, kept per row once it has rendered. */
+.app-tool-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
 .cap-badge {
   font-size: 11px;
   padding: 1px 7px;
@@ -10521,7 +10530,8 @@ div.agent-tool {
   width: min(440px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  background: var(--composer);
+  /* The composer tint over the page color: opaque, so the chat behind doesn't show through. */
+  background: linear-gradient(var(--composer), var(--composer)), var(--backdrop);
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   padding: 14px 18px 18px;
@@ -15062,6 +15072,12 @@ button.secondary.danger {
 }
 .link-sheet header {
   justify-content: space-between;
+}
+/* A sheet's captions (how a guest shares a bot, what the invite does) wrap:
+   .meta alone cuts them to one line. */
+.link-sheet p.meta {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .link-sheet header > :last-child {
   min-width: 48px;

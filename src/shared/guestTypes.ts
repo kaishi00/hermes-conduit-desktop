@@ -46,6 +46,8 @@ export interface GuestTurnMeta {
 export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
+/** A send with files: chunks stored so far of all it names, and the file being sent. */
+export interface GuestSendProgress { sendId: string; done: number; total: number; name: string }
 
 /** A guest call's answer: the value, or a refusal's code (guestSession's and guestJoin's codes). */
 export type GuestOutcome<T> = { ok: true; value: T } | { ok: false; code: string }
@@ -55,13 +57,17 @@ export interface GuestApi {
   owners(): Promise<GuestOwner[]>
   readInvite(text: string): Promise<GuestInvitePreview | null>
   join(text: string): Promise<GuestOutcome<GuestOwner>>
+  /** Clears an unreadable saved guest sign-in (only while unreadable); false when the clear failed. */
+  resetUnreadable(): Promise<boolean>
   turns(owner: string): Promise<GuestTurnRow[]>
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>
   /** `uploads`: staged files (stage()), stored with the owner before the send; `voice`: a staged recording and its words. */
   send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null, uploads?: string[],
-    voice?: { upload: string; words?: string } | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+    voice?: { upload: string; words?: string } | null, sendId?: string | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** Stops the files one send is still storing; it answers `cancelled` and keeps them staged. */
+  cancelSend(owner: string, sendId: string): Promise<void>
   /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */
   stage(owner: string, name: string, mime: string, base64: string): Promise<GuestOutcome<GuestStagedRow>>
   unstage(owner: string, upload: string): Promise<void>
@@ -83,4 +89,6 @@ export interface GuestApi {
   onRevoked(listener: (notice: GuestRevokedNotice) => void): () => void
   onOwners(listener: () => void): () => void
   onInvite(listener: (text: string) => void): () => void
+  /** How much of a send's files has been stored with the owner. */
+  onSendProgress(listener: (progress: GuestSendProgress & { owner: string }) => void): () => void
 }

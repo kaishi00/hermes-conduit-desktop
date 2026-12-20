@@ -5,7 +5,7 @@
  * `internal_notification` rows, no turn: the entry carries the selected words
  * and an `@image:`/`@file:` reference for the selected file, the source chat's
  * link and what it is; the receipt names the handoff, its state (queued,
- * delivered, acknowledged) and the destination Bot Chat's link.
+ * delivered, acknowledged, failed) and the destination Bot Chat's link.
  *
  * The parser reads the note's first line and body; the clients draw it as a
  * card with the body as Markdown (links and files, as a report's are).

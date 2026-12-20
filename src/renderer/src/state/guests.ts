@@ -182,6 +182,7 @@ export function guestsMessage(error: unknown, guest?: string): string {
     case 'unknown_guest': return t("This guest isn't here anymore.")
     case 'unknown_device': return t("This device isn't this guest's anymore.")
     case 'unknown_bot': return t("One of those bots isn't on this Hermes anymore.")
+    case 'bot_not_ready': return t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
     case null: return error instanceof Error ? error.message : String(error)
     default: return t("Hermes couldn't change this guest. Try again.")
   }
