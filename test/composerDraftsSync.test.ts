@@ -1,0 +1,159 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  DraftStore,
+  chatDraft,
+  clearDraftClears,
+  draftStoreKey,
+  loadDraftClears,
+  parseDraftKey,
+  type DraftDisk
+} from '../src/renderer/src/state/composerDrafts'
+import { cleanDraft, type DraftChange, type StoredDraftEntry } from '../src/shared/composerDrafts'
+
+const host = 'https://one'
+const key = (profile: string, id: string) => draftStoreKey(host, chatDraft(profile, id))
+const words = (text: string) => ({ text, attachments: [], quotes: [] })
+
+beforeEach(() => localStorage.clear())
+
+describe('draft timestamps and tombstones', () => {
+  it('bumps updatedAt only when the words change locally', () => {
+    let now = 100
+    const store = new DraftStore(12, null, () => now)
+    store.save(key('work', 's1'), words('a'))
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(100)
+    now = 200
+    store.save(key('work', 's1'), words('a'))
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(100)
+    now = 300
+    store.save(key('work', 's1'), words('b'))
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(300)
+  })
+
+  it('loads a legacy draft with time 0 and keeps updatedAt on disk', () => {
+    const legacy: StoredDraftEntry[] = [{ key: key('default', 'old'), draft: { text: 'old', attachments: [], quotes: [] } }]
+    let now = 50
+    const store = new DraftStore(12, { read: () => legacy, send: () => undefined }, () => now)
+    expect(store.updatedAtOf(key('default', 'old'))).toBe(0)
+    store.save(key('default', 'old'), words('new'))
+    const changes: DraftChange[] = []
+    const disk: DraftDisk = {
+      read: () => legacy,
+      send: sent => {
+        changes.push(...sent)
+      }
+    }
+    const second = new DraftStore(12, disk, () => now)
+    second.save(key('default', 'two'), words('two'))
+    second.flush()
+    expect(changes).toEqual([{ kind: 'set', key: key('default', 'two'), draft: { text: 'two', attachments: [], quotes: [], updatedAt: 50 } }])
+    expect(cleanDraft({ text: 'x', attachments: [], quotes: [], updatedAt: 123 })?.updatedAt).toBe(123)
+    expect(cleanDraft({ text: 'x', attachments: [], quotes: [] })?.updatedAt).toBeUndefined()
+    // A draft restored from the disk has its time again.
+    const restored = new DraftStore(12, { read: () => changes.flatMap(c => (c.kind === 'set' ? [{ key: c.key, draft: c.draft }] : [])), send: () => undefined })
+    expect(restored.updatedAtOf(key('default', 'two'))).toBe(50)
+  })
+
+  it('keeps a clear as a tombstone across stores, and a new edit takes it back', () => {
+    let now = 100
+    const store = new DraftStore(12, null, () => now)
+    store.save(key('default', 's1'), words('half'))
+    now = 200
+    store.save(key('default', 's1'), words(''))
+    expect(store.peek(key('default', 's1'))).toBeNull()
+    expect(loadDraftClears(host)).toEqual([{ chatId: 's1', profile: 'default', at: 200 }])
+    // Another launch reads the tombstone from storage.
+    expect(new DraftStore().peek(key('default', 's1'))).toBeNull()
+    expect(loadDraftClears(host)).toHaveLength(1)
+    now = 300
+    store.save(key('default', 's1'), words('again'))
+    expect(loadDraftClears(host)).toEqual([])
+  })
+
+  it('never creates tombstones for eviction, host move, sign-out or New Chat', () => {
+    let now = 1
+    const store = new DraftStore(2, null, () => now++)
+    store.save(key('default', 'a'), words('a'))
+    store.save(key('default', 'b'), words('b'))
+    store.save(key('default', 'c'), words('c'))
+    expect(store.peek(key('default', 'a'))).toBeNull()
+    expect(loadDraftClears(host)).toEqual([])
+    // A New Chat clear is local only.
+    const fresh = key('default', 'new')
+    store.save(fresh, words('draft'))
+    store.save(fresh, words(''))
+    expect(loadDraftClears(host)).toEqual([])
+    // A move carries the draft and its time, with no tombstone.
+    const movedKey = draftStoreKey('https://new', chatDraft('default', 'c'))
+    const before = store.updatedAtOf(key('default', 'c'))
+    store.moveHost(host, 'https://new')
+    expect(store.peek(movedKey)?.text).toBe('c')
+    expect(store.updatedAtOf(movedKey)).toBe(before)
+    expect(loadDraftClears(host)).toEqual([])
+    expect(loadDraftClears('https://new')).toEqual([])
+    // Signing out drops drafts and clears local tombstones without creating one.
+    now = 900
+    store.save(draftStoreKey('https://new', chatDraft('default', 'z')), words('z'))
+    store.save(draftStoreKey('https://new', chatDraft('default', 'z')), words(''))
+    expect(loadDraftClears('https://new')).toHaveLength(1)
+    store.dropHost('https://new')
+    expect(loadDraftClears('https://new')).toEqual([])
+    clearDraftClears(host)
+  })
+
+  it('parses draft keys, treating an empty profile as default', () => {
+    expect(parseDraftKey(key('work', 's1'))).toEqual({ host, profile: 'work', chatId: 's1' })
+    expect(parseDraftKey(draftStoreKey(host, chatDraft(undefined, 's2')))).toEqual({ host, profile: 'default', chatId: 's2' })
+    expect(parseDraftKey('not-a-chat-key')).toBeNull()
+  })
+})
+
+describe('applying remote drafts', () => {
+  it('replaces words and quotes but keeps this device’s files and references', () => {
+    const store = new DraftStore()
+    const file = { id: 'f1', name: 'cat.png', kind: 'image' as const, mime: 'image/png', size: 3, base64: 'AQID' }
+    const reference = { id: 'r1', name: 'a.txt', path: '/a.txt', kind: 'file' as const }
+    const heard: string[] = []
+    store.onLocalChange(k => heard.push(k))
+    store.save(key('work', 's1'), { text: 'older words', attachments: [file], references: [reference], quotes: [] })
+    heard.length = 0
+    const changed = store.applyRemote(key('work', 's1'), {
+      text: 'newer host words',
+      quotes: [{ author: 'Furina', text: 'quoted', comment: 'why' }],
+      updatedAt: 500
+    })
+    expect(changed).toBe(true)
+    const kept = store.peek(key('work', 's1'))!
+    expect(kept.text).toBe('newer host words')
+    expect(kept.quotes).toEqual([{ author: 'Furina', text: 'quoted', comment: 'why' }])
+    expect(kept.attachments).toEqual([file])
+    expect(kept.references).toEqual([reference])
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(500)
+    expect(heard).toEqual([])
+  })
+
+  it('removes the whole draft on a host clear and never notifies a local edit', () => {
+    const store = new DraftStore()
+    const file = { id: 'f1', name: 'cat.png', kind: 'image' as const, mime: 'image/png', size: 3, base64: 'AQID' }
+    const heard: string[] = []
+    store.onLocalChange(k => heard.push(k))
+    store.save(key('work', 's1'), { text: '', attachments: [file], quotes: [] })
+    heard.length = 0
+    expect(store.applyRemote(key('work', 's1'), { cleared: true, updatedAt: 600 })).toBe(true)
+    expect(store.peek(key('work', 's1'))).toBeNull()
+    expect(heard).toEqual([])
+  })
+
+  it('notifies local saves and clears so sync hears them', () => {
+    const store = new DraftStore()
+    const heard: string[] = []
+    store.onLocalChange(k => heard.push(k))
+    store.save(key('work', 's1'), words('a'))
+    expect(heard).toEqual([key('work', 's1')])
+    store.save(key('work', 's1'), words('a'))
+    expect(heard).toHaveLength(1)
+    store.save(key('work', 's1'), words(''))
+    expect(heard).toHaveLength(2)
+  })
+})

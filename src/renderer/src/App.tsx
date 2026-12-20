@@ -309,6 +309,7 @@ import { loadPins, newPin, pinsOfChat, savePins, withoutChat, type PinnedReply }
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
+import { CHAT_SYNC_CAPABILITY, useChatSync } from './state/chatSync'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
 import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProjects'
@@ -1214,6 +1215,7 @@ function Shell({
   // Inbox feeds (hermes-conduit: Inbox feeds): the same stores as Live Pages, on every dashboard whose plugin keeps feeds.
   const feedsServed = usePluginServed(connected, status.url, keptHosts, FEEDS_CAPABILITY)
   const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
+  const chatSyncServed = usePluginServed(connected, status.url, [], CHAT_SYNC_CAPABILITY).own === true
   const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
     () => visibleRailSections(pinnedRail, { inbox: inboxOffered, pages: pagesAvailable, studio: studioOn, workbench: workbenchOn }),
@@ -2575,16 +2577,43 @@ function Shell({
   const muteProfilesRef = useRef<string[]>([])
   muteProfilesRef.current = muteProfilesToAsk(doneProfiles, glowBots)
   const [marks, setMarks] = useState<ChatMarks>(() => loadMarks(markHost))
-  useEffect(() => setMarks(loadMarks(markHost)), [markHost])
-  const updateMarks = useCallback(
-    (change: (current: ChatMarks) => ChatMarks) =>
-      setMarks(current => {
-        const next = change(current)
-        if (next !== current) saveMarksSoon(markHost, next)
-        return next
-      }),
+  const marksRef = useRef(marks)
+  marksRef.current = marks
+  useEffect(() => {
+    const loaded = loadMarks(markHost)
+    marksRef.current = loaded
+    setMarks(loaded)
+  }, [markHost])
+  const storeMarks = useCallback(
+    (next: ChatMarks) => {
+      if (next === marksRef.current) return
+      marksRef.current = next
+      saveMarksSoon(markHost, next)
+      setMarks(next)
+    },
     [markHost]
   )
+  const updateMarks = useCallback(
+    (change: (current: ChatMarks) => ChatMarks) => {
+      const next = change(marksRef.current)
+      if (next !== marksRef.current) storeMarks(next)
+      return next
+    },
+    [storeMarks]
+  )
+  const chatSyncHttp = useCallback((method: 'GET' | 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
+  useChatSync({
+    host: markHost,
+    connected,
+    available: chatSyncServed,
+    http: chatSyncHttp,
+    rows: list.rows ?? [],
+    selectedProfile: selected.profile,
+    store: composerDrafts,
+    marks,
+    marksRef,
+    applyMarks: storeMarks
+  })
   const writeUnread = useCallback(
     (row: ChatRow, unread: boolean) =>
       mutateSession(gateway.http, row.id, row.profile, { unread }).then(

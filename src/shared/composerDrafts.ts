@@ -42,6 +42,8 @@ export interface StoredDraft {
   attachments: StoredAttachment[]
   references?: StoredReference[]
   quotes: StoredQuote[]
+  /** When the draft's synced words last changed, in ms (0 for drafts kept before sync). */
+  updatedAt?: number
 }
 
 export interface StoredDraftEntry {
@@ -100,11 +102,13 @@ export function cleanDraft(raw: unknown): StoredDraft | null {
   if (!d || !str(d.text) || !Array.isArray(d.attachments)) return null
   const quotes = (Array.isArray(d.quotes) ? d.quotes : d.replyTo ? [d.replyTo] : []).map(cleanQuote).filter((q): q is StoredQuote => !!q)
   const references = Array.isArray(d.references) ? d.references.map(cleanReference).filter((r): r is StoredReference => !!r) : []
+  const updatedAt = typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt) && d.updatedAt >= 0 ? d.updatedAt : undefined
   return {
     text: d.text,
     attachments: d.attachments.map(cleanAttachment).filter((a): a is StoredAttachment => !!a),
     ...(references.length ? { references } : {}),
-    quotes
+    quotes,
+    ...(updatedAt !== undefined ? { updatedAt } : {})
   }
 }
 

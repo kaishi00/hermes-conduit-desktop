@@ -11,6 +11,32 @@ export interface ComposerDraft {
   quotes: ReplyReference[]
 }
 
+/** A quote as the host's chat sync carries it; source, passage and at stay on this device. */
+export interface SyncedQuote {
+  author: string
+  text: string
+  comment?: string
+}
+
+/** A draft's synced words: attachments and workspace references stay on this device. */
+export interface SyncDraftWords {
+  text: string
+  quotes: SyncedQuote[]
+  updatedAt: number
+}
+
+/** A draft cleared here, kept so other devices clear theirs too. */
+export interface SyncDraftTombstone {
+  cleared: true
+  updatedAt: number
+}
+
+export type SyncDraftRecord = SyncDraftWords | SyncDraftTombstone
+
+/** The wire's quotes: the words, whose they are, and the user's comment when they wrote one. */
+export const syncedQuotes = (quotes: readonly { author: string; text: string; comment?: string }[]): SyncedQuote[] =>
+  quotes.map(quote => ({ author: quote.author, text: quote.text, ...(quote.comment ? { comment: quote.comment } : {}) }))
+
 export const isEmptyDraft = (draft: ComposerDraft) => !draft.text && draft.attachments.length === 0 && !draft.references?.length && !draft.quotes.length
 
 /**
@@ -39,6 +65,85 @@ export const draftStoreKey = (host: string, chat: string) => `${host}\u0000${cha
 /** A chat's own draft: its profile and id ('new' before Hermes makes one). */
 export const chatDraft = (profile: string | undefined, id: string | null | undefined) => `chat\u0000${profile ?? ''}\u0000${id ?? 'new'}`
 
+/** Whether a draft id is a New Chat's, which never syncs. */
+export const isNewChatDraftId = (id: string) => id === 'new' || id.startsWith('new\u0000')
+
+/** The host, profile and chat a draft key names; null for a key that isn't a chat draft's. */
+export function parseDraftKey(key: string): { host: string; profile: string; chatId: string } | null {
+  const first = key.indexOf('\u0000')
+  if (first <= 0) return null
+  const host = key.slice(0, first)
+  const rest = key.slice(first + 1)
+  if (!rest.startsWith('chat\u0000')) return null
+  const after = rest.slice('chat\u0000'.length)
+  const sep = after.indexOf('\u0000')
+  if (sep < 0) return null
+  const profile = after.slice(0, sep)
+  const chatId = after.slice(sep + 1)
+  if (!chatId) return null
+  return { host, profile: profile || 'default', chatId }
+}
+
+/** A draft cleared here; kept across quits so a clear reaches the host even after relaunch. */
+export interface DraftClear {
+  chatId: string
+  profile: string
+  at: number
+}
+
+export const draftClearsKey = (host: string) => `conduit.chatSync.${host}.draftClears`
+
+export function loadDraftClears(host: string): DraftClear[] {
+  if (!host) return []
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(draftClearsKey(host)) ?? '[]')
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((value): DraftClear[] => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+      const row = value as Record<string, unknown>
+      if (typeof row.chatId !== 'string' || !row.chatId || typeof row.profile !== 'string' || typeof row.at !== 'number' || !Number.isFinite(row.at)) return []
+      return [{ chatId: row.chatId, profile: row.profile || 'default', at: row.at }]
+    })
+  } catch {
+    return []
+  }
+}
+
+export function saveDraftClears(host: string, clears: readonly DraftClear[]): void {
+  if (!host) return
+  try {
+    if (clears.length) localStorage.setItem(draftClearsKey(host), JSON.stringify(clears))
+    else localStorage.removeItem(draftClearsKey(host))
+  } catch {
+    // Kept for this window only.
+  }
+}
+
+export function recordDraftClear(host: string, profile: string, chatId: string, at: number): void {
+  if (!host || !chatId || isNewChatDraftId(chatId)) return
+  const name = profile || 'default'
+  const kept = loadDraftClears(host).filter(clear => !(clear.chatId === chatId && clear.profile.toLowerCase() === name.toLowerCase()))
+  kept.push({ chatId, profile: name, at })
+  saveDraftClears(host, kept)
+}
+
+export function forgetDraftClear(host: string, profile: string, chatId: string): void {
+  if (!host) return
+  const name = (profile || 'default').toLowerCase()
+  const kept = loadDraftClears(host)
+  const next = kept.filter(clear => !(clear.chatId === chatId && clear.profile.toLowerCase() === name))
+  if (next.length !== kept.length) saveDraftClears(host, next)
+}
+
+export function clearDraftClears(host: string): void {
+  if (!host) return
+  try {
+    localStorage.removeItem(draftClearsKey(host))
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 /**
  * Two keys naming the same draft under another profile: the tab's New Chat key keeps its draft tab when a roster read
  * names the bot for a New Chat that was sent from while still bot-less, and a chat's id stays its own when a profile is
@@ -62,11 +167,41 @@ export interface ShownComposer {
   typeIn: (words: string) => void
 }
 
-/** The same words, files, references and reply: files and references by identity, as the composer keeps them. */
+/** The same words, files, references and reply, by value (ignoring identity of a fresh array), as the composer keeps them. */
 function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boolean {
   if (!kept) return isEmptyDraft(draft)
-  const same = <T>(a: readonly T[] = [], b: readonly T[] = []) => a.length === b.length && a.every((item, at) => item === b[at])
-  return kept.text === draft.text && kept.quotes === draft.quotes && same(kept.attachments, draft.attachments) && same(kept.references, draft.references)
+  const same = <T>(a: readonly T[] = [], b: readonly T[] = [], eq: (x: T, y: T) => boolean = (x, y) => x === y) =>
+    a.length === b.length && a.every((item, at) => eq(item, b[at]!))
+  const sameQuote = (a: ReplyReference, b: ReplyReference) =>
+    a === b ||
+    (a.author === b.author &&
+      a.text === b.text &&
+      (a.comment ?? '') === (b.comment ?? '') &&
+      (a.source ?? '') === (b.source ?? '') &&
+      (a.passage ?? false) === (b.passage ?? false) &&
+      (a.at ?? 0) === (b.at ?? 0))
+  const sameAttachment = (a: StagedAttachment, b: StagedAttachment) =>
+    a === b ||
+    (a.id === b.id &&
+      a.name === b.name &&
+      a.kind === b.kind &&
+      a.mime === b.mime &&
+      a.size === b.size &&
+      (a.pastedText ?? '') === (b.pastedText ?? '') &&
+      a.base64 === b.base64)
+  const sameReference = (a: WorkspaceReference, b: WorkspaceReference) =>
+    a === b || (a.id === b.id && a.path === b.path && a.name === b.name && a.kind === b.kind && (a.profile ?? '') === (b.profile ?? ''))
+  return (
+    kept.text === draft.text &&
+    same(kept.quotes, draft.quotes, sameQuote) &&
+    same(kept.attachments, draft.attachments, sameAttachment) &&
+    same(kept.references, draft.references, sameReference)
+  )
+}
+
+/** The same synced quote fields, ignoring device-local source, passage and at. */
+function sameQuotes(a: readonly SyncedQuote[], b: readonly SyncedQuote[]): boolean {
+  return a.length === b.length && a.every((quote, i) => quote.author === b[i]!.author && quote.text === b[i]!.text && (quote.comment ?? '') === (b[i]!.comment ?? ''))
 }
 
 /** Where drafts outlive a quit: the main process's list (main/composerDrafts.ts). */
@@ -86,16 +221,20 @@ const DISK_DELAY_MS = 1000
  */
 export class DraftStore {
   private drafts = new Map<string, ComposerDraft>()
+  /** When each draft's words last changed, in ms (0 for a draft kept before sync). */
+  private timestamps = new Map<string, number>()
   /** The composers showing each draft now, newest last: words on their way back go to the one on screen, not the one they left. */
   private shown = new Map<string, ShownComposer[]>()
   /** Drafts changed since the last send to the disk. */
   private unsent = new Set<string>()
   /** Files whose bytes the disk has: a draft names them by id from then on. */
   private onDisk = new WeakSet<StagedAttachment>()
+  private listeners = new Set<(key: string) => void>()
   private timer: ReturnType<typeof setTimeout> | null = null
   constructor(
     private capacity = 12,
-    private disk: DraftDisk | null = null
+    private disk: DraftDisk | null = null,
+    private now: () => number = Date.now
   ) {
     let kept: StoredDraftEntry[] = []
     try {
@@ -108,7 +247,28 @@ export class DraftStore {
       const attachments = draft.attachments.flatMap((a): StagedAttachment[] => (a.base64 === undefined ? [] : [{ ...a, base64: a.base64 }]))
       for (const attachment of attachments) this.onDisk.add(attachment)
       const restored: ComposerDraft = { text: draft.text, attachments, ...(draft.references?.length ? { references: draft.references } : {}), quotes: draft.quotes }
-      if (!isEmptyDraft(restored)) this.drafts.set(key, restored)
+      if (!isEmptyDraft(restored)) {
+        this.drafts.set(key, restored)
+        this.timestamps.set(key, typeof draft.updatedAt === 'number' && Number.isFinite(draft.updatedAt) && draft.updatedAt > 0 ? draft.updatedAt : 0)
+      }
+    }
+  }
+
+  /** Hears a draft whose words changed here (not one the host synced in). */
+  onLocalChange(listener: (key: string) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private notify(key: string): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(key)
+      } catch {
+        // A listener fails alone.
+      }
     }
   }
 
@@ -119,7 +279,8 @@ export class DraftStore {
     this.timer = setTimeout(() => this.flush(), DISK_DELAY_MS)
   }
 
-  private stored(draft: ComposerDraft): StoredDraft {
+  private stored(key: string, draft: ComposerDraft): StoredDraft {
+    const updatedAt = this.timestamps.get(key) ?? 0
     return {
       text: draft.text,
       attachments: draft.attachments.map(attachment => {
@@ -129,7 +290,8 @@ export class DraftStore {
         return { ...rest, base64 }
       }),
       ...(draft.references?.length ? { references: draft.references } : {}),
-      quotes: draft.quotes
+      quotes: draft.quotes,
+      updatedAt
     }
   }
 
@@ -140,7 +302,7 @@ export class DraftStore {
     if (!this.disk) return
     const changes = [...this.unsent].map((key): DraftChange => {
       const draft = this.drafts.get(key)
-      return draft ? { kind: 'set', key, draft: this.stored(draft) } : { kind: 'drop', key }
+      return draft ? { kind: 'set', key, draft: this.stored(key, draft) } : { kind: 'drop', key }
     })
     this.unsent.clear()
     changes.push(...then)
@@ -211,6 +373,7 @@ export class DraftStore {
     if (from === to) return this.peek(to)
     const moved = this.drafts.get(from)
     this.drafts.delete(from)
+    this.timestamps.delete(from)
     this.changed(from)
     if (moved) this.save(to, joinDrafts(moved, this.drafts.get(to) ?? { text: '', attachments: [], quotes: [] }))
     return this.peek(to)
@@ -225,33 +388,146 @@ export class DraftStore {
     this.save(key, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
   }
 
-  /** Keeps a draft (an empty one drops what was kept). */
+  /** Keeps a draft (an empty one drops what was kept). A local edit bumps its time unless the words are the same. */
   save(key: string, draft: ComposerDraft): void {
+    const prev = this.drafts.get(key)
+    const empty = isEmptyDraft(draft)
     // A chat opened again puts its kept draft back as it was: nothing for the disk to write.
-    if (!sameDraft(this.drafts.get(key), draft)) this.changed(key)
+    if (sameDraft(prev, draft)) {
+      this.drafts.delete(key)
+      if (empty || this.capacity <= 0) {
+        this.timestamps.delete(key)
+        return
+      }
+      // Leaving a chat again makes its draft the newest, keeping its time.
+      this.drafts.set(key, {
+        ...draft,
+        attachments: [...draft.attachments],
+        ...(draft.references?.length ? { references: [...draft.references] } : {})
+      })
+      return
+    }
+    const at = this.now()
+    const parsed = parseDraftKey(key)
+    const real = parsed && !isNewChatDraftId(parsed.chatId) ? parsed : null
+    if (empty || this.capacity <= 0) {
+      // Clearing the words is a tombstone other devices hear of; an eviction or sign-out never does.
+      if (prev && empty && real) recordDraftClear(real.host, real.profile, real.chatId, at)
+      this.drafts.delete(key)
+      this.timestamps.delete(key)
+      this.changed(key)
+      if (prev) this.notify(key)
+      return
+    }
+    // A new edit takes back a clear this computer kept for the chat.
+    if (real && !prev) forgetDraftClear(real.host, real.profile, real.chatId)
     this.drafts.delete(key)
-    if (isEmptyDraft(draft) || this.capacity <= 0) return
     this.drafts.set(key, {
       ...draft,
       attachments: [...draft.attachments],
       ...(draft.references?.length ? { references: [...draft.references] } : {})
     })
-    while (this.drafts.size > this.capacity) this.drafts.delete(this.drafts.keys().next().value as string)
+    this.timestamps.set(key, at)
+    while (this.drafts.size > this.capacity) {
+      const gone = this.drafts.keys().next().value as string
+      this.drafts.delete(gone)
+      this.timestamps.delete(gone)
+    }
+    this.changed(key)
+    this.notify(key)
   }
 
   peek(key: string): ComposerDraft | null {
     return this.drafts.get(key) ?? null
   }
 
-  /** A host signed out: its drafts go. */
+  /** When this draft's words last changed, in ms (0 for one kept before sync). */
+  updatedAtOf(key: string): number {
+    return this.timestamps.get(key) ?? 0
+  }
+
+  /** Whether a composer is showing this draft now: host sync leaves what is being typed alone. */
+  isShown(key: string): boolean {
+    return (this.shown.get(key)?.length ?? 0) > 0
+  }
+
+  /** Every real chat draft kept for `host`, for the sync merge. */
+  draftsForHost(host: string): { key: string; profile: string; chatId: string; draft: ComposerDraft; updatedAt: number }[] {
+    return [...this.drafts].flatMap(entry => {
+      const [key, draft] = entry
+      const parsed = parseDraftKey(key)
+      if (!parsed || parsed.host !== host || isNewChatDraftId(parsed.chatId)) return []
+      return [{ key, profile: parsed.profile, chatId: parsed.chatId, draft, updatedAt: this.timestamps.get(key) ?? 0 }]
+    })
+  }
+
+  /**
+   * Words the host has: replaces the draft's synced words and quotes with the host's, keeping this device's
+   * attachments and workspace references; a tombstone drops the whole draft. Never marks a local edit.
+   */
+  applyRemote(key: string, record: SyncDraftRecord): boolean {
+    const parsed = parseDraftKey(key)
+    const real = parsed && !isNewChatDraftId(parsed.chatId) ? parsed : null
+    const forget = () => {
+      if (real) forgetDraftClear(real.host, real.profile, real.chatId)
+    }
+    const prev = this.drafts.get(key)
+    if ('cleared' in record && record.cleared) {
+      forget()
+      if (!prev) return false
+      this.drafts.delete(key)
+      this.timestamps.delete(key)
+      this.changed(key)
+      return true
+    }
+    if ('cleared' in record) return false
+    if (record.text === '' && record.quotes.length === 0) return false
+    const same = !!prev && prev.text === record.text && sameQuotes(prev.quotes, record.quotes)
+    if (same && this.updatedAtOf(key) === record.updatedAt) {
+      forget()
+      return false
+    }
+    if (this.capacity <= 0) return false
+    const next: ComposerDraft = prev
+      ? {
+          ...prev,
+          text: record.text,
+          quotes: same ? prev.quotes : record.quotes.map(quote => ({ ...quote })),
+          attachments: [...prev.attachments],
+          ...(prev.references?.length ? { references: [...prev.references] } : {})
+        }
+      : { text: record.text, attachments: [], quotes: record.quotes.map(quote => ({ ...quote })) }
+    if (isEmptyDraft(next)) return false
+    if (!same) {
+      this.drafts.delete(key)
+      this.drafts.set(key, next)
+      while (this.drafts.size > this.capacity) {
+        const gone = this.drafts.keys().next().value as string
+        this.drafts.delete(gone)
+        this.timestamps.delete(gone)
+      }
+    }
+    if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
+    else this.timestamps.delete(key)
+    this.changed(key)
+    forget()
+    return true
+  }
+
+  /** A host signed out: its drafts go, without clearing other devices' drafts. */
   dropHost(host: string): void {
-    for (const key of [...this.drafts.keys()]) if (key.startsWith(`${host}\u0000`)) this.drafts.delete(key)
+    for (const key of [...this.drafts.keys()])
+      if (key.startsWith(`${host}\u0000`)) {
+        this.drafts.delete(key)
+        this.timestamps.delete(key)
+      }
     for (const key of [...this.unsent]) if (key.startsWith(`${host}\u0000`)) this.unsent.delete(key)
+    clearDraftClears(host)
     // Every window's drafts for it go, the ones only another window kept included.
     this.flush([{ kind: 'dropHost', host }])
   }
 
-  /** Edit Connection moved a host to a new address: its drafts go with it. */
+  /** Edit Connection moved a host to a new address: its drafts go with it, without clearing other devices' drafts. */
   moveHost(from: string, to: string): void {
     if (from === to) return
     // What this window changed goes under the old address first, so the move carries it.
@@ -259,7 +535,11 @@ export class DraftStore {
     for (const [key, draft] of [...this.drafts]) {
       if (!key.startsWith(`${from}\u0000`)) continue
       this.drafts.delete(key)
-      this.drafts.set(`${to}\u0000${key.slice(from.length + 1)}`, draft)
+      const next = `${to}\u0000${key.slice(from.length + 1)}`
+      this.drafts.set(next, draft)
+      const at = this.timestamps.get(key)
+      this.timestamps.delete(key)
+      if (at !== undefined) this.timestamps.set(next, at)
     }
     // A draft waiting to be sent again follows the host too, or the retry names the address the move already left and
     // the moved draft's file is lost at the next quit (desktop#1588).

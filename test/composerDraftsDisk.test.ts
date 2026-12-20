@@ -94,7 +94,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
     vi.advanceTimersByTime(500)
     expect(sent).toEqual([])
     store.flush()
-    expect(sent).toEqual([[{ kind: 'set', key, draft: { text: 'hi', attachments: [], quotes: [] } }]])
+    expect(sent).toEqual([[{ kind: 'set', key, draft: { text: 'hi', attachments: [], quotes: [], updatedAt: expect.any(Number) } }]])
   })
 
   it('forgets a sent draft, and a signed-out host’s drafts and files, every window’s included', async () => {
@@ -176,7 +176,7 @@ describe('drafts kept across a quit (issue 4311)', () => {
     })
     store.save(key, { text: 'with a file', attachments: [picture], quotes: [] })
     store.flush()
-    expect(sent[0]![0]).toEqual({ kind: 'set', key, draft: { text: 'with a file', attachments: [{ ...picture }], quotes: [] } })
+    expect(sent[0]![0]).toEqual({ kind: 'set', key, draft: { text: 'with a file', attachments: [{ ...picture }], quotes: [], updatedAt: expect.any(Number) } })
     // Kept for its words; the file it couldn't write is still in the draft on screen, but the main process has no copy.
     expect(main.composerDraftsForWindow().find(e => e.key === key)?.draft.attachments).toEqual([])
 
