@@ -139,7 +139,13 @@ function integrationPoint(name: string, space: 'svg' | 'math' | 'html', attrs: R
   if (space !== 'math') return false
   if (MATH_TEXT_INTEGRATION.has(name)) return true
   if (name !== 'annotation-xml') return false
-  const encoding = attrs.encoding?.toLowerCase()
+  // Only numeric references and the two named punctuation marks can spell these ASCII MIME types.
+  const encoding = attrs.encoding?.replace(/&(?:sol;|plus;|#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?)/g, (ref, hex, decimal) => {
+    if (ref === '&sol;') return '/'
+    if (ref === '&plus;') return '+'
+    const value = Number.parseInt(hex ?? decimal, hex ? 16 : 10)
+    return value < 128 ? String.fromCharCode(value) : ref
+  }).toLowerCase()
   return encoding === 'text/html' || encoding === 'application/xhtml+xml'
 }
 

@@ -151,7 +151,7 @@ describe('the look a drawn page is told, after the phone', () => {
   })
 
   it('reads annotation-xml integration points, template plaintext and a popped head as the parser does (issue 4953)', () => {
-    for (const encoding of ['text/html', 'application/xhtml+xml', 'TEXT/HTML']) {
+    for (const encoding of ['text/html', 'application/xhtml+xml', 'TEXT/HTML', 'text&#x2f;html', 'text&#47html', 'text&sol;html', 'application/xhtml&plus;xml']) {
       const html = `<!doctype html><math><annotation-xml encoding="${encoding}"><plaintext></annotation-xml></math><html><head></head><body>x</body></html>`
       expect(withPrelude(html, 'P')).toBe(
         `<!doctype html>P<math><annotation-xml encoding="${encoding}"><plaintext></annotation-xml></math><html><head></head><body>x</body></html>`
