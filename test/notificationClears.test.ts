@@ -239,7 +239,7 @@ describe('polling remote notification clears', () => {
     await flush()
     expect(calls.map(c => c.path).sort()).toEqual(
       [
-        '/api/plugins/conduit_push/notifications/clears',
+        '/api/plugins/conduit_push/notifications/clears?after=1',
         '/api/plugins/conduit_push/notifications/clears?profile=work'
       ].sort()
     )
