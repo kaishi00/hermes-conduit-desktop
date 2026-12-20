@@ -67,5 +67,26 @@ describe('the side panel draws the main column’s chat screen (Eric, 2026-12-19
     const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
     expect(css).toContain('.beside-chat > .chat-panel')
     expect(css).not.toContain('.beside-rows')
+    expect(css).toContain('.beside-chat .chat .composer-wrap')
+  })
+
+  it('has one notifier per question: the pane notifies its chat, the main window stays quiet for it', () => {
+    const screen = read('components/ChatScreen.tsx')
+    // The pane's screen claims its chat while mounted, so App's notifier skips it (state/panelChat.ts).
+    expect(screen).toContain('holdPanelChat([chat.liveId, chat.storedId, request.id])')
+    const app = read('App.tsx')
+    expect(app).toContain('panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))')
+    // A request in the chat on screen is skipped before the panel's check: the column handles its own chat.
+    const loop = app.slice(app.indexOf('for (const request of requests)'), app.indexOf('for (const request of requests)') + 900)
+    expect(loop.indexOf('isWatching(request.sessionId')).toBeLessThan(loop.indexOf('panelChatDrawn('))
+  })
+
+  it('wires the workstream pane in a chat window’s Work tab like the window’s own chat', () => {
+    const screen = read('components/ChatScreen.tsx')
+    const nested = screen.slice(screen.indexOf('key={`work:${workBeside.id}`}'))
+    expect(nested.slice(0, 1600)).toMatch(/onOpenLinked=\{[\s\S]*openOther\(sessionId, title, options\)/)
+    expect(nested.slice(0, 1600)).toContain('onRevealFile={revealOwnFile}')
+    expect(nested.slice(0, 1600)).toContain('onOpenTask={place?.onOpenTask}')
+    expect(nested.slice(0, 1600)).toContain('livePages={place?.livePages}')
   })
 })

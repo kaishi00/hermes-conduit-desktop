@@ -111,6 +111,7 @@ import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
+import { panelChatDrawn } from './state/panelChat'
 import { forgetSummaries } from './state/stepSummaries'
 import { pruneWakeModelCopies } from './state/wakeModelCopies'
 import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } from './state/wakeSettings'
@@ -3622,6 +3623,8 @@ function Shell({
       if (notified.current.has(request.id)) continue
       notified.current.add(request.id)
       if (isWatching(request.sessionId, watching.current.liveId, watching.current.onChats)) continue
+      // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
+      if (panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))) continue
       void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId)
     }
   }, [requests, notify])
@@ -4924,7 +4927,6 @@ function Shell({
                       setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
                       setSection('tasks')
                     }}
-                    onOpenPages={() => setSection('pages')}
                     onMoved={() => setProjectsChanged(n => n + 1)}
                     livePages={livePagesHere}
                     work={work}
@@ -4993,7 +4995,6 @@ function Shell({
                   setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
                   setSection('tasks')
                 }}
-                onOpenPages={() => setSection('pages')}
                 onMoved={() => setProjectsChanged(n => n + 1)}
                 livePages={livePagesHere}
                 work={work}

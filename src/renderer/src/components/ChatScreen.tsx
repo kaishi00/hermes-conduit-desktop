@@ -78,6 +78,7 @@ import { openWorkLink } from '../state/workLinks'
 import { readChatAhead } from '../state/readAhead'
 import { makeBranch } from '../state/makeBranch'
 import { useWork } from '../state/useWork'
+import { holdPanelChat } from '../state/panelChat'
 import { shownTitle, type WorkItem } from '../state/work'
 import { pathForDraft } from '../state/workspace'
 import { useLinkOpener } from '../state/linkOpener'
@@ -116,8 +117,6 @@ export interface PanelPlace {
   onRevealFile?: (path: string) => void
   /** A chat task opened in the Tasks section. */
   onOpenTask?: (task: ChatTask) => void
-  /** Live Pages, from a page card's All link. */
-  onOpenPages?: () => void
   /** The chat's folder moved: the main window's project tree reads again. */
   onMoved?: () => void
   /** What the main window knows of Live Pages on this dashboard. */
@@ -163,7 +162,6 @@ export function BesideChatPane({
   onOpenLinked,
   onRevealFile,
   onOpenTask,
-  onOpenPages,
   onMoved,
   livePages,
   work
@@ -184,7 +182,6 @@ export function BesideChatPane({
   /** A file path a reply names, opened in the main window's Folder. */
   onRevealFile?: PanelPlace['onRevealFile']
   onOpenTask?: (task: ChatTask) => void
-  onOpenPages?: () => void
   /** A move landed: the main window's project tree reads again. */
   onMoved?: () => void
   livePages?: LivePagesHere
@@ -193,24 +190,14 @@ export function BesideChatPane({
 }) {
   // A workstream in the Work panel stands in the list's place (Back and Open Chat); the beside pane keeps Swap and Close.
   const place: PanelPlace = onBack
-    ? { onBack, onOpenChat, onOpenLinked, onRevealFile, onOpenTask, onOpenPages, onMoved, livePages, work, onShow: onOpenChat }
-    : { onSwap, onClose, onOpenInWindow, onOpenLinked, onRevealFile, onOpenTask, onOpenPages, onMoved, livePages, work, onShow: onSwap ?? onClose }
+    ? { onBack, onOpenChat, onOpenLinked, onRevealFile, onOpenTask, onMoved, livePages, work, onShow: onOpenChat }
+    : { onSwap, onClose, onOpenInWindow, onOpenLinked, onRevealFile, onOpenTask, onMoved, livePages, work, onShow: onSwap ?? onClose }
   return (
     <aside className="ws-panel beside-chat" aria-label={chat.title || (onBack ? t('Chat') : t('Beside chat'))}>
       <ChatScreen chat={{ id: chat.id, profile: chat.profile, title: chat.title, host }} status={panelStatus(host, connected, sessionAuthority)} place={place} />
     </aside>
   )
 }
-/**
- * A chat's screen: its header, transcript (cards, tool steps, approvals and
- * questions), docks, plan and composer — the same screen wherever a chat is
- * drawn: in a chat window of its own (ChatWindow), another combined
- * dashboard's chat docked in the main window, or a chat in the main window's
- * side panel (`place`: a workstream in its Bot Chat's Work panel, or the chat
- * kept beside, issue 3771). The panel makes no second, smaller screen: same
- * components, same props, adapted only by the column's width (the chat
- * container queries) and by having no side panel of its own.
- */
 /**
  * A chat's screen: its header, transcript (cards, tool steps, approvals and
  * questions), docks, plan and composer — the same screen wherever a chat is
@@ -284,6 +271,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     setFolder,
     compressing
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host)
+  // A chat drawn in a window's side panel notifies from its own screen; the main window's notifier asks
+  // state/panelChat.ts and stays quiet for it, so the same question isn't shown twice.
+  useEffect(() => {
+    if (!embedded) return
+    return holdPanelChat([chat.liveId, chat.storedId, request.id])
+  }, [embedded, chat.liveId, chat.storedId, request.id])
   // A turn of the chat running in the gateway, on hermes dashboard, and the gateway's queue (liveWork.ts).
   const liveWork = useLiveWork(chat.storedId ?? null, profile, connected && status.sessionAuthority !== true, useTranscriptValue(transcriptStore, state => state.running), queue.some(row => row.readOnly), applyLiveWork)
   // The transcript is drawn by LiveTranscript, so a streaming reply runs that, not this window, once a frame (desktop#212).
@@ -487,18 +480,23 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A file path in a reply opens in the Files tab.
   const [reveal, setReveal] = useState<{ path: string; id: number } | null>(null)
   const cwd = chat.cwd
+  // A file path this screen opens: in the main window's side panel it hands it to the main window (no Files tab of
+  // its own); a window opens its own Files tab, as does the workstream pane in the window's Work tab.
+  const revealOwnFile = useCallback(
+    (path: string) => {
+      if (embedded) return place?.onRevealFile?.(path)
+      setReveal(current => ({ path, id: (current?.id ?? 0) + 1 }))
+      openTab('files')
+    },
+    [embedded, place, openTab]
+  )
   // Looked up for the chat first, as the phone does: a name the host doesn't have says so (desktop issue 686).
   const fileLinks = useLinkOpener({
     cwd,
     dashboard: host,
     profile,
     sessionIds: [chatId, chat.storedId],
-    reveal: path => {
-      // In the main window's side panel there is no Files tab of its own: the main window's Folder opens it.
-      if (embedded) return place?.onRevealFile?.(path)
-      setReveal(current => ({ path, id: (current?.id ?? 0) + 1 }))
-      openTab('files')
-    },
+    reveal: revealOwnFile,
     notice: text => notice(text, 'info')
   })
   const openPath = fileLinks?.open ?? null
@@ -1285,11 +1283,20 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
               sessionAuthority={status.sessionAuthority === true}
               connected={connected}
               work={work}
+              livePages={place?.livePages}
               onBack={() => keepWorkBeside(null)}
               onOpenChat={() => {
                 keepWorkBeside(null)
                 openOther(workBeside.id, workBeside.title, { profile: workBeside.profile, workstream: true })
               }}
+              // Its cards and links do what this window's own chat does: a linked chat opens in the main window, a
+              // file path in this window's Files tab, a task where the window's own dock opens one.
+              onOpenLinked={(sessionId, title, options) => {
+                keepWorkBeside(null)
+                openOther(sessionId, title, options)
+              }}
+              onRevealFile={revealOwnFile}
+              onOpenTask={place?.onOpenTask}
             />
           ) : null,
           <WorkPanel

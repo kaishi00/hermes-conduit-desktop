@@ -13511,13 +13511,6 @@ a.ask-btn[aria-disabled='true'] {
   min-height: 0;
   display: flex;
 }
-.beside-chat .chat .composer-wrap {
-  padding-bottom: 10px;
-}
-/* The pane sits in the main window's chats section: its chat's composer keeps the pane's edge unlike the column's. */
-.chats-section .beside-chat .chat .composer-wrap {
-  padding-bottom: 10px;
-}
 /* A Back chevron before a pane's title (a workstream in the Work panel). */
 .chat-head.soft > .chat-back {
   flex: none;
@@ -17521,6 +17514,11 @@ main.docked-pulse.pulse-page {
 /* Beside the Chats list the message box ends level with the list's island, the shell's gap under both (desktop#1156). */
 .chats-section .chat .composer-wrap {
   padding-bottom: 0;
+}
+
+/* A chat in the side panel keeps a little room under its own composer, its pane's edge (in a window's pane too). */
+.beside-chat .chat .composer-wrap {
+  padding-bottom: 10px;
 }
 
 .composer {
