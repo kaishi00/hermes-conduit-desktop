@@ -497,6 +497,26 @@ describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
     expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the weather in Boston'])
   })
 
+  it('corrects the raw phrase across the GA delegation boundary once', async () => {
+    gaEvents = true
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [
+      { heard: 'weather in', written: 'forecast for' },
+      { heard: 'weather in Boston', written: 'Boston weather' }
+    ] }))
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, delta('Check the weather in'))
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+    for (let i = 0; i < 6; i++) await settle()
+    deliver(channels[0]!, delta(' Boston'))
+    deliver(channels[0]!, spoken('I’ll check.'))
+    for (let i = 0; i < 6; i++) await settle()
+    act(() => root.unmount())
+    expect(asked.join('\n')).not.toContain('Boston')
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
+  })
+
   it('keeps a GA tail its own turn when the delegation closed no user turn', async () => {
     gaEvents = true
     const { root } = await startCall()
