@@ -11,7 +11,7 @@ import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import type { GuestBot } from './guestInvite'
-import { FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
+import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
@@ -216,6 +216,8 @@ export class GuestSession {
         const req = typeof body.req === 'string' ? body.req : null
         const waiter = req ? this.chunkWaiters.get(req) : undefined
         if (!waiter || typeof body.i !== 'number' || !Number.isInteger(body.i) || body.i < 0 || typeof body.data !== 'string') return
+        // A chunk is at most CHUNK_BYTES (base64 a third longer): a longer one is dropped unread.
+        if (body.data.length > Math.ceil(CHUNK_BYTES / 3) * 4) return
         if (waiter.chunks.size < FILE_WINDOW * 2) waiter.chunks.set(body.i, Buffer.from(body.data, 'base64'))
         if (waiter.want && [...waiter.want].every((i) => waiter.chunks.has(i))) waiter.wake?.()
         return

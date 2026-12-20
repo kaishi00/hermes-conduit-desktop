@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { FILE_WINDOW, isFileName, isOfferId, isOwnerInbox, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
+import { FILE_WINDOW, MAX_FILE_BYTES, chunkCount, isFileName, isOfferId, isOwnerInbox, safeName, type GuestAvatar, type GuestFileRow } from '../shared/guestFiles'
 import { GuestRequestError, type FileHead } from './guestSession'
 
 export type DownloadOutcome =
@@ -87,7 +87,11 @@ export class GuestDownloads {
     return work
   }
 
+  /** Goes up on a wipe: a download that began before it writes nothing after. */
+  private generation = 0
+
   private async download(offer: string, path: string, session: GuestFetching): Promise<DownloadOutcome> {
+    const started = this.generation
     const chunks = new Map<number, Buffer>()
     let head: FileHead | null = null
     let from = 0
@@ -96,6 +100,8 @@ export class GuestDownloads {
       while (head === null || from < head.of) {
         const window = await session.fileWindow(offer, from)
         if (head && (window.head.sha256 !== head.sha256 || window.head.of !== head.of)) return { kind: 'failed' } // it changed under the offer
+        // Past 16 MB, or a chunk count that doesn't fit the size: refused before a byte is kept.
+        if (window.head.size > MAX_FILE_BYTES || window.head.of !== chunkCount(window.head.size)) return { kind: 'failed' }
         head = window.head
         let added = 0
         for (const [i, data] of window.chunks) {
@@ -114,6 +120,8 @@ export class GuestDownloads {
     }
     const bytes = Buffer.concat(Array.from({ length: head.of }, (_, i) => chunks.get(i)!))
     if (bytes.length !== head.size || createHash('sha256').update(bytes).digest('hex') !== head.sha256) return { kind: 'failed' }
+    // Left or revoked meanwhile: nothing of this owner's is written back.
+    if (started !== this.generation) return { kind: 'unavailable' }
     mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
     const part = `${path}.part`
     writeFileSync(part, bytes, { mode: 0o600 })
@@ -123,6 +131,7 @@ export class GuestDownloads {
 
   /** Leave or revoke: nothing of this owner's stays. */
   wipe(): void {
+    this.generation += 1
     rmSync(this.folder, { recursive: true, force: true })
   }
 }

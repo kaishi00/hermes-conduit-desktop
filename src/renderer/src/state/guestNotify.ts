@@ -64,7 +64,9 @@ export function useGuestNotifications(enabled: boolean, open: (owner: string, bo
       if (seen.current.size > 500) seen.current.delete(seen.current.keys().next().value!)
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       const owner = guestState.owners?.find((o) => o.inbox === event.owner)
-      const watching = document.hasFocus() && guestOnScreen.owner === event.owner && guestOnScreen.chat === event.chat
+      const watching = document.hasFocus() && guestOnScreen.owner === event.owner
+        // A new chat on screen is null here, while its turns say 'new' until the owner's accept lands.
+        && (guestOnScreen.chat === event.chat || (guestOnScreen.chat === null && event.chat === 'new'))
       const spec = guestNotification(prev, event, owner, watching)
       if (!spec) return
       const n = showSpec(spec)
