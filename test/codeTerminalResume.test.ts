@@ -382,13 +382,12 @@ describe('Code terminal handoff', () => {
     expect(open).not.toHaveBeenCalled()
 
     // The host refuses while no folder drawer is up: the row returns with the reason once.
-    http.mockResolvedValueOnce(list(row('chosen'), row('other', '/work/web')))
     await act(async () => { rejectDelete(new Error('Terminal disabled')) })
     expect(await ending).toEqual({ ok: false, error: 'Terminal disabled' })
     await settle()
     expect(div.textContent).toContain('Terminal disabled')
     expect(div.textContent).toContain('chosen')
-    expect(http.mock.calls.filter(call => call[1] === 'GET')).toHaveLength(2)
+    expect(http.mock.calls.filter(call => call[1] === 'GET')).toHaveLength(1)
     act(() => root.unmount())
     http.mockResolvedValueOnce(list(row('chosen')))
     const again = await mount()
@@ -406,5 +405,28 @@ describe('Code terminal handoff', () => {
     expect(next.div.textContent).toContain('Terminal disabled again')
     expect(next.div.textContent).toContain('kept')
     act(() => next.root.unmount())
+  })
+
+  it('keeps a shell hidden after its End succeeds until the refreshed list lands', async () => {
+    http.mockResolvedValueOnce(list(row('chosen'), row('other', '/work/web')))
+    const { div, root, render } = await mount()
+    await render()
+    expect(div.textContent).toContain('chosen')
+    let resolveEnd!: () => void
+    const ending = endTerminal(terminalEndKey(studio, 'dev', 'chosen'), () => new Promise<void>(done => { resolveEnd = done }))
+    await act(async () => { await Promise.resolve() })
+    expect(div.textContent).not.toContain('chosen')
+    let resolveRefresh!: (value: ReturnType<typeof list>) => void
+    const refresh = new Promise<ReturnType<typeof list>>(done => { resolveRefresh = done })
+    http.mockReturnValueOnce(refresh)
+    await act(async () => { resolveEnd() })
+    expect(await ending).toEqual({ ok: true })
+    await settle()
+    expect(div.textContent).not.toContain('chosen')
+    await act(async () => { resolveRefresh(list(row('other', '/work/web'))) })
+    await settle()
+    expect(div.textContent).not.toContain('chosen')
+    expect(div.textContent).toContain('other')
+    act(() => root.unmount())
   })
 })

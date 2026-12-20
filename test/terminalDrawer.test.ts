@@ -656,8 +656,15 @@ describe('Code terminal controls', () => {
     const second = await mount(true)
     await settle()
     expect(second.host.textContent).not.toContain('two')
-    http.mockResolvedValueOnce(list('one'))
+    let resolveRefresh!: (value: ReturnType<typeof list>) => void
+    const refresh = new Promise<ReturnType<typeof list>>(done => { resolveRefresh = done })
+    http.mockReturnValueOnce(refresh)
     await act(async () => { resolveDelete({}) })
+    await settle()
+    // Still out while the fresh list read is in flight.
+    expect(second.host.textContent).not.toContain('two')
+    expect(tabs(second.host)).toHaveLength(1)
+    await act(async () => { resolveRefresh(list('one')) })
     await settle()
     expect(second.host.textContent).not.toContain('two')
     expect(tabs(second.host)).toHaveLength(1)

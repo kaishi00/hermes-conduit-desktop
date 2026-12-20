@@ -99,6 +99,8 @@ export function TerminalDrawer({
   const closing = useRef<string | null>(null)
   // Rows hidden because another (gone) page's confirmed End is still out.
   const pendingElsewhere = useRef(new Set<string>())
+  // Rows whose End just succeeded, kept out until a fresh list lands.
+  const endedHere = useRef(new Set<string>())
   const rowsRef = useRef<TerminalRow[]>([])
   const [, gateChanged] = useReducer((n: number) => n + 1, 0)
   const http = useMemo(() => hostKey ? shownHostHttp(hostKey) : gateway.http, [hostKey])
@@ -110,6 +112,7 @@ export function TerminalDrawer({
     try {
       const list = parseList(await http('GET', listPath(root, profile)))
       if (request !== revision.current) return
+      endedHere.current.clear()
       setListed(list)
       setReadFailed(null)
       setActive(current => current ?? list.terminals.at(-1)?.id ?? null)
@@ -155,8 +158,16 @@ export function TerminalDrawer({
         continue
       }
       const refusal = takeTerminalEndRefusal(key)
-      if (refusal) setFailed(refusal)
-      if (pendingElsewhere.current.delete(row.id) && !refusal) void read()
+      if (refusal) {
+        pendingElsewhere.current.delete(row.id)
+        endedHere.current.delete(row.id)
+        setFailed(refusal)
+        continue
+      }
+      if (pendingElsewhere.current.delete(row.id)) {
+        endedHere.current.add(row.id)
+        void read()
+      }
     }
   }), [endKey, read])
   useEffect(() => {
@@ -167,7 +178,11 @@ export function TerminalDrawer({
         continue
       }
       const refusal = takeTerminalEndRefusal(key)
-      if (refusal) setFailed(refusal)
+      if (refusal) {
+        pendingElsewhere.current.delete(row.id)
+        endedHere.current.delete(row.id)
+        setFailed(refusal)
+      }
     }
   }, [listed, endKey])
 
@@ -236,6 +251,7 @@ export function TerminalDrawer({
     }
     if (!result.ok) return
     pendingElsewhere.current.delete(row.id)
+    endedHere.current.add(row.id)
     gone(row.id)
     void read()
   }
@@ -248,7 +264,8 @@ export function TerminalDrawer({
 
   const listedRows = listed !== 'loading' && !('error' in listed) ? listed.terminals : []
   rowsRef.current = listedRows
-  const all = listedRows.filter(row => closing.current === row.id || !isTerminalEnding(endKey(row.id)))
+  const all = listedRows.filter(row => closing.current === row.id ||
+    (!isTerminalEnding(endKey(row.id)) && !endedHere.current.has(row.id)))
   // Collapse orphaned branches when a shell exits the list. Always resize
   // against this same normalized tree so divider identities remain valid.
   const groups = useMemo(() => {

@@ -48,7 +48,8 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [, gateChanged] = useReducer((n: number) => n + 1, 0)
   const listedRows = useRef<TerminalRow[] | null>(null)
   listedRows.current = screen.kind === 'list' ? screen.rows : null
-  // Shells left out of the list while an End started here or on another Code page is out.
+  // Shells left out of the list while an End started on another Code page is out
+  // (and until the refreshed list lands after it succeeds).
   const hiddenEnding = useRef(new Set<string>())
   const endKey = useCallback((id: string) => terminalEndKey(host, profile, id), [host, profile])
   const screenKind = useRef(screen.kind)
@@ -71,6 +72,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       for (const row of result.terminals) counts.set(row.id, (counts.get(row.id) ?? 0) + 1)
       const rows = result.terminals.filter(row => !row.exited && row.root.startsWith('/') && counts.get(row.id) === 1)
       if (!resume) {
+        hiddenEnding.current.clear()
         setScreen({ kind: 'list', rows })
         return
       }
@@ -115,9 +117,9 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     for (const row of rows) {
       const key = endKey(row.id)
       if (isTerminalEnding(key)) { hiddenEnding.current.add(row.id); continue }
-      if (hiddenEnding.current.delete(row.id)) refresh = true
       const refusal = takeTerminalEndRefusal(key)
-      if (refusal) setFailed(refusal)
+      if (refusal) { hiddenEnding.current.delete(row.id); setFailed(refusal); continue }
+      if (hiddenEnding.current.has(row.id)) refresh = true
     }
     if (refresh) void read(undefined, true)
   }), [endKey, read])
@@ -128,11 +130,13 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       if (isTerminalEnding(key)) hiddenEnding.current.add(row.id)
       else {
         const refusal = takeTerminalEndRefusal(key)
-        if (refusal) setFailed(refusal)
+        if (refusal) { hiddenEnding.current.delete(row.id); setFailed(refusal) }
       }
     }
   }, [screen, endKey])
-  const visibleRows = screen.kind === 'list' ? screen.rows.filter(row => !isTerminalEnding(endKey(row.id))) : []
+  const visibleRows = screen.kind === 'list'
+    ? screen.rows.filter(row => !isTerminalEnding(endKey(row.id)) && !hiddenEnding.current.has(row.id))
+    : []
   const terminal = screen.kind === 'terminal' ? screen : null
   const terminalID = terminal?.row.id ?? null
   useEffect(() => { setSearching(false) }, [terminalID])
