@@ -200,3 +200,32 @@ describe('other windows and open composers', () => {
     expect(shown.at(-1)).toEqual({ text: '', attachments: [], quotes: [] })
   })
 })
+
+describe('cross-window typing and stale writes', () => {
+  it('ignores an older peer set or clear while this window has newer words', () => {
+    let now = 100
+    const store = new DraftStore(12, null, () => now)
+    store.save(key('work', 's1'), words('typing here'))
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(100)
+    // The window is still typing at t=100; a stale older apply from another window arrives.
+    store.applyPeerChanges([{ kind: 'set', key: key('work', 's1'), draft: { text: 'older phone words', attachments: [], quotes: [], updatedAt: 50 } }])
+    expect(store.peek(key('work', 's1'))?.text).toBe('typing here')
+    store.applyPeerChanges([{ kind: 'drop', key: key('work', 's1'), at: 60 }])
+    expect(store.peek(key('work', 's1'))?.text).toBe('typing here')
+    // A genuinely newer host edit from the peer applies.
+    store.applyPeerChanges([{ kind: 'set', key: key('work', 's1'), draft: { text: 'newer', attachments: [], quotes: [], updatedAt: 200 } }])
+    expect(store.peek(key('work', 's1'))?.text).toBe('newer')
+  })
+
+  it('records a clear’s time on the disk drop so an older drop is ignored', () => {
+    let now = 900
+    const sent: DraftChange[] = []
+    const store = new DraftStore(12, { read: () => [], send: changes => { sent.push(...changes) } }, () => now)
+    store.save(key('work', 's1'), words('bye'))
+    store.flush()
+    sent.length = 0
+    store.save(key('work', 's1'), words(''))
+    store.flush()
+    expect(sent).toEqual([{ kind: 'drop', key: key('work', 's1'), at: 900 }])
+  })
+})

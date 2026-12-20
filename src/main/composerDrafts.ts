@@ -122,12 +122,23 @@ function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unke
  * A window's changes, in order. Returns the ids of files whose bytes couldn't be kept (a full disk): the window
  * sends those again with its next change, since it had marked them as kept when it sent them (desktop#1588).
  */
-export function changeComposerDrafts(changes: DraftChange[], applied: DraftChange[] = []): string[] {
+export function changeComposerDrafts(
+  changes: DraftChange[],
+  applied: DraftChange[] = [],
+  corrections: DraftChange[] = []
+): string[] {
   if (!changes.length) return []
   const unkept: string[] = []
   const list = load()
   for (const change of changes) {
     if (change.kind === 'set') {
+      const existing = list.get(change.key)
+      // A stale window can't put older words over a newer edit kept here from
+      // another window. Tell that window what was kept instead.
+      if (existing && (existing.updatedAt ?? 0) > (change.draft.updatedAt ?? 0)) {
+        corrections.push({ kind: 'set', key: change.key, draft: existing })
+        continue
+      }
       const draft = set(list, change.key, change.draft, unkept)
       if (!draft) {
         applied.push({ kind: 'drop', key: change.key })
@@ -137,6 +148,13 @@ export function changeComposerDrafts(changes: DraftChange[], applied: DraftChang
         applied.push({ kind: 'set', key: change.key, draft: wire })
       }
     } else if (change.kind === 'drop') {
+      const existing = list.get(change.key)
+      // A clear older than a newer edit kept from another window is ignored;
+      // an edit after that clear is newer and simply wins.
+      if (existing && change.at !== undefined && (existing.updatedAt ?? 0) > change.at) {
+        corrections.push({ kind: 'set', key: change.key, draft: existing })
+        continue
+      }
       list.delete(change.key)
       applied.push(change)
     } else if (change.kind === 'dropHost') {

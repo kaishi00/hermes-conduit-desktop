@@ -53,7 +53,7 @@ export interface StoredDraftEntry {
 
 export type DraftChange =
   | { kind: 'set'; key: string; draft: StoredDraft }
-  | { kind: 'drop'; key: string }
+  | { kind: 'drop'; key: string; at?: number }
   /** Signing out of a host: its drafts go, the ones another window kept included. */
   | { kind: 'dropHost'; host: string }
   /** Edit Connection moved a host to a new address. */
@@ -125,7 +125,10 @@ export function cleanChanges(raw: unknown): DraftChange[] {
       const draft = cleanDraft(c.draft)
       return draft ? [{ kind: 'set', key: c.key, draft }] : []
     }
-    if (c.kind === 'drop' && str(c.key) && c.key) return [{ kind: 'drop', key: c.key }]
+    if (c.kind === 'drop' && str(c.key) && c.key) {
+      const at = typeof c.at === 'number' && Number.isFinite(c.at) && c.at >= 0 ? { at: c.at } : {}
+      return [{ kind: 'drop', key: c.key, ...at }]
+    }
     if (c.kind === 'dropHost' && str(c.host) && c.host) return [{ kind: 'dropHost', host: c.host }]
     if (c.kind === 'moveHost' && str(c.from) && str(c.to) && c.from && c.to) return [{ kind: 'moveHost', from: c.from, to: c.to }]
     return []

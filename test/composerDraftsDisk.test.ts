@@ -274,3 +274,33 @@ describe('main process reports kept changes for other windows', () => {
     ])
   })
 })
+
+describe('main process refuses a stale window write', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    rmSync(join(dir, 'ComposerDrafts'), { recursive: true, force: true })
+    main = await import('../src/main/composerDrafts')
+  })
+
+  it('keeps newer words from another window and returns them as a correction', () => {
+    main.changeComposerDrafts([{ kind: 'set', key, draft: { text: 'newer window words', attachments: [], quotes: [], updatedAt: 300 } }])
+    const applied: DraftChange[] = []
+    const corrections: DraftChange[] = []
+    expect(main.changeComposerDrafts([
+      { kind: 'set', key, draft: { text: 'stale older words', attachments: [], quotes: [], updatedAt: 100 } }
+    ], applied, corrections)).toEqual([])
+    expect(applied).toEqual([])
+    expect(corrections).toEqual([{ kind: 'set', key, draft: { text: 'newer window words', attachments: [], quotes: [], updatedAt: 300 } }])
+    expect(main.composerDraftsForWindow().find(entry => entry.key === key)?.draft.text).toBe('newer window words')
+  })
+
+  it('refuses a stale clear of a newer draft', () => {
+    main.changeComposerDrafts([{ kind: 'set', key, draft: { text: 'keep me', attachments: [], quotes: [], updatedAt: 300 } }])
+    const applied: DraftChange[] = []
+    const corrections: DraftChange[] = []
+    main.changeComposerDrafts([{ kind: 'drop', key, at: 200 }], applied, corrections)
+    expect(applied).toEqual([])
+    expect(corrections).toHaveLength(1)
+    expect(main.composerDraftsForWindow().find(entry => entry.key === key)?.draft.text).toBe('keep me')
+  })
+})

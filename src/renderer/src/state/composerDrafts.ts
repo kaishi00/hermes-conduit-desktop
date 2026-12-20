@@ -229,6 +229,8 @@ export class DraftStore {
   private shown = new Map<string, ShownComposer[]>()
   /** Drafts changed since the last send to the disk. */
   private unsent = new Set<string>()
+  /** When a draft was cleared here, so a stale disk drop can't beat a newer edit. */
+  private dropTimes = new Map<string, number>()
   /** Files whose bytes the disk has: a draft names them by id from then on. */
   private onDisk = new WeakSet<StagedAttachment>()
   private listeners = new Set<(key: string) => void>()
@@ -328,7 +330,9 @@ export class DraftStore {
     if (!this.disk) return
     const changes = [...this.unsent].map((key): DraftChange => {
       const draft = this.drafts.get(key)
-      return draft ? { kind: 'set', key, draft: this.stored(key, draft) } : { kind: 'drop', key }
+      if (draft) return { kind: 'set', key, draft: this.stored(key, draft) }
+      const at = this.dropTimes.get(key)
+      return { kind: 'drop', key, ...(at !== undefined ? { at } : {}) }
     })
     this.unsent.clear()
     changes.push(...then)
@@ -441,12 +445,14 @@ export class DraftStore {
       if (prev && empty && real) recordDraftClear(real.host, real.profile, real.chatId, at)
       this.drafts.delete(key)
       this.timestamps.delete(key)
+      if (prev) this.dropTimes.set(key, at)
       this.changed(key)
       if (prev) this.notify(key)
       return
     }
     // A new edit takes back a clear this computer kept for the chat.
     if (real && !prev) forgetDraftClear(real.host, real.profile, real.chatId)
+    this.dropTimes.delete(key)
     this.drafts.delete(key)
     this.drafts.set(key, {
       ...draft,
@@ -472,11 +478,6 @@ export class DraftStore {
     return this.timestamps.get(key) ?? 0
   }
 
-  /** Whether a composer is showing this draft now: host sync leaves what is being typed alone. */
-  isShown(key: string): boolean {
-    return (this.shown.get(key)?.length ?? 0) > 0
-  }
-
   /** Every real chat draft kept for `host`, for the sync merge. */
   draftsForHost(host: string): { key: string; profile: string; chatId: string; draft: ComposerDraft; updatedAt: number }[] {
     return [...this.drafts].flatMap(entry => {
@@ -496,6 +497,11 @@ export class DraftStore {
   applyPeerChanges(changes: readonly DraftChange[]): void {
     for (const change of changes) {
       if (change.kind === 'set') {
+        // A newer local edit here (another window typing) isn't replaced by an
+        // older change; its flush uploads and the main process keeps the newer.
+        const incomingAt = change.draft.updatedAt ?? 0
+        if ((this.timestamps.get(change.key) ?? 0) > incomingAt) continue
+        this.dropTimes.delete(change.key)
         const prev = this.drafts.get(change.key)
         const draft: ComposerDraft = {
           text: change.draft.text,
@@ -514,18 +520,21 @@ export class DraftStore {
           this.notify(change.key)
           continue
         }
+        for (const attachment of draft.attachments) this.onDisk.add(attachment)
         this.drafts.delete(change.key)
         this.drafts.set(change.key, draft)
-        const at = change.draft.updatedAt
-        this.timestamps.set(change.key, typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : 0)
+        this.timestamps.set(change.key, incomingAt > 0 ? incomingAt : 0)
         while (this.drafts.size > this.capacity) {
           const gone = this.drafts.keys().next().value as string
           this.removePeerKey(gone)
-          this.replaceShown(gone, { text: '', attachments: [], quotes: [] })
         }
         this.replaceShown(change.key, draft)
         this.notify(change.key)
       } else if (change.kind === 'drop') {
+        // A clear older than a newer local edit here doesn't drop the words
+        // the person is still typing; their next save keeps and uploads them.
+        if (change.at !== undefined && (this.timestamps.get(change.key) ?? 0) > change.at) continue
+        this.dropTimes.delete(change.key)
         this.removePeerKey(change.key)
         this.replaceShown(change.key, { text: '', attachments: [], quotes: [] })
         this.notify(change.key)
@@ -535,6 +544,7 @@ export class DraftStore {
           this.removePeerKey(key)
           this.replaceShown(key, { text: '', attachments: [], quotes: [] })
         }
+        for (const key of [...this.dropTimes.keys()]) if (key.startsWith(`${change.host}\u0000`)) this.dropTimes.delete(key)
       } else if (change.kind === 'moveHost' && change.from !== change.to) {
         for (const key of [...this.drafts.keys()]) {
           if (!key.startsWith(`${change.from}\u0000`)) continue
@@ -567,6 +577,7 @@ export class DraftStore {
       if (!prev) return false
       this.drafts.delete(key)
       this.timestamps.delete(key)
+      this.dropTimes.set(key, record.updatedAt)
       this.changed(key)
       this.replaceShown(key, { text: '', attachments: [], quotes: [] })
       this.flush()
@@ -590,13 +601,13 @@ export class DraftStore {
         }
       : { text: record.text, attachments: [], quotes: record.quotes.map(quote => ({ ...quote })) }
     if (isEmptyDraft(next)) return false
+    this.dropTimes.delete(key)
     if (!same) {
       this.drafts.delete(key)
       this.drafts.set(key, next)
       while (this.drafts.size > this.capacity) {
         const gone = this.drafts.keys().next().value as string
         this.removePeerKey(gone)
-        this.replaceShown(gone, { text: '', attachments: [], quotes: [] })
       }
     }
     if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
