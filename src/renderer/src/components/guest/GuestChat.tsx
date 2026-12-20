@@ -67,6 +67,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   pendingRef.current = pending
   /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
   const [sendingFiles, setSendingFiles] = useState(0)
+  const sendingFilesRef = useRef(0)
+  sendingFilesRef.current = sendingFiles
   const recorder = useRecorder()
   const picker = useRef<HTMLInputElement>(null)
 
@@ -281,9 +283,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       if (!(await send('', null, [], { upload: kept.value.upload }))) {
         const previous = stagedVoiceRef.current
         if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
-        // A refused recording comes back to the box only while it still fits under the cap: ten files
-        // already staged plus the voice would make eleven to send.
-        if (stagedRef.current.length + pendingRef.current + 1 > MAX_FILES_PER_SEND) {
+        // A refused recording comes back to the box only while the box still fits under the cap: the
+        // staged files, the ones still being staged and the files of a send in flight (which may come
+        // back if it is refused), plus this recording. sendingFiles already counts this voice.
+        if (stagedRef.current.length + pendingRef.current + sendingFilesRef.current > MAX_FILES_PER_SEND) {
           void api.unstage(inbox, kept.value.upload)
           setNotice(tooManyFilesMessage())
           return false
