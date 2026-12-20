@@ -769,7 +769,7 @@ describe('which of your messages offer Edit and resend (issue 1619)', () => {
     const parts = (...texts: string[]) => texts.map(text => ({ type: 'text', text }))
     const rows = fromHistory([
       { role: 'user', row_id: 1, content: parts('hel', 'lo') },
-      { role: 'user', row_id: 2, content: parts('Listen', '[audio omitted: not kept in saved history]') },
+      { role: 'user', row_id: 2, content: parts('Lis', 'ten', '[audio omitted: not kept in saved history]') },
       { role: 'user', row_id: 3, content: parts('Song?', '[Audio attached at: /tmp/song.mp3 | 3.1s]') }
     ])
     expect(rows).toMatchObject([

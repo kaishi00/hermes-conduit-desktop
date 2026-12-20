@@ -616,8 +616,16 @@ function rowText(row: HistoryRow): string {
     // Clip markers are whole lines even when Hermes stores each as a
     // separate part. Don't insert whitespace in ordinary split words.
     if (row.role === 'user' && parts.length > 1) {
-      const lines = parts.join('\n')
-      if (liftClipHints(lines).text !== lines) return lines
+      let text = ''
+      let afterClip = false
+      for (const part of parts) {
+        if (!part) continue
+        const clip = liftClipHints(part).text !== part
+        if ((clip || afterClip) && text && !text.endsWith('\n') && !part.startsWith('\n')) text += '\n'
+        text += part
+        afterClip = clip
+      }
+      return text
     }
     return parts.join('')
   }
