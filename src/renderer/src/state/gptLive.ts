@@ -896,17 +896,12 @@ export function setApiLimitMinutes(minutes: number): void {
 const MODE_KEY = 'conduit.voiceMode'
 /** Where the voice mode is kept, for windows that hear another window change it. */
 export const VOICE_MODE_STORAGE_KEY = MODE_KEY
-const MEMORY_KEY = 'conduit.gptLiveMemory'
 const PERSONA_KEY = 'conduit.gptLivePersonality'
 
 /** Off until switched on, as on the phone: each sends that text to OpenAI. */
-export function sendsMemory(): boolean {
-  return flag(MEMORY_KEY)
-}
 export function sendsPersona(): boolean {
   return flag(PERSONA_KEY)
 }
-export const setSendsMemory = (on: boolean) => setFlag(MEMORY_KEY, on)
 export const setSendsPersona = (on: boolean) => setFlag(PERSONA_KEY, on)
 
 function flag(key: string): boolean {

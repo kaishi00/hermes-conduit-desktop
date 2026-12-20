@@ -3,6 +3,7 @@ import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { livePreview, type LivePreview, type PreviewHost } from '../state/livePreview'
 import { MEMORY_PATH, lastGptLiveDialect, withProfile, type VoiceMode } from '../state/gptLive'
+import { gptLiveMemory } from '../state/gptLiveMemory'
 import { canRecall } from '../state/liveCall'
 import { webSearchAvailable } from '../state/qwenLive'
 import { STATUS_PATH as LOCAL_STATUS_PATH, frontModel } from '../state/localLive'
@@ -16,7 +17,7 @@ async function previewHost(mode: VoiceMode, profile?: string): Promise<PreviewHo
     return { fastModel: !!frontModel(status)?.available }
   }
   // Only a call learns the events its host answers with: the last one's (desktop#363).
-  if (mode === 'gpt') return { dialect: lastGptLiveDialect(dashboardHost()) }
+  if (mode === 'gpt') return { dialect: lastGptLiveDialect(dashboardHost()), startupMemory: gptLiveMemory(dashboardHost(), profile).read() !== 'off' }
   if (mode !== 'gemini' && mode !== 'qwen' && mode !== 'grok') return {}
   const [recall, hostSearch] = await Promise.all([
     gateway.http('GET', withProfile(MEMORY_PATH, profile)).then(canRecall, () => false),

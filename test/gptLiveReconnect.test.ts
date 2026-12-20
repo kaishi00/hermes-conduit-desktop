@@ -2,11 +2,13 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 import { settle } from './hookHarness'
 import { NOTHING_TO_SEND, REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
 
 // Issue 3874: a GPT-Live call whose connection drops opens a new session for the same call, with the call so far.
 
+const lookup = vi.fn(async (_path: string, _body: Record<string, unknown>, _timeout?: number, _signal?: AbortSignal, _host?: string): Promise<unknown> => ({ ok: true, available: true, results: 'Reference only.' }))
 const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
@@ -14,7 +16,9 @@ let gaEvents = false
 const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
-    http: async (method: string, path: string, body?: Record<string, unknown>) => {
+    http: async (method: string, path: string, body?: Record<string, unknown>, timeout?: number, signal?: AbortSignal, host?: string) => {
+      if (path.includes('/memory/context')) return { ok: true, available: true, context: 'Startup reference', recall: true, voice_recall_timeout_ms: 1900 }
+      if (path.includes('/memory/recall')) return lookup(path, body!, timeout, signal, host)
       if (path.startsWith('/api/sessions/search?')) return { results: [{ session_id: 'gpu', title: 'GPU' }] }
       if (path.startsWith('/api/sessions/gpu/messages?')) chatReads.push(path)
       if (method === 'POST' && String(path).includes('/gpt-live/session')) {
@@ -72,6 +76,7 @@ const peers: Peer[] = []
 const channels: Channel[] = []
 
 beforeEach(() => {
+  lookup.mockClear()
   bodies.length = 0
   peers.length = 0
   channels.length = 0
@@ -165,12 +170,12 @@ const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.
 
 const GptLiveCallRef: { current: unknown } = { current: null }
 
-async function startCall(onSay: (text: string) => void = () => {}) {
+async function startCall(onSay: (text: string) => void = () => {}, dashboard = '', profile = 'default') {
   const path = '../src/renderer/src/components/GptLiveCall'
   const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const props = { profile: 'default', chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  const props = { host: dashboard, profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
   GptLiveCallRef.current = mod.GptLiveCall
   act(() => root.render(createElement(mod.GptLiveCall as never, props)))
   for (let i = 0; i < 6; i++) await settle()
@@ -635,5 +640,93 @@ describe('a GA approval answered by the user’s own words (desktop issue 2057)'
     expect(asked).toEqual([])
     expect(said(channels[0]!).join('\n')).toContain('Allowed once. Hermes goes on.')
     act(() => root.unmount())
+  })
+})
+
+describe('GPT-Live automatic memory in a mounted call', () => {
+  const host = 'https://a.example'
+  const owner = gptLiveMemory(host, 'caller')
+  const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  const queries = () => lookup.mock.calls.map(([, body]) => body.query)
+  const start = async () => {
+    vi.useFakeTimers()
+    const asked = vi.fn()
+    const { root } = await startCall(asked, host, 'caller')
+    const dc = channels[0]!
+    deliver(dc, { type: 'session.started' })
+    return { root, asked, dc }
+  }
+  const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
+  const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('never searches a cumulative final or archive correction across opt-in; no submit or speech', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [{ heard: 'weather in Boston', written: 'Boston weather' }] }))
+    const { root, asked, dc } = await start()
+    input(dc, 'Check the weather in')
+    owner.set('automatic')
+    input(dc, ' Boston')
+    final(dc, 'Check the weather in Boston')
+    gptLiveMemory(host, 'other').set('automatic')
+    gptLiveMemory('https://b.example', 'caller').set('automatic')
+    await advance(400)
+    expect(queries()).toEqual(['Boston'])
+    expect(lookup.mock.calls[0]).toEqual(['/api/plugins/conduit_push/memory/recall?profile=caller', expect.objectContaining({ timeout_ms: 1900 }), 2150, expect.anything(), host])
+    const references = dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))
+    expect(references).toEqual([expect.objectContaining({ type: 'session.context.append', channel: 'commentary' })])
+    expect(asked).not.toHaveBeenCalled()
+    act(() => root.unmount())
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
+  })
+
+  it('keeps GA input through assistant speech but never searches a delegated tail or repeats work', async () => {
+    gaEvents = true
+    const { root, asked, dc } = await start()
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'Check the weather in' })
+    owner.set('automatic')
+    deliver(dc, { type: 'session.input_transcript.delta', delta: ' Bos' })
+    deliver(dc, { type: 'session.output_transcript.delta', delta: 'Checking.' })
+    await advance(1800)
+    expect(queries()).toEqual([])
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'ton' })
+    const job = { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } }
+    deliver(dc, job)
+    deliver(dc, job)
+    deliver(dc, { type: 'session.input_transcript.delta', delta: ' tomorrow' })
+    await advance(4000)
+    expect(queries()).toEqual(['Boston'])
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))).toEqual([expect.objectContaining({ type: 'session.thinking.append', delegation_id: null })])
+    act(() => root.unmount())
+  })
+
+  it.each(['off', 'disconnect', 'hangup'] as const)('aborts on %s and ignores an uncancellable result', async reason => {
+    owner.set('automatic')
+    let release!: (value: unknown) => void
+    lookup.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).toContain('Startup reference')
+    final(dc, 'first')
+    await advance(350)
+    expect(queries()).toEqual(['first'])
+    if (reason === 'off') { owner.set('off'); owner.set('automatic') }
+    if (reason === 'hangup') act(() => root.unmount())
+    if (reason === 'disconnect') {
+      fail(peers[0]!)
+      owner.set('off')
+      await advance(100)
+      expect(bodies[1]!.briefing).not.toContain('Startup reference')
+      deliver(channels[1]!, { type: 'session.started' })
+      input(channels[1]!, 'before')
+      owner.set('automatic')
+      input(channels[1]!, ' after')
+      final(channels[1]!, 'before after')
+      final(dc, 'old channel')
+    }
+    expect(lookup.mock.calls[0]![3]?.aborted).toBe(true)
+    release({ ok: true, available: true, results: 'Retired fact' })
+    await advance(4000)
+    expect(queries()).toEqual(reason === 'disconnect' ? ['first', 'after'] : ['first'])
+    expect(channels.flatMap(channel => channel.sent).join(' ')).not.toContain('Retired fact')
+    if (reason !== 'hangup') act(() => root.unmount())
   })
 })
