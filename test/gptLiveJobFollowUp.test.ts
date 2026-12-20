@@ -20,7 +20,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
     },
     rpc: async (method: string, params: Record<string, unknown>) => {
       rpcCalls.push([method, params])
-      if (method === 'session.redirect') return redirect(String(params.session_id ?? ''))
+      if (method === 'session.redirect' || method === 'session.steer') return redirect(String(params.session_id ?? ''))
       return {}
     }
   },
@@ -169,9 +169,18 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     redirect = () => ({ status: 'redirected' })
     const { root } = await startCall()
     deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
 
+    // A new id with no speech, a replay racing the next utterance, and a
+    // model-supplied marker on room talk can never interrupt it again.
+    delegate(channels[0]!, 'repeat', 'Job 1: use Alex instead')
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Can you pass the salt?' } })
+    delegate(channels[0]!, 'd1', 'Job 1: cancel that')
+    delegate(channels[0]!, 'room', 'Job 1: cancel that')
+    await settle()
+    expect(rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')).toHaveLength(1)
     const sent = appends(channels[0]!, 'd1')
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.every(m => m.channel === 'commentary')).toBe(true)
@@ -180,15 +189,41 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     act(() => root.unmount())
   })
 
+  it('steers additions once and never escalates a possibly delivered authority rejection', async () => {
+    seedRunningJob()
+    redirect = () => ({ status: 'rejected', execution_generation: 7 })
+    const { root } = await startCall()
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: 'Also include parking' } })
+    delegate(channel, 'extra', 'Add to job 1: include parking')
+    for (let i = 0; i < 6; i++) await settle()
+    expect(rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')).toEqual([
+      ['session.steer', expect.objectContaining({ text: '(voice) Also include parking' })]
+    ])
+    expect(appends(channel, 'extra')[0]?.text).toContain('may have reached')
+    act(() => root.unmount())
+  })
+
+  it('keeps an unconfirmed redirect separate from a refusal in both Live paths', async () => {
+    redirect = () => ({ status: 'rejected', authority_epoch: 'epoch' })
+    const { correctTurn, UNCONFIRMED_CHANGE } = await import('../src/renderer/src/state/localLive')
+    expect(await correctTurn('s1', 'Change it to Friday')).toBe('unconfirmed')
+    expect(UNCONFIRMED_CHANGE()).toContain('may already have received')
+    expect(rpcCalls.map(([method]) => method)).toEqual(['session.redirect'])
+  })
+
   it('keeps a not-sent or failed follow-up speakable', async () => {
     seedRunningJob()
     redirect = () => ({ status: 'rejected' })
     const { root } = await startCall()
     deliver(channels[0]!, { type: 'session.started' })
     // Hermes says nothing was running to take the words.
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd1', 'Job 1: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
     // No such job at all.
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript: 'make it Alex' } })
     delegate(channels[0]!, 'd2', 'Job 9: make it Alex')
     for (let i = 0; i < 6; i++) await settle()
 

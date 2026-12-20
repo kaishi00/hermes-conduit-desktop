@@ -167,17 +167,31 @@ export function rosterAfter(room: Room, change: { add?: Pick<Bot, 'name' | 'titl
   return rows as Record<string, unknown>[]
 }
 
-/** The bots that could join `room`: not in it, one the host can seat (`seatable_profiles`, when it says), with a free @handle. */
-export function botsToAdd<B extends Pick<Bot, 'name' | 'title'> & { previousNames?: string[] }>(room: Room, bots: readonly B[], seatable: readonly string[] | null): B[] {
+/**
+ * The bots that could join `room`: not in it, one the host can seat (`seatable_profiles`, when it says), with a free @handle.
+ * `rosterNames` is every name this Hermes' roster holds, hidden bots included: a hidden bot still owns the name it has now,
+ * so a renamed bot's old name that it took is that hidden bot's seat, never the renamed bot's. Only `bots` are offered.
+ */
+export function botsToAdd<B extends Pick<Bot, 'name' | 'title'> & { previousNames?: string[] }>(
+  room: Room,
+  bots: readonly B[],
+  seatable: readonly string[] | null,
+  rosterNames?: readonly string[]
+): B[] {
   if (room.members.length >= ROOM_MAX_MEMBERS) return []
-  const seated = new Set(room.members.filter(m => !m.peer).flatMap(m => [m.profile, m.memberId]).filter((n): n is string => !!n).map(n => n.toLowerCase()))
-  const seats = seatable ? new Set(seatable.map(p => p.toLowerCase())) : null
+  const seated = new Set(room.members.filter(m => !m.peer).flatMap(m => [m.profile, m.memberId]).filter((n): n is string => !!n).map(n => n.trim().toLowerCase()))
+  const seats = seatable ? new Set(seatable.map(p => p.trim().toLowerCase())) : null
   // A room keeps the name a bot joined with: one renamed since is still in it (phone issue 4793).
-  // A name another bot has now is that bot's seat, never an old name's.
-  const current = new Set(bots.map(b => b.name.toLowerCase()))
-  const isSeated = (bot: B) => seated.has(bot.name.toLowerCase()) ||
-    (bot.previousNames ?? []).some(n => !current.has(n.toLowerCase()) && seated.has(n.toLowerCase()))
-  return bots.filter(bot => !isSeated(bot) && (!seats || seats.has(bot.name.toLowerCase())) && typeof rosterAfter(room, { add: bot }) !== 'string')
+  // A name another bot has now is that bot's seat, never an old name's; hidden bots own their names too.
+  const current = new Set((rosterNames ?? bots.map(b => b.name)).map(n => n.trim().toLowerCase()))
+  const nameOf = (bot: B) => bot.name.trim().toLowerCase()
+  const isSeated = (bot: B) =>
+    seated.has(nameOf(bot)) ||
+    (bot.previousNames ?? []).some(n => {
+      const old = n.trim().toLowerCase()
+      return !current.has(old) && seated.has(old)
+    })
+  return bots.filter(bot => !isSeated(bot) && (!seats || seats.has(nameOf(bot))) && typeof rosterAfter(room, { add: bot }) !== 'string')
 }
 
 export function roomFromWire(value: unknown): Room | null {
@@ -281,7 +295,7 @@ export function mergeEvents(existing: readonly RoomEvent[], incoming: readonly R
 
 export type RoomItem =
   | { kind: 'user'; key: string; text: string; files?: RoomFile[]; at?: number; pending?: boolean; failed?: boolean }
-  | { kind: 'member'; key: string; text: string; memberId: string; name: string; at?: number }
+  | { kind: 'member'; key: string; text: string; memberId: string; name: string; /** The message's thread: a reply to it goes in the same discussion. */ threadId?: string; at?: number }
   /** A person's message in a room over Links that isn't yours: the host's own, or one the host posted for someone. */
   | { kind: 'person'; key: string; text: string; name: string; files?: RoomFile[]; at?: number }
   | { kind: 'note'; key: string; text: string; tone?: 'error'; /** A discussion paused at its turn limit: Continue may reopen it. */ paused?: string }
@@ -359,7 +373,8 @@ export function roomItems(given: Room | null, events: readonly RoomEvent[], copy
       else items.push({ kind: 'user', key: event.eventId, text: said, ...shown, at: event.createdAt })
     } else if (event.kind === 'message.member') {
       const memberId = str(event.payload.member_id) ?? event.actor.id
-      if (text.trim()) items.push({ kind: 'member', key: event.eventId, text, memberId, name: memberName(room, memberId, event.actor.displayName), at: event.createdAt })
+      const threadId = str(event.payload.thread_id)
+      if (text.trim()) items.push({ kind: 'member', key: event.eventId, text, memberId, name: memberName(room, memberId, event.actor.displayName), ...(threadId ? { threadId } : {}), at: event.createdAt })
     } else if (event.kind === 'turn.failed') {
       const memberId = str(event.payload.member_id) ?? ''
       const reason = str(event.payload.error) ?? str(event.payload.reason)
@@ -871,6 +886,17 @@ export function latestDiscussionSettled(events: readonly RoomEvent[], sending = 
     else if ((event.kind === 'room.continued' && ofIt) || event.kind === 'room.stop_requested') settled = false
   }
   return settled
+}
+
+/**
+ * The id the gateway files a user message sent with client event id `clientEventId` under:
+ * `user:` plus the SHA-256 hex of the trimmed id, as the gateway's `hosted_rooms.user_event_id` does.
+ * It lets a polled event settle an optimistic send whose response was lost, a reply in another thread included.
+ */
+export async function userEventId(clientEventId: string): Promise<string> {
+  const trimmed = clientEventId.trim()
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(trimmed)))
+  return `user:${[...digest].map(byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
 /** A bot's @handle in a room, as the phone gives it: its profile name, the default profile's "hermes". */

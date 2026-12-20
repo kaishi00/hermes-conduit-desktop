@@ -2,20 +2,30 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 import { settle } from './hookHarness'
 import { NOTHING_TO_SEND, REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
 
 // Issue 3874: a GPT-Live call whose connection drops opens a new session for the same call, with the call so far.
 
+const lookup = vi.fn(async (_path: string, _body: Record<string, unknown>, _timeout?: number, _signal?: AbortSignal, _host?: string): Promise<unknown> => ({ ok: true, available: true, results: 'Reference only.' }))
 const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
 let gaEvents = false
-vi.mock('../src/renderer/src/gateway', () => ({
+let onOffer: (() => void) | undefined
+const chatReads: string[] = []
+vi.mock('../src/renderer/src/gateway', async original => ({
+  ...(await original<typeof import('../src/renderer/src/gateway')>()),
   gateway: {
-    http: async (method: string, path: string, body?: Record<string, unknown>) => {
+    http: async (method: string, path: string, body?: Record<string, unknown>, timeout?: number, signal?: AbortSignal, host?: string) => {
+      if (path.includes('/memory/context')) return { ok: true, available: true, context: 'Startup reference', recall: true, voice_recall_timeout_ms: 1900 }
+      if (path.includes('/memory/recall')) return lookup(path, body!, timeout, signal, host)
+      if (path.startsWith('/api/sessions/search?')) return { results: [{ session_id: 'gpu', title: 'GPU' }] }
+      if (path.startsWith('/api/sessions/gpu/messages?')) chatReads.push(path)
       if (method === 'POST' && String(path).includes('/gpt-live/session')) {
         bodies.push(body ?? {})
+        onOffer?.()
         if (refuse) throw new Error('No network.')
         if (answerNo) return { ok: false, detail: 'GPT-Live is off on this host.' }
         return { ok: true, auth: 'subscription', ...(gaEvents ? { events: 'ga' } : {}), transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
@@ -69,6 +79,8 @@ const peers: Peer[] = []
 const channels: Channel[] = []
 
 beforeEach(() => {
+  lookup.mockClear()
+  onOffer = undefined
   bodies.length = 0
   peers.length = 0
   channels.length = 0
@@ -153,16 +165,21 @@ const fail = (peer: Peer) =>
     peer.connectionState = 'failed'
     peer.onconnectionstatechange?.()
   })
+// The first reconnect runs on a zero-delay timer, not a microtask. Wait
+// for the next session before delivering speech or checking its refusal.
+const nextSession = async () => {
+  await act(async () => { await vi.waitFor(() => expect(bodies).toHaveLength(2), { interval: 5 }) })
+}
 const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.parse(text)))
 
 const GptLiveCallRef: { current: unknown } = { current: null }
 
-async function startCall(onSay: (text: string) => void = () => {}) {
+async function startCall(onSay: (text: string) => void = () => {}, dashboard = '', profile = 'default') {
   const path = '../src/renderer/src/components/GptLiveCall'
   const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const props = { profile: 'default', chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  const props = { host: dashboard, profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
   GptLiveCallRef.current = mod.GptLiveCall
   act(() => root.render(createElement(mod.GptLiveCall as never, props)))
   for (let i = 0; i < 6; i++) await settle()
@@ -206,7 +223,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
       // GA delegations carry no text: the request is the user's own words, here the ones said meanwhile.
@@ -227,7 +244,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { host, root } = await startCall()
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       expect(FakeMediaRecorder.made).toBe(1)
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -251,7 +268,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
 
     fail(peers[0]!)
     expect(peers[0]!.closed).toBe(true)
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(host.textContent).toContain('Reconnecting')
     expect(bodies).toHaveLength(2)
     const history = JSON.stringify(bodies[1]!.history)
@@ -311,7 +328,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       const { root } = await startCall(text => asked.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
-      for (let i = 0; i < 6; i++) await settle()
+      await nextSession()
       // The new session starts while Hermes is still transcribing what was said during the drop.
       deliver(channels[1]!, { type: 'session.started' })
       for (let i = 0; i < 6; i++) await settle()
@@ -373,7 +390,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     // Hermes asks for an OK mid-reconnect: it waits for the new session, after the rejoin note.
     const request = { id: 'r1', method: 'approval', sessionId: 's1', params: { description: 'Delete the build folder' }, receivedAt: 1 }
     act(() => root.render(createElement(GptLiveCallRef.current as never, { ...props, requests: [request] })))
-    for (let i = 0; i < 6; i++) await settle()
+    await nextSession()
     expect(said(channels[1]!).join('\n')).not.toContain('Delete the build folder')
     deliver(channels[1]!, { type: 'session.started' })
     const sent = said(channels[1]!).join('\n')
@@ -411,7 +428,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     deliver(channels[0]!, { type: 'session.started' })
     answerNo = true
     fail(peers[0]!)
-    for (let i = 0; i < 20 && !host.textContent?.includes('GPT-Live is off on this host.'); i++) await settle()
+    await nextSession()
     expect(bodies).toHaveLength(2)
     expect(host.textContent).toContain('GPT-Live is off on this host.')
     act(() => root.unmount())
@@ -477,6 +494,97 @@ describe("GPT-Live's start window (issue 4487)", () => {
   })
 })
 
+describe('GPT-Live reservations across provider callbacks', () => {
+  const send = (id: string, text: string) =>
+    deliver(channels[0]!, { type: 'delegation.created', item: { id, type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } })
+  const final = (transcript: string) => deliver(channels[0]!, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('answers an uncorrelated early call on expiry without delegating later conversation', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    send('expired', 'Check the route')
+    final('Please pass the salt')
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(said(channel).filter(line => line.includes('No matching user input'))).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses only the actual user final for a paraphrased early handoff', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'input_audio_buffer.speech_started' })
+    send('paraphrase', 'Estimate travel time')
+    final('How long does it take to drive to Boston?')
+    await settle()
+    act(() => { vi.advanceTimersByTime(5100) })
+    expect(asked).toEqual(['How long does it take to drive to Boston?'])
+    expect(said(channel).some(line => line.includes('No matching user input'))).toBe(false)
+    act(() => root.unmount())
+  })
+
+  it('only lets one valid read continue a successful search without fresh speech', async () => {
+    chatReads.length = 0
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    final('Read my GPU chat')
+    send('search', 'Find chat: GPU')
+    await settle()
+    send('invalid', 'Read chat: 2')
+    send('search', 'Read chat: 1')
+    expect(chatReads).toHaveLength(0)
+    send('read', 'Read chat: 1')
+    expect(chatReads).toHaveLength(1)
+    send('replay', 'Read chat: 1')
+    send('job', 'New job: send this')
+    await settle()
+    expect(chatReads).toHaveLength(1)
+    expect(asked).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('uses a delayed matching final once even after assistant completion, not unrelated room talk', async () => {
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    send('early', 'Check the route')
+    deliver(channels[0]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Okay.' } })
+    expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
+    final('Check the route.')
+    send('early', 'Check the route')
+    send('late', 'Check the route')
+    final('Please pass the salt')
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route.')
+    act(() => root.unmount())
+  })
+
+  it('reserves a textless GA handoff only for an already signalled utterance', async () => {
+    gaEvents = true
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, { type: 'input_audio_buffer.speech_started' })
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'early' } })
+    deliver(channels[0]!, { type: 'session.input_transcript.delta', delta: 'Check the route' })
+    expect(asked).toEqual([])
+    deliver(channels[0]!, { type: 'session.output_transcript.delta', delta: 'Okay.' })
+    await settle()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('Check the route')
+    act(() => root.unmount())
+  })
+})
+
 describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
   const delta = (text: string) => ({ type: 'session.input_transcript.delta', delta: text })
   const spoken = (text: string) => ({ type: 'session.output_transcript.delta', delta: text })
@@ -495,6 +603,26 @@ describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
     act(() => root.unmount())
     expect(asked.join('\n')).not.toContain('Boston')
     expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the weather in Boston'])
+  })
+
+  it('corrects the raw phrase across the GA delegation boundary once', async () => {
+    gaEvents = true
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [
+      { heard: 'weather in', written: 'forecast for' },
+      { heard: 'weather in Boston', written: 'Boston weather' }
+    ] }))
+    const asked: string[] = []
+    const { root } = await startCall(text => asked.push(text))
+    deliver(channels[0]!, { type: 'session.started' })
+    deliver(channels[0]!, delta('Check the weather in'))
+    deliver(channels[0]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+    for (let i = 0; i < 6; i++) await settle()
+    deliver(channels[0]!, delta(' Boston'))
+    deliver(channels[0]!, spoken('I’ll check.'))
+    for (let i = 0; i < 6; i++) await settle()
+    act(() => root.unmount())
+    expect(asked.join('\n')).not.toContain('Boston')
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
   })
 
   it('keeps a GA tail its own turn when the delegation closed no user turn', async () => {
@@ -536,5 +664,163 @@ describe('a GA approval answered by the user’s own words (desktop issue 2057)'
     expect(asked).toEqual([])
     expect(said(channels[0]!).join('\n')).toContain('Allowed once. Hermes goes on.')
     act(() => root.unmount())
+  })
+})
+
+describe('GPT-Live automatic memory in a mounted call', () => {
+  const host = 'https://a.example'
+  const owner = gptLiveMemory(host, 'caller')
+  const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  const queries = () => lookup.mock.calls.map(([, body]) => body.query)
+  const start = async () => {
+    vi.useFakeTimers()
+    const asked = vi.fn()
+    const { root } = await startCall(asked, host, 'caller')
+    const dc = channels[0]!
+    deliver(dc, { type: 'session.started' })
+    return { root, asked, dc }
+  }
+  const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
+  const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('keeps GA instructions without memory if consent changes during the session POST', async () => {
+    gaEvents = true
+    owner.set('automatic')
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).toContain('Startup reference')
+    const instructions = dc.sent.map(row => JSON.parse(row)).filter(row => row.type === 'session.instructions.append').map(row => row.content).join('')
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).toContain('Conduit voice app rules')
+    expect(instructions).toContain('Language:')
+    act(() => root.unmount())
+  })
+
+  it.each([
+    { before: 'Before I forget,', after: ' what is my email?', expected: ['what is my email?'] },
+    { before: 'Before I forget,', after: '', expected: [] },
+    { before: '', after: 'What was my previous address?', expected: [] }
+  ])('enables recall from the real Settings menu mid-turn, with $before then $after', async ({ before, after, expected }) => {
+    const path = '../src/renderer/src/components/VoiceModeSettings.tsx'
+    const { VoiceModeSettings } = await import(/* @vite-ignore */ path)
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    const { root, dc, asked } = await start()
+    const page = document.createElement('div')
+    document.body.append(page)
+    const settings = createRoot(page)
+    try {
+      await act(async () => settings.render(createElement(VoiceModeSettings, { host, profile: 'caller', speaksWith: '', onOpen: () => {} })))
+      const control = page.querySelector<HTMLButtonElement>('[data-setting="voice.liveMemory"] button')!
+      expect(control.textContent).toContain('Off')
+      deliver(dc, { type: 'input_audio_buffer.speech_started' })
+      if (before) input(dc, before)
+      act(() => control.click())
+      const automatic = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.trim() === 'Automatic')!
+      await act(async () => automatic.click())
+      expect(control.textContent).toContain('Automatic')
+      if (after) input(dc, after)
+      final(dc, `${before}${after}`)
+      final(dc, `Earlier private correction,${after}`)
+      await advance(4000)
+      expect(queries()).toEqual(expected)
+      expect(asked).not.toHaveBeenCalled()
+    } finally {
+      act(() => { settings.unmount(); root.unmount() })
+      page.remove()
+    }
+  })
+
+  it.each([false, true])('keeps local controls out of recall before a late delegation (GA: %s)', async ga => {
+    gaEvents = ga
+    owner.set('automatic')
+    const { root, dc } = await start()
+    for (const words of ['Job 2: hold that', 'hold that', 'never mind', 'Read chat: 2', 'Find chat: GPU', 'Call me:', 'call me when it is done', 'Mode: ask first']) {
+      if (ga) deliver(dc, { type: 'session.input_transcript.delta', delta: words })
+      else final(dc, words)
+      await advance(3500)
+      expect(queries()).toEqual([])
+    }
+    act(() => root.unmount())
+  })
+
+  it.each(['Job 2: hold that', 'Read chat: 2', 'Find chat: GPU', 'Call me:'])('drops a pending lookup on the local marker %s', async marker => {
+    owner.set('automatic')
+    const { root, dc } = await start()
+    final(dc, 'the second one')
+    deliver(dc, { type: 'delegation.created', item: { id: 'local', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: marker }] } })
+    await advance(400)
+    expect(queries()).toEqual([])
+    act(() => root.unmount())
+  })
+
+  it('never searches a cumulative final or archive correction across opt-in; no submit or speech', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [{ heard: 'weather in Boston', written: 'Boston weather' }] }))
+    const { root, asked, dc } = await start()
+    input(dc, 'Check the weather in')
+    owner.set('automatic')
+    input(dc, ' Boston')
+    final(dc, 'Check the weather in Boston')
+    gptLiveMemory(host, 'other').set('automatic')
+    gptLiveMemory('https://b.example', 'caller').set('automatic')
+    await advance(400)
+    expect(queries()).toEqual(['Boston'])
+    expect(lookup.mock.calls[0]).toEqual(['/api/plugins/conduit_push/memory/recall?profile=caller', expect.objectContaining({ timeout_ms: 1900 }), 2150, expect.anything(), host])
+    const references = dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))
+    expect(references).toEqual([expect.objectContaining({ type: 'session.context.append', channel: 'commentary' })])
+    expect(asked).not.toHaveBeenCalled()
+    act(() => root.unmount())
+    expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
+  })
+
+  it('keeps GA input through assistant speech but never searches a delegated tail or repeats work', async () => {
+    gaEvents = true
+    const { root, asked, dc } = await start()
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'Check the weather in' })
+    owner.set('automatic')
+    deliver(dc, { type: 'session.input_transcript.delta', delta: ' Bos' })
+    deliver(dc, { type: 'session.output_transcript.delta', delta: 'Checking.' })
+    await advance(1800)
+    expect(queries()).toEqual([])
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'ton' })
+    const job = { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } }
+    deliver(dc, job)
+    deliver(dc, job)
+    deliver(dc, { type: 'session.input_transcript.delta', delta: ' tomorrow' })
+    await advance(4000)
+    expect(queries()).toEqual(['Boston'])
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(dc.sent.map(row => JSON.parse(row)).filter(row => JSON.stringify(row).includes('Reference only.'))).toEqual([expect.objectContaining({ type: 'session.thinking.append', delegation_id: null })])
+    act(() => root.unmount())
+  })
+
+  it.each(['off', 'disconnect', 'hangup'] as const)('aborts on %s and ignores an uncancellable result', async reason => {
+    owner.set('automatic')
+    let release!: (value: unknown) => void
+    lookup.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).toContain('Startup reference')
+    final(dc, 'first')
+    await advance(350)
+    expect(queries()).toEqual(['first'])
+    if (reason === 'off') { owner.set('off'); owner.set('automatic') }
+    if (reason === 'hangup') act(() => root.unmount())
+    if (reason === 'disconnect') {
+      fail(peers[0]!)
+      owner.set('off')
+      await advance(100)
+      expect(bodies[1]!.briefing).not.toContain('Startup reference')
+      deliver(channels[1]!, { type: 'session.started' })
+      input(channels[1]!, 'before')
+      owner.set('automatic')
+      input(channels[1]!, ' after')
+      final(channels[1]!, 'before after')
+      final(dc, 'old channel')
+    }
+    expect(lookup.mock.calls[0]![3]?.aborted).toBe(true)
+    release({ ok: true, available: true, results: 'Retired fact' })
+    await advance(4000)
+    expect(queries()).toEqual(reason === 'disconnect' ? ['first', 'after'] : ['first'])
+    expect(channels.flatMap(channel => channel.sent).join(' ')).not.toContain('Retired fact')
+    if (reason !== 'hangup') act(() => root.unmount())
   })
 })

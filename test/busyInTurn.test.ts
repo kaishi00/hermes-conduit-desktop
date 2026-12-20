@@ -120,6 +120,19 @@ describe('a message into a running turn on the Webapp', () => {
     expect(hook.result().transcript.items.find(i => i.kind === 'user')).toMatchObject({ text: 'keep it short', steer: true, pending: false })
   })
 
+  it.each(['interrupt', 'steer'])('a call request queues even when typed input would %s', async mode => {
+    busy = mode
+    const hook = await runningChat()
+    await act(async () => {
+      await hook.result().send('How long is the route?', [], undefined, { spoken: true, takeOver: true })
+    })
+    expect(sent('session.redirect')).toEqual([])
+    expect(sent('session.steer')).toEqual([])
+    expect(sent('session.interrupt')).toEqual([])
+    expect(sent('prompt.submit')).toHaveLength(1)
+    expect(sent('prompt.submit')[0]?.params.submission_id).toBeTruthy()
+  })
+
   it('Queue lets it wait its turn', async () => {
     busy = 'queue'
     const hook = await runningChat()
@@ -661,6 +674,25 @@ describe('busy mode', () => {
       }
       expect(await sendIntoRunningTurn(rpcNoInterrupt, async () => ({ display: { busy_input_mode: 'interrupt' } }), 's', 'x')).toBeNull()
     }
+  })
+
+  it('protects call sends on the dashboard before a start arrives and fails closed on a busy legacy host', async () => {
+    const hook = renderHook(() => useChat('a', undefined, false, true, false, undefined, 'h1'), undefined)
+    mounted.push(hook)
+    await settle()
+    await act(async () => {
+      await hook.result().send('First question', [], undefined, { spoken: true })
+    })
+    expect(sent('prompt.submit').map(c => c.params.queued)).toEqual([true])
+    expect(sent('prompt.submit')[0]?.params).not.toHaveProperty('submission_id')
+    act(() => listeners.forEach(l => l({ type: 'message.start', session_id: 'live-a', payload: {} })))
+    await settle()
+    calls = []
+    answers['prompt.submit'] = { ok: false, error: 'unexpected param: queued', code: 4000 }
+    await act(async () => {
+      expect(await hook.result().send('Second question', [], undefined, { spoken: true })).toBe(false)
+    })
+    expect(sent('prompt.submit').map(c => c.params.queued)).toEqual([true])
   })
 
   it('on hermes dashboard, /queue passes queued: true (retrying without it on older gateways), /steer calls session.steer, and redirected/steered receipts settle the bubble', async () => {

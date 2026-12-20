@@ -3,7 +3,7 @@
  * `session.resume`, then the live turn's events folded in as they arrive.
  * Pure functions, so the tests can play a turn's events through them.
  */
-import { cleanUserText, isContextEngineSummary, withoutCompaction, type Attachment } from './text'
+import { cleanUserText, isContextEngineSummary, joinClipParts, liftClipHints, withoutCompaction, type Attachment } from './text'
 
 export { isContextEngineSummary, withoutCompaction }
 import { isPlanTool, parsePlan, type Plan } from './plan'
@@ -24,6 +24,8 @@ export interface UserItem {
   kind: 'user'
   key: string
   text: string
+  /** A clip marker survived without a playable file. It still isn't a typed-only turn. */
+  clipRemnant?: true
   /** Files and links the message named on its first lines. */
   attachments?: Attachment[]
   at?: number
@@ -609,9 +611,14 @@ function rowText(row: HistoryRow): string {
   if (typeof row.text === 'string') return row.text
   if (typeof row.content === 'string') return row.content
   if (Array.isArray(row.content)) {
-    return row.content
+    const parts = row.content
       .map(part => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
-      .join('')
+    // Clip markers are whole lines even when Hermes stores each as a
+    // separate part. Don't insert whitespace in ordinary split words.
+    if (row.role === 'user' && parts.length > 1) {
+      return joinClipParts(parts)
+    }
+    return parts.join('')
   }
   return ''
 }
@@ -651,7 +658,9 @@ function userItem(key: string, raw: string, at?: number, typed?: string, stored 
     attachments = [...own.attachments, ...cleaned.attachments.filter(a => !seen.has(`${a.kind}:${a.value}`))]
   }
   if (!text && !attachments.length) return null
-  return { kind: 'user', key, text, at, ...(attachments.length ? { attachments } : {}) }
+  if (attachments.length) return { kind: 'user', key, text, at, attachments }
+  const clip = liftClipHints(raw).text !== raw || (typed && liftClipHints(typed).text !== typed)
+  return { kind: 'user', key, text, at, ...(clip ? { clipRemnant: true as const } : {}) }
 }
 
 /** A string that is itself JSON comes through, up to four levels of string-encoded JSON; anything else stands as it is. */
@@ -1749,7 +1758,7 @@ export function editTurns(items: readonly TranscriptItem[]): Map<string, number>
     const item = items[i]!
     if (item.kind !== 'user' || item.pending) continue
     seen++
-    if (!item.steer && !item.attachments?.length) turns.set(item.key, seen)
+    if (!item.steer && !item.clipRemnant && !item.attachments?.length) turns.set(item.key, seen)
   }
   return turns
 }

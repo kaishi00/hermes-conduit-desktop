@@ -83,6 +83,7 @@ export function DockedRoom({ request }: { request: DockedRoomRequest }) {
             looks={looks.looks[copy.roomId]}
             onOpenRoomChat={onOpenRoomChat}
             bots={roster.bots ?? []}
+            rosterNames={glowBots.map(b => b.name)}
             connected={connected}
             canStop={false}
             canAttach={false}
@@ -124,6 +125,7 @@ export function DockedRoom({ request }: { request: DockedRoomRequest }) {
             looks={looks.looks[room.roomId]}
             onOpenRoomChat={onOpenRoomChat}
             bots={roster.bots ?? []}
+            rosterNames={glowBots.map(b => b.name)}
             connected={connected}
             canStop={rooms.capabilities?.canStop === true}
             canAttach={rooms.capabilities?.attachments === true}

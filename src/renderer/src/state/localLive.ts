@@ -402,7 +402,8 @@ export function spokenChoice(words: string): string {
 
 // MARK: Corrections
 
-export type Correction = 'redirected' | 'queued' | 'rejected'
+export type Correction = 'redirected' | 'queued' | 'rejected' | 'unconfirmed'
+export const UNCONFIRMED_CHANGE = () => t('Hermes may already have received that change. Check the chat before repeating it.')
 
 /**
  * Words the user said while Hermes was still on the call's last turn, put into
@@ -410,19 +411,28 @@ export type Correction = 'redirected' | 'queued' | 'rejected'
  * them, `queued` when Hermes runs them after it, `rejected` when nothing was
  * running to take them. A Hermes without session.redirect gets session.steer.
  */
-export async function correctTurn(sessionId: string, text: string, profile?: string): Promise<Correction> {
-  // The Webapp names the turn it corrects (turnControl.ts); no turn running there is a rejection.
-  try {
-    const result = await turnControl<{ status?: string } | null>(gateway.rpc, 'session.redirect', sessionId, { profile, text })
-    const status = result?.status?.toLowerCase()
+export async function correctTurn(sessionId: string, text: string, profile?: string, addition = false): Promise<Correction> {
+  type Receipt = { status?: string; delivered?: boolean; execution_generation?: number; authority_epoch?: unknown }
+  const apply = async (verb: 'session.steer' | 'session.redirect'): Promise<Correction> => {
+    const result = await turnControl<Receipt | null>(gateway.rpc, verb, sessionId, { profile, text })
+    if (!result) return 'rejected'
+    const status = result.status?.toLowerCase()
+    // A live authority agent can reject *after* delivery. Only the no-agent
+    // branch explicitly says delivered:false (gateway/session_busy_controls.py).
+    if (status === 'rejected' && result.delivered !== false && (result.delivered === true || 'execution_generation' in result || 'authority_epoch' in result))
+      return 'unconfirmed'
+    if (verb === 'session.steer') return status === 'rejected' ? 'rejected' : 'redirected'
     return status === 'redirected' || status === 'queued' ? status : 'rejected'
+  }
+  try {
+    return await apply(addition ? 'session.steer' : 'session.redirect')
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (!/unknown method|method not found|not supported/i.test(message)) throw e
-    const result = await turnControl<{ status?: string } | null>(gateway.rpc, 'session.steer', sessionId, { profile, text })
-    return result && result.status !== 'rejected' ? 'redirected' : 'rejected'
+    return apply(addition ? 'session.redirect' : 'session.steer')
   }
 }
+
 
 // MARK: Agent mode (your fast model answers first)
 

@@ -134,6 +134,17 @@
   margin-right: auto;
 }
 
+/* The resume screen draws the search form in its header row instead of a tab bar.
+   Let it take the row's remaining width and shrink, so “No matches” and the buttons
+   stay inside the card at narrow widths; the title gives way before the form. */
+.code-resume-page .bench-head > .terminal-inline {
+  flex: 0 1 auto;
+}
+
+.code-resume-page .bench-head:has(> .terminal-inline) > .bench-title {
+  flex-shrink: 100;
+}
+
 .terminal-inline .terminal-action.danger {
   color: var(--danger, #c34e43);
   font-weight: 600;

@@ -39,9 +39,13 @@ export const gateway = {
     path: string,
     body?: unknown,
     timeoutMs?: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    host?: string
   ): Promise<T> {
-    if (!signal) return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs))
+    if (!signal) {
+      if (host) return shownHostHttp(host)<T>(method, path, body, timeoutMs)
+      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs))
+    }
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
     // The ticket names this request in main, where the signal can't go. It's random, not counted: every window
     // bundles its own copy of this module, and main keys its stops by the ticket alone.
@@ -49,7 +53,7 @@ export const gateway = {
     const stop = () => window.conduit.httpCancel(ticket)
     signal.addEventListener('abort', stop, { once: true })
     try {
-      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, undefined, ticket))
+      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket))
     } finally {
       signal.removeEventListener('abort', stop)
     }

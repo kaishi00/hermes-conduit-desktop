@@ -55,3 +55,19 @@ export function afterReply(options: { muted: boolean; pushToTalk: boolean; conti
   if (options.muted) return 'muted'
   return options.pushToTalk || !options.continuous ? 'ready' : 'listen'
 }
+// Only a complete user final. Don't strip quotes, questions, ellipses or
+// internal punctuation: Live's model marker isn't a Classic command either.
+const hangUp = [
+  'hang up', 'end the call', 'end this call', 'end call', 'end the conversation',
+  'end this conversation', 'close the call', 'you can hang up', 'go ahead and hang up'
+]
+const classicEnds = new Set([
+  ...hangUp.flatMap(phrase => [phrase, `please ${phrase}`, `${phrase} please`]),
+  'raccroche', 'tu peux raccrocher', 'vous pouvez raccrocher',
+  "c'est bon, tu peux raccrocher", "c'est bon tu peux raccrocher",
+  "ouais, c'est bon, tu peux raccrocher", "ouais c'est bon tu peux raccrocher"
+])
+
+export function isClassicEndCommand(words: string): boolean {
+  return classicEnds.has(words.trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').replace(/[!！]+$/, '').replace(/[.。]$/, ''))
+}

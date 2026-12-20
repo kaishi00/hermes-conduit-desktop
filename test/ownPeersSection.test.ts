@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
+import { onOpenRoomPeopleRefresh } from '../src/renderer/src/state/roomPeopleRefresh'
 
 const calls = vi.hoisted(() => ({ handler: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown> }))
 vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http: (method: string, path: string, body?: unknown) => calls.handler(method, path, body) } }))
@@ -12,6 +13,16 @@ const SECTION = '../src/renderer/src/components/OwnPeersSection.tsx'
 const { OwnPeersSection } = (await import(/* @vite-ignore */ SECTION)) as { OwnPeersSection: (props: { host: string }) => null }
 
 const peers = (id: string, own = false) => ({ ok: true, peers: [{ peer_id: id, handles: [id], rooms: [], own }] })
+
+let refreshes = 0
+let stopRefreshes = () => {}
+beforeEach(() => {
+  refreshes = 0
+  stopRefreshes = onOpenRoomPeopleRefresh(() => {
+    refreshes += 1
+  })
+})
+afterEach(() => stopRefreshes())
 
 describe('Your other Hermes', () => {
   let shown = 'a'
@@ -48,10 +59,11 @@ describe('Your other Hermes', () => {
     expect(host.textContent).not.toContain('Loading…')
     expect(host.textContent).not.toContain('Working…')
     expect((host.querySelector('input[role="switch"]') as HTMLInputElement).disabled).toBe(false)
+    expect(refreshes).toBe(0)
     act(() => root.unmount())
   })
 
-  it('reads the marks again after a save fails', async () => {
+  it('clears the error when the re-read shows the mark was saved, and refreshes the room’s people', async () => {
     let own = false
     shown = 'b'
     calls.handler = async method => {
@@ -65,8 +77,44 @@ describe('Your other Hermes', () => {
     await act(settle)
     await act(async () => (host.querySelector('input[role="switch"]') as HTMLInputElement).click())
     await act(settle)
-    expect(host.textContent).toContain('Could not change')
+    expect(host.textContent).not.toContain('Could not change')
     expect((host.querySelector('input[role="switch"]') as HTMLInputElement).checked).toBe(true)
+    expect(refreshes).toBe(1)
+    act(() => root.unmount())
+  })
+
+  it('keeps the error when the re-read still shows the mark unsaved', async () => {
+    shown = 'b'
+    calls.handler = async method => {
+      if (method === 'GET') return peers('peer-b', false)
+      throw new Error('refused')
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(OwnPeersSection, { host: 'b' })))
+    await act(settle)
+    await act(async () => (host.querySelector('input[role="switch"]') as HTMLInputElement).click())
+    await act(settle)
+    expect(host.textContent).toContain('Could not change')
+    expect((host.querySelector('input[role="switch"]') as HTMLInputElement).checked).toBe(false)
+    expect(refreshes).toBe(0)
+    act(() => root.unmount())
+  })
+
+  it('refreshes the room’s people when a mark is saved', async () => {
+    shown = 'b'
+    calls.handler = async method => {
+      if (method === 'GET') return peers('peer-b', false)
+      return { ok: true, peer: { peer_id: 'peer-b', own: true } }
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(OwnPeersSection, { host: 'b' })))
+    await act(settle)
+    await act(async () => (host.querySelector('input[role="switch"]') as HTMLInputElement).click())
+    await act(settle)
+    expect((host.querySelector('input[role="switch"]') as HTMLInputElement).checked).toBe(true)
+    expect(refreshes).toBe(1)
     act(() => root.unmount())
   })
 })
@@ -97,5 +145,83 @@ describe('Your other Hermes after a lost save', () => {
     expect(toggle().disabled).toBe(false)
     expect(toggle().checked).toBe(true)
     act(() => root.unmount())
+  })
+})
+
+describe('Your other Hermes after a dashboard switch let go of a save', () => {
+  for (const outcome of ['saved', 'failed'] as const) {
+    it(`a ${outcome} old save neither frees a newer save’s hold${outcome === 'failed' ? ' nor writes its error' : ' nor writes its mark'}, and re-reads instead`, async () => {
+      let gets = 0
+      const puts: Array<{ resolve: (value: unknown) => void; reject: (reason: unknown) => void }> = []
+      calls.handler = method => {
+        if (method === 'GET') {
+          gets++
+          return Promise.resolve(peers('peer-a', false))
+        }
+        return new Promise((resolve, reject) => puts.push({ resolve, reject }))
+      }
+      const host = document.createElement('div')
+      const root = createRoot(host)
+      const toggle = () => host.querySelector('input[role="switch"]') as HTMLInputElement
+      await act(async () => root.render(createElement(OwnPeersSection, { host: 'a' })))
+      await act(settle)
+      await act(async () => toggle().click())
+      expect(host.textContent).toContain('Working…')
+      await act(async () => root.render(createElement(OwnPeersSection, { host: 'b' })))
+      await act(settle)
+      // Back to the first Hermes while its first save is still out, then a newer save starts there.
+      await act(async () => root.render(createElement(OwnPeersSection, { host: 'a' })))
+      await act(settle)
+      expect(host.textContent).not.toContain('Working…')
+      await act(async () => toggle().click())
+      expect(host.textContent).toContain('Working…')
+      expect(puts).toHaveLength(2)
+      const reads = gets
+      await act(async () => {
+        if (outcome === 'saved') puts[0]!.resolve({ ok: true, peer: { peer_id: 'peer-a', own: true } })
+        else puts[0]!.reject(new Error('lost'))
+        await settle()
+      })
+      // The old save re-reads what the plugin keeps, frees nothing and writes nothing: the newer save still holds.
+      expect(gets).toBe(reads + 1)
+      expect(host.textContent).toContain('Working…')
+      expect(host.textContent).not.toContain('Could not change')
+      expect(toggle().disabled).toBe(true)
+      if (outcome === 'saved') expect(toggle().checked).toBe(false)
+      expect(refreshes).toBe(0)
+      await act(async () => {
+        puts[1]!.resolve({ ok: true, peer: { peer_id: 'peer-a', own: true } })
+        await settle()
+      })
+      expect(host.textContent).not.toContain('Working…')
+      expect(toggle().disabled).toBe(false)
+      expect(toggle().checked).toBe(true)
+      expect(refreshes).toBe(1)
+      act(() => root.unmount())
+    })
+  }
+
+  it('does not refresh the other Hermes when a save lands after its section unmounted', async () => {
+    const puts: Array<(value: unknown) => void> = []
+    calls.handler = method => {
+      if (method === 'GET') return Promise.resolve(peers('peer-a', false))
+      return new Promise(resolve => puts.push(resolve))
+    }
+    const first = document.createElement('div')
+    const firstRoot = createRoot(first)
+    await act(async () => firstRoot.render(createElement(OwnPeersSection, { host: 'a' })))
+    await act(settle)
+    await act(async () => (first.querySelector('input[role="switch"]') as HTMLInputElement).click())
+    await act(async () => firstRoot.unmount())
+    const second = document.createElement('div')
+    const secondRoot = createRoot(second)
+    await act(async () => secondRoot.render(createElement(OwnPeersSection, { host: 'b' })))
+    await act(settle)
+    await act(async () => {
+      puts[0]?.({ ok: true, peer: { peer_id: 'peer-a', own: true } })
+      await settle()
+    })
+    expect(refreshes).toBe(0)
+    act(() => secondRoot.unmount())
   })
 })

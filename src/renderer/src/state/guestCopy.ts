@@ -170,6 +170,15 @@ export const resetGuestNote = () =>
   t("This removes the saved guest sign-in on this computer. You'll need a new invite to join again.")
 export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
+/** A user message the page (or the rows kept from earlier pages) holds, with its time. */
+export interface GuestUserText { text: string; at: number }
+
+/** The page rows this computer wrote: its own guest id, or a legacy row with no author. */
+export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: string | null): GuestUserText[] =>
+  messages.flatMap((message) => message.role === 'user' && (message.author == null
+    || (message.author.kind === 'guest' && guestId !== null && message.author.id === guestId))
+    ? [{ text: message.text, at: message.at }] : [])
+
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
@@ -177,39 +186,47 @@ export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.
  * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
  * A turn sent before the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
- * chat's refresh can move its own message off the newest page. A turn at or after it matches the newest page
- * only, so an old "Yes" never hides a new one.
+ * chat's refresh can move its own message off the newest page. A turn matches only copies at or after it was
+ * sent, so a later turn never takes an older page row and an old "Yes" never hides a new one.
  */
 /** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
 
-export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: string[],
-  pageNewestAt = 0, newTurn: string | null = null, retainedUserTexts: string[] = []): ChatTurnRow[] {
+export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: readonly GuestUserText[],
+  pageNewestAt = 0, newTurn: string | null = null, retainedUserTexts: readonly GuestUserText[] = []): ChatTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
       : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
-  const count = (texts: string[]) => {
-    const counts = new Map<string, number>()
-    for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1)
-    return counts
+  const collect = (copies: readonly GuestUserText[]) => {
+    const byText = new Map<string, number[]>()
+    for (const copy of copies) {
+      const times = byText.get(copy.text)
+      if (times) times.push(copy.at)
+      else byText.set(copy.text, [copy.at])
+    }
+    for (const times of byText.values()) times.sort((a, b) => a - b)
+    return byText
   }
-  const onPage = count(pageUserTexts)
-  const retained = count(retainedUserTexts)
-  const take = (counts: Map<string, number>, text: string) => {
-    const left = counts.get(text) ?? 0
-    if (left) counts.set(text, left - 1)
-    return left > 0
+  const onPage = collect(pageUserTexts)
+  const retained = collect(retainedUserTexts)
+  /** Takes the earliest copy of `text` at or after the turn was sent. */
+  const take = (copies: Map<string, number[]>, text: string, sentAt: number) => {
+    const times = copies.get(text)
+    const index = times?.findIndex((at) => at >= sentAt) ?? -1
+    if (!times || index < 0) return false
+    times.splice(index, 1)
+    return true
   }
   // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
-  const takeOlder = (text: string) => take(retained, text) || take(onPage, text)
+  const takeOlder = (text: string, sentAt: number) => take(retained, text, sentAt) || take(onPage, text, sentAt)
   return rows.flatMap((row) => {
     const older = row.sentAt < pageNewestAt
     // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
     // notice and Retry, and draws its message only while the page doesn't hold it.
-    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text) : take(onPage, row.text) }]
+    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text, row.sentAt) : take(onPage, row.text, row.sentAt) }]
     // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
     if (older) return []
-    return take(onPage, row.text) ? [] : [{ ...row, wordsOnPage: false }]
+    return take(onPage, row.text, row.sentAt) ? [] : [{ ...row, wordsOnPage: false }]
   })
 }

@@ -121,6 +121,22 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore() }
   })
 
+  it("another guest's retained words do not stand in for this computer's stuck turn", async () => {
+    const newer = { id: 11, role: 'user', text: 'Newer', at: 200, author: null, truncated: false }
+    const other = { id: 10, role: 'user', text: 'Yes', at: 100, author: { kind: 'guest' as const, id: 'g_ana', name: 'Ana' }, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [newer], more: true } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [other], more: false } })
+    const { host, unmount } = await mount('c_shared_repeat')
+    try {
+      await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      const snapshot = { turn: 't_stuck', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_shared_repeat', bot: 'furina', text: 'Yes', sentAt: 150, retryOf: null, gone: false, snapshot })))
+      // Ana's retained "Yes" and this turn's own drawn bubble: this computer's words aren't hidden in favour of hers.
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore() }
+  })
+
   it("a refresh that moves a running turn's row off the newest page keeps its words drawn once", async () => {
     const old = { id: 10, role: 'user', text: 'Yes', at: 100, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')

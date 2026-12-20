@@ -35,35 +35,40 @@ export function ownerClient(host: string, http: GuestsHttp & Http, capabilities?
 }
 
 type Status = 'checking' | 'ready' | 'blocked' | 'unknown'
+interface Readiness { status: Status; blocker: string | null }
 
 /** Checks are advisory until submit. A later check for the same bot, a new
  * selection/roster or leaving the sheet invalidates even a successful read. */
 export function useGuestReadiness(client: OwnerClient, profiles: string[], roster: string[]) {
   const scope = JSON.stringify([client.host, profiles, roster])
-  const [rows, setRows] = useState(new Map<string, Status>())
+  const [rows, setRows] = useState(new Map<string, Readiness>())
   const active = useRef(new Map<string, symbol>())
   const live = useRef('')
   const known = (id: string) => !!client.host && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(id) && roster.includes(id)
-  const status = (id: string): Status => known(id) ? rows.get(id) ?? 'checking' : 'unknown'
+  const status = (id: string): Status => known(id) ? rows.get(id)?.status ?? 'checking' : 'unknown'
+  /** The first non-blank blockers[].message from the blocked setup read, for the owner's row. */
+  const blocker = (id: string): string | null => known(id) ? rows.get(id)?.blocker ?? null : null
 
   async function check(ids: string[]) {
     if (!ids.length || live.current !== scope) return 'unknown' as const
     const token = Symbol()
     const unique = [...new Set(ids)]
     const current = (id: string) => active.current.get(id) === token
-    const mark = (id: string, value: Status) => setRows(before => new Map(before).set(id, value))
+    const mark = (id: string, value: Readiness) => setRows(before => new Map(before).set(id, value))
     const results = await Promise.all(unique.map(async id => {
       active.current.set(id, token)
       if (!known(id)) return 'unknown' as const
-      mark(id, 'checking')
+      mark(id, { status: 'checking', blocker: null })
       let value: Status
+      let detail: string | null = null
       try {
         const state = await client.setup.state(id)
         value = state.ready ? 'ready' : 'blocked'
+        if (!state.ready) detail = state.blockers.map((b) => b.message.trim()).find((message) => !!message) ?? null
       } catch {
         value = 'unknown'
       }
-      if (current(id)) mark(id, value)
+      if (current(id)) mark(id, { status: value, blocker: detail })
       return value
     }))
     if (!unique.every(current) || results.includes('unknown')) return 'unknown' as const
@@ -81,5 +86,5 @@ export function useGuestReadiness(client: OwnerClient, profiles: string[], roste
     // The caller rebuilds arrays on render. Scope contains their values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope])
-  return { check, status, known, ready: profiles.length > 0 && profiles.every(id => status(id) === 'ready') }
+  return { check, status, blocker, known, ready: profiles.length > 0 && profiles.every(id => status(id) === 'ready') }
 }

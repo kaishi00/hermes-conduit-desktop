@@ -166,6 +166,7 @@ export function teachesPhoneReads(billing: Billing, dialect?: Dialect): boolean 
 
 export type ServerEvent =
   | { type: 'started'; id: string | null }
+  | { type: 'speechStarted' }
   | { type: 'input'; text: string }
   | { type: 'output'; text: string }
   | { type: 'turnDone'; role: string; transcript: string }
@@ -187,6 +188,8 @@ export function decode(text: string): ServerEvent | null {
     case 'session.started':
     case 'session.updated':
       return { type: 'started', id: str(((o.session ?? {}) as Row).id) }
+    case 'input_audio_buffer.speech_started':
+      return { type: 'speechStarted' }
     case 'input_transcript.added':
       return typeof item.text === 'string' ? { type: 'input', text: item.text } : null
     case 'output_transcript.added':
@@ -245,8 +248,12 @@ export class TurnAssembler {
     return this.role === 'user' ? TurnAssembler.USER_QUIET_MS : TurnAssembler.QUIET_MS
   }
 
-  receive(event: ServerEvent): ServerEvent[] {
+  receive(event: ServerEvent, delegatedTail = false): ServerEvent[] {
     switch (event.type) {
+      case 'speechStarted': {
+        const done = delegatedTail && this.role === 'user' ? this.flush() : null
+        return done ? [done, event] : [event]
+      }
       case 'input':
         return [...this.take(event.text, 'user'), event]
       case 'output':
@@ -303,14 +310,109 @@ export class TurnAssembler {
  * other speaker starting closes a turn on the phone.
  */
 export class DelegatedTurn {
+  // Call lifetime, unlike open speech state which resets on reconnect.
+  private readonly seen = new Set<string>()
+
+  /** Check before the GA assembler can close a *different* user turn on a replay. */
+  receiveDelegation(id: string): boolean {
+    if (this.seen.has(id)) return false
+    this.seen.add(id)
+    return true
+  }
+
+  // Invalidate async search results on new input, a new reservation or reconnect.
+  private turn = 0
+  private chat: { count: number; until: number } | null = null
+  private speechAt: number | null = null
+  private early: { id: string; expected: string; bound: boolean; until: number } | null = null
+
+  private invalidateSearch(): void {
+    this.turn++
+    this.chat = null
+  }
+
+  get generation(): number {
+    return this.turn
+  }
+
+  foundChats(count: number, turn: number, now = Date.now()): void {
+    if (this.turn === turn && count > 0) this.chat = { count, until: now + 30_000 }
+  }
+
+  takeChat(number: string, now = Date.now()): boolean {
+    if (!this.chat || now > this.chat.until || !Number.isInteger(+number) || +number < 1 || +number > this.chat.count) return false
+    this.chat = null
+    return true
+  }
+
+  speechStarted(now = Date.now()): void {
+    this.invalidateSearch()
+    // A distinct speech boundary outranks the fallback GA late-fragment window.
+    if (!this.userOpen) {
+      this.spent = false
+      this.tail = false
+    }
+    // An exact echo can be checked against the first signalled utterance,
+    // but a reservation tied to an earlier speaker cannot cross this edge.
+    if (this.early?.bound) this.early = null
+    else if (this.early) this.early.bound = true
+    this.speechAt = now
+  }
+
+  private echo(text: string): string {
+    return text.toLowerCase().trim().replace(/\s+/g, ' ').replace(/^[.,!?]+|[.,!?]+$/g, '')
+  }
+
+  // A timeout by itself cannot associate a model call with future speech.
+  // An empty call needs an already-started turn. Otherwise require the
+  // exact spoken request, never replay a model marker or inferred consent.
+  waitForWords(id: string, text: string, now = Date.now()): boolean {
+    const plain = text.replace(/^\s*(?:quickly|quick|快速|快)\s*[:,，：]\s*/i, '')
+    if (this.userOpen || (this.early && this.early.until >= now)) return false
+    const expected = this.echo(plain)
+    const bound = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
+    const started = bound && !/[:：]/.test(plain.replace(/\d:\d/g, ''))
+    if (!expected && !started) return false
+    this.early = { id, expected: started ? '' : expected, bound, until: now + 5000 }
+    return true
+  }
+
+  expire(id: string): void {
+    if (this.early?.id === id) this.early = null
+  }
+
+  retryId(words: string, now = Date.now()): string | null {
+    const pending = this.early
+    this.early = null
+    this.speechAt = null
+    if (!pending || now > pending.until || !this.echo(words)) return null
+    return !pending.expected || pending.expected === this.echo(words) ? pending.id : null
+  }
+
   static readonly TAIL_MS = 2000
   private spent = false
   private tail = false
+  get hasDelegatedTail(): boolean { return this.tail }
   private userOpen = false
   private at = 0
 
+  /** Reserve before routing (including async work). The open + finished,
+   * as-yet-unspent transcript is the generation. Context, model output and
+   * new delegation ids never replenish it. */
+  take(words: { done: string; open: string }, dialect: Dialect, now = Date.now()): string | null {
+    const said = [words.done, words.open].join(' ').trim()
+    if (!said) return null
+    words.done = ''
+    words.open = ''
+    this.delegated(dialect, now)
+    return said
+  }
+
   /** A delegation was made on the user's words so far. */
   delegated(dialect: Dialect, now = Date.now()): void {
+    this.invalidateSearch()
+    this.early = null
+    this.speechAt = null
     this.spent = dialect === 'ga' || this.userOpen
     this.tail = false
     this.at = now
@@ -323,6 +425,7 @@ export class DelegatedTurn {
       if (now - this.at > DelegatedTurn.TAIL_MS) this.spent = false
       else this.tail = true
     }
+    if (!this.spent) this.invalidateSearch()
     return this.spent
   }
 
@@ -334,6 +437,7 @@ export class DelegatedTurn {
   /** A user turn finished: true when it was the delegated turn (its words already went), or, with the GA events, its tail. */
   userDone(): boolean {
     const was = this.spent
+    if (!was) this.invalidateSearch()
     this.userOpen = false
     this.spent = false
     this.tail = false
@@ -342,6 +446,9 @@ export class DelegatedTurn {
 
   /** A new session: nothing of the last one's turns is open. */
   reset(): void {
+    this.invalidateSearch()
+    this.early = null
+    this.speechAt = null
     this.spent = false
     this.tail = false
     this.userOpen = false
@@ -538,7 +645,7 @@ Answer yourself, without delegating: greetings and small talk, repeating or reph
 ${READ_BACK_RULE}
 ${DELEGATED_REQUESTS_RULE}
 ${DELEGATED_FIND_CHAT_RULE}
-${DELEGATED_JOBS_RULE} ${DELEGATED_JOB_FOLLOW_UPS}
+${DELEGATED_JOBS_RULE} Delegate all parts of a request together once. Never delegate overheard speech or treat unrelated words as a change. ${DELEGATED_JOB_FOLLOW_UPS}
 ${CALL_ME_RULE.trim()}
 Only say you'll do, check or look into something in a turn where you delegate it: saying so starts nothing, only the delegation does.
 ${DELEGATED_ASK_FIRST_RULE}
@@ -571,6 +678,20 @@ export function personaText(response: unknown): string {
 }
 
 // MARK: Delegations
+
+/** A model-supplied job number alone is not permission to interrupt it. */
+export function directedJobChange(said: string, jobId: string, addition: boolean): boolean {
+  const words = said.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/[,\s]+/g, ' ').replace(/^(?:hermes |please )+/, '')
+  const numbered = /^(?:(?:for|add to|change|stop|pause|cancel|update) )?job #?(\d+)\b/.exec(words)
+  if (numbered) {
+    if (jobId !== `job-${Number(numbered[1])}`) return false
+    // Naming a job in a status question isn't a change.
+    if (addition ? /^add to job /.test(words) : /^(?:change|stop|pause|cancel|update) job /.test(words)) return true
+    return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
+  }
+  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\b(?:cancel|stop|pause|hold|change|redirect|never mind|instead|make it|don[’\x27]t|not)\b).+ too$/.test(words)
+  return /^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
+}
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)
 export const isReadBack = (text: string) => /^\s*read[ -]?back\s*:/i.test(text)
@@ -775,17 +896,12 @@ export function setApiLimitMinutes(minutes: number): void {
 const MODE_KEY = 'conduit.voiceMode'
 /** Where the voice mode is kept, for windows that hear another window change it. */
 export const VOICE_MODE_STORAGE_KEY = MODE_KEY
-const MEMORY_KEY = 'conduit.gptLiveMemory'
 const PERSONA_KEY = 'conduit.gptLivePersonality'
 
 /** Off until switched on, as on the phone: each sends that text to OpenAI. */
-export function sendsMemory(): boolean {
-  return flag(MEMORY_KEY)
-}
 export function sendsPersona(): boolean {
   return flag(PERSONA_KEY)
 }
-export const setSendsMemory = (on: boolean) => setFlag(MEMORY_KEY, on)
 export const setSendsPersona = (on: boolean) => setFlag(PERSONA_KEY, on)
 
 function flag(key: string): boolean {

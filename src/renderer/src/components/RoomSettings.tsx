@@ -55,7 +55,7 @@ function RouterModelRow({ mainBot, onOpen }: { mainBot: string; onOpen: () => vo
  * Hermes offers from 1.0; the host changes an idle room only, and a bot added reads the room's purpose, notes and
  * recent messages on its first turn.
  */
-function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[]; onChange: (members: Record<string, unknown>[]) => Promise<void> }) {
+function RoomMembers({ room, bots, rosterNames, onChange }: { room: Room; bots: readonly Bot[]; rosterNames?: readonly string[]; onChange: (members: Record<string, unknown>[]) => Promise<void> }) {
   const [served, setServed] = useState<{ edits: boolean; seatable: string[] | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +83,7 @@ function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[
     }
   }, [])
   if (!served?.edits) return null
-  const toAdd = botsToAdd(room, bots, served.seatable)
+  const toAdd = botsToAdd(room, bots, served.seatable, rosterNames)
   const name = rosterName
   async function change(next: { add?: Bot; remove?: string }) {
     const rows = rosterAfter(room, next)
@@ -178,6 +178,7 @@ export function RoomSettings({
   modes,
   mainBot,
   bots = [],
+  rosterNames,
   onSave,
   onChangeMembers,
   onClose
@@ -186,6 +187,8 @@ export function RoomSettings({
   context: RoomContext
   /** This Hermes' bots, for Add Bot. */
   bots?: readonly Bot[]
+  /** Every name this Hermes' roster holds, hidden bots included (Add Bot's previous-name check). */
+  rosterNames?: readonly string[]
   /** Changes the room's members; Members shows only with it, on a host that edits rosters. */
   onChangeMembers?: (members: Record<string, unknown>[]) => Promise<void>
   /** The Who answers choices the host offers; none on a host before routing. */
@@ -263,7 +266,7 @@ export function RoomSettings({
         </header>
         {error ? <p className="ask-error">{error}</p> : null}
 
-        {onChangeMembers && !room.disbanded ? <RoomMembers room={room} bots={bots} onChange={onChangeMembers} /> : null}
+        {onChangeMembers && !room.disbanded ? <RoomMembers room={room} bots={bots} rosterNames={rosterNames} onChange={onChangeMembers} /> : null}
 
         <h3>{t('Purpose')}</h3>
         <input

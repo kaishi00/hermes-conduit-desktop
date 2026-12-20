@@ -889,7 +889,9 @@ export function Composer({
     const words = address ? address(message) : message
     const noted = noteSent(sentKey, text)
     setCorrectionOffer(takeCorrections(sentKey, text))
-    const outcome = onSend(replying ? (wrapReply ? wrapReply(quotes[0]!, words.trim()) : quotedMessage(quotes, words.trim())) : words, attachments)
+    const reply = replying && wrapReply ? quotes[0] : undefined
+    const wrapped = replying ? (wrapReply ? wrapReply(quotes[0]!, words.trim()) : quotedMessage(quotes, words.trim())) : words
+    const outcome = reply?.threadId ? onSend(wrapped, attachments, { replyThreadId: reply.threadId }) : onSend(wrapped, attachments)
     // A refused send (a bot chat's reset with attachments) gives the draft back too, attachments included.
     // It goes back by its chat, not to this composer, which may have closed or been replaced by then (desktop#1112),
     // and to the chat's own key once Hermes named the chat the send made (desktop#1130).

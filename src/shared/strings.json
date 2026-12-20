@@ -13154,20 +13154,35 @@
     "zh-Hans": "GPT-Live 结束了对话。",
     "zh-Hant": "GPT-Live 結束了對話。"
   },
-  "GPT-Live gets what your Hermes agent remembers about you. That memory is sent to OpenAI with the conversation. Applies to the next conversation.": {
-    "de": "GPT-Live erhält, was dein Hermes-Agent über dich weiß. Dieses Gedächtnis wird mit der Unterhaltung an OpenAI gesendet. Gilt ab der nächsten Unterhaltung.",
-    "es": "GPT-Live recibe lo que tu agente Hermes recuerda de ti. Esa memoria se envía a OpenAI con la conversación. Se aplica a la próxima conversación.",
-    "fr": "GPT-Live reçoit ce que votre agent Hermes sait de vous. Cette mémoire est envoyée à OpenAI avec la conversation. S'applique à la prochaine conversation.",
-    "id": "GPT-Live menerima apa yang diingat agen Hermes Anda tentang Anda. Memori tersebut dikirim ke OpenAI bersama percakapan. Berlaku mulai percakapan berikutnya.",
-    "it": "GPT-Live riceve ciò che il tuo agente Hermes ricorda di te. Questa memoria viene inviata a OpenAI con la conversazione. Vale dalla prossima conversazione.",
-    "ja": "GPT-Liveは、Hermesエージェントが記憶しているあなたの情報を受け取ります。そのメモリは会話とともにOpenAIに送信されます。次回の会話から適用されます。",
-    "ko": "GPT-Live는 Hermes 에이전트가 사용자에 대해 기억하는 내용을 받아요. 이 메모리는 대화와 함께 OpenAI로 전송돼요. 다음 대화부터 적용돼요.",
-    "pl": "GPT-Live otrzymuje to, co Twój agent Hermes pamięta o Tobie. Ta pamięć jest wysyłana do OpenAI razem z rozmową. Obowiązuje od następnej rozmowy.",
-    "pt-BR": "O GPT-Live recebe o que seu agente Hermes lembra sobre você. Essa memória é enviada à OpenAI com a conversa. Vale a partir da próxima conversa.",
-    "ru": "GPT-Live получает то, что ваш агент Hermes помнит о вас. Эта память отправляется в OpenAI вместе с разговором. Действует со следующего разговора.",
-    "tr": "GPT-Live, Hermes ajanınızın sizinle ilgili hatırladıklarını alır. Bu bellek konuşmayla birlikte OpenAI'a gönderilir. Sonraki konuşmada geçerli olur.",
-    "zh-Hans": "GPT-Live 会获得你的 Hermes 智能体记住的关于你的内容。这些记忆会随对话发送给 OpenAI。从下一次对话开始生效。",
-    "zh-Hant": "GPT-Live 會取得 Hermes 代理程式記得的關於你的內容。這些記憶會隨對話傳送給 OpenAI。下次對話起生效。"
+  "At start only": {
+    "de": "Nur zu Beginn",
+    "es": "Solo al inicio",
+    "fr": "Au début uniquement",
+    "id": "Hanya di awal",
+    "it": "Solo all’inizio",
+    "ja": "開始時のみ",
+    "ko": "시작할 때만",
+    "pl": "Tylko na początku",
+    "pt-BR": "Só no início",
+    "ru": "Только в начале",
+    "tr": "Yalnızca başlangıçta",
+    "zh-Hans": "仅在开始时",
+    "zh-Hant": "僅在開始時"
+  },
+  "GPT-Live sends this profile’s memory to OpenAI at the start of a call. Automatic also searches Hermes memory using what you say from now on and sends matches to OpenAI.": {
+    "de": "GPT-Live sendet die Erinnerungen dieses Profils zu Gesprächsbeginn an OpenAI. Im automatischen Modus durchsucht Hermes sie auch anhand dessen, was du ab jetzt sagst, und sendet Treffer an OpenAI.",
+    "es": "GPT-Live envía la memoria de este perfil a OpenAI al iniciar una llamada. En modo automático, también busca en la memoria de Hermes usando lo que digas a partir de ahora y envía los resultados a OpenAI.",
+    "fr": "GPT-Live transmet la mémoire de ce profil à OpenAI au début de l’appel. En mode automatique, il recherche aussi dans la mémoire d’Hermes ce que vous dites à partir de maintenant et envoie les résultats à OpenAI.",
+    "id": "GPT-Live mengirim memori profil ini ke OpenAI saat panggilan dimulai. Dalam mode otomatis, ucapan Anda mulai sekarang juga digunakan untuk menelusuri memori Hermes dan hasilnya dikirim ke OpenAI.",
+    "it": "GPT-Live invia la memoria di questo profilo a OpenAI all’inizio della chiamata. In modalità automatica cerca anche nella memoria di Hermes in base a ciò che dici da ora in poi e invia i risultati a OpenAI.",
+    "ja": "GPT-Live は通話開始時にこのプロファイルのメモリを OpenAI に送信します。自動モードでは、今後の発言を使って Hermes のメモリも検索し、結果を OpenAI に送信します。",
+    "ko": "GPT-Live는 통화 시작 시 이 프로필의 메모리를 OpenAI로 보냅니다. 자동 모드에서는 지금부터 하는 말을 바탕으로 Hermes 메모리를 검색해 결과도 OpenAI로 보냅니다.",
+    "pl": "Na początku rozmowy GPT-Live wysyła pamięć tego profilu do OpenAI. W trybie automatycznym przeszukuje też pamięć Hermesa na podstawie tego, co od teraz mówisz, i wysyła wyniki do OpenAI.",
+    "pt-BR": "O GPT-Live envia a memória deste perfil à OpenAI no início da chamada. No modo automático, também pesquisa na memória do Hermes com base no que você disser de agora em diante e envia os resultados à OpenAI.",
+    "ru": "В начале звонка GPT-Live отправляет память этого профиля в OpenAI. В автоматическом режиме он также ищет в памяти Hermes по вашим словам с этого момента и отправляет результаты в OpenAI.",
+    "tr": "GPT-Live, arama başlarken bu profilin belleğini OpenAI’a gönderir. Otomatik modda ayrıca bundan sonra söylediklerinizle Hermes belleğinde arama yapar ve sonuçları OpenAI’a gönderir.",
+    "zh-Hans": "GPT-Live 会在通话开始时将此配置档的记忆发送给 OpenAI。自动模式还会根据你从现在起说的话搜索 Hermes 记忆，并将匹配结果发送给 OpenAI。",
+    "zh-Hant": "GPT-Live 會在通話開始時將此設定檔的記憶傳送給 OpenAI。自動模式還會根據你從現在起說的話搜尋 Hermes 記憶，並將符合的結果傳送給 OpenAI。"
   },
   "GPT-Live is not available on this Hermes server.": {
     "de": "GPT-Live ist auf diesem Hermes-Server nicht verfügbar.",
@@ -14398,6 +14413,21 @@
     "tr": "Hermes bunu yazıya dökemedi: {error}",
     "zh-Hans": "Hermes 无法转写这段内容：{error}",
     "zh-Hant": "Hermes 無法轉寫這段內容：{error}"
+  },
+  "Hermes may already have received that change. Check the chat before repeating it.": {
+    "de": "Die Änderung ist möglicherweise schon bei Hermes angekommen. Schau im Chat nach, bevor du sie wiederholst.",
+    "es": "Es posible que Hermes ya haya recibido el cambio. Revisa el chat antes de repetirlo.",
+    "fr": "Hermes a peut-être déjà reçu cette modification. Vérifiez la conversation avant de la répéter.",
+    "id": "Hermes mungkin sudah menerima perubahan itu. Periksa obrolan sebelum mengulanginya.",
+    "it": "Hermes potrebbe aver già ricevuto la modifica. Controlla la chat prima di ripeterla.",
+    "ja": "変更はすでにHermesに届いている可能性があります。繰り返す前にチャットを確認してください。",
+    "ko": "Hermes가 이미 변경 사항을 받았을 수 있습니다. 다시 말하기 전에 채팅을 확인하세요.",
+    "pl": "Hermes mógł już otrzymać tę zmianę. Sprawdź czat, zanim ją powtórzysz.",
+    "pt-BR": "O Hermes talvez já tenha recebido a alteração. Confira a conversa antes de repetir.",
+    "ru": "Возможно, Hermes уже получил это изменение. Проверьте чат, прежде чем повторять его.",
+    "tr": "Hermes bu değişikliği almış olabilir. Tekrarlamadan önce sohbeti kontrol edin.",
+    "zh-Hans": "Hermes 可能已收到这项更改。请先检查聊天记录再决定是否重复。",
+    "zh-Hant": "Hermes 可能已收到這項變更。請先檢查聊天記錄再決定是否重複。"
   },
   "Hermes couldn’t be reached. Check the queue before you try again.": {
     "de": "Hermes war nicht erreichbar. Sieh in der Warteschlange nach, bevor du es noch einmal versuchst.",
@@ -59534,20 +59564,20 @@
     "zh-Hans": "Hermes 会删除该页面、它的所有版本以及它保存的内容。",
     "zh-Hant": "Hermes 會刪除該頁面、它的所有版本以及它儲存的內容。"
   },
-  "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it.": {
-    "de": "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen. Eine Seite behält, was du darin eingibst.",
-    "es": "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí. Una página guarda lo que escribes en ella.",
-    "fr": "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici. Une page garde ce que vous y saisissez.",
-    "id": "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini. Halaman menyimpan apa yang Anda masukkan.",
-    "it": "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui. Una pagina conserva ciò che ci inserisci.",
-    "ja": "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。ページは入力した内容を保持します。",
-    "ko": "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다. 페이지는 입력한 내용을 기억합니다.",
-    "pl": "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj. Strona zapamiętuje to, co w niej wpiszesz.",
-    "pt-BR": "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui. Uma página guarda o que você digita nela.",
-    "ru": "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь. Страница запоминает то, что вы в неё вводите.",
-    "tr": "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir. Bir sayfa, içine girdiklerinizi saklar.",
-    "zh-Hans": "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。页面会记住你在其中输入的内容。",
-    "zh-Hant": "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。頁面會記住你在其中輸入的內容。"
+  "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here.": {
+    "de": "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen.",
+    "es": "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí.",
+    "fr": "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici.",
+    "id": "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini.",
+    "it": "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui.",
+    "ja": "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。",
+    "ko": "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다.",
+    "pl": "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj.",
+    "pt-BR": "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui.",
+    "ru": "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь.",
+    "tr": "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir.",
+    "zh-Hans": "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。",
+    "zh-Hant": "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。"
   },
   "Delete {title}": {
     "de": "{title} löschen",

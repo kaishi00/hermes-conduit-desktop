@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
 import type { GuestTurnRow } from '../src/shared/guestTypes'
 import {
-  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
+  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownUserTexts, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
   resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
 } from '../src/renderer/src/state/guestCopy'
 
@@ -116,6 +116,7 @@ describe('guest copy', () => {
   it('a chat draws every turn this computer sent to it, from any window, until the page holds it', () => {
     const row = (turn: string, over: Partial<GuestTurnRow> = {}): GuestTurnRow =>
       ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 1, retryOf: null, gone: false, snapshot: { ...snap({ kind: 'arriving' }), turn }, ...over })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
     const turns = new Map([
       ['t3', row('t3', { sentAt: 3, text: 'Again' })],
       ['t1', row('t1', { snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 't1' } })],
@@ -125,9 +126,9 @@ describe('guest copy', () => {
     ])
     expect(chatTurns(turns, 'c_1', 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t1', 't3'])
     // The page now holds t1's message and reply: shown from the page.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi']).map((r) => r.snapshot.turn)).toEqual(['t3'])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 1])).map((r) => r.snapshot.turn)).toEqual(['t3'])
     // A running turn stays even when the page has its words.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Again']).map((r) => r.snapshot.turn)).toEqual(['t3'])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 1], ['Again', 3])).map((r) => r.snapshot.turn)).toEqual(['t3'])
     // A new chat: this bot's turns whose accept hasn't named it yet.
     expect(chatTurns(turns, null, 'furina', []).map((r) => r.snapshot.turn)).toEqual(['t4'])
     // Once the accept names the chat it started, that turn stays in the new-chat view until it switches.
@@ -153,41 +154,64 @@ describe('guest copy', () => {
   it('a failed or lost turn stays, with its notice and Retry, when the page holds its words and newer messages', () => {
     const row = (turn: string, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
       ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 100, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
     const turns = new Map([
       ['t1', row('t1', { kind: 'failed', code: 'turn_failed', tools: null })],
       ['t2', row('t2', { kind: 'lost', tools: [] })],
     ])
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi', 'Hi'], 200).map((r) => r.snapshot.turn)).toEqual(['t1', 't2'])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 100], ['Hi', 100]), 200).map((r) => r.snapshot.turn)).toEqual(['t1', 't2'])
     // The page already shows their messages: only the replies are drawn, so nothing shows twice.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 200).map((r) => r.wordsOnPage)).toEqual([true, false])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 100]), 200).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
 
   it('a turn sent before the newest page matches the rows kept from earlier pages', () => {
     const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
       ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
     const turns = new Map([
       ['t1', row('t1', 100, { kind: 'arriving' })],
       ['t2', row('t2', 110, { kind: 'failed', code: 'turn_failed', tools: null })],
     ])
     // A busy chat moved their rows off the newest page; the retained rows still hold the words.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Newer'], 300, null, ['Hi', 'Hi']).map((r) => r.wordsOnPage)).toEqual([true, true])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Newer', 300]), 300, null, texts(['Hi', 100], ['Hi', 110])).map((r) => r.wordsOnPage)).toEqual([true, true])
     // Their rows may still be on the newest page: that matches too, once per copy.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 300, null, []).map((r) => r.wordsOnPage)).toEqual([true, false])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 100]), 300, null, []).map((r) => r.wordsOnPage)).toEqual([true, false])
     // Retained rows are preferred, so a newest-page copy stays free for a newer turn.
-    expect(chatTurns(turns, 'c_1', 'furina', ['Hi'], 300, null, ['Hi']).map((r) => r.wordsOnPage)).toEqual([true, true])
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Hi', 110]), 300, null, texts(['Hi', 100])).map((r) => r.wordsOnPage)).toEqual([true, true])
+  })
+
+  it("a shared chat matches only this computer's own rows (or legacy rows with no author)", () => {
+    const messages = [
+      { id: 1, role: 'user', text: 'Yes', at: 50, author: { kind: 'guest' as const, id: 'g_ana', name: 'Ana' }, truncated: false },
+      { id: 2, role: 'user', text: 'No', at: 50, author: { kind: 'owner' as const }, truncated: false },
+      { id: 3, role: 'user', text: 'Yes', at: 60, author: { kind: 'guest' as const, id: 'g_mei', name: 'Mei' }, truncated: false },
+      { id: 4, role: 'user', text: 'Legacy', at: 70, author: null, truncated: false },
+      { id: 5, role: 'assistant', text: 'Yes', at: 80, author: null, truncated: false },
+    ]
+    expect(ownUserTexts(messages, 'g_mei')).toEqual([{ text: 'Yes', at: 60 }, { text: 'Legacy', at: 70 }])
+    // Only another guest's retained "Yes" is on the page: it can't stand in for this computer's stuck turn.
+    const turn = { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 55, retryOf: null, gone: false,
+      snapshot: { ...snap({ kind: 'arriving' }), turn: 't_stuck' } }
+    const turns = new Map([['t_stuck', turn]])
+    expect(chatTurns(turns, 'c_1', 'furina', [], 200, null, ownUserTexts(messages.slice(0, 1), 'g_mei')).map((r) => r.wordsOnPage)).toEqual([false])
+    // This computer's own retained "Yes" at or after the send does match it.
+    expect(chatTurns(turns, 'c_1', 'furina', [], 200, null, ownUserTexts(messages, 'g_mei')).map((r) => r.wordsOnPage)).toEqual([true])
   })
 
   it('an old retained row never hides a turn sent at or after the newest page', () => {
     const row = (turn: string, sentAt: number): GuestTurnRow =>
       ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
         snapshot: { ...snap({ kind: 'arriving' }), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
     const turns = new Map([['t_new', row('t_new', 300)]])
-    expect(chatTurns(turns, 'c_1', 'furina', ['Newer'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([false])
-    expect(chatTurns(turns, 'c_1', 'furina', ['Yes'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true])
-    // An old turn with the same words and a new one: the old one takes the retained copy, the new one stays drawn.
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Newer', 200]), 200, null, texts(['Yes', 50])).map((r) => r.wordsOnPage)).toEqual([false])
+    // A newest-page copy older than this turn is not its copy: its words stay drawn.
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Yes', 150]), 200, null, texts(['Yes', 50])).map((r) => r.wordsOnPage)).toEqual([false])
+    // An old turn with the same words and a new one: the old one takes its own retained copy, the new one stays drawn.
     const both = new Map([['t_old', row('t_old', 100)], ['t_new', row('t_new', 300)]])
-    expect(chatTurns(both, 'c_1', 'furina', ['Newer'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true, false])
-    // With a newest-page copy too, the old turn leaves it for the new one.
-    expect(chatTurns(both, 'c_1', 'furina', ['Yes'], 200, null, ['Yes']).map((r) => r.wordsOnPage)).toEqual([true, true])
+    expect(chatTurns(both, 'c_1', 'furina', texts(['Newer', 200]), 200, null, texts(['Yes', 100])).map((r) => r.wordsOnPage)).toEqual([true, false])
+    // An older own copy retained, the old turn's own row on the newest page, and a new send after the page:
+    // the old turn matches its newer page row, and the new turn never takes that older page row.
+    expect(chatTurns(both, 'c_1', 'furina', texts(['Yes', 100]), 200, null, texts(['Yes', 50])).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
 })

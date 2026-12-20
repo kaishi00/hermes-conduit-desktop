@@ -54,6 +54,8 @@ export interface SendExtras {
   voiceWords?: VoiceWords
   /** This one send's busy mode, over the chat's setting: a typed `/queue <message>` or `/steer <message>` (slash.ts). */
   busyMode?: BusyMode
+  /** A room reply's thread: it goes in the discussion of the message it quotes, not a new one. */
+  replyThreadId?: string
 }
 
 /** A sent voice message's length and words, or null for any other message. */
@@ -78,7 +80,7 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** What Hermes heard: "" for silence, which isn't an error. */
-export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal): Promise<string> {
+export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal, onFinal?: (raw: string) => void): Promise<string> {
   const dataUrl = `data:${mime};base64,${base64}`
   // A change made on the phone since reaches the fix-ups, read while Hermes listens.
   const ready = vocabularyReady()
@@ -93,6 +95,7 @@ export async function transcribe(base64: string, mime: string, profile?: string,
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''
   // The person's corrections, whatever the words are for (issue 4858).
   await ready
+  onFinal?.(words.trim())
   return applyCorrections(words.trim())
 }
 
@@ -100,10 +103,11 @@ export async function transcribe(base64: string, mime: string, profile?: string,
  * What Hermes heard in a recording: its live words when it streamed and they came (corrected as an upload's are),
  * else the whole recording uploaded, as the phone's Hermes dictation falls back.
  */
-export async function heardWords(live: Promise<string | null> | undefined, upload: () => Promise<string>): Promise<string> {
+export async function heardWords(live: Promise<string | null> | undefined, upload: () => Promise<string>, onFinal?: (raw: string) => void): Promise<string> {
   const words = live ? await live.catch(() => null) : null
   if (!words) return upload()
   await vocabularyReady()
+  onFinal?.(words.trim())
   return applyCorrections(words.trim())
 }
 

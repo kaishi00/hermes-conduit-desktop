@@ -51,6 +51,20 @@ describe("a group chat's members (hermes-conduit#4704)", () => {
     // An old name another bot has now is that bot's seat.
     const writer = { name: 'writer', title: 'Writer', previousNames: ['ada'] }
     expect(botsToAdd(room, [bot('ada', 'Ada'), writer], null).map(b => b.name)).toEqual(['writer'])
+    // A hidden bot holding that old name owns it too, while only the visible bots are offered (#4806).
+    expect(botsToAdd(room, [writer], null, ['writer', 'ada', 'linus', 'sage']).map(b => b.name)).toEqual(['writer'])
+    expect(botsToAdd(room, [writer], null, ['writer', 'linus', 'sage'])).toEqual([])
+  })
+
+  it('keeps a member message’s thread for quoting, so a reply goes in its discussion', () => {
+    const events = [{
+      seq: 1,
+      eventId: 'e1',
+      kind: 'message.member',
+      actor: { kind: 'member', id: 'linus' },
+      payload: { text: 'Join us', member_id: 'linus', thread_id: 'thread-1' }
+    }]
+    expect(roomItems(room, events)[0]).toMatchObject({ kind: 'member', name: 'Linus', threadId: 'thread-1' })
   })
 
   it('says who joined and who left, and a member who left keeps its name', () => {

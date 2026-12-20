@@ -84,6 +84,18 @@ describe('GPT-Live events', () => {
     expect(decode('not json')).toBeNull()
   })
 
+  it('only flushes delegated tails on a resumed speech signal', () => {
+    const turns = new TurnAssembler()
+    turns.receive({ type: 'input', text: 'Am I aller' })
+    expect(turns.receive({ type: 'speechStarted' })).toEqual([{ type: 'speechStarted' }])
+    turns.receive({ type: 'input', text: 'gic?' })
+    expect(turns.flush()).toEqual({ type: 'turnDone', role: 'user', transcript: 'Am I allergic?' })
+    turns.receive({ type: 'input', text: 'please' })
+    expect(turns.receive({ type: 'speechStarted' }, true)).toEqual([
+      { type: 'turnDone', role: 'user', transcript: 'please' }, { type: 'speechStarted' }
+    ])
+  })
+
   it('makes the turns the GA events leave out', () => {
     const turns = new TurnAssembler()
     turns.receive({ type: 'input', text: 'Check ' })

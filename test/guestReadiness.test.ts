@@ -221,7 +221,7 @@ describe('owner readiness', () => {
         return { guest: { ...row, bots: shared } }
       }
       if (path === SETUP_PATH) throw new Error('offline')
-      if (path.startsWith(SETUP_PATH)) return { ...ready('mei'), ready: available }
+      if (path.startsWith(SETUP_PATH)) return { ...ready('mei'), ready: available, blockers: available ? [] : [{ code: 'yolo', message: 'YOLO mode is on' }] }
       return { guests: [{ ...row, bots: shared }] }
     })
     await show(target(read), undefined, true)
@@ -231,6 +231,7 @@ describe('owner readiness', () => {
     await click('input[role=switch]', 1)
     expect(read.mock.calls.map(c => c[1])).toEqual([`${SETUP_PATH}?profile=mei`])
     expect(shared).toEqual(['default'])
+    expect(document.body.textContent).toContain('YOLO mode is on')
     available = true
     await click('.guest-readiness button:last-child', 1)
     read.mockClear()
@@ -313,5 +314,18 @@ describe('owner readiness', () => {
     await render([])
     await click('.guest-owner-row')
     expect(document.querySelector('.guest-readiness-note')?.textContent).toContain('revoke this guest’s access')
+  })
+
+  it('shows the owner the first safe blocker message when Set up cannot resolve it', async () => {
+    const blocker = 'HERMES_YOLO_MODE is on for this Hermes, which turns approvals off for every turn, and rooms refuse that.'
+    const blocked = { ...ready('mei'), ready: false, blockers: [
+      { code: 'yolo', message: blocker }, { code: 'second', message: 'a later blocker' },
+    ] }
+    const read = vi.fn((_method: string, path: string) => path === SETUP_PATH ? ready('default') : blocked)
+    await show(target(read))
+    expect(document.body.textContent).toContain('Not ready to share')
+    expect(document.body.textContent).toContain(blocker)
+    expect(document.body.textContent).not.toContain('a later blocker')
+    expect(submit().disabled).toBe(true)
   })
 })

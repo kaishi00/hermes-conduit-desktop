@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { gptLiveMemory } from '../state/gptLiveMemory'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useKeptStatus } from '../state/useKeptStatus'
 import { modesWithCurrent, useVoiceModeChoices, voiceModeCheckMessage } from '../state/voiceModeAvailability'
 import { locale, t } from '@shared/i18n'
@@ -16,12 +17,10 @@ import {
   availability,
   gptLiveBilling,
   setGptLiveBilling,
-  setSendsMemory,
   setSendsPersona,
   setVoiceMode,
   VOICE_MODE_EVENT,
   VOICE_MODES,
-  sendsMemory,
   sendsPersona,
   voiceMode,
   voiceModeTitle,
@@ -128,7 +127,8 @@ export function VoiceModeSettings({
   const status = useKeptStatus<Availability>(mode === 'gpt', withProfile(STATUS_PATH, profile), body => availability(body, billing), { timeout: 12_000, variant: billing })
   const [voice, setVoice] = useState(() => gptLiveVoice(gptLiveBilling()))
   const [limit, setLimit] = useState(apiLimitMinutes)
-  const [memory, setMemory] = useState(sendsMemory)
+  const sharing = gptLiveMemory(host ?? '', profile)
+  const memory = useSyncExternalStore(sharing.subscribe, sharing.read)
   const [persona, setPersona] = useState(sendsPersona)
   const [saveCalls, setSaveCalls] = useState(savesCalls)
   const [holdToTalk, setHoldToTalk] = useState(pushToTalk)
@@ -547,21 +547,16 @@ export function VoiceModeSettings({
                       : t('GPT-Live is not available on this Hermes server.')
                     : null}
           </p>
-          <label className="toggle" data-setting="voice.liveMemory">
-            <input
-              type="checkbox" role="switch"
-              checked={memory}
-              onChange={e => {
-                setMemory(e.target.checked)
-                setSendsMemory(e.target.checked)
-              }}
-            />
-            {t('Use Hermes memory')}
+          <label className="voice-mode-pick" data-setting="voice.liveMemory">
+            <span className="meta">{t('Use Hermes memory')}</span>
+            <Select disabled={!host} value={memory} onChange={value => sharing.set(value === 'automatic' || value === 'startup' ? value : 'off')}>
+              <option value="off">{t('Off')}</option>
+              <option value="startup">{t('At start only')}</option>
+              <option value="automatic">{t('Automatic')}</option>
+            </Select>
           </label>
           <p className="meta settings-caption">
-            {t(
-              'GPT-Live gets what your Hermes agent remembers about you. That memory is sent to OpenAI with the conversation. Applies to the next conversation.'
-            )}
+            {t('GPT-Live sends this profile’s memory to OpenAI at the start of a call. Automatic also searches Hermes memory using what you say from now on and sends matches to OpenAI.')}
           </p>
           <label className="toggle" data-setting="voice.livePersonality">
             <input

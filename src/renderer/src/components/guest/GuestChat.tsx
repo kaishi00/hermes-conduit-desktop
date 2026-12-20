@@ -10,7 +10,7 @@ import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
-import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestCards, GuestFiles } from './GuestMedia'
@@ -146,12 +146,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }, [api, inbox, chat, take])
 
   // Every turn sent to this chat, from this window, another one or before a relaunch (main keeps them).
-  const pageUserTexts = useMemo(() => newest.filter((m) => m.role === 'user').map((m) => m.text), [newest])
+  const pageUserTexts = useMemo(() => ownUserTexts(newest, owner.guestId), [newest, owner.guestId])
   // Rows kept from earlier pages: a busy chat's refresh can push a turn's own message off the newest page.
   const retainedUserTexts = useMemo(() => {
     const onNewest = new Set(newest.map((m) => m.id))
-    return messages.filter((m) => m.role === 'user' && !onNewest.has(m.id)).map((m) => m.text)
-  }, [messages, newest])
+    return ownUserTexts(messages.filter((m) => !onNewest.has(m.id)), owner.guestId)
+  }, [messages, newest, owner.guestId])
   const pageNewestAt = useMemo(() => newest.reduce((at, m) => Math.max(at, m.at), 0), [newest])
   // The turn started from a new chat on screen: its accept may name its chat before the screen switches,
   // so the row keeps drawing (and stays the watched chat) until the switch.
