@@ -292,6 +292,24 @@ export class DraftStore {
     this.timestamps.delete(key)
   }
 
+  /**
+   * The kept draft whose words changed longest ago. Only a host record (`applyRemote`) evicts by this:
+   * drafts left here or sent by a peer window evict in touch order instead (see `save`), because a host
+   * timestamp can sit on either side of this clock.
+   */
+  private weakest(): { key: string; at: number } | null {
+    let gone: string | null = null
+    let oldest = Infinity
+    for (const draftKey of this.drafts.keys()) {
+      const at = this.timestamps.get(draftKey) ?? 0
+      if (at < oldest) {
+        oldest = at
+        gone = draftKey
+      }
+    }
+    return gone === null ? null : { key: gone, at: oldest }
+  }
+
   /** Puts a peer or host draft into the composer showing it, if any. */
   private replaceShown(key: string, draft: ComposerDraft): void {
     const list = this.shown.get(key)
@@ -469,6 +487,8 @@ export class DraftStore {
       ...(draft.references?.length ? { references: [...draft.references] } : {})
     })
     this.timestamps.set(key, at)
+    // Touch order, not the words' timestamps: the 12 most recently left drafts are kept (the phone's),
+    // and leaving a chat again makes its draft the newest while keeping its time.
     while (this.drafts.size > this.capacity) {
       const gone = this.drafts.keys().next().value as string
       this.drafts.delete(gone)
@@ -537,6 +557,8 @@ export class DraftStore {
         this.drafts.delete(change.key)
         this.drafts.set(change.key, draft)
         this.timestamps.set(change.key, incomingAt > 0 ? incomingAt : 0)
+        // Touch order as in `save`: the draft just received is this window's newest, whatever time the
+        // other window's clock stamped it with; only a host record evicts by time (`weakest`).
         while (this.drafts.size > this.capacity) {
           const gone = this.drafts.keys().next().value as string
           this.removePeerKey(gone)
@@ -630,36 +652,23 @@ export class DraftStore {
         }
       : { text: record.text, attachments: [], quotes: record.quotes.map(quote => ({ ...quote })) }
     if (isEmptyDraft(next)) return false
-    const weakest = () => {
-      let gone: string | null = null
-      let oldest = Infinity
-      for (const draftKey of this.drafts.keys()) {
-        const at = this.timestamps.get(draftKey) ?? 0
-        if (at < oldest) {
-          oldest = at
-          gone = draftKey
-        }
-      }
-      return gone === null ? null : { key: gone, at: oldest }
-    }
     if (!this.drafts.has(key) && this.drafts.size >= this.capacity) {
-      const oldest = weakest()
+      const oldest = this.weakest()
       if (!oldest || record.updatedAt <= oldest.at) return false
     }
     this.dropTimes.delete(key)
+    // One write, before the eviction loop: the draft just inserted must not read as the weakest.
+    this.timestamps.set(key, record.updatedAt)
     if (!same) {
       this.drafts.delete(key)
       this.drafts.set(key, next)
-      this.timestamps.set(key, record.updatedAt)
       while (this.drafts.size > this.capacity) {
-        const gone = weakest()
+        const gone = this.weakest()
         if (!gone) break
         this.removePeerKey(gone.key)
         this.unsent.delete(gone.key)
       }
     }
-    if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
-    else this.timestamps.delete(key)
     this.changed(key)
     if (!same) {
       this.replaceShown(key, next)
