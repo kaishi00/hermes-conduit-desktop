@@ -4,7 +4,10 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestOutcome, GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
+import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
+import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
+import { GuestUploads } from './guestUploads'
+import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
 import { finishJoin, GuestJoinError, joinAsGuest, realClock, type JoinClock } from './guestJoin'
@@ -21,11 +24,16 @@ export interface GuestServiceOptions {
   onOwners: () => void
   clock?: JoinClock
   requestWait?: number
+  /** Where staged uploads and fetched files live (under the app's data folder); each owner has a folder in each. */
+  uploadsRoot?: string
+  filesRoot?: string
+  /** A fetched file's address for the page (viewFiles.viewGuestFile). */
+  fileUrl?: (path: string, name: string) => string
 }
 
 const ownerOf = (access: GuestAccess): GuestOwner => ({
   inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
-  joined: isJoined(access),
+  joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
 })
 
 /** A thrown refusal as the renderer reads it: its code, never a stack. */
@@ -40,14 +48,51 @@ export class GuestService {
   /** Revoked notices no window has taken yet (a revoke read while every window was closed). */
   private notices: GuestRevokedNotice[] = []
   private readonly clock: JoinClock
+  private readonly uploadsFor = new Map<string, GuestUploads>()
+  private readonly downloadsFor = new Map<string, GuestDownloads>()
 
   constructor(private readonly options: GuestServiceOptions) {
     this.clock = options.clock ?? realClock
   }
 
+  /** An owner the renderer names: only an owner inbox ever names a folder. */
+  private checked(owner: string): string {
+    if (!isOwnerInbox(owner)) throw new GuestRequestError('revoked')
+    return owner
+  }
+
+  private uploads(owner: string): GuestUploads {
+    if (!this.options.uploadsRoot) throw new GuestRequestError('unavailable')
+    this.checked(owner)
+    let uploads = this.uploadsFor.get(owner)
+    if (!uploads) this.uploadsFor.set(owner, (uploads = new GuestUploads(this.options.uploadsRoot, owner)))
+    return uploads
+  }
+
+  private downloads(owner: string): GuestDownloads {
+    if (!this.options.filesRoot) throw new GuestRequestError('unavailable')
+    this.checked(owner)
+    let downloads = this.downloadsFor.get(owner)
+    if (!downloads) this.downloadsFor.set(owner, (downloads = new GuestDownloads(this.options.filesRoot, owner)))
+    return downloads
+  }
+
+  /** Leave or revoke: this owner's files go too. */
+  private wipe(owner: string): void {
+    try {
+      if (this.options.uploadsRoot) this.uploads(owner).wipe()
+      if (this.options.filesRoot) this.downloads(owner).wipe()
+    } catch { /* best effort */ }
+    this.uploadsFor.delete(owner)
+    this.downloadsFor.delete(owner)
+  }
+
   /** At launch: a session per joined owner, and a join cut short by a quit finished. */
   start(): void {
     for (const access of this.options.store.list()) {
+      if (this.options.uploadsRoot) {
+        try { this.uploads(access.ownerInbox).sweep() } catch { /* swept next time */ }
+      }
       if (isJoined(access)) this.startSession(access)
       else if (access.pendingJoin) void this.finish(access).catch(() => undefined)
     }
@@ -130,6 +175,7 @@ export class GuestService {
   private revoked(access: GuestAccess): void {
     this.sessions.get(access.ownerInbox)?.stop()
     this.sessions.delete(access.ownerInbox)
+    this.wipe(access.ownerInbox)
     const notice = { owner: access.ownerInbox, ownerName: access.ownerName, bots: access.bots.map((b) => b.name) }
     this.notices.push(notice)
     this.options.onRevoked(notice)
@@ -169,8 +215,66 @@ export class GuestService {
     return this.session(owner).page(chat, before)
   }
 
-  send(owner: string, chat: string, bot: string | null, text: string, retryOf: string | null = null) {
-    return this.session(owner).send(chat, bot, text, retryOf)
+  /**
+   * Sends a message and its files: each staged upload is stored with the owner first (resuming
+   * from what it holds), and the send goes only once all are; then the staged copies go.
+   */
+  async send(owner: string, chat: string, bot: string | null, text: string, retryOf: string | null = null,
+    uploads: string[] = [], voice: { upload: string; words?: string } | null = null) {
+    const session = this.session(owner)
+    if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
+    const store = this.uploads(owner)
+    const files = await store.store(session, uploads)
+    const voiced = voice ? (await store.store(session, [voice.upload]))[0] : null
+    const sent = await session.send(chat, bot, text, retryOf, files,
+      voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
+    store.finished([...uploads, ...(voice ? [voice.upload] : [])])
+    return sent
+  }
+
+  stage(owner: string, name: string, mime: string, base64: string): GuestStagedRow {
+    this.session(owner)
+    if (base64.length > 4 * Math.ceil((16 * 1024 * 1024) / 3) + 4) throw new GuestRequestError('too_large')
+    return this.uploads(owner).stage(name, Buffer.from(base64, 'base64'), mime)
+  }
+
+  unstage(owner: string, upload: string): void {
+    this.uploads(owner).remove(upload)
+  }
+
+  /** A path a file was fetched to, or why not. */
+  async fetchFile(owner: string, file: GuestFileRow): Promise<{ kind: 'ready'; path: string } | { kind: 'unavailable' } | { kind: 'failed' }> {
+    const downloads = this.downloads(owner)
+    const kept = downloads.kept(file)
+    if (kept) return { kind: 'ready', path: kept }
+    return downloads.fetch(this.session(owner), file)
+  }
+
+  async file(owner: string, file: GuestFileRow): Promise<GuestFileOutcome> {
+    const fetched = await this.fetchFile(owner, file)
+    if (fetched.kind !== 'ready') return fetched
+    return { kind: 'ready', url: this.options.fileUrl?.(fetched.path, file.name) ?? fetched.path }
+  }
+
+  /** A bot's picture's address, fetched once per revision; null without one (the starter face). */
+  async avatar(owner: string, bot: string): Promise<string | null> {
+    const session = this.session(owner)
+    const avatar = session.access.bots.find((b) => b.id === bot)?.avatar
+    if (!avatar) return null
+    const fetched = await this.downloads(owner).fetchAvatar(session, bot, avatar)
+    return fetched.kind === 'ready' ? (this.options.fileUrl?.(fetched.path, 'avatar.png') ?? fetched.path) : null
+  }
+
+  /** Settings > Notifications for one owner. */
+  setNotify(owner: string, on: boolean): void {
+    const access = this.options.store.access(owner)
+    if (!access) return
+    const session = this.sessions.get(owner)
+    if (session) {
+      session.access.notify = on
+      this.options.store.save(session.access)
+    } else this.options.store.save({ ...access, notify: on })
+    this.options.onOwners()
   }
 
   stopTurn(owner: string, turn: string) {
@@ -186,12 +290,14 @@ export class GuestService {
   }
 
   async leave(owner: string): Promise<void> {
+    this.checked(owner)
     const session = this.sessions.get(owner)
     try {
       if (session) {
         this.sessions.delete(owner)
         await session.leave()
       } else if (!this.options.store.remove(owner)) throw new GuestRequestError('storage_unavailable')
+      this.wipe(owner)
     } finally {
       this.options.onOwners()
     }

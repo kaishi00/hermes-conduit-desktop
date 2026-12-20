@@ -7,12 +7,16 @@
 import { fromB64u, inboxId } from './pairCrypto'
 import { isToken } from './guestMailbox'
 
+import type { GuestAvatar } from '../shared/guestFiles'
+
 export const INVITE_PREFIX = 'conduit://guest#'
 const MAX_LENGTH = 4096
 
 export interface GuestBot {
   id: string
   name: string
+  /** The bot's picture, by offer (stage 3 owners). */
+  avatar?: GuestAvatar
 }
 
 export interface GuestInvite {

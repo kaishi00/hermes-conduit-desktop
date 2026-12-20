@@ -7,9 +7,9 @@ import {
 } from '../src/renderer/src/state/guestCopy'
 
 const snap = (state: GuestTurnState, text = '', tools: GuestTurnSnapshot['tools'] = []): GuestTurnSnapshot =>
-  ({ turn: 't1', text, tools, prompts: [], openPrompt: null, state, lastContiguous: -1 })
+  ({ turn: 't1', text, tools, prompts: [], openPrompt: null, state, lastContiguous: -1, files: [], cards: null })
 const furina = { id: 'furina', name: 'Furina' }
-const owner = { inbox: 'i', ownerName: 'Eric', guestName: 'Mei', guestId: 'g_mei', bots: [furina], joined: true }
+const owner = { inbox: 'i', ownerName: 'Eric', guestName: 'Mei', guestId: 'g_mei', bots: [furina], joined: true, features: [], notify: true }
 
 describe('guest copy', () => {
   it('guest phase with access and no host', () => {

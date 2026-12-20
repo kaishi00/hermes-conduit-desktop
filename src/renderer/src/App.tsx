@@ -356,6 +356,7 @@ import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
 import { OPEN_GUEST_APP_EVENT, useGuestInviteLinks, useGuestOwners, useGuestRevoked } from './state/guestApp'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
+import { openGuestChat, useGuestNotifications } from './state/guestNotify'
 import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
 import { GUESTS_CAPABILITY, guestsClient, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
@@ -415,6 +416,11 @@ export function App() {
   })
   useGuestRevoked(notice => {
     if (!DASHBOARD_WINDOW) void tell(revokedTitle(notice))
+  })
+  // A guest reply finished, or asks, in a chat not on screen: a notification whose click opens that chat.
+  useGuestNotifications(!DASHBOARD_WINDOW, (owner, bot, chat) => {
+    setGuestOver(true)
+    openGuestChat({ owner, bot, chat })
   })
   useEffect(() => {
     const show = () => setGuestOver(true)

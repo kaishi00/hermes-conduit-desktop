@@ -38,9 +38,14 @@ export interface GuestTurnSnapshot {
   state: GuestTurnState
   /** The highest `n` placed with none missing before it: Check again asks from there. */
   lastContiguous: number
+  /** The reply's files and cards, from its done's last part. */
+  files: GuestFileRow[]
+  cards: GuestCardsRow | null
 }
 
 export const isClosed = (state: GuestTurnState) => state.kind === 'done' || state.kind === 'failed' || state.kind === 'lost'
+
+import { cardsRow, fileRows, type GuestCardsRow, type GuestFileRow } from './guestFiles'
 
 type Json = Record<string, unknown>
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
@@ -55,6 +60,8 @@ export class GuestTranscript {
   private doneCount: number | null = null
   private doneUsage: unknown = null
   private doneText: string | null = null
+  private doneFiles: GuestFileRow[] = []
+  private doneCards: GuestCardsRow | null = null
 
   constructor(readonly turn: string) {}
 
@@ -139,6 +146,11 @@ export class GuestTranscript {
         this.doneCount = parts
         this.doneParts.set(part, text)
         if (body.usage !== undefined) this.doneUsage = body.usage
+        // The owner puts a close's files and cards on its last part only.
+        if (part === parts - 1) {
+          this.doneFiles = fileRows(body.files)
+          this.doneCards = cardsRow(body.cards)
+        }
         if (this.doneParts.size === parts && !isClosed(this.state)) {
           this.doneText = Array.from({ length: parts }, (_, i) => this.doneParts.get(i) ?? '').join('')
           this.state = { kind: 'done', usage: this.doneUsage }
@@ -189,6 +201,8 @@ export class GuestTranscript {
     return {
       turn: this.turn, text: this.text, tools: this.tools, prompts: this.prompts.map((p) => ({ ...p })), openPrompt: this.openPrompt,
       state: structuredClone(this.state), lastContiguous: this.lastContiguousN,
+      files: this.doneText !== null ? this.doneFiles.map((f) => ({ ...f })) : [],
+      cards: this.doneText !== null && this.doneCards ? structuredClone(this.doneCards) : null,
     }
   }
 }

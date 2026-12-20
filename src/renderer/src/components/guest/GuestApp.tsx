@@ -10,13 +10,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ThemeChoice } from '@shared/ipc'
 import type { GuestBotRow, GuestChatEntry, GuestOwner } from '@shared/guestTypes'
-import { leaveNote, leaveQuestion, leaveTitle, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
+import { leaveNote, leaveQuestion, leaveTitle, notifyCaption, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
 import { ask } from '../../state/dialogs'
 import { useValue } from '../../plugins/sdk'
 import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
 import { Icon } from '../icons'
 import { GuestBotFaces } from './GuestBotFaces'
 import { GuestChat } from './GuestChat'
+import { GUEST_OPEN_CHAT_EVENT, takePendingGuestOpen } from '../../state/guestNotify'
 import '../../styles/guest.css'
 
 type Open =
@@ -32,7 +33,20 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
   onConnectOwn?: () => void
   onJoinAnother: () => void
 }) {
-  const [open, setOpen] = useState<Open>(null)
+  const [open, setOpen] = useState<Open>(() => {
+    const waiting = takePendingGuestOpen()
+    return waiting ? { kind: 'chat', owner: waiting.owner, bot: waiting.bot, chat: waiting.chat === 'new' ? null : waiting.chat, shared: false, key: Date.now() } : null
+  })
+  // A notification's click: that owner's chat.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const { owner, bot, chat } = (event as CustomEvent<{ owner: string; bot: string; chat: string }>).detail
+      takePendingGuestOpen()
+      setOpen({ kind: 'chat', owner, bot, chat: chat === 'new' ? null : chat, shared: false, key: Date.now() })
+    }
+    window.addEventListener(GUEST_OPEN_CHAT_EVENT, onOpen)
+    return () => window.removeEventListener(GUEST_OPEN_CHAT_EVENT, onOpen)
+  }, [])
   const ownerOf = (inbox: string) => owners.find((o) => o.inbox === inbox)
   const shown = open?.kind === 'chat' ? ownerOf(open.owner) : undefined
   const shownBot = open?.kind === 'chat' ? shown?.bots.find((b) => b.id === open.bot) : undefined
@@ -116,7 +130,7 @@ function GuestOwnerGroup({ owner, open, onOpen }: {
   return (
     <div className="guest-owner">
       <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
-      <GuestBotFaces bots={owner.bots} selected={bot?.id} onPick={(b) => setPicked(b.id)} />
+      <GuestBotFaces bots={owner.bots} owner={owner.joined ? owner.inbox : undefined} selected={bot?.id} onPick={(b) => setPicked(b.id)} />
       {bot ? (
         <>
           <div className="guest-chats-title">{t('Chats with {bot}', { bot: bot.name })}</div>
@@ -180,6 +194,15 @@ export function GuestSettings({ owners, insideFullApp, onConnectOwn, onJoinAnoth
             </div>
             <button className="secondary danger" type="button" onClick={() => void leave(owner)}>{leaveTitle(owner.ownerName)}</button>
             <p className="hint">{leaveNote(owner.ownerName)}</p>
+            {owner.joined && owner.features?.includes('push') ? (
+              <label className="guest-settings-notify">
+                <input type="checkbox" checked={owner.notify !== false} onChange={(event) => void window.conduit.guest.setNotify(owner.inbox, event.target.checked)} />
+                <span>
+                  {t('Notifications')}
+                  <span className="hint"> {notifyCaption(owner.bots.map((b) => b.name))}</span>
+                </span>
+              </label>
+            ) : null}
             {leaveFailed === owner.inbox ? <p className="error-text">{t('Couldn’t save that change. Try again.')}</p> : null}
           </div>
         ))}

@@ -8,6 +8,7 @@
  */
 import type { GuestKeys } from './roomEnvelope'
 import type { GuestBot } from './guestInvite'
+import type { GuestUploadRef, GuestVoiceRef } from '../shared/guestFiles'
 
 /** A turn this computer sent that hasn't closed yet, kept so a relaunch asks after it (sync) instead of sending it again. */
 export interface GuestOpenTurn {
@@ -18,6 +19,9 @@ export interface GuestOpenTurn {
   lastContiguous: number
   sentAt: number
   retryOf: string | null
+  /** The uploads the send named (stage 3): a resend names the same ones. Absent on a stage 2 record. */
+  files?: GuestUploadRef[]
+  voice?: GuestVoiceRef | null
 }
 
 export interface PendingJoin {
@@ -50,6 +54,10 @@ export interface GuestAccess {
   /** The inbox seq read through. */
   cursor: number
   openTurns: GuestOpenTurn[]
+  /** What the owner's plugin takes past stage 2, from the welcome and every bots reply. Absent on a stage 2 record. */
+  features?: string[]
+  /** Settings > Notifications for this owner; absent means on. */
+  notify?: boolean
 }
 
 export const isJoined = (a: GuestAccess) => a.sendToken !== null && a.guestId !== null
