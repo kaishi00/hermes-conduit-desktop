@@ -14,7 +14,8 @@ let refuse = false
 let answerNo = false
 let gaEvents = false
 const chatReads: string[] = []
-vi.mock('../src/renderer/src/gateway', () => ({
+vi.mock('../src/renderer/src/gateway', async original => ({
+  ...(await original<typeof import('../src/renderer/src/gateway')>()),
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>, timeout?: number, signal?: AbortSignal, host?: string) => {
       if (path.includes('/memory/context')) return { ok: true, available: true, context: 'Startup reference', recall: true, voice_recall_timeout_ms: 1900 }
@@ -658,6 +659,35 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   }
   const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
   const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it.each([' what is my email?', ''])('enables recall from the real Settings menu mid-turn, with new fragment %j', async after => {
+    const path = '../src/renderer/src/components/VoiceModeSettings.tsx'
+    const { VoiceModeSettings } = await import(/* @vite-ignore */ path)
+    localStorage.setItem('conduit.voiceMode', 'gpt')
+    const { root, dc, asked } = await start()
+    const page = document.createElement('div')
+    document.body.append(page)
+    const settings = createRoot(page)
+    try {
+      await act(async () => settings.render(createElement(VoiceModeSettings, { host, profile: 'caller', speaksWith: '', onOpen: () => {} })))
+      const control = page.querySelector<HTMLButtonElement>('[data-setting="voice.liveMemory"] button')!
+      expect(control.textContent).toContain('Off')
+      input(dc, 'Before I forget,')
+      act(() => control.click())
+      const automatic = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.trim() === 'Automatic')!
+      await act(async () => automatic.click())
+      expect(control.textContent).toContain('Automatic')
+      if (after) input(dc, after)
+      final(dc, `Before I forget,${after}`)
+      final(dc, `Earlier private correction,${after}`)
+      await advance(4000)
+      expect(queries()).toEqual(after ? ['what is my email?'] : [])
+      expect(asked).not.toHaveBeenCalled()
+    } finally {
+      act(() => { settings.unmount(); root.unmount() })
+      page.remove()
+    }
+  })
 
   it.each([false, true])('keeps local controls out of recall before a late delegation (GA: %s)', async ga => {
     gaEvents = ga
