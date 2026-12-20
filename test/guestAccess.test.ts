@@ -91,4 +91,39 @@ describe('guest access store', () => {
     expect(store.remove('i_eric')).toBe(true)
     expect(vault.text).toBeNull()
   })
+
+  it('an explicit reset clears an unreadable file so a join or save works again', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    vault.read = () => { throw new Error('bad decrypt') }
+    const store = new GuestAccessStore(vault)
+    expect(store.unreadable).toBe(true)
+    expect(store.resetUnreadable()).toBe(true)
+    expect(store.unreadable).toBe(false)
+    expect(store.list()).toEqual([])
+    expect(vault.text).toBeNull()
+    expect(store.save(record('i_ana'))).toBe(true)
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_ana'])
+  })
+
+  it('a reset whose clear fails keeps the store unreadable and returns false', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    vault.read = () => { throw new Error('bad decrypt') }
+    vault.clear = () => false
+    const store = new GuestAccessStore(vault)
+    expect(store.unreadable).toBe(true)
+    expect(store.resetUnreadable()).toBe(false)
+    expect(store.unreadable).toBe(true)
+  })
+
+  it('a reset is refused while the saved records are readable', () => {
+    const vault = lateVault([record('i_eric')])
+    vault.ready = true
+    const store = new GuestAccessStore(vault)
+    expect(store.unreadable).toBe(false)
+    expect(store.resetUnreadable()).toBe(false)
+    expect(store.list().map((r) => r.ownerInbox)).toEqual(['i_eric'])
+    expect(vault.text).not.toBeNull()
+  })
 })

@@ -1922,6 +1922,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestOwners, () => guests.owners())
   ipcMain.handle(IPC.guestReadInvite, (_event, text: string) => guests.readInvite(String(text ?? '')))
   ipcMain.handle(IPC.guestJoin, (_event, text: string) => outcome(() => guests.join(String(text ?? ''))))
+  ipcMain.handle(IPC.guestResetUnreadable, () => guests.resetUnreadable())
   ipcMain.handle(IPC.guestTurns, (_event, owner: string) => guests.turns(owner))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))

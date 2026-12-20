@@ -133,6 +133,18 @@ export class GuestAccessStore {
     return !!records && this.persist(records.filter((r) => r.ownerInbox !== ownerInbox))
   }
 
+  /**
+   * The explicit recovery for an unreadable saved file: clears it so the guest can join again.
+   * Only while unreadable (never from a normal save/remove/join path). False when the clear failed:
+   * the store stays unreadable and the next attempt can try again.
+   */
+  resetUnreadable(): boolean {
+    if (!this.unreadable) return false
+    if (!this.vault.clear()) return false
+    this.loaded = []
+    return true
+  }
+
   private persist(next: GuestAccess[]): boolean {
     // Unavailable: nothing was read, so nothing is written or cleared over what's saved.
     if (!this.vault.available()) return false

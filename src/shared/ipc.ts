@@ -1019,6 +1019,7 @@ export const IPC = {
   guestOwners: 'conduit:guest-owners',
   guestReadInvite: 'conduit:guest-read-invite',
   guestJoin: 'conduit:guest-join',
+  guestResetUnreadable: 'conduit:guest-reset-unreadable',
   guestTurns: 'conduit:guest-turns',
   guestBots: 'conduit:guest-bots',
   guestChats: 'conduit:guest-chats',

@@ -74,6 +74,19 @@ describe('guest service', () => {
     expect(await outcome(() => service.join(inviteText()))).toEqual({ ok: false, code: 'store_unreadable' })
   })
 
+  it('an explicit reset clears an unreadable store, and a failed clear says so', async () => {
+    const vault = memoryVault()
+    vault.read = () => { throw new Error('bad decrypt') }
+    const { service, store } = fixture(vault)
+    vault.clear = () => false
+    expect(service.resetUnreadable()).toBe(false)
+    expect(store.unreadable).toBe(true)
+    vault.clear = () => { vault.text = null; return true }
+    expect(service.resetUnreadable()).toBe(true)
+    expect(store.unreadable).toBe(false)
+    expect(store.list()).toEqual([])
+  })
+
   it('a join already on its way is refused with joining, not a network failure', async () => {
     const { service } = fixture()
     const first = service.join(inviteText())
