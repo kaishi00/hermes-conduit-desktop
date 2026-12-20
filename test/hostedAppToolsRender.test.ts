@@ -149,13 +149,26 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     expect(described).toMatch(/contain-intrinsic-size:\s*auto\s+75px/)
   })
 
+  it('keeps a tool row description on one line, so the 75px estimate holds for a long one too', () => {
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
+    // `.pset .meta` (0,2,0) lets a description wrap; this rule must win over it.
+    const clamp = /\.app-tool-row \.cap-row-text > \.meta\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(clamp).toMatch(/white-space:\s*nowrap/)
+    expect(clamp).toMatch(/overflow:\s*hidden/)
+    expect(clamp).toMatch(/text-overflow:\s*ellipsis/)
+    expect(css.indexOf('.app-tool-row .cap-row-text > .meta')).toBeGreaterThan(css.indexOf('.pset .meta {'))
+  })
+
   it('puts the description in the .meta element the taller-size rule names, and not on a one-line row', async () => {
     await mount(fakeApps(vi.fn(async () => {})))
     const rows = [...host.querySelectorAll('.app-tool-row')]
     const described = rows.filter(row => row.querySelector('.cap-row-text > .meta'))
     // 160 tools, every third carries a description.
     expect(described).toHaveLength(54)
-    expect(described[0].querySelector('.meta')!.textContent).toContain('Reads rows from table')
+    const description = described[0].querySelector('.meta')!
+    expect(description.textContent).toContain('Reads rows from table')
+    // The one line keeps the full description reachable on hover.
+    expect(description.getAttribute('title')).toBe(description.textContent)
     expect(rows.filter(row => !row.querySelector('.meta'))).toHaveLength(160 - 54)
   })
 

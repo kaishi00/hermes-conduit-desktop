@@ -10005,6 +10005,14 @@ button.cap-row-text {
 .app-tool-row:has(.meta) {
   contain-intrinsic-size: auto 75px;
 }
+/* `.pset .meta` lets a long connector description wrap onto extra lines, which would make the 75px
+   estimate short again on the first scroll; a tool row's description stays on one line, with the
+   full text on hover (its title). */
+.app-tool-row .cap-row-text > .meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cap-badge {
   font-size: 11px;
   padding: 1px 7px;
