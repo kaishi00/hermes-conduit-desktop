@@ -10013,6 +10013,33 @@ button.cap-row-text {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The name and its facet badge share one line at every width: the name takes what is left after
+   the badge and is clipped with an ellipsis, so the 18px/34px estimate still holds at 360px. The
+   full name is on hover (its title) and is the switch's label. */
+.app-tool-row .cap-tool-head {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.app-tool-row .cap-tool-head > strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-tool-row .cap-tool-head > .cap-badge {
+  flex: 0 0 auto;
+}
+/* Clipped text is reachable by keyboard and touch too: the row's text is focusable and shows the
+   full name and description while it has focus. */
+.app-tool-row .cap-row-text:focus .cap-tool-head > strong,
+.app-tool-row .cap-row-text:focus > .meta {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 .cap-badge {
   font-size: 11px;
   padding: 1px 7px;

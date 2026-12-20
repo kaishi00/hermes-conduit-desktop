@@ -36,7 +36,7 @@ const syntheticTools = () =>
     tools: [
       ...Array.from({ length: 160 }, (_, i) => ({
         slug: `SUPABASE_TOOL_${String(i + 1).padStart(3, '0')}`,
-        name: `Supabase tool ${i + 1}`,
+        name: i === 0 ? 'Create a new issue in a GitHub repository' : `Supabase tool ${i + 1}`,
         description: i % 3 === 0 ? `Reads rows from table ${i + 1}` : '',
         facet: i % 5 === 0 ? 'write' : i % 11 === 0 ? 'destructive' : 'read',
         hints: []
@@ -170,6 +170,47 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     // The one line keeps the full description reachable on hover.
     expect(description.getAttribute('title')).toBe(description.textContent)
     expect(rows.filter(row => !row.querySelector('.meta'))).toHaveLength(160 - 54)
+  })
+
+  it('keeps the name and its facet badge on one line and exposes the full long name', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    const row = host.querySelector('.app-tool-row')!
+    const head = row.querySelector('.cap-row-text > .cap-tool-head')!
+    const name = head.querySelector('strong')!
+    expect(name.textContent).toBe('Create a new issue in a GitHub repository')
+    expect(name.getAttribute('title')).toBe('Create a new issue in a GitHub repository')
+    expect(head.querySelector('.cap-badge')?.textContent).toBe('Writes')
+    // The switch keeps the full name as its label.
+    expect(row.querySelector('input[aria-label="Create a new issue in a GitHub repository"]')).not.toBeNull()
+    // CSS: the head is one non-wrapping flex line, the name shrinks with an ellipsis, the badge does not shrink.
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
+    const headCss = /\.app-tool-row \.cap-tool-head\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(headCss).toMatch(/display:\s*flex/)
+    expect(headCss).toMatch(/flex:\s*1 1 100%/)
+    expect(headCss).toMatch(/min-width:\s*0/)
+    const nameCss = /\.app-tool-row \.cap-tool-head > strong\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(nameCss).toMatch(/white-space:\s*nowrap/)
+    expect(nameCss).toMatch(/overflow:\s*hidden/)
+    expect(nameCss).toMatch(/text-overflow:\s*ellipsis/)
+    expect(nameCss).toMatch(/min-width:\s*0/)
+    const badgeCss = /\.app-tool-row \.cap-tool-head > \.cap-badge\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(badgeCss).toMatch(/flex:\s*0 0 auto/)
+  })
+
+  it('lets keyboard and touch focus reveal clipped names and descriptions', async () => {
+    await mount(fakeApps(vi.fn(async () => {})))
+    const rows = [...host.querySelectorAll('.app-tool-row')]
+    const text = rows[0].querySelector('.cap-row-text') as HTMLElement
+    expect(text.getAttribute('tabindex')).toBe('0')
+    text.focus()
+    expect(document.activeElement).toBe(text)
+    // The switch stays a separate control: focusing the text does not toggle the tool.
+    expect((rows[0].querySelector('input[role="switch"]') as HTMLInputElement).checked).toBe(true)
+    const css = readFileSync(join(__dirname, '../src/renderer/src/styles/app.css'), 'utf8')
+    const focus = /\.app-tool-row \.cap-row-text:focus \.cap-tool-head > strong,\s*\.app-tool-row \.cap-row-text:focus > \.meta\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(focus).toMatch(/white-space:\s*normal/)
+    expect(focus).toMatch(/overflow:\s*visible/)
+    expect(focus).toMatch(/text-overflow:\s*clip/)
   })
 
   it('leaves window listeners real: a listener added during this file still hears a window event', async () => {
