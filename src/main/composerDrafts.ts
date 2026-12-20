@@ -103,7 +103,7 @@ function keepFile(id: string, base64: string): boolean {
 }
 
 /** Keeps a draft's files and its words; the ids whose bytes couldn't be written go back to the window. */
-function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unkept: string[]): void {
+function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unkept: string[]): StoredDraft | null {
   list.delete(key)
   const attachments = raw.attachments.flatMap(({ base64, ...attachment }) => {
     if (base64 === undefined) return [attachment]
@@ -112,31 +112,44 @@ function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unke
     return []
   })
   const draft = { ...raw, attachments }
-  if (isEmptyStoredDraft(draft)) return
+  if (isEmptyStoredDraft(draft)) return null
   list.set(key, draft)
   while (list.size > DRAFTS_KEPT) list.delete(list.keys().next().value as string)
+  return draft
 }
 
 /**
  * A window's changes, in order. Returns the ids of files whose bytes couldn't be kept (a full disk): the window
  * sends those again with its next change, since it had marked them as kept when it sent them (desktop#1588).
  */
-export function changeComposerDrafts(changes: DraftChange[]): string[] {
+export function changeComposerDrafts(changes: DraftChange[], applied: DraftChange[] = []): string[] {
   if (!changes.length) return []
   const unkept: string[] = []
   const list = load()
   for (const change of changes) {
-    if (change.kind === 'set') set(list, change.key, change.draft, unkept)
-    else if (change.kind === 'drop') list.delete(change.key)
-    else if (change.kind === 'dropHost') {
+    if (change.kind === 'set') {
+      const draft = set(list, change.key, change.draft, unkept)
+      if (!draft) {
+        applied.push({ kind: 'drop', key: change.key })
+      } else {
+        const kept = new Set(draft.attachments.map(attachment => attachment.id))
+        const wire = { ...change.draft, attachments: change.draft.attachments.filter(attachment => kept.has(attachment.id)) }
+        applied.push({ kind: 'set', key: change.key, draft: wire })
+      }
+    } else if (change.kind === 'drop') {
+      list.delete(change.key)
+      applied.push(change)
+    } else if (change.kind === 'dropHost') {
       sweepWanted = true
       for (const key of [...list.keys()]) if (key.startsWith(`${change.host}\u0000`)) list.delete(key)
+      applied.push(change)
     } else if (change.from !== change.to) {
       for (const [key, draft] of [...list]) {
         if (!key.startsWith(`${change.from}\u0000`)) continue
         list.delete(key)
         list.set(`${change.to}\u0000${key.slice(change.from.length + 1)}`, draft)
       }
+      applied.push(change)
     }
   }
   dirty = true

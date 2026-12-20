@@ -50,8 +50,6 @@ function parseQuote(raw: unknown): SyncedQuote | null {
 
 /** The route's answer, or null when it isn't one (an older plugin, a refusal, a broken reply). */
 export function parseSyncSnapshot(raw: unknown): {
-  revision: number
-  serverTime: number
   drafts: Record<string, SyncDraftRecord>
   stars: Record<string, StarSyncRecord>
 } | null {
@@ -81,12 +79,7 @@ export function parseSyncSnapshot(raw: unknown): {
     if (!row || typeof row.starred !== 'boolean' || !timestamp(row.updated_at)) continue
     stars[chatId] = { starred: row.starred, updatedAt: row.updated_at }
   }
-  return {
-    revision: typeof body.revision === 'number' && Number.isFinite(body.revision) ? body.revision : 0,
-    serverTime: typeof body.server_time === 'number' && Number.isFinite(body.server_time) ? body.server_time : 0,
-    drafts,
-    stars
-  }
+  return { drafts, stars }
 }
 
 /** One local draft as mergeDrafts sees it. */
@@ -249,8 +242,8 @@ function applyDraftPlan(plan: DraftMergePlan, host: string, profile: string, sto
   for (const chatId of plan.forget) forgetDraftClear(host, profile, chatId)
   for (const apply of plan.applies) {
     const key = apply.key ?? draftStoreKey(host, chatDraft(profile, apply.chatId))
-    // A composer showing this chat keeps what the person is typing; its next edit syncs.
-    if (store.isShown(key)) continue
+    // An open composer takes the newer words or clear too: a newer edit here uploads instead, and the store
+    // updates the field so closing it can't put the old draft back.
     store.applyRemote(key, apply.record)
   }
 }

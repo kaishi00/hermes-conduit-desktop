@@ -165,6 +165,8 @@ export interface ShownComposer {
   putBack: (draft: ComposerDraft) => void
   /** Words added where the caret is, or at the end. */
   typeIn: (words: string) => void
+  /** New words from another window or the host, or an empty draft when the draft was cleared. */
+  replace?: (draft: ComposerDraft) => void
 }
 
 /** The same words, files, references and reply, by value (ignoring identity of a fresh array), as the composer keeps them. */
@@ -277,6 +279,30 @@ export class DraftStore {
     this.unsent.add(key)
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => this.flush(), DISK_DELAY_MS)
+  }
+
+  private removePeerKey(key: string): void {
+    this.drafts.delete(key)
+    this.timestamps.delete(key)
+  }
+
+  /** Puts a peer or host draft into the composer showing it, if any. */
+  private replaceShown(key: string, draft: ComposerDraft): void {
+    const list = this.shown.get(key)
+    if (!list?.length) return
+    for (const composer of [...list]) {
+      if (!composer.replace) continue
+      try {
+        composer.replace({
+          text: draft.text,
+          attachments: [...draft.attachments],
+          ...(draft.references?.length ? { references: [...draft.references] } : {}),
+          quotes: draft.quotes.map(quote => ({ ...quote }))
+        })
+      } catch {
+        // A composer fails alone.
+      }
+    }
   }
 
   private stored(key: string, draft: ComposerDraft): StoredDraft {
@@ -462,8 +488,72 @@ export class DraftStore {
   }
 
   /**
+   * Another window's change to the main process's kept drafts: a pop-out chat's typing, clear, sign-out or host move.
+   * Applies it to this window's store and any open composer without writing the disk back, and tells sync listeners
+   * so the main window uploads a pop-out's local edit (never a host-applied one: the sender is skipped by the main
+   * process, and `applyRemote` doesn't notify).
+   */
+  applyPeerChanges(changes: readonly DraftChange[]): void {
+    for (const change of changes) {
+      if (change.kind === 'set') {
+        const prev = this.drafts.get(change.key)
+        const draft: ComposerDraft = {
+          text: change.draft.text,
+          attachments: change.draft.attachments.flatMap(attachment => {
+            const existing = prev?.attachments.find(entry => entry.id === attachment.id)
+            if (existing) return [existing]
+            if (attachment.base64 === undefined) return []
+            return [{ ...attachment, base64: attachment.base64 }]
+          }),
+          ...(change.draft.references?.length ? { references: change.draft.references } : {}),
+          quotes: change.draft.quotes
+        }
+        if (isEmptyDraft(draft)) {
+          this.removePeerKey(change.key)
+          this.replaceShown(change.key, { text: '', attachments: [], quotes: [] })
+          this.notify(change.key)
+          continue
+        }
+        this.drafts.delete(change.key)
+        this.drafts.set(change.key, draft)
+        const at = change.draft.updatedAt
+        this.timestamps.set(change.key, typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : 0)
+        while (this.drafts.size > this.capacity) {
+          const gone = this.drafts.keys().next().value as string
+          this.removePeerKey(gone)
+          this.replaceShown(gone, { text: '', attachments: [], quotes: [] })
+        }
+        this.replaceShown(change.key, draft)
+        this.notify(change.key)
+      } else if (change.kind === 'drop') {
+        this.removePeerKey(change.key)
+        this.replaceShown(change.key, { text: '', attachments: [], quotes: [] })
+        this.notify(change.key)
+      } else if (change.kind === 'dropHost') {
+        for (const key of [...this.drafts.keys()]) {
+          if (!key.startsWith(`${change.host}\u0000`)) continue
+          this.removePeerKey(key)
+          this.replaceShown(key, { text: '', attachments: [], quotes: [] })
+        }
+      } else if (change.kind === 'moveHost' && change.from !== change.to) {
+        for (const key of [...this.drafts.keys()]) {
+          if (!key.startsWith(`${change.from}\u0000`)) continue
+          const draft = this.drafts.get(key)
+          const at = this.timestamps.get(key)
+          this.removePeerKey(key)
+          if (!draft) continue
+          const next = `${change.to}\u0000${key.slice(change.from.length + 1)}`
+          this.drafts.set(next, draft)
+          if (at !== undefined) this.timestamps.set(next, at)
+        }
+      }
+    }
+  }
+
+  /**
    * Words the host has: replaces the draft's synced words and quotes with the host's, keeping this device's
-   * attachments and workspace references; a tombstone drops the whole draft. Never marks a local edit.
+   * attachments and workspace references; a tombstone drops the whole draft. An open composer showing this chat
+   * takes the newer words or clear too, so closing it can't put the old draft back. Never marks a local edit.
    */
   applyRemote(key: string, record: SyncDraftRecord): boolean {
     const parsed = parseDraftKey(key)
@@ -478,6 +568,8 @@ export class DraftStore {
       this.drafts.delete(key)
       this.timestamps.delete(key)
       this.changed(key)
+      this.replaceShown(key, { text: '', attachments: [], quotes: [] })
+      this.flush()
       return true
     }
     if ('cleared' in record) return false
@@ -503,13 +595,17 @@ export class DraftStore {
       this.drafts.set(key, next)
       while (this.drafts.size > this.capacity) {
         const gone = this.drafts.keys().next().value as string
-        this.drafts.delete(gone)
-        this.timestamps.delete(gone)
+        this.removePeerKey(gone)
+        this.replaceShown(gone, { text: '', attachments: [], quotes: [] })
       }
     }
     if (this.drafts.has(key)) this.timestamps.set(key, record.updatedAt)
     else this.timestamps.delete(key)
     this.changed(key)
+    if (!same) {
+      this.replaceShown(key, next)
+      this.flush()
+    }
     forget()
     return true
   }
@@ -569,6 +665,13 @@ function mainProcessDisk(): DraftDisk | null {
 }
 
 export const composerDrafts = new DraftStore(12, mainProcessDisk())
+
+// Every window takes the main process's merged changes, so a pop-out's words reach sync and the host's clear or
+// newer words reach an open pop-out composer.
+const conduits = (globalThis as { conduit?: { onComposerDraftsChanged?: (listener: (changes: DraftChange[]) => void) => () => void } }).conduit
+if (conduits?.onComposerDraftsChanged) {
+  conduits.onComposerDraftsChanged(changes => composerDrafts.applyPeerChanges(changes))
+}
 
 // A window closing or reloading sends its last keystrokes rather than wait out the second.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

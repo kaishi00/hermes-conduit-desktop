@@ -253,3 +253,24 @@ describe('quotes kept across a quit (issue 1672)', () => {
     ).toEqual([{ author: 'F', text: 'a', comment: 'why', source: 'k1', passage: true }])
   })
 })
+
+
+describe('main process reports kept changes for other windows', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    rmSync(join(dir, 'ComposerDrafts'), { recursive: true, force: true })
+    main = await import('../src/main/composerDrafts')
+  })
+
+  it('passes the kept draft and drops to the other windows', () => {
+    const kept: DraftChange[] = []
+    expect(main.changeComposerDrafts([
+      { kind: 'set', key, draft: { text: 'hi', attachments: [picture], quotes: [], updatedAt: 5 } },
+      { kind: 'drop', key: other }
+    ], kept)).toEqual([])
+    expect(kept).toEqual([
+      { kind: 'set', key, draft: { text: 'hi', attachments: [picture], quotes: [], updatedAt: 5 } },
+      { kind: 'drop', key: other }
+    ])
+  })
+})

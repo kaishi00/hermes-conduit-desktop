@@ -65,8 +65,6 @@ describe('the sync snapshot parser', () => {
         stars: { a: { starred: true, updated_at: 11 }, b: { starred: 'yes', updated_at: 12 }, c: { starred: false } }
       })
     ).toEqual({
-      revision: 2,
-      serverTime: 10,
       drafts: {
         a: { text: 'hi', quotes: [{ author: 'A', text: 'Q', comment: 'C' }], updatedAt: 5 },
         b: { cleared: true, updatedAt: 6 }
@@ -82,7 +80,7 @@ describe('the sync snapshot parser', () => {
     expect(parseSyncSnapshot({ ok: true, drafts: [], stars: {} })).toBeNull()
     expect(parseSyncSnapshot({ ok: true, drafts: {}, stars: [] })).toBeNull()
     expect(parseSyncSnapshot({ ok: true })).toBeNull()
-    expect(parseSyncSnapshot({ ok: true, drafts: {}, stars: {} })).toEqual({ revision: 0, serverTime: 0, drafts: {}, stars: {} })
+    expect(parseSyncSnapshot({ ok: true, drafts: {}, stars: {} })).toEqual({ drafts: {}, stars: {} })
   })
 
   it('names the default profile route without a query', () => {

@@ -398,6 +398,15 @@ export function Composer({
         const kept = shownDraft.current
         shownDraft.current = { ...kept, text: kept.text ? `${kept.text} ${words}` : words }
         typeInRef.current(words)
+      },
+      replace: draft => {
+        // Another window's edit or the host's newer words/clear: keep the field in step so closing can't put the old draft back.
+        shownDraft.current = draft
+        setText(draft.text)
+        setAttachments(draft.attachments)
+        setReferences(draft.references ?? [])
+        setQuotes(draft.quotes)
+        setEditingQuote(null)
       }
     })
     return () => {

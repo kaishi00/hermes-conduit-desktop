@@ -176,7 +176,7 @@ import { naturalScroll, watchNavigateBack } from './navigateBack'
 import { flushStorageBackup, saveStorageBackup, storageBackup } from './storageBackup'
 import { changeComposerDrafts, composerDraftsForWindow, flushComposerDrafts } from './composerDrafts'
 import { claimRestartAsk, releaseRestartAsk, releaseRestartAsks, releaseRestartAsksOnNavigation } from './restartAsk'
-import { cleanChanges } from '../shared/composerDrafts'
+import { cleanChanges, type DraftChange } from '../shared/composerDrafts'
 import { checkForUpdates, downloadUpdate, installUpdate, setAutoUpdate, startUpdates, updateState } from './updates'
 import { applyOverlay, cleanCount, cleanImage, setAppBadge } from './appBadge'
 import { createDashboardWindow, readOpenDashboardWindows, writeOpenDashboardWindows } from './dashboardWindows'
@@ -1413,10 +1413,18 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.changeComposerDrafts, (event, changes: unknown) => {
     // The ids whose bytes couldn't be kept go back, so the window sends them again with its next change (desktop#1588).
+    const applied: DraftChange[] = []
     try {
-      event.returnValue = changeComposerDrafts(cleanChanges(changes))
+      event.returnValue = changeComposerDrafts(cleanChanges(changes), applied)
     } catch {
       event.returnValue = []
+      return
+    }
+    // Every other window keeps the same list, so a pop-out composer's draft isn't stale or lost to a later write.
+    if (!applied.length) return
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (window.isDestroyed() || window.webContents.id === event.sender.id) continue
+      window.webContents.send(IPC.composerDraftsChanged, applied)
     }
   })
   // One Restart Gateway question at a time per host, whichever window asks it (desktop#1588); a window that goes

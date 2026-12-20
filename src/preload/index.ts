@@ -18,6 +18,7 @@ import {
   type RpcOutcome
 } from '../shared/ipc'
 import type { PetOut, PetOutAction } from '../shared/petWindows'
+import type { DraftChange } from '../shared/composerDrafts'
 import { BACKUP_UNREADABLE, cleanBackup, markNonEmptyStorage, restoreStorage } from '../shared/storageBackup'
 
 // Before the page's scripts read it: local storage that came up empty gets the copy back (shared/storageBackup.ts).
@@ -82,6 +83,7 @@ const api: ConduitApi = {
   saveStorage: backup => ipcRenderer.send(IPC.saveStorage, backup),
   composerDrafts: () => ipcRenderer.sendSync(IPC.composerDrafts) as ReturnType<NonNullable<ConduitApi['composerDrafts']>>,
   changeComposerDrafts: changes => ipcRenderer.sendSync(IPC.changeComposerDrafts, changes) as ReturnType<NonNullable<ConduitApi['changeComposerDrafts']>>,
+  onComposerDraftsChanged: listener => listen<DraftChange[]>(IPC.composerDraftsChanged, listener),
   claimRestartAsk: host => ipcRenderer.sendSync(IPC.restartAsk, host) as boolean,
   releaseRestartAsk: host => ipcRenderer.send(IPC.releaseRestartAsk, host),
   appIcon: ipcRenderer.sendSync(IPC.appIcon) as ConduitApi['appIcon'],

@@ -327,6 +327,8 @@ export interface ConduitApi {
   composerDrafts?(): StoredDraftEntry[]
   /** Sends this window's draft changes to that list; the ids of files whose bytes it couldn't keep come back. */
   changeComposerDrafts?(changes: DraftChange[]): string[]
+  /** Another window changed the drafts the main process keeps (shared/composerDrafts.ts). */
+  onComposerDraftsChanged?(listener: (changes: DraftChange[]) => void): () => void
   /**
    * The one gateway-restart question at a time (main/restartAsk.ts): true while this window claimed `host`, false
    * while another window is asking for it. A window lets go with releaseRestartAsk when its question is answered.
@@ -1075,6 +1077,7 @@ export const IPC = {
   storageBackup: 'conduit:storage-backup',
   saveStorage: 'conduit:save-storage',
   composerDrafts: 'conduit:composer-drafts',
+  composerDraftsChanged: 'conduit:composer-drafts-changed',
   changeComposerDrafts: 'conduit:change-composer-drafts',
   restartAsk: 'conduit:restart-ask',
   releaseRestartAsk: 'conduit:release-restart-ask',

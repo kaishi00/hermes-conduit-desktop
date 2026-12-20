@@ -157,3 +157,46 @@ describe('applying remote drafts', () => {
     expect(heard).toHaveLength(2)
   })
 })
+
+
+describe('other windows and open composers', () => {
+  it('applies a pop-out window’s words and clear, tells sync, and updates a showing composer', () => {
+    let now = 100
+    const store = new DraftStore(12, null, () => now)
+    const heard: string[] = []
+    const shown: unknown[] = []
+    store.onLocalChange(k => heard.push(k))
+    store.show(key('work', 's1'), {
+      putBack: () => undefined,
+      typeIn: () => undefined,
+      replace: draft => shown.push(draft)
+    })
+    store.applyPeerChanges([{ kind: 'set', key: key('work', 's1'), draft: { text: 'from the pop-out', attachments: [], quotes: [], updatedAt: 200 } }])
+    expect(store.peek(key('work', 's1'))?.text).toBe('from the pop-out')
+    expect(store.updatedAtOf(key('work', 's1'))).toBe(200)
+    expect(shown.at(-1)).toEqual(words('from the pop-out'))
+    expect(heard).toEqual([key('work', 's1')])
+    store.applyPeerChanges([{ kind: 'drop', key: key('work', 's1') }])
+    expect(store.peek(key('work', 's1'))).toBeNull()
+    expect(shown.at(-1)).toEqual({ text: '', attachments: [], quotes: [] })
+    expect(heard).toHaveLength(2)
+  })
+
+  it('shows the host’s newer words or clear in a composer that is open, so closing it keeps nothing older', () => {
+    let now = 100
+    const store = new DraftStore(12, null, () => now)
+    const shown: unknown[] = []
+    store.show(key('work', 's1'), {
+      putBack: () => undefined,
+      typeIn: () => undefined,
+      replace: draft => shown.push(draft)
+    })
+    store.save(key('work', 's1'), words('typing here'))
+    expect(store.applyRemote(key('work', 's1'), { text: 'from the phone', quotes: [], updatedAt: 300 })).toBe(true)
+    expect(store.peek(key('work', 's1'))?.text).toBe('from the phone')
+    expect(shown.at(-1)).toEqual(words('from the phone'))
+    expect(store.applyRemote(key('work', 's1'), { cleared: true, updatedAt: 400 })).toBe(true)
+    expect(store.peek(key('work', 's1'))).toBeNull()
+    expect(shown.at(-1)).toEqual({ text: '', attachments: [], quotes: [] })
+  })
+})
