@@ -472,6 +472,56 @@ describe('dictation vocabulary per-entry edits (issue 4877)', () => {
     expect(quarantinedVocabularies().some(entry => entry.vocabulary.words.includes('Pending'))).toBe(true)
   })
 
+  it('keeps all corrections accepted in one legacy Remember action', async () => {
+    const host = new FakeHermes(undefined, false, [])
+    await syncVocabulary('multi', host.http as never)
+    const pairs = [pair('one', 'A'), pair('two', 'B')]
+    await Promise.all(pairs.map(item => learnCorrection(item, 'multi', host.http as never)))
+    expect(host.corrections).toEqual(pairs)
+    expect(readVocabulary('multi').corrections).toEqual(pairs)
+  })
+
+  it('makes room for this computer’s word when importing into a full legacy list', async () => {
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ words: ['Extra'], corrections: [] }))
+    const host = new FakeHermes(undefined, false, Array.from({ length: MAX_WORDS }, (_, i) => `word${i}`))
+    await syncVocabulary('legacy-full', host.http as never)
+    expect(host.words).toContain('Extra')
+    expect(host.words).not.toContain('word0')
+    expect(readVocabulary('legacy-full').words).toEqual(host.words)
+  })
+
+  it('preserves an undo when the host applied the delete but the reply was lost', async () => {
+    const host = new FakeHermes(HOST_ID, true, ['Restore'])
+    await syncVocabulary('undo', host.http as never)
+    const lost = async (method: string, path: string, body?: unknown) => {
+      await host.http(method, path, body)
+      throw new Error('lost reply')
+    }
+    await saveVocabulary({ words: [], corrections: [] }, 'undo', lost as never)
+    expect(host.words).toEqual([])
+    await saveVocabulary({ words: ['Restore'], corrections: [] }, 'undo', host.http as never)
+    await syncVocabulary('undo', host.http as never)
+    expect(host.words).toEqual(['Restore'])
+  })
+
+  it('retains the original pending copy when quarantine storage is full', async () => {
+    const a = new FakeHermes(HOST_ID, true, ['Old'])
+    await syncVocabulary('quota', a.http as never)
+    a.failNext = { method: 'POST', path: EDITS_PATH, code: 503 }
+    await saveVocabulary({ words: ['Old', 'Pending'], corrections: [] }, 'quota', a.http as never)
+    const b = new FakeHermes('b'.repeat(32), true, ['Other'])
+    const write = localStorage.setItem
+    localStorage.setItem = (key, value) => {
+      if (key === 'conduit.dictation.vocabularyQuarantine') throw new Error('quota')
+      write(key, value)
+    }
+    expect(await syncVocabulary('quota', b.http as never)).toBe(false)
+    localStorage.setItem = write
+    await syncVocabulary('quota', a.http as never)
+    expect(a.words).toEqual(['Old', 'Pending'])
+    expect(b.calls.map(c => c.method)).toEqual(['GET'])
+  })
+
   it('keeps pending edits retryable after 400/409/503 rejections', async () => {
     const hermes = new FakeHermes(HOST_ID, true, ['Conduit'])
     await syncVocabulary('r', hermes.http as never)

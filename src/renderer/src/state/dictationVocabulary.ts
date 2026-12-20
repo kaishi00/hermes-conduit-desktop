@@ -299,14 +299,11 @@ export function parseVocabulary(answer: unknown): Vocabulary | null {
 /** The host's lists, install identity and edit support from a GET, edits or PUT answer. */
 export function parseHostAnswer(answer: unknown): HostVocabularyAnswer | null {
   const body = answer as { vocabulary?: unknown; hermes_id?: unknown; edits?: unknown } | null
-  const vocabulary = body?.vocabulary as Partial<Record<'words' | 'corrections', unknown>> | undefined
-  if (!vocabulary || typeof vocabulary !== 'object') return null
+  const vocabulary = parseVocabulary(answer)
+  if (!vocabulary) return null
   const hermesId = typeof body?.hermes_id === 'string' && body.hermes_id.trim() ? body.hermes_id.trim() : undefined
   return {
-    vocabulary: {
-      words: cleanWords(Array.isArray(vocabulary.words) ? vocabulary.words : []),
-      corrections: cleanCorrections(Array.isArray(vocabulary.corrections) ? vocabulary.corrections : [])
-    },
+    vocabulary,
     hermesId,
     edits: body?.edits === true && !!hermesId
   }
@@ -584,9 +581,33 @@ function readBase(host: string): Vocabulary | null {
   }
 }
 
-function writeBase(host: string, vocabulary: Vocabulary): void {
+// Until a reply arrives either side of an attempted edit may be on the host.
+// Retain touched keys even if the user undoes the edit back to the baseline.
+function pendingDelta(host: string, base: Vocabulary, desired: Vocabulary): VocabularyDelta {
+  const delta = vocabularyDelta(base, desired)
+  const uncertain = normalizeQuarantineDelta(JSON.parse(localStorage.getItem(baseKey(host)) ?? 'null')?.uncertain)
+  if (!uncertain) return delta
+  const words = new Set([...uncertain.add_words, ...uncertain.remove_words].map(w => w.toLowerCase()))
+  for (const w of [...delta.add_words, ...delta.remove_words]) words.delete(w.toLowerCase())
+  for (const key of words) {
+    const word = desired.words.find(w => w.toLowerCase() === key)
+    if (word) delta.add_words.push(word)
+    else delta.remove_words.push(key)
+  }
+  const pairs = new Set([...uncertain.set_corrections.map(correctionId), ...uncertain.remove_corrections.map(h => h.toLowerCase())])
+  for (const pair of delta.set_corrections) pairs.delete(correctionId(pair))
+  for (const h of delta.remove_corrections) pairs.delete(h.toLowerCase())
+  for (const key of pairs) {
+    const pair = desired.corrections.find(p => correctionId(p) === key)
+    if (pair) delta.set_corrections.push(pair)
+    else delta.remove_corrections.push(key)
+  }
+  return delta
+}
+
+function writeBase(host: string, vocabulary: Vocabulary, uncertain?: VocabularyDelta): void {
   try {
-    localStorage.setItem(baseKey(host), JSON.stringify(rawVocabulary(vocabulary)))
+    localStorage.setItem(baseKey(host), JSON.stringify({ ...rawVocabulary(vocabulary), uncertain }))
   } catch {
     // Kept for this session only.
   }
@@ -650,7 +671,7 @@ export function quarantinedVocabularies(): QuarantinedVocabulary[] {
   }
 }
 
-function quarantinePending(host: string, meta: HostMeta, legacy: boolean, extra?: VocabularyDelta): void {
+function quarantinePending(host: string, meta: HostMeta, legacy: boolean, extra?: VocabularyDelta): boolean {
   let desired = readRawKey(hostKey(host))
   const base = readBase(host)
   if (extra && !deltaEmpty(extra)) desired = applyVocabularyDelta(desired, extra)
@@ -660,8 +681,10 @@ function quarantinePending(host: string, meta: HostMeta, legacy: boolean, extra?
     const entries = Array.isArray(list) ? [...list] : []
     entries.push({ host, hermes_id: meta.hermes_id, vocabulary: desired, delta, legacy })
     localStorage.setItem(QUARANTINE_KEY, JSON.stringify(entries))
+    return true
   } catch {
-    // Preserved in memory only for this window.
+    // The original host slot is still the only durable copy.
+    return false
   }
 }
 
@@ -727,8 +750,9 @@ async function deliverNew(host: string, http: DashboardHttp, meta: HostMeta, max
     const base = readBase(host)
     if (!base) return false
     const desiredBefore = readRawKey(hostKey(host))
-    const delta = vocabularyDelta(base, desiredBefore)
+    const delta = pendingDelta(host, base, desiredBefore)
     if (deltaEmpty(delta)) return true
+    writeBase(host, base, delta)
     let answer: unknown
     try {
       answer = await http('POST', EDITS_PATH, editsBody(hermesId, delta))
@@ -779,7 +803,7 @@ async function deliverLegacy(host: string, http: DashboardHttp, meta: HostMeta, 
       const fresh = rawVocabulary(parsed.vocabulary)
       const oldBase = readBase(host) ?? { words: [], corrections: [] }
       const desiredNow = readRawKey(hostKey(host))
-      const pending = vocabularyDelta(oldBase, desiredNow)
+      const pending = pendingDelta(host, oldBase, desiredNow)
       const rebased = deltaEmpty(pending) ? fresh : applyVocabularyDelta(fresh, pending)
       writeBase(host, fresh)
       writeRawKey(rebased, hostKey(host))
@@ -790,12 +814,13 @@ async function deliverLegacy(host: string, http: DashboardHttp, meta: HostMeta, 
     const base = readBase(host)
     if (!base) return false
     const desiredBefore = readRawKey(hostKey(host))
-    const delta = vocabularyDelta(base, desiredBefore)
+    const delta = pendingDelta(host, base, desiredBefore)
     if (deltaEmpty(delta)) return true
+    writeBase(host, base, delta)
     let answer: unknown
     try {
       answer = await http('PUT', VOCABULARY_PATH, {
-        words: cleanWords(desiredBefore.words),
+        words: cleanWords(desiredBefore.words.slice(-MAX_WORDS)),
         corrections: cleanCorrections(desiredBefore.corrections)
       })
     } catch (error) {
@@ -824,6 +849,16 @@ async function sendLearnLegacy(host: string, http: DashboardHttp, pair: Dictatio
   const meta = readMeta(host)
   if (meta.hermes_id !== undefined || meta.edits) return
   const desiredBefore = readRawKey(hostKey(host))
+  const base = readBase(host)
+  if (!base) return
+  const pending = pendingDelta(host, base, desiredBefore)
+  // A second Remember or Settings edit may already have joined the queue.
+  // A one-pair reply cannot acknowledge that larger batch.
+  if (!onlyLearnedCorrection(pending, pair)) {
+    if (!deltaEmpty(pending)) await deliverLegacy(host, http, meta, { fresh: true })
+    return
+  }
+  writeBase(host, base, pending)
   let answer: unknown
   try {
     answer = await http('POST', LEARN_PATH, pair)
@@ -866,7 +901,7 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
   const remote = rawVocabulary(parsed.vocabulary)
   const identityChanged = !!meta.hermes_id && meta.hermes_id !== parsed.hermesId
   const desiredAfterGet = readRawKey(hostKey(host))
-  const pendingNow = startBase ? vocabularyDelta(startBase, desiredAfterGet) : null
+  const pendingNow = startBase ? pendingDelta(host, startBase, desiredAfterGet) : null
   const hasPendingNow = !!pendingNow && !deltaEmpty(pendingNow)
   const pendingNoIdentity = !meta.hermes_id && !!parsed.hermesId && hasPendingNow
   const reset = identityChanged || legacyPending || pendingNoIdentity
@@ -875,7 +910,11 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
     const ownResetDelta = ownBaseReset !== null ? vocabularyDelta(ownBaseReset, readRawKey(STORE_KEY)) : null
     const ownHasPending = !!ownResetDelta && !deltaEmpty(ownResetDelta)
     if (legacyPending || hasPendingNow || ownHasPending) {
-      quarantinePending(host, meta, legacyPending, ownResetDelta ?? undefined)
+      if (!quarantinePending(host, meta, legacyPending, ownResetDelta ?? undefined)) {
+        setHost(SHARED_KEY, host, false)
+        window.dispatchEvent(new Event(VOCABULARY_EVENT))
+        return 'failed'
+      }
     }
     if (legacyPending) clearLegacyPending(host)
     clearOwnBase(host)
@@ -898,13 +937,13 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
   const shouldMergeOwn = hostsIn(MERGED_KEY).size === 0
   if (shouldMergeOwn) {
     const ownNow = readRawKey(STORE_KEY)
-    desired = initialDeviceMerge(desired, ownSnapshot)
+    desired = parsed.edits ? initialDeviceMerge(desired, ownSnapshot) : mergedVocabulary(desired, ownSnapshot)
     const ownDelta = vocabularyDelta(ownSnapshot, ownNow)
     if (!deltaEmpty(ownDelta)) desired = applyVocabularyDelta(desired, ownDelta)
     claimMerged(host)
   }
   if (startBase) {
-    const pending = vocabularyDelta(startBase, desiredAfterGet)
+    const pending = pendingDelta(host, startBase, desiredAfterGet)
     if (!deltaEmpty(pending)) desired = applyVocabularyDelta(desired, pending)
   } else {
     // An edit to the host copy made while the first read was on its way wins over the host's collision.
@@ -920,9 +959,8 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
   const useEdits = nextMeta.edits && !!nextMeta.hermes_id
   let ownSeen = readRawKey(STORE_KEY)
   for (let round = 0; round < 3; round++) {
-    const delivered = useEdits
-      ? await deliverNew(host, http, nextMeta, 3)
-      : await deliverLegacy(host, http, nextMeta, { fresh: false, maxRounds: 3 })
+    if (useEdits) await deliverNew(host, http, nextMeta, 3)
+    else await deliverLegacy(host, http, nextMeta, { fresh: false, maxRounds: 3 })
     const ownNow = readRawKey(STORE_KEY)
     const ownDelta = vocabularyDelta(ownSeen, shouldMergeOwn || ownBase !== null ? ownNow : ownSeen)
     if (!deltaEmpty(ownDelta)) {
@@ -931,7 +969,7 @@ async function readHost(host: string, http: DashboardHttp): Promise<'shared' | '
       ownSeen = ownNow
       continue
     }
-    if (delivered) break
+    // A failed delivery stays pending for the next read or edit.
     break
   }
   setHost(SHARED_KEY, host, true)
@@ -1085,7 +1123,7 @@ export async function learnCorrection(pair: DictationCorrection, host: string | 
   const meta = readMeta(host)
   const before = readRawKey(hostKey(host))
   const base = readBase(host)
-  const hadPending = !!base && !deltaEmpty(vocabularyDelta(base, before))
+  const hadPending = !!base && !deltaEmpty(pendingDelta(host, base, before))
   keepVocabulary({ ...before, corrections: [...before.corrections, clean] }, hostKey(host))
   const after = readRawKey(hostKey(host))
   if (meta.edits && meta.hermes_id) {

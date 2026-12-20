@@ -650,7 +650,11 @@ export function GptLiveCall({
       const done = words.current.done
       const cut = Math.min(at.done, done.length)
       words.current = { done: [done.slice(0, cut).trimEnd(), said, done.slice(cut).trimStart()].filter(Boolean).join(' '), open }
-      if (said) record.current.splice(Math.min(at.turns, record.current.length), 0, { role: 'user', text: applyCorrections(said), at: Date.now() / 1000 })
+      if (said) {
+        const turn: CallTurn = { role: 'user', text: applyCorrections(said), at: Date.now() / 1000 }
+        record.current.splice(Math.min(at.turns, record.current.length), 0, turn)
+        if (record.current.at(-1) === turn) lastHeard.current = { turn, raw: said }
+      }
     } else {
       words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
       keep('user', text)
