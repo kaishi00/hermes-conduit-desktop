@@ -402,7 +402,8 @@ export function spokenChoice(words: string): string {
 
 // MARK: Corrections
 
-export type Correction = 'redirected' | 'queued' | 'rejected'
+export type Correction = 'redirected' | 'queued' | 'rejected' | 'unconfirmed'
+export const UNCONFIRMED_CHANGE = () => t('Hermes may already have received that change. Check the chat before repeating it.')
 
 /**
  * Words the user said while Hermes was still on the call's last turn, put into
@@ -418,8 +419,8 @@ export async function correctTurn(sessionId: string, text: string, profile?: str
     const status = result.status?.toLowerCase()
     // A live authority agent can reject *after* delivery. Only the no-agent
     // branch explicitly says delivered:false (gateway/session_busy_controls.py).
-    if (status === 'rejected' && result.delivered !== false && ('execution_generation' in result || 'authority_epoch' in result))
-      throw new Error('Voice correction delivery unconfirmed')
+    if (status === 'rejected' && result.delivered !== false && (result.delivered === true || 'execution_generation' in result || 'authority_epoch' in result))
+      return 'unconfirmed'
     if (verb === 'session.steer') return status === 'rejected' ? 'rejected' : 'redirected'
     return status === 'redirected' || status === 'queued' ? status : 'rejected'
   }

@@ -128,6 +128,7 @@ describe('GPT-Live answer delivery', () => {
     expect(saidAnswer(route, "I can't confirm 43 minutes.")).toBe(false)
     expect(saidAnswer(route, 'The route won’t take 43 minutes.')).toBe(false)
     expect(saidAnswer(route, '43 hours and 6 minutes.')).toBe(false)
+    expect(saidAnswer('Your order ships in 2 hours.', 'The meeting starts in 2 hours.')).toBe(false)
     expect(saidAnswer(route, 'The route takes 43')).toBe(false)
     expect(saidAnswer('All green.', 'Not green.')).toBe(false)
     expect(saidAnswer('Le trajet dure 43 minutes.', '43 minutes pour le trajet.')).toBe(true)

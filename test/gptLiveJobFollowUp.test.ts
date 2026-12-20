@@ -205,6 +205,14 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     act(() => root.unmount())
   })
 
+  it('keeps an unconfirmed redirect separate from a refusal in both Live paths', async () => {
+    redirect = () => ({ status: 'rejected', authority_epoch: 'epoch' })
+    const { correctTurn, UNCONFIRMED_CHANGE } = await import('../src/renderer/src/state/localLive')
+    expect(await correctTurn('s1', 'Change it to Friday')).toBe('unconfirmed')
+    expect(UNCONFIRMED_CHANGE()).toContain('may already have received')
+    expect(rpcCalls.map(([method]) => method)).toEqual(['session.redirect'])
+  })
+
   it('keeps a not-sent or failed follow-up speakable', async () => {
     seedRunningJob()
     redirect = () => ({ status: 'rejected' })

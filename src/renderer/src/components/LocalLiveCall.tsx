@@ -35,6 +35,7 @@ import {
   ANSWERED_WITHOUT_HERMES,
   BUSY_LINE,
   FAILURE_LINE,
+  UNCONFIRMED_CHANGE,
   KEEPALIVE,
   KEEPALIVE_MS,
   NEEDS_INPUT_LINE,
@@ -744,6 +745,7 @@ export function LocalLiveCall({
     if (follow.current && live.current.running && sessionId) {
       const correction = await correctTurn(sessionId, words, profile)
       if (ended.current || turn.current?.id !== id) return
+      if (correction === 'unconfirmed') return say(id, UNCONFIRMED_CHANGE())
       if (correction !== 'rejected') {
         // What the reply said before the user cut in isn't said again; Hermes' words from here are this turn's.
         live.current.onCorrected?.(words, correction !== 'queued')

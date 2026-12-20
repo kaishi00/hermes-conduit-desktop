@@ -15,14 +15,19 @@ export function saidAnswer(answer: string, transcript: string): boolean {
   const words = [...tokens(answer)]
   if (!words.length) return false
   // A denial that merely echoes the subject is not an answer.
-  const negates = (word: string) => /^(not|never|cannot|pas|nicht)$/.test(word)
+  const negates = (word: string) => /^(not|never|no|cannot|pas|nicht)$/.test(word)
   if ([...said].some(negates) !== words.some(negates)) return false
   const numbers = words.filter(word => /^\p{N}+$/u.test(word))
   if (numbers.length && !numbers.some(word => said.has(word))) return false
   const units = quantities(answer)
   if (units.length) {
     const heard = new Set(quantities(transcript))
-    return units.every(unit => heard.has(unit))
+    if (!units.every(unit => heard.has(unit))) return false
+    // Short answers like “43 minutes” stand alone. If both sides name a
+    // subject, don't accept unrelated news containing the same duration.
+    const subjects = (text: string) => [...tokens(text)].filter(word => !/^(?:\p{N}+|a|an|i|it|its|the|this|that|is|are|of|in|at|to|and|for|on|you|your|with|from|as|was|will|be|takes?|about|around|minutes?|hours?|seconds?|heures?|secondes?|min|km|miles?)$/u.test(word))
+    const topic = subjects(answer)
+    return !topic.length || !subjects(transcript).length || topic.some(word => said.has(word))
   }
   const anchors = words.filter(word => !/^(a|i|it|an|the|is|are|of|in|at|to|and|for|on|you|your|this|that|with|from|as|was|will|be|have|has|all)$/.test(word))
   const evidence = anchors.length ? anchors : words

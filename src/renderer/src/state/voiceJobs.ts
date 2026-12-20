@@ -630,6 +630,7 @@ export class VoiceJobs {
       }
       return { status: 'not_sent', error: message(e) }
     }
+    if (outcome === 'unconfirmed') return { status: 'unknown', message: `The change may have reached ${quoted}; don't send it again unless the user asks.` }
     if (outcome === 'redirected')
       return {
         status: 'sent',

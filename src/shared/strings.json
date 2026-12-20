@@ -14399,6 +14399,21 @@
     "zh-Hans": "Hermes 无法转写这段内容：{error}",
     "zh-Hant": "Hermes 無法轉寫這段內容：{error}"
   },
+  "Hermes may already have received that change. Check the chat before repeating it.": {
+    "de": "Die Änderung ist möglicherweise schon bei Hermes angekommen. Schau im Chat nach, bevor du sie wiederholst.",
+    "es": "Es posible que Hermes ya haya recibido el cambio. Revisa el chat antes de repetirlo.",
+    "fr": "Hermes a peut-être déjà reçu cette modification. Vérifiez la conversation avant de la répéter.",
+    "id": "Hermes mungkin sudah menerima perubahan itu. Periksa obrolan sebelum mengulanginya.",
+    "it": "Hermes potrebbe aver già ricevuto la modifica. Controlla la chat prima di ripeterla.",
+    "ja": "変更はすでにHermesに届いている可能性があります。繰り返す前にチャットを確認してください。",
+    "ko": "Hermes가 이미 변경 사항을 받았을 수 있습니다. 다시 말하기 전에 채팅을 확인하세요.",
+    "pl": "Hermes mógł już otrzymać tę zmianę. Sprawdź czat, zanim ją powtórzysz.",
+    "pt-BR": "O Hermes talvez já tenha recebido a alteração. Confira a conversa antes de repetir.",
+    "ru": "Возможно, Hermes уже получил это изменение. Проверьте чат, прежде чем повторять его.",
+    "tr": "Hermes bu değişikliği almış olabilir. Tekrarlamadan önce sohbeti kontrol edin.",
+    "zh-Hans": "Hermes 可能已收到这项更改。请先检查聊天记录再决定是否重复。",
+    "zh-Hant": "Hermes 可能已收到這項變更。請先檢查聊天記錄再決定是否重複。"
+  },
   "Hermes couldn’t be reached. Check the queue before you try again.": {
     "de": "Hermes war nicht erreichbar. Sieh in der Warteschlange nach, bevor du es noch einmal versuchst.",
     "es": "No se pudo contactar con Hermes. Revisa la cola antes de volver a intentarlo.",
