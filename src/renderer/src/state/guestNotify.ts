@@ -37,10 +37,11 @@ export const guestOnScreen: { owner: string | null; bot: string | null; chat: st
  * A new chat on screen is null, while its turns say 'new' until the owner's accept lands, so a new
  * chat matches a 'new' turn of the same bot, or the turn it started once the accept names that chat.
  */
-export function isWatching(onScreen: typeof guestOnScreen, event: { owner: string; bot: string; chat: string; turn?: string }, focused: boolean): boolean {
+export function isWatching(onScreen: { owner: string | null; bot: string | null; chat: string | null; turn?: string | null },
+  event: { owner: string; bot: string; chat: string; turn?: string }, focused: boolean): boolean {
   if (!focused || onScreen.owner !== event.owner) return false
   if (onScreen.chat === null) {
-    return onScreen.bot === event.bot && (event.chat === 'new' || (onScreen.turn !== null && onScreen.turn === event.turn))
+    return onScreen.bot === event.bot && (event.chat === 'new' || (onScreen.turn != null && onScreen.turn === event.turn))
   }
   return onScreen.chat === event.chat
 }
