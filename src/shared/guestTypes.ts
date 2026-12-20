@@ -28,7 +28,6 @@ export interface GuestMessageRow {
 }
 export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
 
-/** A turn's reply changed. `chat` null until the owner's accept names it. */
 /**
  * One of this computer's turns, as every window draws it: the words sent, the chat it runs in
  * (`new` until the owner's accept names a new chat), and its reply so far. `gone`: the send was

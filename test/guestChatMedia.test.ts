@@ -13,6 +13,7 @@ const sends: unknown[][] = []
 const stages: unknown[][] = []
 const saves: unknown[][] = []
 let page: unknown = { messages: [], more: false }
+let sendAnswer: () => Promise<unknown> = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
 let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: true, value: { upload: '20261219-' + 'a'.repeat(32), name, size: 4, mime: 'image/png', kind: 'image' } })
 
 ;(window as unknown as { conduit: unknown }).conduit = {
@@ -22,7 +23,7 @@ let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: tru
     owners: async () => [],
     turns: async () => [],
     page: async () => ({ ok: true, value: page }),
-    send: async (...args: unknown[]) => { sends.push(args); return { ok: true, value: { turn: 't1', chat: 'c_1' } } },
+    send: (...args: unknown[]) => { sends.push(args); return sendAnswer() },
     stage: (...args: unknown[]) => { stages.push(args); return stageAnswer(args[1] as string) },
     unstage: async () => undefined,
     file: async () => ({ kind: 'ready', url: 'conduit-file://gabc/file.png' }),
@@ -147,6 +148,39 @@ describe('guest chat media', () => {
     expect(stages).toHaveLength(0)
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
     unmount()
+  })
+
+  it('a refused send puts its files back first, and they count against the cap while it runs', async () => {
+    sends.length = 0
+    let n = 0
+    stageAnswer = async (name) => ({ ok: true, value: { upload: '20261219-' + String(n++).padStart(32, '0'), name, size: 4, mime: 'image/png', kind: 'image' } })
+    let refuse: (() => void) | null = null
+    sendAnswer = () => new Promise((resolve) => { refuse = () => resolve({ ok: false, code: 'busy' }) })
+    const { host, unmount } = await mount(['files'])
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement
+    const pick = async (names: string[]) => {
+      Object.defineProperty(input, 'files', { value: names.map((name) => new File([new Uint8Array([1])], name, { type: 'image/png' })), configurable: true })
+      await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+      await settle()
+    }
+    await pick(['first.png', 'second.png'])
+    await act(async () => (host.querySelector('button.guest-send') as HTMLButtonElement).click())
+    await settle()
+    expect(sends).toHaveLength(1)
+    // Nine more while the two are out would make eleven once they come back.
+    await pick(Array.from({ length: 9 }, (_, i) => `more${i}.png`))
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('10')
+    expect(host.querySelectorAll('.guest-staged-file')).toHaveLength(0)
+    await pick(['meanwhile.png'])
+    await act(async () => refuse!())
+    await settle()
+    const names = [...host.querySelectorAll('.guest-staged-file')].map((chip) => chip.textContent)
+    expect(names).toHaveLength(3)
+    expect(names[0]).toContain('first.png')
+    expect(names[1]).toContain('second.png')
+    expect(names[2]).toContain('meanwhile.png')
+    unmount()
+    sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
   })
 
   it('shows a bot picture once fetched and the starter face before', async () => {

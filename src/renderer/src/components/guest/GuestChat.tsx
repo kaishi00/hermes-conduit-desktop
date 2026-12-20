@@ -47,6 +47,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /** Files kept for the next send; `pending` counts the ones still being kept. */
   const [staged, setStaged] = useState<GuestStagedRow[]>([])
   const [pending, setPending] = useState(0)
+  /** Files of the message being sent: back in the box if it is refused, so they count against the cap. */
+  const [sendingFiles, setSendingFiles] = useState(0)
   const recorder = useRecorder()
   const picker = useRef<HTMLInputElement>(null)
 
@@ -73,12 +75,11 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   useEffect(() => { void load() }, [chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
   // This chat is on screen: its replies don't notify while the window has focus.
   useEffect(() => {
-    guestOnScreen.owner = inbox
-    guestOnScreen.chat = chat
+    Object.assign(guestOnScreen, { owner: inbox, bot: bot.id, chat })
     return () => {
-      if (guestOnScreen.owner === inbox && guestOnScreen.chat === chat) Object.assign(guestOnScreen, { owner: null, chat: null })
+      if (guestOnScreen.owner === inbox && guestOnScreen.bot === bot.id && guestOnScreen.chat === chat) Object.assign(guestOnScreen, { owner: null, bot: null, chat: null })
     }
-  }, [inbox, chat])
+  }, [inbox, bot.id, chat])
   useEffect(() => {
     if (!shared || !chat) return
     const timer = setInterval(() => void load(), SHARED_REFRESH_MS)
@@ -130,11 +131,17 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     const files = staged
     setDraft('')
     setStaged([])
-    // Refused (busy, too long, a file the owner didn't take, unavailable): the words and files go back to send again.
-    if (!(await send(text, null, files.map((f) => f.upload)))) {
-      setDraft((now) => (now ? now : text))
-      // The failed message's files back, ahead of any picked meanwhile.
-      setStaged((now) => [...files, ...now.filter((f) => !files.some((g) => g.upload === f.upload))])
+    // The sending message's files still count against the cap, so a refusal can put them all back.
+    setSendingFiles(files.length)
+    try {
+      // Refused (busy, too long, a file the owner didn't take, unavailable): the words and files go back to send again.
+      if (!(await send(text, null, files.map((f) => f.upload)))) {
+        setDraft((now) => (now ? now : text))
+        // The failed message's files back, ahead of any picked meanwhile.
+        setStaged((now) => [...files, ...now.filter((f) => !files.some((g) => g.upload === f.upload))])
+      }
+    } finally {
+      setSendingFiles(0)
     }
   }
 
@@ -142,7 +149,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   async function addFiles(list: readonly File[]) {
     if (!canAttach || !list.length) return
     setNotice(null)
-    if (staged.length + pending + list.length > MAX_FILES_PER_SEND) {
+    if (staged.length + sendingFiles + pending + list.length > MAX_FILES_PER_SEND) {
       setNotice(tooManyFilesMessage())
       return
     }
