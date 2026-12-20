@@ -2215,7 +2215,33 @@ describe('editorial roles and the start of a Cut', () => {
     // moving a scene without changing its fields is still a change the dry run reports
     const moved = p.dryRunPlan({ edit: [{ id: 's2', after: null }] }, { files: true })
     expect(moved).toMatchObject({ scenes: { added: [], removed: [], changed: [], reordered: true } })
+    // moving and editing a scene in one edit reports both
+    const movedAndChanged = p.dryRunPlan({ edit: [{ id: 's2', after: null, out_s: 5 }] }, { files: true })
+    expect(movedAndChanged).toMatchObject({ scenes: { added: [], removed: [], changed: ['s2'], reordered: true } })
     expect(p.plan().scenes.map(x => x.id)).toEqual(['s1', 's2'])
+  })
+
+  it('flags duplicate scene ids a hand-edited plan lists twice in a dry run instead of reporting no change', () => {
+    const { p } = production()
+    const src = files()
+    p.approveAsset(p.publish('Nahida', join(src, 'shot.mp4'), { title: 'Shore', slot: 'Shore', role: 'source' }).id)
+    const scenes = [
+      { id: 's1', asset: 'Shore', version: 1 },
+      { id: 's2', asset: 'Shore', version: 1 }
+    ]
+    p.setPlanFrom({ scenes }, { files: true, by: 'Codex' })
+    // a hand edit repeats a scene id; plan() keeps both entries, so the id-keyed diff would call this unchanged
+    const cut = join(p.folder, '.conduit-studio', 'cut.json')
+    const raw = JSON.parse(readFileSync(cut, 'utf8')) as { scenes: unknown[] }
+    raw.scenes = [...raw.scenes, raw.scenes[0]]
+    writeFileSync(cut, JSON.stringify(raw))
+    const dry = p.dryRunPlan({ scenes }, { files: true })
+    expect(dry).toMatchObject({ scenes: { added: [], removed: [], changed: [], duplicate_ids: ['s1'] } })
+    // the real call rewrites the plan without the repeated scene, so the flagged dry run matches what it does
+    p.setPlanFrom({ scenes }, { files: true, by: 'Codex' })
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['s1', 's2'])
+    // a clean plan's diff carries no duplicate_ids
+    expect(p.dryRunPlan({ edit: [{ id: 's2', after: null }] }, { files: true })).not.toHaveProperty('scenes.duplicate_ids')
   })
 
 })

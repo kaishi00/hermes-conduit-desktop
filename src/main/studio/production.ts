@@ -1593,6 +1593,18 @@ export class Production extends EventEmitter {
     const added = after.scenes.filter(sc => !was.has(sc.id)).map(sc => sc.id)
     const removed = before.scenes.filter(sc => !now.has(sc.id)).map(sc => sc.id)
     const changed = after.scenes.filter(sc => was.has(sc.id) && JSON.stringify(was.get(sc.id)) !== JSON.stringify(sc)).map(sc => sc.id)
+    // the maps above keep only the last of a repeated id, so a hand-edited plan that lists a scene twice would diff as
+    // unchanged while the real call rewrites it: name the repeated ids instead of hiding them
+    const repeated = (p: Plan) => {
+      const seen = new Set<string>()
+      const dup = new Set<string>()
+      for (const sc of p.scenes) {
+        if (seen.has(sc.id)) dup.add(sc.id)
+        seen.add(sc.id)
+      }
+      return dup
+    }
+    const duplicate_ids = [...new Set([...repeated(before), ...repeated(after)])]
     const beats = afterBeats.flatMap(b => {
       const old = beforeBeats.find(x => x.id === b.id)
       const from = old?.scene ?? null
@@ -1602,7 +1614,13 @@ export class Production extends EventEmitter {
     const rest = (p: Plan) => JSON.stringify({ ...p, scenes: undefined })
     const reordered = before.scenes.length === after.scenes.length && before.scenes.some((sc, i) => after.scenes[i]?.id !== sc.id) && !added.length && !removed.length
     return {
-      scenes: { added, removed, changed, ...(reordered ? { reordered: true } : {}) },
+      scenes: {
+        added,
+        removed,
+        changed,
+        ...(reordered ? { reordered: true } : {}),
+        ...(duplicate_ids.length ? { duplicate_ids } : {})
+      },
       ...(beats.length ? { beats } : {}),
       ...(rest(before) !== rest(after) ? { settings_changed: true } : {})
     }
