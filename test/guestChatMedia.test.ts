@@ -13,6 +13,8 @@ const sends: unknown[][] = []
 const stages: unknown[][] = []
 const saves: unknown[][] = []
 const unstages: unknown[][] = []
+const cancels: unknown[][] = []
+let progressListener: ((event: unknown) => void) | null = null
 let turnListener: ((event: unknown) => void) | null = null
 let page: unknown = { messages: [], more: false }
 let sendAnswer: () => Promise<unknown> = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
@@ -26,8 +28,10 @@ let stageAnswer: (name: string) => Promise<unknown> = async (name) => ({ ok: tru
     turns: async () => [],
     page: async () => ({ ok: true, value: page }),
     send: (...args: unknown[]) => { sends.push(args); return sendAnswer() },
+    cancelSend: async (...args: unknown[]) => { cancels.push(args) },
     stage: (...args: unknown[]) => { stages.push(args); return stageAnswer(args[1] as string) },
     unstage: async (...args: unknown[]) => { unstages.push(args) },
+    onSendProgress: (listener: (event: unknown) => void) => { progressListener = listener; return () => undefined },
     file: async () => ({ kind: 'ready', url: 'conduit-file://gabc/file.png' }),
     avatar: async (_owner: string, bot: string) => (bot === 'furina' ? 'conduit-file://gface/avatar.png' : null),
     saveFile: async (...args: unknown[]) => { saves.push(args); return 'saved' },
@@ -257,6 +261,21 @@ describe('guest chat media', () => {
       restore()
       sendAnswer = async () => ({ ok: true, value: { turn: 't1', chat: 'c_1' } })
     }
+  })
+
+  it('shows a file send’s progress with Cancel, which cancels it', async () => {
+    cancels.length = 0
+    const { host, unmount } = await mount(['files'])
+    await act(async () => progressListener?.({ owner: 'i_eric', done: 1, total: 4, name: 'menu.png' }))
+    await settle()
+    expect(host.querySelector('.guest-sending')?.textContent).toContain('Sending menu.png… 25%')
+    const cancel = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cancel') as HTMLButtonElement
+    await act(async () => cancel.click())
+    expect(cancels).toEqual([['i_eric']])
+    await act(async () => progressListener?.({ owner: 'i_eric', done: 4, total: 4, name: 'menu.png' }))
+    await settle()
+    expect(host.querySelector('.guest-sending')).toBeNull()
+    unmount()
   })
 
   it('a second submit while one send is in flight is ignored', async () => {

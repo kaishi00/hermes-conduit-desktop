@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent,
 import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
-import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
+import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
@@ -40,6 +40,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const inFlight = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  /** The files of a send still being stored with the owner: its progress, and a Cancel. */
+  const [progress, setProgress] = useState<GuestSendProgress | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const turns = useGuestTurns(owner.inbox)
   const inbox = owner.inbox
@@ -119,6 +121,14 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     else if (recorder.error === 'missing') setNotice(t('No microphone found.'))
     else if (recorder.error) setNotice(recorder.error)
   }, [recorder.error])
+  // How much of a send's files has been stored, until all of them are (or it is cancelled).
+  useEffect(() => {
+    if (!api.onSendProgress) return
+    return api.onSendProgress((event) => {
+      if (event.owner !== inbox) return
+      setProgress(event.done >= event.total ? null : { done: event.done, total: event.total, name: event.name })
+    })
+  }, [api, inbox])
 
   // A new chat's send that stopped waiting for its accept: a late accept names this chat.
   useEffect(() => {
@@ -153,6 +163,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     } finally {
       inFlight.current -= 1
       setSending((n) => Math.max(0, n - 1))
+      setProgress(null)
     }
   }
 
@@ -313,6 +324,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
             </span>
           ))}
           {pending ? <span className="hint">{t('Adding…')}</span> : null}
+        </div>
+      ) : null}
+      {progress ? (
+        <div className="guest-sending" role="status">
+          <span className="hint">{t('Sending {name}… {percent}%', { name: progress.name, percent: Math.min(100, Math.round((progress.done / progress.total) * 100)) })}</span>
+          <button type="button" className="link-button" onClick={() => void api.cancelSend?.(inbox)}>{t('Cancel')}</button>
         </div>
       ) : null}
       {recorder.recording ? (

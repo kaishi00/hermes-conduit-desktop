@@ -4,7 +4,7 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
+import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
@@ -22,6 +22,8 @@ export interface GuestServiceOptions {
   onRevoked: (notice: GuestRevokedNotice) => void
   /** The owners changed: joined, left or revoked. */
   onOwners: () => void
+  /** A send's files are being stored: how many chunks of the total have gone. */
+  onSendProgress?: (owner: string, progress: GuestSendProgress) => void
   clock?: JoinClock
   requestWait?: number
   /** Where staged uploads and fetched files live (under the app's data folder); each owner has a folder in each. */
@@ -50,6 +52,8 @@ export class GuestService {
   private readonly clock: JoinClock
   private readonly uploadsFor = new Map<string, GuestUploads>()
   private readonly downloadsFor = new Map<string, GuestDownloads>()
+  /** Sends storing files, by owner: cancelling stops the next chunk. */
+  private readonly sends = new Map<string, Set<{ cancelled: boolean }>>()
 
   constructor(private readonly options: GuestServiceOptions) {
     this.clock = options.clock ?? realClock
@@ -228,12 +232,31 @@ export class GuestService {
     const session = this.session(owner)
     if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
     const store = this.uploads(owner)
-    const files = await store.store(session, uploads)
-    const voiced = voice ? (await store.store(session, [voice.upload]))[0] : null
-    const sent = await session.send(chat, bot, text, retryOf, files,
-      voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
-    store.finished([...uploads, ...(voice ? [voice.upload] : [])])
-    return sent
+    const token = { cancelled: false }
+    const running = this.sends.get(owner) ?? new Set<{ cancelled: boolean }>()
+    running.add(token)
+    this.sends.set(owner, running)
+    try {
+      const all = [...uploads, ...(voice ? [voice.upload] : [])]
+      const refs = await store.store(session, all, {
+        onProgress: (done, total, name) => this.options.onSendProgress?.(owner, { done, total, name }),
+        cancelled: () => token.cancelled,
+      })
+      const files = refs.slice(0, uploads.length)
+      const voiced = voice ? refs[uploads.length] ?? null : null
+      const sent = await session.send(chat, bot, text, retryOf, files,
+        voiced ? { ...voiced, ...(voice?.words ? { words: voice.words } : {}) } : null)
+      store.finished(all)
+      return sent
+    } finally {
+      running.delete(token)
+      if (!running.size) this.sends.delete(owner)
+    }
+  }
+
+  /** The person cancelled a send still storing its files: it stops at the next chunk. */
+  cancelSend(owner: string): void {
+    for (const token of this.sends.get(owner) ?? []) token.cancelled = true
   }
 
   stage(owner: string, name: string, mime: string, base64: string): GuestStagedRow {

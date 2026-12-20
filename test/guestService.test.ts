@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GuestAccessStore, memoryVault } from '../src/main/guestAccess'
 import type { GuestInvite } from '../src/main/guestInvite'
-import { GuestService, outcome } from '../src/main/guestService'
+import { GuestService, outcome, type GuestServiceOptions } from '../src/main/guestService'
 import type { GuestRevokedNotice, GuestTurnEvent } from '../src/shared/guestTypes'
 import { b64u, FakeOwnerMailbox, OWNER, START, TestClock, testInvite, welcomeFor } from './guestFakes'
 
@@ -21,7 +21,7 @@ const inviteText = (invite: GuestInvite = testInvite()) => {
   return `Join me on Conduit: conduit://guest#${b64u(Buffer.from(JSON.stringify({ v: 1, owner: owner ?? '', ...rest })))} see you`
 }
 
-function fixture(vault = memoryVault(), roots: { uploadsRoot?: string; filesRoot?: string } = {}) {
+function fixture(vault = memoryVault(), roots: { uploadsRoot?: string; filesRoot?: string } = {}, extra: Partial<GuestServiceOptions> = {}) {
   const clock = new TestClock()
   const store = new GuestAccessStore(vault)
   const mailbox = new FakeOwnerMailbox(clock)
@@ -31,7 +31,7 @@ function fixture(vault = memoryVault(), roots: { uploadsRoot?: string; filesRoot
   let ownersChanged = 0
   const service = new GuestService({
     store, mailboxFor: () => mailbox, deviceName: () => 'Mei’s Mac', clock, requestWait: 0.05,
-    onTurn: (e) => turns.push(e), onRevoked: (n) => notices.push(n), onOwners: () => { ownersChanged += 1 }, ...roots,
+    onTurn: (e) => turns.push(e), onRevoked: (n) => notices.push(n), onOwners: () => { ownersChanged += 1 }, ...roots, ...extra,
   })
   return { clock, store, mailbox, service, turns, notices, owners: () => ownersChanged }
 }
@@ -197,6 +197,41 @@ describe('guest service', () => {
       expect(await outcome(() => service.send(OWNER.inbox, 'c_1', 'furina', 'Look', null, [staged.upload]))).toEqual({ ok: false, code: 'upload_budget' })
       expect(mailbox.kinds).not.toContain('guest.send')
       expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toEqual([staged.upload])
+    } finally { service.stopAll() }
+  })
+
+  it('a send with files reports progress and a cancelled one keeps its files', async () => {
+    const roots = { uploadsRoot: mkdtempSync(join(tmpdir(), 'gsu-')) }
+    const progress: { owner: string; done: number; total: number; name: string }[] = []
+    let serviceRef: GuestService | null = null
+    let cancelNext = false
+    const { service, mailbox } = fixture(memoryVault(), roots, {
+      onSendProgress: (owner, p) => {
+        progress.push({ owner, ...p })
+        if (cancelNext && p.done >= 1) serviceRef?.cancelSend(owner)
+      },
+    })
+    serviceRef = service
+    mailbox.respond = (o) => {
+      if (o.kind === 'guest.join') return welcomeFor(o)
+      if (o.kind === 'guest.upload') return []
+      if (o.kind === 'guest.attach') return [['guest.reply', { req: o.body.req, ok: true, data: { stored: true, size: 4, name: 'menu.jpg' } }]]
+      if (o.kind === 'guest.send') return [['guest.reply', { req: o.body.req, ok: true, data: { turn: o.body.turn, chat: 'c_1' } }]]
+      return []
+    }
+    await service.join(inviteText())
+    try {
+      const staged = service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+      await service.send(OWNER.inbox, 'c_1', 'furina', '', null, [staged.upload])
+      expect(progress[0]).toEqual({ owner: OWNER.inbox, done: 0, total: 1, name: 'menu.jpg' })
+      expect(progress.at(-1)).toEqual({ owner: OWNER.inbox, done: 1, total: 1, name: 'menu.jpg' })
+      const big = service.stage(OWNER.inbox, 'big.bin', 'application/octet-stream', Buffer.alloc(1_000_000, 1).toString('base64'))
+      progress.length = 0
+      cancelNext = true
+      const sendsBefore = mailbox.kinds.filter((k) => k === 'guest.send').length
+      expect(await outcome(() => service.send(OWNER.inbox, 'c_1', 'furina', 'Look', null, [big.upload]))).toEqual({ ok: false, code: 'cancelled' })
+      expect(mailbox.kinds.filter((k) => k === 'guest.send')).toHaveLength(sendsBefore)
+      expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toContain(big.upload)
     } finally { service.stopAll() }
   })
 

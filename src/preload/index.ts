@@ -232,6 +232,7 @@ const api: ConduitApi = {
     page: (owner, chat, before) => ipcRenderer.invoke(IPC.guestPage, owner, chat, before),
     send: (owner, chat, bot, text, retryOf, uploads, voice) =>
       ipcRenderer.invoke(IPC.guestSend, owner, chat, bot, text, retryOf ?? null, uploads ?? [], voice ?? null),
+    cancelSend: owner => ipcRenderer.invoke(IPC.guestCancelSend, owner),
     stage: (owner, name, mime, base64) => ipcRenderer.invoke(IPC.guestStage, owner, name, mime, base64),
     unstage: (owner, upload) => ipcRenderer.invoke(IPC.guestUnstage, owner, upload),
     file: (owner, file) => ipcRenderer.invoke(IPC.guestFile, owner, file),
@@ -248,6 +249,7 @@ const api: ConduitApi = {
     onRevoked: listener => listen(IPC.guestRevoked, listener),
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
     onInvite: listener => listen<string>(IPC.guestInvite, listener),
+    onSendProgress: listener => listen(IPC.guestSendProgress, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
   pairConfirm: () => ipcRenderer.invoke(IPC.pairConfirm),

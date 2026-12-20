@@ -1114,6 +1114,7 @@ const guests = new GuestService({
   onTurn: event => send(IPC.guestTurn, event),
   onRevoked: notice => send(IPC.guestRevoked, notice),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
   fileUrl: (path, name) => viewGuestFile(path, name),
@@ -1932,6 +1933,7 @@ function registerIpc(): void {
     voice && typeof voice === 'object' && typeof (voice as { upload?: unknown }).upload === 'string'
       ? { upload: (voice as { upload: string }).upload, ...(typeof (voice as { words?: unknown }).words === 'string' ? { words: (voice as { words: string }).words } : {}) }
       : null)))
+  ipcMain.handle(IPC.guestCancelSend, (_event, owner: string) => { guests.cancelSend(String(owner ?? '')) })
   ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
     outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })

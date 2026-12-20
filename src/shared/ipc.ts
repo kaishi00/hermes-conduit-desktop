@@ -1024,6 +1024,8 @@ export const IPC = {
   guestChats: 'conduit:guest-chats',
   guestPage: 'conduit:guest-page',
   guestSend: 'conduit:guest-send',
+  guestCancelSend: 'conduit:guest-cancel-send',
+  guestSendProgress: 'conduit:guest-send-progress',
   guestStop: 'conduit:guest-stop',
   guestAnswer: 'conduit:guest-answer',
   guestSync: 'conduit:guest-sync',

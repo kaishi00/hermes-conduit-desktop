@@ -138,6 +138,25 @@ describe('guest uploads', () => {
     await expect(uploads.store(owner, [staged.upload])).rejects.toMatchObject({ code: 'bad_upload' })
   })
 
+  it('reports progress across files and stops when cancelled', async () => {
+    const uploads = new GuestUploads(mkdtempSync(join(tmpdir(), 'gu-')), OWNER)
+    const a = uploads.stage('a.jpg', bytes(200_000), 'image/jpeg')
+    const b = uploads.stage('b.jpg', bytes(10), 'image/jpeg')
+    const seen: [number, number, string][] = []
+    await uploads.store(new FakeOwner(), [a.upload, b.upload], { onProgress: (done, total, name) => seen.push([done, total, name]) })
+    expect(seen[0]).toEqual([0, 4, 'a.jpg'])
+    expect(seen.at(-1)).toEqual([4, 4, 'b.jpg'])
+    const big = uploads.stage('big.bin', bytes(1_000_000), 'application/octet-stream')
+    const owner = new FakeOwner()
+    let cancelled = false
+    const result = await uploads.store(owner, [big.upload], {
+      cancelled: () => cancelled,
+      onProgress: (done) => { if (done >= 1) cancelled = true },
+    }).then(() => 'ok', (error: GuestRequestError) => error.code)
+    expect(result).toBe('cancelled')
+    expect(owner.chunks.length).toBeLessThan(11)
+  })
+
   it('sweeps folders older than a day and wipes an owner', () => {
     const root = mkdtempSync(join(tmpdir(), 'gu-'))
     let now = Date.now()
