@@ -42,9 +42,10 @@ describe('notifications in chat windows and docked chats', () => {
     expect(read).toContain('else visible = document.hasFocus()')
     expect(read).toContain('closeCompletionNotificationsForSessions(list, notificationScope(host, profile))')
     expect(read).toContain('const ok = await reportNotificationRead(profile, list, host)')
-    expect(read).toContain('if (reportingRead.current === key) reportingRead.current = \'\'')
-    expect(read).toContain('if (ok) reportedRead.current = key')
+    expect(read).toContain('if (reportingRead.current === key) {')
+    expect(read).toContain("if (reportingRead.current === key) {\n      reportingRead.current = ''\n      if (ok) reportedRead.current = key\n    }")
     expect(read).not.toMatch(/(^|\n)\s*reportedRead\.current = key/)
+    expect(screen).toContain('[chat.liveId, chat.storedId, request.id, host, profile, docked, dockedShown, embedded, connected]')
   })
 })
 
@@ -52,7 +53,7 @@ describe('App read gating and retry', () => {
   const app = source('src/renderer/src/App.tsx')
 
   it('closes/reports only while visible and focused, on explicit open/focus actions, not recomputes', () => {
-    const read = between(app, 'const readOpenChat = useCallback(async () => {', '  useEffect(() => {\n    if (section === \'chats\' && !dockedChat) return')
+    const read = between(app, 'const readOpenChat = useCallback(async () => {', '  useEffect(() => {\n    reportedRead.current = \'\'')
     expect(read).toContain("if (ctx.section !== 'chats' || ctx.dockedChat) return")
     expect(read).toContain("if (document.visibilityState !== 'visible' || !document.hasFocus()) return")
     expect(read).toContain('closeCompletionNotificationsForSessions(list, notificationScope(ctx.host, profile))')
@@ -67,14 +68,16 @@ describe('App read gating and retry', () => {
   })
 
   it('records the read only after the report succeeds, so a transient failure retries on the next focus', () => {
-    const read = between(app, 'const readOpenChat = useCallback(async () => {', "  useEffect(() => {\n    if (section === 'chats' && !dockedChat) return")
+    const read = between(app, 'const readOpenChat = useCallback(async () => {', "  useEffect(() => {\n    reportedRead.current = ''")
     const reportAt = read.indexOf('await reportNotificationRead(profile, list, ctx.host)')
     const successAt = read.indexOf('if (ok) reportedRead.current = key')
     expect(reportAt).toBeGreaterThan(-1)
     expect(successAt).toBeGreaterThan(reportAt)
     expect(read).toContain('reportingRead.current = key')
-    expect(read).toContain("if (reportingRead.current === key) reportingRead.current = ''")
+    expect(read).toContain("if (reportingRead.current === key) {\n      reportingRead.current = ''\n      if (ok) reportedRead.current = key\n    }")
     expect(read.indexOf('reportedRead.current = key')).toBeGreaterThan(reportAt)
+    // Switching chats starts a new chat-open; a late answer only applies while its key is still the active report.
+    expect(app).toContain('[section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl]')
     // Scoped tracked metadata from the main window's notifications too.
     expect(app).toContain('host: statusUrlRef.current ?? \'\',')
     expect(app).toContain('profile: meta.profile ?? chats.current.get(sessionId)?.profile')

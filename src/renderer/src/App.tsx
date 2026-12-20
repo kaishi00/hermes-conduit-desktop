@@ -4325,14 +4325,15 @@ function Shell({
     if (reportedRead.current === key || reportingRead.current === key) return
     reportingRead.current = key
     const ok = await reportNotificationRead(profile, list, ctx.host)
-    if (reportingRead.current === key) reportingRead.current = ''
-    if (ok) reportedRead.current = key
+    if (reportingRead.current === key) {
+      reportingRead.current = ''
+      if (ok) reportedRead.current = key
+    }
   }, [])
   useEffect(() => {
-    if (section === 'chats' && !dockedChat) return
     reportedRead.current = ''
     reportingRead.current = ''
-  }, [section, dockedChat])
+  }, [section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl])
   useEffect(() => {
     void readOpenChat()
   }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl, connected])

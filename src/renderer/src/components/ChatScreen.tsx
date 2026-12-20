@@ -887,15 +887,22 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     if (reportedRead.current === key || reportingRead.current === key) return
     reportingRead.current = key
     const ok = await reportNotificationRead(profile, list, host)
-    if (reportingRead.current === key) reportingRead.current = ''
-    if (ok) reportedRead.current = key
+    if (reportingRead.current === key) {
+      reportingRead.current = ''
+      if (ok) reportedRead.current = key
+    }
   }, [connected, docked, dockedShown, embedded, host, profile, request.id])
   const readChatRef = useRef(readChat)
   readChatRef.current = readChat
+  // A new chat-open reports again; a late answer from an earlier open can't suppress or overwrite it.
+  useEffect(() => {
+    reportedRead.current = ''
+    reportingRead.current = ''
+  }, [chat.liveId, chat.storedId, request.id, host, profile])
   useEffect(() => {
     void readChatRef.current()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read only on an explicit chat/visibility change, not a recompute
-  }, [chat.liveId, chat.storedId, request.id, host, profile, docked, dockedShown, embedded])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read only on an explicit chat/visibility/reconnect change, not a recompute
+  }, [chat.liveId, chat.storedId, request.id, host, profile, docked, dockedShown, embedded, connected])
   useEffect(() => {
     const onFocus = () => void readChatRef.current()
     const onVisible = () => {
