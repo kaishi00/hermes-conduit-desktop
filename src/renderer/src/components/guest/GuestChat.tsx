@@ -261,15 +261,15 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   /** Stages a recording and sends it as a voice message; a refused send keeps it in the box to send again. */
   async function sendVoice(recording: Recording): Promise<boolean> {
-    const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
-    const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
-    if (!kept.ok) {
-      setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
-      return false
-    }
-    // The voice message counts against the cap while it is on its way, like a message's files.
+    // The voice message counts against the cap from the first moment, including while it is staged.
     setSendingFiles((n) => n + 1)
     try {
+      const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
+      const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
+      if (!kept.ok) {
+        setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+        return false
+      }
       if (!(await send('', null, [], { upload: kept.value.upload }))) {
         const previous = stagedVoiceRef.current
         if (previous && previous.upload !== kept.value.upload) void api.unstage(inbox, previous.upload)
