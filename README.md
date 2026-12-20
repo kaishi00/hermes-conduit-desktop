@@ -35,8 +35,9 @@ Startup apps). It speaks the iPhone app's thirteen languages.
 checklist, a calculator, a dashboard of whatever you follow), with the
 plugin's `conduit_page_publish` tool: ask for one and it shows in the reply,
 and in the Live Pages section of the rail, which lists the pages of every
-profile, bot and combined dashboard. A page keeps what you enter in it on
-your Hermes host, so it's the same on your phone; each publish is a version
+profile, bot and combined dashboard. A page can save entries on your Hermes
+host through `window.hermes.storage` so they're available on your phone. A page
+that doesn't use storage won't remember your entries. Each publish is a version
 you can go back and look at. The section appears once a Hermes in reach has
 plugin 0.244 or later, and unpins like any other.
 

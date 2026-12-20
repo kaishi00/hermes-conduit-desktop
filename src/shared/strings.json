@@ -59504,20 +59504,20 @@
     "zh-Hans": "Hermes 会删除该页面、它的所有版本以及它保存的内容。",
     "zh-Hant": "Hermes 會刪除該頁面、它的所有版本以及它儲存的內容。"
   },
-  "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it.": {
-    "de": "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen. Eine Seite behält, was du darin eingibst.",
-    "es": "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí. Una página guarda lo que escribes en ella.",
-    "fr": "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici. Une page garde ce que vous y saisissez.",
-    "id": "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini. Halaman menyimpan apa yang Anda masukkan.",
-    "it": "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui. Una pagina conserva ciò che ci inserisci.",
-    "ja": "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。ページは入力した内容を保持します。",
-    "ko": "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다. 페이지는 입력한 내용을 기억합니다.",
-    "pl": "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj. Strona zapamiętuje to, co w niej wpiszesz.",
-    "pt-BR": "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui. Uma página guarda o que você digita nela.",
-    "ru": "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь. Страница запоминает то, что вы в неё вводите.",
-    "tr": "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir. Bir sayfa, içine girdiklerinizi saklar.",
-    "zh-Hans": "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。页面会记住你在其中输入的内容。",
-    "zh-Hant": "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。頁面會記住你在其中輸入的內容。"
+  "Ask Hermes for a tracker, a checklist or a calculator and it can publish one here.": {
+    "de": "Bitte Hermes um einen Tracker, eine Checkliste oder einen Rechner, und es kann ihn hier veröffentlichen.",
+    "es": "Pídele a Hermes un registro, una lista de tareas o una calculadora y podrá publicarla aquí.",
+    "fr": "Demandez à Hermes un suivi, une liste de contrôle ou une calculatrice : il peut la publier ici.",
+    "id": "Minta Hermes membuat pelacak, daftar periksa, atau kalkulator, dan Hermes dapat menerbitkannya di sini.",
+    "it": "Chiedi a Hermes un tracker, una checklist o una calcolatrice e potrà pubblicarli qui.",
+    "ja": "トラッカー、チェックリスト、計算機などをHermesに頼むと、ここに公開できます。",
+    "ko": "Hermes에게 트래커, 체크리스트, 계산기를 요청하면 여기에 게시할 수 있습니다.",
+    "pl": "Poproś Hermesa o tracker, listę kontrolną lub kalkulator, a opublikuje je tutaj.",
+    "pt-BR": "Peça ao Hermes um controle, uma checklist ou uma calculadora e ele pode publicá-la aqui.",
+    "ru": "Попросите Hermes сделать трекер, чек-лист или калькулятор, и он опубликует его здесь.",
+    "tr": "Hermes’ten bir takipçi, kontrol listesi ya da hesap makinesi isteyin, burada yayımlayabilir.",
+    "zh-Hans": "让 Hermes 做一个追踪器、清单或计算器，它可以发布在这里。",
+    "zh-Hant": "請 Hermes 做一個追蹤器、清單或計算機，它可以發布在這裡。"
   },
   "Delete {title}": {
     "de": "{title} löschen",

@@ -100,21 +100,25 @@ export function withPrelude(html: string, prelude: string): string {
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'])
 /** Elements whose content the parser reads as SVG or MathML, where a `title` or a `style` is no raw text. */
 const FOREIGN = new Set(['svg', 'math'])
-/** Elements inside SVG or MathML whose content is HTML again (the parser's integration points). */
-const INTEGRATION = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']) }
+/** SVG elements whose content is HTML again (the parser's integration points). */
+const SVG_INTEGRATION = new Set(['foreignobject', 'desc', 'title'])
+/** MathML text integration points: HTML content, except `mglyph` and `malignmark` stay MathML. */
+const MATH_TEXT_INTEGRATION = new Set(['mi', 'mo', 'mn', 'ms', 'mtext'])
 /**
  * HTML tags that end SVG or MathML content where they stand (the parser's breakout tags). A start tag
  * always does. Of end tags, `</p>`, `</br>` and `</body>` always do; another does only when it closes an
  * HTML element of its name open outside the SVG, and the parser ignores one that closes nothing, so the
- * SVG stays open (phone issue 4973).
+ * SVG stays open (phone issue 4973). Any open HTML element can be that ancestor, not only breakout names.
  */
 const BREAKOUT = new Set(
   'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
 )
 /** Breakout end tags the parser takes out of SVG whatever is open. */
 const ALWAYS_OPEN = new Set(['p', 'br', 'body'])
-/** Breakout elements that never stay open. */
-const VOID = new Set(['br', 'embed', 'hr', 'img', 'meta'])
+/** HTML elements that never stay open. */
+const VOID = new Set('area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr'.split(' '))
+/** Start tags allowed while the document's head is open; any other body content closes it. */
+const HEAD_CONTENT = new Set('base basefont bgsound link meta noframes noscript script style template title'.split(' '))
 const SPACE = /[\t\n\f\r ]/
 
 /** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
@@ -127,6 +131,57 @@ function tagAt(html: string, at: number, name: string, closing: boolean): boolea
   const open = closing ? '</' : '<'
   const length = open.length + name.length
   return html.slice(at, at + length).toLowerCase() === open + name && endsName(html, at + length)
+}
+
+/** Whether an element in `space` is one of the parser's integration points. */
+function integrationPoint(name: string, space: 'svg' | 'math' | 'html', attrs: Record<string, string>): boolean {
+  if (space === 'svg') return SVG_INTEGRATION.has(name)
+  if (space !== 'math') return false
+  if (MATH_TEXT_INTEGRATION.has(name)) return true
+  if (name !== 'annotation-xml') return false
+  const encoding = attrs.encoding?.toLowerCase()
+  return encoding === 'text/html' || encoding === 'application/xhtml+xml'
+}
+
+/**
+ * A tag's attributes, from the end of its name (`from`) to past its `>` (`to`), read as the tokenizer
+ * reads them: whitespace and `/` separate names, quotes open a value only after `=`, and the first of
+ * duplicate names wins. Values are returned without lowercasing; names are lowercased.
+ */
+function tagAttributes(html: string, from: number, to: number): Record<string, string> {
+  const attrs: Record<string, string> = {}
+  let at = from
+  const limit = Math.min(to, html.length)
+  while (at < limit) {
+    while (at < limit && (SPACE.test(html[at]) || html[at] === '/')) at++
+    if (at >= limit || html[at] === '>') break
+    const nameStart = at
+    while (at < limit && !SPACE.test(html[at]) && html[at] !== '=' && html[at] !== '>' && html[at] !== '/') at++
+    if (at === nameStart) {
+      at++
+      continue
+    }
+    const name = html.slice(nameStart, at).toLowerCase()
+    while (at < limit && SPACE.test(html[at])) at++
+    let value = ''
+    if (at < limit && html[at] === '=') {
+      at++
+      while (at < limit && SPACE.test(html[at])) at++
+      if (at < limit && (html[at] === '"' || html[at] === "'")) {
+        const quote = html[at++]
+        const valueStart = at
+        while (at < limit && html[at] !== quote) at++
+        value = html.slice(valueStart, at)
+        if (at < limit) at++
+      } else {
+        const valueStart = at
+        while (at < limit && !SPACE.test(html[at]) && html[at] !== '>') at++
+        value = html.slice(valueStart, at)
+      }
+    }
+    if (!(name in attrs)) attrs[name] = value
+  }
+  return attrs
 }
 
 /**
@@ -144,17 +199,38 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
   // how many of each name are on it, so a closing tag that matches none never searches it
   const nested = new Map<string, number>()
+  // HTML elements open outside foreign content, oldest first, with the nesting depth they belong to
+  // Same-name links avoid walking the whole stack on unmatched closes or repeated head checks.
+  const openHTML: { name: string; depth: number; previous: number | undefined }[] = []
+  const lastHTML = new Map<string, number>()
+  const dropLastHTML = () => {
+    const entry = openHTML.pop()!
+    if (entry.previous === undefined) lastHTML.delete(entry.name)
+    else lastHTML.set(entry.name, entry.previous)
+  }
   const pop = (depth: number) => {
     for (const entry of nesting.slice(depth)) nested.set(entry.name, (nested.get(entry.name) ?? 1) - 1)
     nesting.length = depth
+    while (openHTML.length && openHTML[openHTML.length - 1].depth > depth) dropLastHTML()
   }
   const push = (name: string, space: 'svg' | 'math' | 'html') => {
     nesting.push({ name, space })
     nested.set(name, (nested.get(name) ?? 0) + 1)
   }
-  const inForeign = () => nesting.length > 0 && nesting[nesting.length - 1].space !== 'html'
-  // how many HTML elements of each breakout name are open outside SVG and MathML
-  const openHTML = new Map<string, number>()
+  const atForeignElement = () => nesting.length > 0 && openHTML.at(-1)?.depth !== nesting.length
+  const innermostHTMLDepth = () => nesting.map(entry => entry.space).lastIndexOf('html') + 1
+  const closeHTML = (name: string, depth: number) => {
+    const index = lastHTML.get(name)
+    if (index !== undefined && openHTML[index].depth === depth) {
+      while (openHTML.length > index) dropLastHTML()
+    }
+  }
+  const atMathTextPoint = () => {
+    if (nesting.length === 0) return false
+    const top = nesting[nesting.length - 1]
+    if (top.space !== 'html' || !MATH_TEXT_INTEGRATION.has(top.name)) return false
+    return atForeignElement()
+  }
   let at = 0
   while (at < count) {
     at = html.indexOf('<', at)
@@ -166,7 +242,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       continue
     }
     // in SVG or MathML a CDATA section is text up to its ]]>
-    if (inForeign() && html.startsWith('<![CDATA[', at)) {
+    if (atForeignElement() && html.startsWith('<![CDATA[', at)) {
       const close = html.indexOf(']]>', at + 9)
       if (close < 0) break
       at = close + 3
@@ -179,9 +255,18 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       continue
     }
     let cursor = at + 1
-    const closing = html[cursor] === '/'
-    if (closing) cursor++
-    if (!/[a-z]/i.test(html[cursor] ?? '')) {
+    let closing = false
+    if (html[cursor] === '/') {
+      cursor++
+      if (/[a-z]/i.test(html[cursor] ?? '')) closing = true
+      else {
+        // `</` not before a letter (or `</>`) is a bogus comment up to its `>`, not markup
+        const close = html.indexOf('>', cursor)
+        if (close < 0) break
+        at = close + 1
+        continue
+      }
+    } else if (!/[a-z]/i.test(html[cursor] ?? '')) {
       at++
       continue
     }
@@ -191,32 +276,74 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     const tagged = tagEnd(html, cursor)
     if (tagged === null) break
     const { end, selfClosing } = tagged
-    if (name === 'template') template = closing ? Math.max(0, template - 1) : template + 1
+    const spaceBefore = nesting.length ? nesting[nesting.length - 1].space : 'html'
+    const foreignBefore = spaceBefore !== 'html'
+    const attrs =
+      !closing &&
+      ((name === 'font' && foreignBefore) || (name === 'annotation-xml' && spaceBefore === 'math'))
+        ? tagAttributes(html, cursor, end)
+        : {}
+    if (name === 'template') {
+      if (!closing) {
+        // HTML ignores the self-closing flag on <template/>; a foreign <template> is not an HTML template
+        if (!foreignBefore) template++
+      } else if (!foreignBefore) template = Math.max(0, template - 1)
+      else if (template > 0) {
+        pop(innermostHTMLDepth())
+        template = Math.max(0, template - 1)
+      }
+    }
     // a breakout tag ends the SVG or MathML it stands in, an end tag that closes an open HTML element too
     // (<p><svg>…</p> leaves it at </p>, <svg></span> stays in it)
-    if (BREAKOUT.has(name) && inForeign() && (!closing || ALWAYS_OPEN.has(name) || (openHTML.get(name) ?? 0) > 0)) {
-      pop(nesting.map(entry => entry.space).lastIndexOf('html') + 1)
+    const fontBreakout =
+      !closing &&
+      foreignBefore &&
+      name === 'font' &&
+      (Object.prototype.hasOwnProperty.call(attrs, 'color') ||
+        Object.prototype.hasOwnProperty.call(attrs, 'face') ||
+        Object.prototype.hasOwnProperty.call(attrs, 'size'))
+    if (
+      foreignBefore &&
+      ((!closing && (BREAKOUT.has(name) || fontBreakout)) ||
+        (closing && (ALWAYS_OPEN.has(name) || (template === 0 && lastHTML.has(name)))))
+    ) {
+      pop(innermostHTMLDepth())
     }
     // the element's own space decides raw text; its content's goes on the stack
     const space = nesting.length ? nesting[nesting.length - 1].space : 'html'
     const foreign = space !== 'html'
-    if (!foreign && BREAKOUT.has(name) && !VOID.has(name)) {
-      if (closing) openHTML.set(name, Math.max(0, (openHTML.get(name) ?? 0) - 1))
-      else if (!selfClosing) openHTML.set(name, (openHTML.get(name) ?? 0) + 1)
+    // mglyph and malignmark inside a MathML text integration point are MathML elements, not HTML
+    const mathTextForeign =
+      !closing && space === 'html' && atMathTextPoint() && (name === 'mglyph' || name === 'malignmark')
+    if (template === 0 && !foreign && !mathTextForeign) {
+      const depth = nesting.length
+      if (closing) {
+        if (name === 'body' || name === 'html' || name === 'br') closeHTML('head', depth)
+        closeHTML(name, depth)
+      } else {
+        if (name !== 'head' && name !== 'html' && !HEAD_CONTENT.has(name)) closeHTML('head', depth)
+        if (!VOID.has(name) && !FOREIGN.has(name) && !RAW_TEXT.has(name)) {
+          lastHTML.set(name, openHTML.push({ name, depth, previous: lastHTML.get(name) }) - 1)
+        }
+      }
     }
     if (closing) {
-      if ((nested.get(name) ?? 0) > 0) pop(nesting.map(entry => entry.name).lastIndexOf(name))
+      if ((nested.get(name) ?? 0) > 0) {
+        const open = nesting.map(entry => entry.name).lastIndexOf(name)
+        if (open >= 0) pop(open)
+      }
     } else if (!selfClosing) {
-      if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
-      else if (foreign && INTEGRATION[space].has(name)) push(name, 'html')
+      if (mathTextForeign) push(name, 'math')
+      else if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
+      else if (foreign && integrationPoint(name, space, attrs)) push(name, 'html')
     }
-    if (!closing && template === 0 && !foreign && nesting.length === 0) {
+    if (!closing && template === 0 && nesting.length === 0 && !foreign) {
       if (name === 'head' && found.head === null) found.head = end
       if (name === 'html' && found.html === null) found.html = end
     }
     if (found.head !== null) break
-    if (!closing && !foreign && name === 'plaintext') break
-    if (!closing && !foreign && RAW_TEXT.has(name)) {
+    if (!closing && !foreign && !mathTextForeign && name === 'plaintext') break
+    if (!closing && !foreign && !mathTextForeign && RAW_TEXT.has(name)) {
       const close = name === 'script' ? scriptEnd(html, end) : rawTextEnd(html, end, name)
       if (close === null) break
       at = close
@@ -347,6 +474,14 @@ function doctypeEnd(html: string): number | null {
       const end = commentEnd(html, at)
       if (end === null) return null
       at = end
+      continue
+    }
+    if (html[at + 1] === '/') {
+      const next = at + 2
+      if (/[a-z]/i.test(html[next] ?? '')) return null
+      const close = html.indexOf('>', next)
+      if (close < 0) return null
+      at = close + 1
       continue
     }
     if (html[at + 1] === '!' || html[at + 1] === '?') {

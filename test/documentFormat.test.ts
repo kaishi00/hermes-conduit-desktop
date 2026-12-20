@@ -145,12 +145,23 @@ it('wraps instead of splitting in code, across a lone CR, and splits after an ev
   expect(at('- # `code`\n**hello world**', 'world', 'bold')).toBe('- # `code`\n**hello** world')
   expect(at('> - `code`\n> - **hello world**', 'world', 'bold')).toBe('> - `code`\n> - **hello** world')
   expect(at('> # `code`\n> **hello world**', 'world', 'bold')).toBe('> # `code`\n> **hello** world')
-  // An empty list item can't interrupt a paragraph, so a code span's backtick counts across it. The scan
-  // doesn't pair backticks, so a backtick after the phrase wraps it too, though that one is still emphasis.
-  expect(at('`a\n*\n**hello world**', 'world', 'bold')).toBe('`a\n*\n**hello **world****')
-  expect(at('**hello world**\n*\n`code`', 'world', 'bold')).toBe('**hello **world****\n*\n`code`')
+  // An empty list item can't interrupt a paragraph, so a code span's backticks pair across it and cover
+  // the phrase on either side.
+  expect(at('`a\n*\n**hello world**\n`', 'world', 'bold')).toBe('`a\n*\n**hello **world****\n`')
+  expect(at('`a **hello world**\n*\n`', 'world', 'bold')).toBe('`a **hello **world****\n*\n`')
+  // A separate code span after the phrase doesn't block its split, even across the empty item.
+  expect(at('**hello world**\n*\n`code`', 'world', 'bold')).toBe('**hello** world\n*\n`code`')
   // A lazy continuation line is still the item's paragraph, so its code span may cross into it.
   expect(at('- `a\n**hello world**`', 'world', 'bold')).toBe('- `a\n**hello **world****`')
+  // A code span beside the phrase doesn't cover it, so the phrase still splits; a code span inside
+  // or around it wraps as before, and stars in a code span beside it don't pair in the star scans.
+  expect(at('**hello world** and `code`', 'world', 'bold')).toBe('**hello** world and `code`')
+  expect(at('`code` and **hello world**', 'world', 'bold')).toBe('`code` and **hello** world')
+  expect(at('**hello `code` world**', 'world', 'bold')).toBe('**hello `code` **world****')
+  expect(at('`**` and **hello world**', 'world', 'bold')).toBe('`**` and **hello** world')
+  expect(at('*code*\n**hello world**', 'world', 'bold')).toBe('*code*\n**hello** world')
+  expect(at('**hello world**\n`code`', 'world', 'bold')).toBe('**hello** world\n`code`')
+  expect(at('`**` and *hello world*', 'world', 'italic')).toBe('`**` and *hello* world')
 })
 
 it('leaves the text alone where a run of the same mark or a mixed run already touches the selection (desktop#2096)', () => {

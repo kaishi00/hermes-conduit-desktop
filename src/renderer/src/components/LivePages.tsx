@@ -92,18 +92,24 @@ export function usePluginServed(connected: boolean, host: string | undefined, ke
     let live = true
     const urls = liveUrls ? liveUrls.split('\n') : []
     setFar(current => Object.fromEntries(Object.entries(current).filter(([url]) => urls.includes(url))))
-    for (const url of urls) {
-      void window.conduit
-        .keptHttp(url, STATUS_PATH)
-        .then(outcome => {
-          if (!live || !outcome.ok) return
-          const status = pluginStatus(outcome.result)
-          if (status.state === 'reported') setFar(current => ({ ...current, [url]: serves(status, [capability]) }))
-        })
-        .catch(() => undefined)
+    // A live connection can precede a working status route. Only ask
+    // unanswered hosts again; a missing route is a definitive answer.
+    const timers = new Map<string, number>()
+    const read = async (url: string, attempt: number) => {
+      const answer = await window.conduit.keptHttp(url, STATUS_PATH).catch(() => null)
+      if (!live) return
+      const status = answer?.ok ? pluginStatus(answer.result) : null
+      if (status?.state === 'reported' || (answer && !answer.ok && answer.code === 404)) {
+        const served = status?.state === 'reported' && serves(status, [capability])
+        setFar(current => ({ ...current, [url]: served }))
+      } else {
+        timers.set(url, window.setTimeout(() => void read(url, attempt + 1), askAgainMs(attempt)))
+      }
     }
+    for (const url of urls) void read(url, 0)
     return () => {
       live = false
+      timers.forEach(timer => window.clearTimeout(timer))
     }
   }, [liveUrls, capability])
   const farServed = useMemo(() => Object.keys(far).filter(url => far[url]), [far])
@@ -687,7 +693,7 @@ export function LivePages({
         ) : rows.length === 0 ? (
           <div className="empty">
             <p>{t('No Live Pages Yet')}</p>
-            <p className="meta">{t('Ask Hermes for a tracker, a checklist or a calculator and it can publish one here. A page keeps what you enter in it.')}</p>
+            <p className="meta">{t('Ask Hermes for a tracker, a checklist or a calculator and it can publish one here.')}</p>
           </div>
         ) : (
           <ul className="inbox-list live-pages-list" role="list">

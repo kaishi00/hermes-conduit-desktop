@@ -124,12 +124,17 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
   if (/[\r\n]/.test(text.slice(left, right)) || escaped(text, right)) return null
   const lineStart = startOfLine(text, left)
   const lineEnd = endOfLine(text, right)
-  // Stars in code are code, so a line in a fenced block or near a code span is wrapped as before
-  if (inCode(text, lineStart)) return null
+  // Stars in a fenced block are code, so its line is wrapped as before. Inline code spans only matter
+  // where they cross this phrase: a code span elsewhere in the paragraph is skipped by the scans below.
+  const context = codeContext(text, lineStart)
+  if (context.fenced) return null
+  const code = context.spans
   const toggles = (run: number) => format === 'bold' ? Math.floor(run / 2) % 2 === 1 : run % 2 === 1
   let on = false
   let open = -1
   for (let i = lineStart; i < left;) {
+    const span = codeSpanAt(code, i)
+    if (span) { i = span.end; continue }
     // An escaped star is a literal one
     if (text[i] === '\\') { i += 2; continue }
     if (text[i] !== '*') { i++; continue }
@@ -139,18 +144,22 @@ function markedSpan(text: string, left: number, right: number, format: 'bold' | 
     // A run that can't open (or close) emphasis where it stands, like the stars in 2 * 3, is literal;
     // a run that closes one phrase and opens the next (`*a**b**c*`) is neither a clean opener nor a
     // clean closer, so it starts nothing here.
-    const role = runRole(text, i, i + run)
+    const role = runRole(text, i, i + run, code)
     if (toggles(run) && (on ? canClose(text, i, i + run) && pureCloser(role) : canOpen(text, i, i + run) && pureOpener(role))) { on = !on; open = i + run }
     i += run
   }
   if (!on) return null
   for (let i = right; i < lineEnd;) {
+    const span = codeSpanAt(code, i)
+    if (span) { i = span.end; continue }
     if (text[i] === '\\') { i += 2; continue }
     if (text[i] !== '*') { i++; continue }
     let run = 0
     while (text[i + run] === '*') run++
     // Its mark is the run's first stars, the ones that close the phrase
-    if (toggles(run) && canClose(text, i, i + run) && pureCloser(runRole(text, i, i + run))) {
+    if (toggles(run) && canClose(text, i, i + run) && pureCloser(runRole(text, i, i + run, code))) {
+      // A phrase holding a code span (or any stray backtick) can't be split across it; wrap as before.
+      if (text.slice(open, i).includes('`') || code.some(span => span.start < i && span.end > open)) return null
       // Only a phrase with no other marks in it: one that holds another (an italic inside the bold) or ends
       // inside the selection is wrapped as before, since splitting it would cross those marks. Underscores
       // count as marks too; an escaped star is no mark.
@@ -169,16 +178,20 @@ const pureCloser = (run: { opens: boolean; closes: boolean }) => run.closes && !
  *  closes one, or both (a run with stars left after closing the earlier phrase, like the `**` between
  *  `*a` and `b**c*`), and how many of its stars do each. Runs pair left to right the way CommonMark
  *  pairs them, so the closing run of `**a**` is not taken for the opener around `x` in `**a**x**z**`. */
-function runRole(text: string, from: number, to: number): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
+type CodeSpan = { start: number; end: number }
+function runRole(text: string, from: number, to: number, code?: CodeSpan[]): { opens: boolean; closes: boolean; openStars: number; closeStars: number } {
   const none = { opens: false, closes: false, openStars: 0, closeStars: 0 }
   if (to <= from || (from > 0 && text[from - 1] === '*') || text[to] === '*') return none
   const lineStart = startOfLine(text, from)
+  const spans = code ?? codeContext(text, lineStart).spans
   const stack: number[] = []
   let opens = false
   let closes = false
   let openStars = 0
   let closeStars = 0
   for (let at = lineStart; at < to;) {
+    const span = codeSpanAt(spans, at)
+    if (span) { at = span.end; continue }
     if (text[at] === '\\') { at += 2; continue }
     if (text[at] !== '*') { at++; continue }
     const start = at
@@ -259,11 +272,11 @@ function paragraphBreak(line: string, next: string): boolean {
     (QUOTE.test(next) && !QUOTE.test(line)) || !!fenceOpened(next)
 }
 
-/** Whether the line starting at `lineStart` is code, or may be: inside (or on) a fenced code block, or in a
- *  paragraph with a backtick on any of its lines, since a code span's backticks can sit on other lines. A
- *  fence, a heading, a list item or a blockquote ends a paragraph, so their backticks don't count for the
- *  prose beside them. */
-function inCode(text: string, lineStart: number): boolean {
+/** The code spans and fenced-block state for the line starting at `lineStart`. A code span pairs
+ *  backtick runs of the same length across the paragraph's lines, so a backtick elsewhere in the
+ *  paragraph only matters where its span crosses the phrase being split. A line inside (or on) a
+ *  fenced block is `fenced`; a paragraph stops at a fence, a heading, a list item or a blockquote. */
+function codeContext(text: string, lineStart: number): { fenced: boolean; spans: CodeSpan[] } {
   const lines: { start: number; line: string }[] = []
   let from = 0
   for (const each of text.matchAll(/\r\n|\r|\n/g)) {
@@ -272,7 +285,7 @@ function inCode(text: string, lineStart: number): boolean {
   }
   lines.push({ start: from, line: text.slice(from) })
   const index = lines.findIndex(each => each.start === lineStart)
-  if (index < 0) return true
+  if (index < 0) return { fenced: true, spans: [] }
   // Which lines before this one are a fenced block's, its fences included
   const fenced: boolean[] = []
   let fence: Fence | null = null
@@ -280,13 +293,13 @@ function inCode(text: string, lineStart: number): boolean {
     const line = lines[k].line
     if (fence) {
       if (fenceClosed(line, fence)) fence = null
-      if (k === index) return true
+      if (k === index) return { fenced: true, spans: [] }
       fenced[k] = true
       continue
     }
     const open = fenceOpened(line)
     if (open) {
-      if (k === index) return true
+      if (k === index) return { fenced: true, spans: [] }
       fence = open
       fenced[k] = true
     }
@@ -295,7 +308,55 @@ function inCode(text: string, lineStart: number): boolean {
   while (first > 0 && !fenced[first - 1] && !paragraphBreak(lines[first - 1].line, lines[first].line)) first--
   let last = index
   while (last < lines.length - 1 && !paragraphBreak(lines[last].line, lines[last + 1].line)) last++
-  return lines.slice(first, last + 1).some(each => each.line.includes('`'))
+  const start = lines[first].start
+  const end = lines[last].start + lines[last].line.length
+  const chunk = text.slice(start, end)
+  if (!chunk.includes('`')) return { fenced: false, spans: [] }
+  return { fenced: false, spans: backtickSpans(chunk, start) }
+}
+
+/** The code spans in `text` (the paragraph's lines, line breaks included), offset by `offset`.
+ *  A backtick run pairs with the next run of the same length; an escaped backtick opens nothing,
+ *  and an unmatched run is literal, as in CommonMark. */
+function backtickSpans(text: string, offset: number): CodeSpan[] {
+  const spans: CodeSpan[] = []
+  let at = 0
+  while (at < text.length) {
+    if (text[at] === '\\') { at += 2; continue }
+    if (text[at] !== '`') { at++; continue }
+    let run = 0
+    while (text[at + run] === '`') run++
+    let search = at + run
+    let found = -1
+    while (search < text.length) {
+      if (text[search] !== '`') { search++; continue }
+      let match = 0
+      while (text[search + match] === '`') match++
+      if (match === run) { found = search; break }
+      search += match
+    }
+    if (found >= 0) {
+      spans.push({ start: offset + at, end: offset + found + run })
+      at = found + run
+    } else {
+      at += run
+    }
+  }
+  return spans
+}
+
+/** The code span holding `at`, if any; `spans` are sorted and disjoint. */
+function codeSpanAt(spans: CodeSpan[], at: number): CodeSpan | null {
+  let low = 0
+  let high = spans.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    const span = spans[mid]
+    if (at < span.start) high = mid - 1
+    else if (at >= span.end) low = mid + 1
+    else return span
+  }
+  return null
 }
 
 /** Whether the character at `at` is escaped: an odd run of backslashes before it (an even run is literal backslashes). */
