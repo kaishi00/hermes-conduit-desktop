@@ -161,6 +161,8 @@ import {
   type NotificationSpec
 } from './state/notifications'
 import { cleanTitle } from './state/text'
+import { closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from './state/notificationTracking'
+import { reportNotificationRead, useNotificationClears } from './state/notificationClears'
 import { turnDecision } from './state/quietTurns'
 import { askerLine } from './state/presented'
 import type { StagedAttachment } from './state/attachments'
@@ -286,7 +288,7 @@ import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
 import { WakePhraseSettings } from './components/WakePhraseSettings'
 import { IncomingCall } from './components/IncomingCall'
-import { answerOnHost, ringMissedWhileBusy, declineOnHost, useRings, type Ring } from './state/rings'
+import { ringMissedWhileBusy, declineOnHost, useRings, type Ring, type RingHost } from './state/rings'
 import { ringBrief } from './state/callBrief'
 import { heldTestRingLine, isTestRing, testCallSpokenLine } from './state/callSettings'
 import { computerCanSpeak, speakOnComputer } from './state/speechOutput'
@@ -1466,7 +1468,6 @@ function Shell({
    */
   const startCallHere = (ring?: Ring) => {
     if (!connected || chatCall.calling) return
-    if (ring) answerOnHost(ring)
     setCallTurnsDone(0)
     callWasRunning.current = false
     setBridgeCall(null)
@@ -2032,7 +2033,7 @@ function Shell({
   // Combined dashboards' other hosts (keptHosts, above): their bots, on Bots Home and in the chat list's profile column (Eric, 2026-11-21: Chats held only this dashboard's).
   // Settings too: its profile dropdown lists every combined dashboard's profiles. So does Scheduled's column (Eric, 2026-11-22).
   const keptLiveUrls = useMemo(() => keptHosts.filter(h => h.state === 'live').map(h => h.url), [keptHosts])
-  const otherBots = useKeptBots(keptHosts, botsListShown || section === 'chats' || section === 'settings' || section === 'tasks' || section === 'needs')
+  const otherBots = useKeptBots(keptHosts, botsListShown || section === 'chats' || section === 'settings' || section === 'tasks' || section === 'needs' || keptLiveUrls.length > 0)
   // ...with their pills, from their work read there (Eric, 2026-11-21: another host's "needs you" didn't show).
   const otherWork = useKeptWork(otherBots, botsListShown || section === 'chats')
   // The chat list's profile column, beside the list's own width: the list gives way to it before the chat does.
@@ -2636,6 +2637,8 @@ function Shell({
         notice(t('This bot chat never resets. Remove the attachments to compact it instead.'), 'error')
         return SEND_REFUSED
       }
+      // Sending here reads the chat: its finished-turn notifications can go.
+      closeCompletionNotificationsForSessions([selected.id, chat.storedId, chat.liveId].filter((id): id is string => !!id))
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
@@ -2663,7 +2666,7 @@ function Shell({
       // Hand the created id back to a call: it must not claim a chat that opened meanwhile.
       return created || true
     },
-    [send, command, notice, commands, newChat, list, botTitle, roster.bots, selected.profile, selected.botChat, selected.draft, openBotChat, chat.liveId]
+    [send, command, notice, commands, newChat, list, botTitle, roster.bots, selected.id, selected.profile, selected.botChat, selected.draft, openBotChat, chat.liveId, chat.storedId]
   )
   sendRef.current = onSend
   // A card's send and tap buttons (hermes-conduit issue 1946): from this chat, while Hermes is free and the composer empty.
@@ -3569,28 +3572,38 @@ function Shell({
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   useChatOnScreen(selected.profile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
-  const notify = useCallback(async (spec: NotificationSpec, sessionId: string) => {
-    if (!notificationsEnabled() || typeof Notification === 'undefined') return
-    // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
-    // window does, and a click brings that window up: found by the ids this window knows the chat by, a chat it
-    // never opened (popped out from a row) by a waiting row's.
-    const storedIds = chatIdsOf(sessionId, chats.current.get(sessionId)?.storedId, waitingRowsRef.current)
-    const where = await window.conduit.chatWindowOf(sessionId, false, storedIds)
-    if (where === 'watching' || where === 'open') return
-    const n = showSpec(spec)
-    n.onclick = async () => {
-      // A chat in a window of its own opens there.
-      if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return
-      window.conduit.window.show()
-      const ref = chats.current.get(sessionId)
-      if (ref?.storedId) {
-        setSelected({ id: ref.storedId, profile: ref.profile, title: ref.title })
-        setSection('chats')
-      } else {
-        setSection('needs')
+  const notify = useCallback(
+    async (spec: NotificationSpec, sessionId: string, meta: { kind: 'completion' | 'waiting'; requestId?: string } = { kind: 'completion' }) => {
+      if (!notificationsEnabled() || typeof Notification === 'undefined') return
+      // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
+      // window does, and a click brings that window up: found by the ids this window knows the chat by, a chat it
+      // never opened (popped out from a row) by a waiting row's.
+      const storedIds = chatIdsOf(sessionId, chats.current.get(sessionId)?.storedId, waitingRowsRef.current)
+      const where = await window.conduit.chatWindowOf(sessionId, false, storedIds)
+      if (where === 'watching' || where === 'open') return
+      const n = showSpec(spec)
+      trackNotification(n, {
+        tag: spec.tag,
+        kind: meta.kind,
+        sessionIds: [...new Set([sessionId, ...storedIds].filter(Boolean))],
+        ...(meta.requestId ? { requestId: meta.requestId } : {}),
+        shownAt: Date.now()
+      })
+      n.onclick = async () => {
+        // A chat in a window of its own opens there.
+        if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return
+        window.conduit.window.show()
+        const ref = chats.current.get(sessionId)
+        if (ref?.storedId) {
+          setSelected({ id: ref.storedId, profile: ref.profile, title: ref.title })
+          setSection('chats')
+        } else {
+          setSection('needs')
+        }
       }
-    }
-  }, [])
+    },
+    []
+  )
   const turnReplies = useRef(new TurnReplies())
   useEffect(
     () =>
@@ -3624,7 +3637,7 @@ function Shell({
           turnDecision(muteHttp, ids, profiles, end?.startedAt ?? null)
         ]).then(([notifies, decision]) => {
           // Titled with where the chat lives, as the phone's push is (plugin 0.211+).
-          if (notifies && !decision.quiet) void notify(placedNotification(spec, decision.place, chats.current.get(sid)), sid)
+          if (notifies && !decision.quiet) void notify(placedNotification(spec, decision.place, chats.current.get(sid)), sid, { kind: 'completion' })
         })
       }),
     [notify]
@@ -3637,7 +3650,7 @@ function Shell({
       if (isWatching(request.sessionId, watching.current.liveId, watching.current.onChats)) continue
       // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
       if (panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))) continue
-      void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId)
+      void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId, { kind: 'waiting', requestId: request.id })
     }
   }, [requests, notify])
 
@@ -3923,8 +3936,25 @@ function Shell({
     setSection('room')
   }, [connected, statusUrl, groupRooms.rooms, roomCopies.loaded, roomCopies.copies, showRoom])
 
-  // Calls from Hermes ring here too.
-  const rings = useRings(connected, profiles)
+  // Calls from Hermes ring here too: every dashboard profile here, and every kept live dashboard's own profiles.
+  const ringHosts = useMemo<RingHost[]>(() => {
+    const addDefault = (names: string[]) => (names.includes('') ? names : ['', ...names].sort())
+    const own = addDefault(waitingProfileNames(list.rows ?? [], roster.bots ?? [], roster.hidden ?? []))
+    const others = keptHosts
+      .filter(h => h.state === 'live' && h.url !== status.url)
+      .map(h => ({
+        host: h.url,
+        profiles: addDefault(
+          waitingProfileNames(
+            [],
+            otherBots.filter(o => o.host === h.url).map(o => o.bot),
+            keptHiddenBots(h.url).map(o => o.bot)
+          )
+        )
+      }))
+    return [{ profiles: own }, ...others]
+  }, [list.rows, roster.bots, roster.hidden, keptHosts, otherBots, status.url])
+  const rings = useRings(connected, ringHosts, status.url ?? '')
   // Control from Hermes: allowed bots' actions run on this computer.
   const pcState = usePcControlState()
   usePcControl(connected, status.url ?? '', status.url ? hostName(status.url) : '', roster.bots ?? [], pcState)
@@ -4037,7 +4067,8 @@ function Shell({
       // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
       if (typeof Notification !== 'undefined') {
         const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
-        new Notification(t('Try a test call'), sounded.options)
+        const n = new Notification(t('Try a test call'), sounded.options)
+        trackNotification(n, { tag: `test-${call.id}`, kind: 'other', shownAt: Date.now() })
         if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
       }
     }
@@ -4045,7 +4076,8 @@ function Shell({
     else show()
   }
   const answerRing = (call: Ring) => {
-    rings.dismiss(call.id)
+    // Answering here settles the ring on its own host and profile at once, and remembers it across a reconnect.
+    rings.answer(call)
     // Settings' Try a test call: no chat to open, nothing for Hermes to hear. It says calls ring here.
     if (isTestRing(call.sessionIds)) {
       confirmTestRing(call, testCallSpokenLine(call.name || 'Hermes'), true)
@@ -4074,7 +4106,7 @@ function Shell({
     // Settings' Try a test call is confirmed, not dropped without a word, when a call here held its ring back (issue 2057).
     const line = heldTestRingLine(call, inCall)
     if (line) {
-      rings.dismiss(call.id)
+      rings.dismiss(call)
       // Shown by notification only, and a ring the user never took: it follows the Notifications setting as every
       // other unsolicited notification does (desktop issue 2057 review).
       if (notificationsEnabled()) confirmTestRing(call, line, false)
@@ -4084,20 +4116,23 @@ function Shell({
     if (missedRing) missBusyRing.current(missedRing)
   }, [missedRing?.id])
   const declineRing = (call: Ring, missed: boolean) => {
-    rings.dismiss(call.id)
+    rings.dismiss(call)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
     if (isTestRing(call.sessionIds)) return
     // A miss is the iPhone's to report (it may still be answered there), unless no iPhone is paired; a decline is the user's, from here.
     if (!missed) declineOnHost(call)
     else if (call.reportsMiss) declineOnHost(call, 'missed')
-    if (missed && notificationsEnabled() && typeof Notification !== 'undefined')
-      showNotification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
+    if (missed && notificationsEnabled() && typeof Notification !== 'undefined') {
+      const n = showNotification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
         body: call.body || call.reason,
         tag: `missed-${call.id}`
-      }).onclick = () => {
+      })
+      trackNotification(n, { tag: `missed-${call.id}`, kind: 'other', sessionIds: call.sessionIds, shownAt: Date.now() })
+      n.onclick = () => {
         window.conduit.window.show()
         answerRingChat(call)
       }
+    }
   }
   const answerRingChat = (call: Ring) => {
     const known = (list.rows ?? []).find(r => call.sessionIds.includes(r.id))
@@ -4145,6 +4180,7 @@ function Shell({
       if (!invite) continue
       const spec = inviteNotification(invite)
       const n = showSpec(spec)
+      trackNotification(n, { tag: spec.tag, kind: 'other', shownAt: Date.now() })
       n.onclick = () => {
         window.conduit.window.show()
         setOpenInvite(id)
@@ -4160,9 +4196,85 @@ function Shell({
       if (document.hasFocus() || !notificationsEnabled() || typeof Notification === 'undefined') continue
       const spec = askNotification(item.prompt, askerLine(item.prompt))
       const n = showSpec(spec)
+      trackNotification(n, {
+        tag: spec.tag,
+        kind: 'waiting',
+        sessionIds: item.prompt.sessionId ? [item.prompt.sessionId] : [],
+        requestId: item.prompt.id,
+        shownAt: Date.now()
+      })
       n.onclick = () => window.conduit.window.show()
     }
   }, [presented.waiting])
+
+  // Reading a chat on screen closes its finished-turn notifications and tells the host plugin, once per chat-open.
+  const reportedRead = useRef('')
+  const reportChatRead = useCallback(() => {
+    if (section !== 'chats' || dockedChat) return
+    const base = [selected.id, chat.storedId, chat.liveId].filter((id): id is string => !!id)
+    if (!base.length) return
+    const ids = new Set(base)
+    for (const row of waiting.rows) if (row.sessionIds.some(id => base.includes(id))) row.sessionIds.forEach(id => ids.add(id))
+    const list = [...ids]
+    closeCompletionNotificationsForSessions(list)
+    if (!connected) return
+    const key = `${status.url ?? ''}\u0000${selected.profile ?? ''}\u0000${selected.id ?? ''}\u0000${chat.storedId ?? ''}\u0000${chat.liveId ?? ''}`
+    if (reportedRead.current === key) return
+    reportedRead.current = key
+    void reportNotificationRead(selected.profile, list)
+  }, [connected, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, waiting.rows, status.url])
+  useEffect(() => {
+    if (section === 'chats' && !dockedChat) return
+    reportedRead.current = ''
+  }, [section, dockedChat])
+  useEffect(() => {
+    reportChatRead()
+  }, [reportChatRead])
+  useEffect(() => {
+    const onFocus = () => reportChatRead()
+    const onVisible = () => {
+      if (!document.hidden) reportChatRead()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [reportChatRead])
+
+  // Waiting notifications the current requests, confirmations and waiting list no longer hold are closed.
+  const reconcileWaiting = useCallback(() => {
+    if (!connected) return
+    const ids = waitingListIds({
+      requests,
+      presented: presented.served ? presented.waiting : [],
+      waitingRows: waiting.available ? waiting.rows : undefined
+    })
+    reconcileWaitingNotifications(ids, true)
+  }, [connected, requests, presented.served, presented.waiting, waiting.available, waiting.rows])
+  const reconcileWaitingRef = useRef(reconcileWaiting)
+  reconcileWaitingRef.current = reconcileWaiting
+  useEffect(() => {
+    reconcileWaiting()
+  }, [reconcileWaiting])
+  useEffect(() => {
+    const onFocus = () => reconcileWaitingRef.current()
+    const onVisible = () => {
+      if (!document.hidden) reconcileWaitingRef.current()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+  // Remote clears from the plugin's profile-scoped log close matching local notifications.
+  useNotificationClears(connected, status.url ?? '', {
+    profiles: ringHosts[0]?.profiles ?? [''],
+    onWaitingClear: () => reconcileWaitingRef.current()
+  })
 
   /** A room's private chat with one of your agents: kept, or made and told its room; Wrap Up asks it for notes once it's open. */
   // Counts every move to another chat, section or room (one room to another in the room pane too), so a

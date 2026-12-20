@@ -57,7 +57,18 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * `/pc/stop`, `/pc/computer`), which ask from every combined dashboard with no switch (#3280's audit), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
  * (issue 3899).
  */
-export const KEPT_WRITE_PATHS: readonly string[] = ['/api/cron/jobs', '/api/plugins/kanban/', '/api/plugins/conduit_push/self/update', '/api/plugins/conduit_push/pages/', '/api/plugins/conduit_push/feeds', '/api/plugins/conduit_push/profiles/plugin', '/api/plugins/conduit_push/pc/']
+export const KEPT_WRITE_PATHS: readonly string[] = [
+  '/api/cron/jobs',
+  '/api/plugins/kanban/',
+  '/api/plugins/conduit_push/self/update',
+  '/api/plugins/conduit_push/pages/',
+  '/api/plugins/conduit_push/feeds',
+  '/api/plugins/conduit_push/profiles/plugin',
+  '/api/plugins/conduit_push/pc/',
+  // A call ringing on another combined dashboard is answered and declined through its own connection (desktop#1237).
+  '/api/plugins/conduit_push/calls/presence',
+  '/api/plugins/conduit_push/calls/outcomes'
+]
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])
 const KEPT_PIN_PREFS_KEYS = new Set(['installation_id', 'device', 'changes'])
