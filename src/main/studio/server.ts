@@ -828,7 +828,7 @@ export class StudioServer {
           unchanged: e.unchanged ?? false,
           approved: e.approved,
           ...(e.role ? { role: e.role } : {}),
-          ...(e.sourceCut ? { sourceCut: e.sourceCut } : {}),
+          ...(e.sourceCut ? { source_cut: e.sourceCut } : {}),
           // agents leave the optional prompt out more often than not, and the person then never sees what made it
           ...(e.mine
             ? {}
@@ -842,8 +842,9 @@ export class StudioServer {
       case 'studio_classify': {
         const by = p.touch(agent)?.name ?? 'an agent'
         const c = p.classify(str('slot') ?? '', str('role'), { sourceCut: str('source_cut'), version: a.version })
-        p.log(`${by} classified “${c.slot}” as ${c.role}`)
-        return { ok: true, ...c }
+        p.log(`${by} classified “${c.slot}” as ${c.role}${c.sourceCut ? ` (from Cut ${c.sourceCut})` : ''}`)
+        const { sourceCut, ...rest } = c
+        return { ok: true, ...rest, ...(sourceCut ? { source_cut: sourceCut } : {}) }
       }
       case 'studio_need': {
         p.touch(agent)
@@ -955,7 +956,9 @@ export function didOf(name: string, a: Record<string, unknown>, out: Out, remote
     case 'studio_need':
       return { kind: 'need', what: s(a.slot) }
     case 'studio_plan':
-      return changesPlan(a, remote) ? { kind: 'plan' } : null
+      return out.dry_run === true ? null : changesPlan(a, remote) ? { kind: 'plan' } : null
+    case 'studio_classify':
+      return { kind: 'plan', what: `classified ${s(a.slot) ?? ''} as ${s(a.role) ?? ''}` }
     case 'studio_board':
       return a.beats !== undefined || a.idea !== undefined ? { kind: 'board' } : null
     case 'studio_page':

@@ -75,6 +75,7 @@ import {
   type ShelfItem,
   type Need,
   EDITORIAL_ROLES,
+  MATERIAL_ROLES,
   type EditorialRole,
   SHELF_FILE,
   NEED_FILE,
@@ -963,7 +964,6 @@ export class Production extends EventEmitter {
       const target = v !== undefined ? all.find(e => e.version === v)! : [...all].sort((a, b) => b.version - a.version)[0]
       target.sourceCut = cut
     }
-    this.log(`classified “${slot}” as ${r}${cut !== undefined ? ` (from Cut ${cut})` : ''}`)
     this.push()
     return { slot, role: r, ...(cut !== undefined ? { sourceCut: cut } : {}), versions: all.map(e => e.version).sort((a, b) => a - b) }
   }
@@ -1341,7 +1341,7 @@ export class Production extends EventEmitter {
         masters.push(e)
         continue
       }
-      if (role === 'source' || role === 'overlay' || role === 'audio') idle.push(slot)
+      if ((MATERIAL_ROLES as readonly string[]).includes(role ?? '')) idle.push(slot)
       // intent is missing: ask to classify the slot, never treat it as footage to insert
       else unknown.push(slot)
     }
@@ -1507,6 +1507,10 @@ export class Production extends EventEmitter {
     const plan = this.planFrom(a, o, info)
     if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     const links = info.links ?? []
+    // one transaction: the plan and its beat links are checked whole before either is written; the plan goes first so
+    // a write that fails between them can only leave scenes waiting for their beat links, never links to no scene
+    const planChanged = JSON.stringify(plan) !== JSON.stringify(before)
+    if (planChanged) this.setPlan(plan)
     if (links.length) {
       const linked = links.filter(l => beforeBeats.find(b => b.id === l.beat)?.scene !== l.scene)
       if (linked.length) {
@@ -1515,9 +1519,7 @@ export class Production extends EventEmitter {
         this.log(`linked ${linked.length} beat${linked.length === 1 ? '' : 's'} to scene${linked.length === 1 ? '' : 's'}: ${linked.map(l => `${l.beat}→${l.scene}`).join(', ')}`)
       }
     }
-    // one transaction: the plan and its beat links are checked whole before either is written
-    if (JSON.stringify(plan) !== JSON.stringify(before)) this.setPlan(plan)
-    else this.push()
+    if (!planChanged) this.push()
     this.log(`${o.by} changed the Cut's plan`)
     return links.length ? { linked: links } : {}
   }
@@ -4368,7 +4370,7 @@ export class Production extends EventEmitter {
 
   /** What the Room tells an agent Studio runs when the Cut lags behind what the person approved (outOfStep). */
   stepNote(lag: string[]): string {
-    return `[Studio: the Cut is behind what ${this.person} approved. ${lag.join(' ')} Put each in the plan with studio_plan (asset: the slot, version) in this turn, or tell ${this.person} why it stays out.]`
+    return `[Studio: the Cut is behind what ${this.person} approved. ${lag.join(' ')} Nothing is added to the Cut automatically: update a scene that plays an older approved version with studio_plan, and for approved material, a master or an unclassified slot ask ${this.person} where it belongs (classify it first when its role is unknown), or tell them why it stays out.]`
   }
 
   /**
