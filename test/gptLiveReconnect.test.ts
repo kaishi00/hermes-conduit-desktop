@@ -13,6 +13,7 @@ const bodies: Record<string, unknown>[] = []
 let refuse = false
 let answerNo = false
 let gaEvents = false
+let onOffer: (() => void) | undefined
 const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', async original => ({
   ...(await original<typeof import('../src/renderer/src/gateway')>()),
@@ -24,6 +25,7 @@ vi.mock('../src/renderer/src/gateway', async original => ({
       if (path.startsWith('/api/sessions/gpu/messages?')) chatReads.push(path)
       if (method === 'POST' && String(path).includes('/gpt-live/session')) {
         bodies.push(body ?? {})
+        onOffer?.()
         if (refuse) throw new Error('No network.')
         if (answerNo) return { ok: false, detail: 'GPT-Live is off on this host.' }
         return { ok: true, auth: 'subscription', ...(gaEvents ? { events: 'ga' } : {}), transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
@@ -78,6 +80,7 @@ const channels: Channel[] = []
 
 beforeEach(() => {
   lookup.mockClear()
+  onOffer = undefined
   bodies.length = 0
   peers.length = 0
   channels.length = 0
@@ -659,6 +662,19 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   }
   const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
   const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it('keeps GA instructions without memory if consent changes during the session POST', async () => {
+    gaEvents = true
+    owner.set('automatic')
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).toContain('Startup reference')
+    const instructions = dc.sent.map(row => JSON.parse(row)).filter(row => row.type === 'session.instructions.append').map(row => row.content).join('')
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).toContain('Conduit voice app rules')
+    expect(instructions).toContain('Language:')
+    act(() => root.unmount())
+  })
 
   it.each([' what is my email?', ''])('enables recall from the real Settings menu mid-turn, with new fragment %j', async after => {
     const path = '../src/renderer/src/components/VoiceModeSettings.tsx'
