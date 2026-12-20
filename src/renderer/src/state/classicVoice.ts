@@ -55,8 +55,12 @@ export function afterReply(options: { muted: boolean; pushToTalk: boolean; conti
   if (options.muted) return 'muted'
   return options.pushToTalk || !options.continuous ? 'ready' : 'listen'
 }
-// Only a complete user final. Don't strip quotes, questions, ellipses or
-// internal punctuation: Live's model marker isn't a Classic command either.
+// Only a complete user final. Repeated exclamation marks are emphatic and one
+// final period is ordinary punctuation, so those are stripped; mixed
+// punctuation and ellipses stay unmatched because they can signal a cut-off
+// transcript, and a question or partial audio never authorizes hanging up.
+// Quotes and internal punctuation stay significant too: Live's model marker
+// isn't a Classic command either.
 const hangUp = [
   'hang up', 'end the call', 'end this call', 'end call', 'end the conversation',
   'end this conversation', 'close the call', 'you can hang up', 'go ahead and hang up'

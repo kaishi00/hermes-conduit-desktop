@@ -205,6 +205,22 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     act(() => root.unmount())
   })
 
+  it('sends an "and … too" reschedule as a correction, not an additive steer (#2250)', async () => {
+    seedRunningJob()
+    redirect = () => ({ status: 'redirected' })
+    const { root } = await startCall()
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: 'And move it to Friday too.' } })
+    delegate(channel, 'move', 'Job 1: change it to Friday')
+    for (let i = 0; i < 6; i++) await settle()
+    expect(rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')).toEqual([
+      ['session.redirect', expect.objectContaining({ session_id: 's1', text: '(voice) And move it to Friday too.' })]
+    ])
+    expect(appends(channel, 'move')[0]?.text).toContain('changes course now')
+    act(() => root.unmount())
+  })
+
   it('keeps an unconfirmed redirect separate from a refusal in both Live paths', async () => {
     redirect = () => ({ status: 'rejected', authority_epoch: 'epoch' })
     const { correctTurn, UNCONFIRMED_CHANGE } = await import('../src/renderer/src/state/localLive')

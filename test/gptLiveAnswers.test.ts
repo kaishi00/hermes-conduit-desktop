@@ -73,6 +73,28 @@ describe('GPT-Live answer delivery', () => {
     expect(heard).toHaveBeenCalledOnce()
   })
 
+  it('keeps a single duration answer pending after a cross-sentence paraphrase, allowing one reminder', () => {
+    // Leftover from #2232's reviews (#2250): conservative matching does not
+    // credit a topic and duration split across sentences. The cost is one
+    // unnecessary reminder, never a false receipt for another pending result.
+    expect(saidAnswer(route, 'You asked about the route. It takes 43 minutes.')).toBe(false)
+    const answers = new GptLiveAnswers()
+    const send = vi.fn(() => true)
+    const heard = vi.fn()
+    answers.add('route', route, 'd1', heard, 0)
+    answers.flush(send, 500)
+    expect(send).toHaveBeenCalledTimes(1)
+    answers.finished('You asked about the route. It takes 43 minutes.', 1200)
+    expect(heard).not.toHaveBeenCalled()
+    answers.flush(send, 6500)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith('route', null)
+    answers.finished('The route takes 43 minutes.', 7000)
+    expect(heard).toHaveBeenCalledOnce()
+    answers.flush(send, 14000)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   it('does not release an unheard answer merely mentioned after another duration', () => {
     const answers = new GptLiveAnswers()
     const drive = vi.fn(), ferry = vi.fn()

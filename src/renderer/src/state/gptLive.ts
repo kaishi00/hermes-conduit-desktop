@@ -679,6 +679,21 @@ export function personaText(response: unknown): string {
 
 // MARK: Delegations
 
+// Verbs that change a running job's course, including rescheduling ones. An
+// "and … too" sentence with one of these ("and move it to Friday too") is a
+// correction, never an additive steer, and the user's own words must carry it.
+const JOB_CHANGE_VERBS =
+  'cancel|stop|pause|hold|change|redirect|make it|set|move|schedule|reschedule|delay|postpone|push|book|bring|shift|advance'
+const jobAddition = new RegExp(
+  `^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\\b(?:${JOB_CHANGE_VERBS}|never mind|instead|don[’']t|not)\\b).+ too$`
+)
+const jobCorrection = new RegExp(
+  `^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?` +
+    `|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)` +
+    `|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\\b.*` +
+    `|and (?:also )?(?:${JOB_CHANGE_VERBS})\\b.* too)$`
+)
+
 /** A model-supplied job number alone is not permission to interrupt it. */
 export function directedJobChange(said: string, jobId: string, addition: boolean): boolean {
   const words = said.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/[,\s]+/g, ' ').replace(/^(?:hermes |please )+/, '')
@@ -689,8 +704,7 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     if (addition ? /^add to job /.test(words) : /^(?:change|stop|pause|cancel|update) job /.test(words)) return true
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
-  if (addition) return /^(?:also (?:ask|include|check|add|tell|find)|add|include) .+|^and (?!.*\b(?:cancel|stop|pause|hold|change|redirect|never mind|instead|make it|don[’\x27]t|not)\b).+ too$/.test(words)
-  return /^(?:(?:(?:no wait|wait|actually) )?(?:(?:cancel|stop|pause|hold) (?:that|it|the job|that job)(?: for a minute)?|never mind)(?: please)?|(?:annule|arrête|suspends) (?:ça|la tâche|cette tâche)|(?:(?:no wait|wait|actually) )?(?:make it|change (?:it|that) to|use .+ instead)\b.*)$/.test(words)
+  return (addition ? jobAddition : jobCorrection).test(words)
 }
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)

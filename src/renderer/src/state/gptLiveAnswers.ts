@@ -29,6 +29,10 @@ export function saidAnswer(answer: string, transcript: string): boolean {
     const topic = subjects(answer)
     if (!topic.length || !subjects(transcript).length) return true
     // A pending update cannot borrow the previous subject's duration.
+    // Conservative: topic and quantity must share a clause, so a paraphrase
+    // split across sentences ("You asked about the route. It takes 43 minutes.")
+    // is not credited; the result may get one unnecessary reminder instead of
+    // risking a false receipt for another pending result with that duration.
     const clauses = transcript.split(/[!?;。！？\n]|\.(?!\d)|\b(?:and|but|et|mais)\b/iu)
     return clauses.some(clause => {
       const local = tokens(clause)
