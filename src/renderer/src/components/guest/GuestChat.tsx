@@ -400,7 +400,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
         {view.kind === 'didnt-finish' ? (
           <>
             {view.text ? <Markdown text={view.text} sent /> : null}
-            <p className="hint">{t("This reply didn't finish.")}</p>
+            <p className="hint">{view.notice ?? t("This reply didn't finish.")}</p>
             {view.tools.map((line) => <p key={line} className="hint">{line}</p>)}
             {!retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}
           </>

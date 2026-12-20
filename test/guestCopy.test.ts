@@ -75,6 +75,9 @@ describe('guest copy', () => {
     expect(replyView(snap({ kind: 'failed', code: 'already_retried', tools: [{ name: 'x', state: 'done' }] }, 'Partly'), 0, 0, 'Furina'))
       .toEqual({ kind: 'refused', words: 'This reply was already retried.' })
     expect(replyView(snap({ kind: 'failed', code: 'busy', tools: null }, 'Partly'), 0, 0, 'Furina').kind).toBe('didnt-finish')
+    // A message that never reached the bot says so and keeps Retry.
+    expect(replyView(snap({ kind: 'failed', code: 'not_sent', tools: null }), 0, 0, 'Furina'))
+      .toEqual({ kind: 'didnt-finish', text: '', tools: [], notice: "This message didn't reach the bot. Retry to send it again." })
     expect(requestErrorMessage('slash_refused', 'Furina', 'Eric')).toBe("Commands aren't available to guests.")
     expect(requestErrorMessage('unreachable', 'Furina', 'Eric')).toBe("Couldn't reach Eric's Hermes. Check your connection and try again.")
     expect(requestErrorMessage('upload_missing', 'Furina', 'Eric')).toBe('This file is no longer on this computer. Add the file again.')

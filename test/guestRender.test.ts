@@ -66,6 +66,18 @@ describe('guest screens', () => {
     expect(below).toContain('>Retry<')
   })
 
+  it('a message that never reached the bot says so, with Retry', async () => {
+    const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
+    const snapshot = { turn: 't', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'failed', code: 'not_sent', tools: null } }
+    const html = renderToStaticMarkup(createElement(GuestTurn as never, {
+      row: { chat: 'c', bot: 'f', text: 'Hi', sentAt: 0, retryOf: null, gone: false, snapshot }, bot: { id: 'f', name: 'Furina' }, now: 0, retried: false,
+      onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
+    }))
+    expect(html).toContain('This message didn&#x27;t reach the bot. Retry to send it again.')
+    expect(html).not.toContain('This reply didn&#x27;t finish.')
+    expect(html).toContain('>Retry<')
+  })
+
   it("a reply from the owner's Hermes is drawn as an outside sender's text: nothing fetched", async () => {
     const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
     const text = 'Here ![a cat](https://example.com/cat.png)'

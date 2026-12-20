@@ -96,8 +96,8 @@ export type GuestReplyView =
   | { kind: 'arriving'; text: string }
   | { kind: 'checking'; text: string }
   | { kind: 'done'; text: string }
-  /** It stopped short: "This reply didn't finish." and its tool lines, with Retry. */
-  | { kind: 'didnt-finish'; text: string; tools: string[] }
+  /** It stopped short: "This reply didn't finish." (or `notice`), its tool lines, with Retry. */
+  | { kind: 'didnt-finish'; text: string; tools: string[]; notice?: string }
   /** The owner refused it before it ran. */
   | { kind: 'refused'; words: string }
 
@@ -108,6 +108,8 @@ export function replyView(snapshot: GuestTurnSnapshot | undefined, sentAt: numbe
     case 'done': return { kind: 'done', text }
     case 'failed': {
       if (state.code === 'already_retried') return { kind: 'refused', words: t('This reply was already retried.') }
+      // A message that never reached the bot keeps its own words and Retry, as those words say.
+      if (state.code === 'not_sent') return { kind: 'didnt-finish', text, tools: [], notice: refusal('not_sent', bot) ?? undefined }
       const words = refusal(state.code, bot)
       if (words && !(state.tools ?? []).length && !text) return { kind: 'refused', words }
       return { kind: 'didnt-finish', text, tools: toolLines(state.tools ?? [], bot) }
