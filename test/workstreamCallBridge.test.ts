@@ -206,6 +206,18 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     expect(posts().filter(call => String(call[1]).includes('/send'))).toEqual([])
     view.unmount()
   })
+
+  it('falls back to the chat for a resolved workstream whose row is not loaded', async () => {
+    const resolved = parseWork({ policy: 'on', work: [], workstream_sessions: ['chat-1'] })
+    const view = mount({ workSnapshot: resolved })
+    act(() => view.call().start())
+    await settle()
+    act(() => classicDrawn?.onSay('hello'))
+    await settle()
+    expect(homeSends).toEqual(['hello'])
+    expect(posts().filter(call => String(call[1]).includes('/send'))).toEqual([])
+    view.unmount()
+  })
 })
 
 describe('a call kept with a chat tells the plugin it ended', () => {

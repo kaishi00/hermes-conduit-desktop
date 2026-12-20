@@ -9,7 +9,7 @@ import type { CallResume } from '../state/voiceSave'
 import { newCallId } from '../state/voiceSave'
 import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
 import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
-import { sendWorkstreamRequest, workstreamForChat, WORKSTREAM_CALL_NOT_LOADED, type WorkstreamSendResult } from '../state/workstreamCall'
+import { sendWorkstreamRequest, workstreamForChat, type WorkstreamSendResult } from '../state/workstreamCall'
 import type { WorkSnapshot } from '../state/work'
 import type { CallTranscript } from '../state/voiceCalls'
 import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } from '../state/callPicture'
@@ -539,8 +539,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       const on = await decision.decided.catch(() => false)
       if (on || sideNow.current.side) return null
     }
-    if (!found.item) return { message: WORKSTREAM_CALL_NOT_LOADED, passedOn: false }
-    return sendWorkstreamRequest(profile, found.item.ref, words, !!waitingPicture.current)
+    return sendWorkstreamRequest(profile, found.ref, words, !!waitingPicture.current)
   }
   /**
    * A call's request to Hermes: the waiting picture goes with it, once. `intoChat` sends it into the

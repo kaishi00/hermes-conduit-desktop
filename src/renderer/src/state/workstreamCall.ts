@@ -24,22 +24,19 @@ export const WORKSTREAM_CALL_LEFT_PICTURE =
   "The screenshot or photo waiting in the chat didn't go with it: a workstream takes only words. Tell the user Hermes didn't see it with this request, and don't guess what it shows."
 export const WORKSTREAM_CALL_REFUSED =
   "Hermes couldn't pass that to this workstream just now. Say so, and offer to try again."
-export const WORKSTREAM_CALL_BUSY =
-  "This workstream is busy with another action, so that wasn't passed on yet. Say so, and offer to try again in a moment."
-export const WORKSTREAM_CALL_NOT_LOADED =
-  "This workstream isn't loaded right now, so that wasn't passed on. Say so, and suggest opening it from the Work panel."
 export const WORKSTREAM_CALL_NO_WORDS = 'There were no words to pass on.'
 
-/** The workstream whose chat `chatId` is, or null when it is another chat; `listed` false is a workstream whose row isn't loaded. */
+/**
+ * The workstream whose chat `chatId` is (a loaded work item in the bot's
+ * work snapshot), or null for another chat or one only its session list
+ * remembers (a resolved row not loaded): that falls back to the chat.
+ */
 export function workstreamForChat(
   snapshot: WorkSnapshot | null | undefined,
   chatId: string | null | undefined
-): { item: WorkItem | null; listed: boolean } | null {
+): WorkItem | null {
   if (!chatId || !snapshot) return null
-  const item = snapshot.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) ?? null
-  if (item) return { item, listed: true }
-  if (snapshot.sessionIds.includes(chatId)) return { item: null, listed: false }
-  return null
+  return snapshot.items.find(item => item.kind === 'workstream' && item.sessionId === chatId) ?? null
 }
 
 /**

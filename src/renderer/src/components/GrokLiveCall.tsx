@@ -250,7 +250,7 @@ export function GrokLiveCall({
   // Updates for the model (Hermes' replies), sent once the conversation is quiet.
   const updates = useRef<string[]>([])
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
-  useChatReports(reports, onReportSpoken, prompt => updates.current.push(prompt), !ended.current, updates.current)
+  const reportSent = useChatReports(reports, onReportSpoken, prompt => { updates.current.push(prompt); return true }, !ended.current, updates.current)
   // Requests for Hermes, one at a time in the chat.
   const queue = useRef<string[]>([])
   const active = useRef<{ from: number; at: number; started: boolean } | null>(null)
@@ -645,7 +645,9 @@ export function GrokLiveCall({
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !responding.current && !speaking && !userSpeaking.current && Date.now() - userSpokeAt.current > USER_QUIET_MS
       if (quiet && !ending.current && updates.current.length) {
-        send(textTurn(updates.current.shift()!))
+        const update = updates.current.shift()!
+        reportSent(update)
+        send(textTurn(update))
         respond()
       }
     }, 200)

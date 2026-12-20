@@ -323,7 +323,7 @@ export function GeminiLiveCall({
   // Messages for calls that are no longer open, sent once the conversation is quiet.
   const updates = useRef<string[]>([])
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
-  useChatReports(reports, onReportSpoken, prompt => updates.current.push(prompt), !ended.current, updates.current)
+  const reportSent = useChatReports(reports, onReportSpoken, prompt => { updates.current.push(prompt); return true }, !ended.current, updates.current)
   // Requests for Hermes, one at a time in the chat, each with the ask_thread call it answers.
   const queue = useRef<{ request: string; call: string }[]>([])
   const active = useRef<{ from: number; at: number; started: boolean; call: string } | null>(null)
@@ -722,7 +722,11 @@ export function GeminiLiveCall({
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !modelTurn.current && !working.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS
-      if (quiet && !ending.current && updates.current.length) send(textTurn(updates.current.shift()!))
+      if (quiet && !ending.current && updates.current.length) {
+        const update = updates.current.shift()!
+        reportSent(update)
+        send(textTurn(update))
+      }
     }, 200)
     return () => window.clearInterval(timer)
   }, [])

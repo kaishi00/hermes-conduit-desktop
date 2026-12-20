@@ -101,11 +101,33 @@ describe('telling the bot its call ended', () => {
       throw new Error('down')
     })
     const done = callEndedJob(undefined, 'bot-chat')
-    for (let i = 0; i < 5; i++) await Promise.resolve()
+    for (let i = 0; i < 8; i++) await Promise.resolve()
     await vi.advanceTimersByTimeAsync(3_000)
     expect(await done).toBe(false)
     expect(postCalls()).toHaveLength(2)
     expect(postCalls()[0]![2]).toEqual({ chat: 'bot-chat' })
+    vi.useRealTimers()
+  })
+
+  it('retries the capability read after about 3 s when it fails', async () => {
+    vi.useFakeTimers()
+    let reads = 0
+    http.mockImplementation(async (method: string) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) throw new Error('temporarily offline')
+        return status([CALL_ENDED_CAPABILITY])
+      }
+      return { ok: true }
+    })
+    const done = callEndedJob(undefined, 'bot-chat', 'desktop-call')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(reads).toBe(1)
+    expect(postCalls()).toEqual([])
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(await done).toBe(true)
+    expect(reads).toBe(2)
+    expect(postCalls()).toEqual([['POST', CALL_ENDED_PATH, { chat: 'bot-chat', call: 'desktop-call' }, 15_000]])
     vi.useRealTimers()
   })
 })

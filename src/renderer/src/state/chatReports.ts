@@ -5,7 +5,7 @@
  * user item before them. The call's own requests and the user's typed
  * messages have a user item, so they are never spoken this way.
  */
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface ChatReport {
   /** The assistant item's key: one report is handed over once. */
@@ -125,36 +125,73 @@ export class ChatReportTracker {
 }
 
 /**
- * Hands reports to a live call's own updates queue once each, telling
- * ChatCall the report was taken. Mounted by each live voice mode.
+ * Hands reports to a live call's own updates queue once each. Reports that
+ * went straight to the model are marked spoken when `enqueue` takes them;
+ * prompts queued for a quiet moment are marked spoken by the returned
+ * `reportSent(prompt)` once the component actually sends them, so a mode
+ * switch before then leaves the report for the new mode to relay. An
+ * `enqueue` that cannot take a prompt yet (a GPT-Live session still opening)
+ * is retried. Mounted by each live voice mode.
  */
 export function useChatReports(
   reports: readonly ChatReport[] | undefined,
   onReportSpoken: ((id: string) => void) | undefined,
-  enqueue: (prompt: string) => void,
+  enqueue: (prompt: string) => boolean,
   enabled = true,
   queue?: string[]
-): void {
+): (prompt: string) => void {
   const handled = useRef(new Set<string>())
+  const pending = useRef(new Map<string, string>())
+  const retry = useRef<number | null>(null)
+  const [, bump] = useState(0)
   const latest = useRef({ onReportSpoken, enqueue, queue })
   latest.current = { onReportSpoken, enqueue, queue }
   useEffect(() => {
     if (!enabled) return
+    let waiting = false
     for (const report of reports ?? []) {
       if (handled.current.has(report.id)) continue
-      handled.current.add(report.id)
-      // Keep at most MAX_REPORTS queued: drop the oldest report prompt before adding another.
+      const prompt = reportPrompt(report)
       if (queue) {
+        // Keep at most MAX_REPORTS queued: drop the oldest report prompt before adding another.
         let count = queue.reduce((total, text) => total + (text.startsWith(REPORT_PROMPT_LEAD) ? 1 : 0), 0)
         while (count >= MAX_REPORTS) {
           const oldest = queue.findIndex(text => text.startsWith(REPORT_PROMPT_LEAD))
           if (oldest < 0) break
-          queue.splice(oldest, 1)
+          const dropped = queue.splice(oldest, 1)[0]!
+          const droppedId = pending.current.get(dropped)
+          if (droppedId) {
+            pending.current.delete(dropped)
+            latest.current.onReportSpoken?.(droppedId)
+          }
           count -= 1
         }
       }
-      latest.current.enqueue(reportPrompt(report))
-      latest.current.onReportSpoken?.(report.id)
+      if (!latest.current.enqueue(prompt)) {
+        waiting = true
+        break
+      }
+      handled.current.add(report.id)
+      if (queue) pending.current.set(prompt, report.id)
+      else latest.current.onReportSpoken?.(report.id)
     }
-  }, [reports, enabled])
+    if (waiting) {
+      retry.current = window.setTimeout(() => {
+        retry.current = null
+        bump(n => n + 1)
+      }, 500)
+    }
+    return () => {
+      if (retry.current !== null) {
+        window.clearTimeout(retry.current)
+        retry.current = null
+      }
+    }
+  })
+  return useCallback((prompt: string) => {
+    const id = pending.current.get(prompt)
+    if (!id) return
+    pending.current.delete(prompt)
+    latest.current.onReportSpoken?.(id)
+  }, [])
 }

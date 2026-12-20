@@ -88,17 +88,21 @@ export async function adoptJob(
  */
 export async function callEndedJob(profile: string | undefined, chat: string, call?: string | null): Promise<boolean> {
   if (!chat?.trim()) return false
-  const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
-  if (!status || !serves(status, [CALL_ENDED_CAPABILITY])) return false
   const body: Record<string, unknown> = { chat }
   if (call) body.call = call
   for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      await gateway.http('POST', withProfile(CALL_ENDED_PATH, profile), body, 15_000)
-      return true
-    } catch {
-      if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
+    const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000)
+      .then(pluginStatus, () => null)
+    if (status && !serves(status, [CALL_ENDED_CAPABILITY])) return false
+    if (status) {
+      try {
+        await gateway.http('POST', withProfile(CALL_ENDED_PATH, profile), body, 15_000)
+        return true
+      } catch {
+        // One more try below, after ~3 s.
+      }
     }
+    if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
   }
   return false
 }
