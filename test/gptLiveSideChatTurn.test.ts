@@ -143,6 +143,36 @@ async function startCall(over: Partial<Props> = {}) {
 }
 
 describe('a request sent while the side chat is being decided (issue 1501)', () => {
+  it('does not turn a changed conversation or fresh delegation IDs into new requests after completion', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    const { root, draw } = await startCall({ onSay: text => asked.push(text) })
+    const channel = channels[0]!
+    const request = 'Which format is better? And how long is the route?'
+    const user = () => deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: request } })
+    const send = (id: string) => deliver(channel, {
+      type: 'delegation.created', item: { type: 'delegation', target: 'client', id, content: [{ type: 'input_text', text: 'Find the route time.' }] }
+    })
+    deliver(channel, { type: 'session.started' })
+    user()
+    send('one')
+    await settle()
+    draw({ running: true })
+    draw({ running: false, turnsDone: 1, lastReply: 'Use PDF. The route takes 43 minutes.' })
+    for (const [id, delay] of [['two', 12000], ['three', 19000]] as const) {
+      act(() => { vi.advanceTimersByTime(delay) })
+      deliver(channel, { type: 'turn.done', turn: { role: 'assistant', transcript: id === 'two' ? 'Use PDF. The route takes 43 minutes.' : 'Is there anything else?' } })
+      send(id)
+      await settle()
+    }
+    expect(asked).toEqual([request])
+    user()
+    send('four')
+    await settle()
+    expect(asked).toEqual([request, request])
+    act(() => root.unmount())
+  })
+
   it('is matched against the side chat it went into, and tells its reply', async () => {
     vi.useFakeTimers()
     const asked: string[] = []

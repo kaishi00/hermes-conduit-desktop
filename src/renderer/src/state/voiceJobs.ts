@@ -422,7 +422,7 @@ export class VoiceJobs {
     private onOutcome: (notice: string, job: VoiceJob) => unknown,
     private rpc: Rpc = (method, params) => gateway.rpc(method, params),
     listen: (handler: (event: { type: string; session_id?: string; payload?: unknown }) => void) => () => void = handler => window.conduit.onEvent(handler),
-    private correct: (sessionId: string, text: string, profile?: string) => Promise<Correction> = correctTurn,
+    private correct: typeof correctTurn = correctTurn,
     private adopt: (
       profile: string | undefined,
       sessionId: string,
@@ -613,7 +613,7 @@ export class VoiceJobs {
   }
 
   /** The user's words put into a running job: redirected now, or taken after the step Hermes is finishing. */
-  async followUp(jobId: string, words: string): Promise<Record<string, string>> {
+  async followUp(jobId: string, words: string, addition = false): Promise<Record<string, string>> {
     const text = words.trim()
     const job = this.jobs.find(j => j.id === jobId.trim())
     if (!job) return { status: 'error', error: 'Unknown job_id. Call list_jobs for the jobs\u2019 ids. For work in the attached chat, use ask_thread.' }
@@ -623,7 +623,7 @@ export class VoiceJobs {
       return { status: 'not_sent', message: `${quoted} had already finished, so this wasn't sent. Tell the user, and ask what they want instead.` }
     let outcome: Correction
     try {
-      outcome = await this.correct(job.sid, `(voice) ${text}`, this.profile)
+      outcome = await this.correct(job.sid, `(voice) ${text}`, this.profile, addition)
     } catch (e) {
       if (correctionMayHaveGone(e)) {
         return { status: 'unknown', message: `The redirect may have reached ${quoted}; don't send it again unless the user asks.` }
@@ -633,7 +633,7 @@ export class VoiceJobs {
     if (outcome === 'redirected')
       return {
         status: 'sent',
-        message: `The user's words went into ${quoted} at once, and it changes course now. ${CHANGE_SAY} The result still comes back later on this call, so don't guess it.`
+        message: `The user's words went into ${quoted}${addition ? ' as an addition' : ' at once, and it changes course now'}. ${CHANGE_SAY} The result still comes back later on this call, so don't guess it.`
       }
     if (outcome === 'queued')
       return {

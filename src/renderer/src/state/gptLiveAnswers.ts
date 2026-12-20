@@ -33,6 +33,8 @@ interface Answer {
 /** Owned by one call. A reconnect invalidates a delegation, not the answer.
  * No timer can submit a request: the only retry is the model context. */
 export class GptLiveAnswers {
+  constructor(private trace?: (stage: string) => void) {}
+
   private answers: Answer[] = []
   private userUntil = 0
   private modelUntil = 0
@@ -41,6 +43,7 @@ export class GptLiveAnswers {
 
   add(prompt: string, data: string, delegation: string | null, heard?: () => void, now = Date.now()) {
     // Allow a coincident input delta to arrive before asking for speech.
+    this.trace?.('Result received; awaiting quiet')
     this.answers.push({ prompt, data: data.slice(0, 6000), delegation, heard, attempts: 0, exposed: false, due: now + 500 })
   }
 
@@ -62,7 +65,10 @@ export class GptLiveAnswers {
     this.output = ''
     if (this.interrupted) return
     const index = this.answers.findIndex(item => item.exposed && saidAnswer(item.data, words))
-    if (index >= 0) this.answers.splice(index, 1)[0]!.heard?.()
+    if (index >= 0) {
+      this.trace?.('Result matched completed output transcript')
+      this.answers.splice(index, 1)[0]!.heard?.()
+    }
   }
 
   reconnect() {
@@ -78,6 +84,7 @@ export class GptLiveAnswers {
     // A failed write may already have appended part of a chunked result.
     // Back off rather than repeating that prefix on every polling tick.
     const sent = send(next.prompt, next.attempts ? null : next.delegation)
+    this.trace?.(!sent ? 'Result append failed' : next.attempts ? 'Result reminder appended' : 'Result appended to model')
     next.attempts++
     next.due = now + 6000
     if (!sent) return

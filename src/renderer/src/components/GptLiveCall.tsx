@@ -234,7 +234,7 @@ export function GptLiveCall({
     chatRequest.current = withSession(chatRequest.current, live.current.requestChatId)
     callbacks.current?.sync([...(jobs.current?.jobs ?? []).map(jobWork), ...(chatRequest.current ? [chatRequest.current] : [])])
   }
-  const answers = useRef(new GptLiveAnswers())
+  const answers = useRef(new GptLiveAnswers(stage => trace.current?.step(stage)))
   const jobDelegations = useRef(new Map<string, string>())
   // The call's background jobs: each result goes on the delegation that started it.
   useEffect(() => {
@@ -385,7 +385,7 @@ export function GptLiveCall({
   const teardown = () => {
     gap.current.cancel()
     held.current = []
-    answers.current = new GptLiveAnswers()
+    answers.current = new GptLiveAnswers(stage => trace.current?.step(stage))
     queuedReports.current.clear()
     save()
     if (quiet.current) window.clearTimeout(quiet.current)
@@ -562,11 +562,13 @@ export function GptLiveCall({
     // Words for a running background job.
     const followUp = jobFollowUpMarker(text)
     if (followUp) {
-      if (!directedJobChange(said, followUp.jobId, /^\s*add\s+to\s+/i.test(text))) {
+      const addition = /^\s*add\s+to\s+/i.test(text)
+      if (!directedJobChange(said, followUp.jobId, addition)) {
+        trace.current?.step('Job change withheld: no directed request')
         append('[No change sent. Ask which job the user wants to change.]', 'commentary', id)
         return
       }
-      void jobs.current?.followUp(followUp.jobId, said).then(result => {
+      void jobs.current?.followUp(followUp.jobId, said, addition).then(result => {
         // Taken in: quiet, as the started notes, since GPT-Live acknowledged before delegating (issue 2041).
         if (!ended.current) append(`[${result.message ?? result.error ?? ''}]`, result.status === 'sent' ? 'commentary' : 'speakable', id)
       })
@@ -621,6 +623,7 @@ export function GptLiveCall({
   // A request that goes to Hermes now: a background job's result, or the chat's reply, comes on its delegation.
   const go = (id: string, request: string, background: boolean) => {
     const run = () => {
+      trace.current?.step(background ? 'Background job admitted' : 'Chat request queued')
       if (background) {
         void jobs.current?.start(request).then(result => {
           if (ended.current) return
@@ -758,7 +761,7 @@ export function GptLiveCall({
         }
         return
       case 'delegation':
-        trace.current?.step('Delegated to Hermes')
+        trace.current?.step('Model delegation received')
         delegations.current.add(event.id)
         delegate(event.id, event.text)
         return
@@ -792,7 +795,10 @@ export function GptLiveCall({
   const received = (text: string) => {
     const event = decode(text)
     if (!event || ended.current) return
-    if (event.type === 'delegation' && !delegatedTurn.current.receiveDelegation(event.id)) return
+    if (event.type === 'delegation' && !delegatedTurn.current.receiveDelegation(event.id)) {
+      trace.current?.step('Delegation ignored: replay')
+      return
+    }
     // GA closes the assistant turn before emitting the interrupting input.
     if (event.type === 'input') answers.current.input(false)
     if (dialect.current !== 'ga') return handle(event)

@@ -20,7 +20,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
     },
     rpc: async (method: string, params: Record<string, unknown>) => {
       rpcCalls.push([method, params])
-      if (method === 'session.redirect') return redirect(String(params.session_id ?? ''))
+      if (method === 'session.redirect' || method === 'session.steer') return redirect(String(params.session_id ?? ''))
       return {}
     }
   },
@@ -186,6 +186,22 @@ describe("GPT-Live's job follow-ups (issue 2041)", () => {
     expect(sent.every(m => m.channel === 'commentary')).toBe(true)
     expect(sent.map(m => m.text).join(' ')).toContain('changes course now')
     expect(rpcCalls).toContainEqual(['session.redirect', expect.objectContaining({ session_id: 's1', text: '(voice) make it Alex' })])
+    act(() => root.unmount())
+  })
+
+  it('steers additions once and never escalates a possibly delivered authority rejection', async () => {
+    seedRunningJob()
+    redirect = () => ({ status: 'rejected', execution_generation: 7 })
+    const { root } = await startCall()
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: 'Also include parking' } })
+    delegate(channel, 'extra', 'Add to job 1: include parking')
+    for (let i = 0; i < 6; i++) await settle()
+    expect(rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')).toEqual([
+      ['session.steer', expect.objectContaining({ text: '(voice) Also include parking' })]
+    ])
+    expect(appends(channel, 'extra')[0]?.text).toContain('may have reached')
     act(() => root.unmount())
   })
 

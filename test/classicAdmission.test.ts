@@ -63,6 +63,27 @@ it('claims the recording once when the cap and release race; identical new speec
   expect(onSay.mock.calls).toEqual([['same request'], ['same request']])
 })
 
+it('does not resubmit a clipped French final on either delayed reply edge', async () => {
+  vi.useFakeTimers()
+  try {
+    mic.words = "Ouais, c'est bon, tu peux raccro"
+    mic.elapsed = MAX_TURN_S
+    await render(0)
+    await act(async () => { key('keydown') })
+    const oldLevel = mic.level
+    await act(async () => { oldLevel(0); key('keyup') })
+    for (const [count, delay] of [[1, 11000], [2, 7500]] as const) {
+      await act(async () => { vi.advanceTimersByTime(delay) })
+      await render(count)
+      await act(async () => { vi.advanceTimersByTime(300); oldLevel(0) })
+    }
+    expect(onSay.mock.calls).toEqual([[mic.words]])
+    expect(onEnd).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('does not retry a rejected send when a late microphone start resolves', async () => {
   let opened!: (value: boolean) => void
   mic.start.mockImplementationOnce(() => new Promise(resolve => { opened = resolve }))
