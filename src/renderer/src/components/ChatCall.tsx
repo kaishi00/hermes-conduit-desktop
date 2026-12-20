@@ -9,7 +9,7 @@ import type { CallResume } from '../state/voiceSave'
 import { newCallId } from '../state/voiceSave'
 import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
 import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
-import { sendWorkstreamRequest, workstreamForChat, type WorkstreamSendResult } from '../state/workstreamCall'
+import { sendWorkstreamRequest, workstreamForChat, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
 import type { WorkSnapshot } from '../state/work'
 import type { CallTranscript } from '../state/voiceCalls'
 import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } from '../state/callPicture'
@@ -80,6 +80,8 @@ export interface ChatCallOptions {
   workSnapshot?: WorkSnapshot | null
   /** Whether the chat is its bot's Bot Chat, whose coordinator reports the call speaks (chatReports.ts). */
   botChat?: boolean
+  /** Whether the chat's history is still opening; the report baseline waits for it. */
+  chatLoading?: boolean
 }
 
 /** What the call's screen reads that the chat makes later in its render: its open requests and its send. */
@@ -125,7 +127,7 @@ export interface ChatCallState {
  * words and replies stay in that chat.
  */
 export function useChatCall(options: ChatCallOptions): ChatCallState {
-  const { profile, chatId, liveId, connected, store, running, turnsDone, onStop, onCorrected, tell, context, host, sessionAuthority, title, botChat = false } = options
+  const { profile, chatId, liveId, connected, store, running, turnsDone, onStop, onCorrected, tell, context, host, sessionAuthority, title, botChat = false, chatLoading = false } = options
   // The chat's send and requests as its last render drew the call (view below).
   const late = useRef<ChatCallView | null>(null)
   const [calling, setCalling] = useState(false)
@@ -553,6 +555,12 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       if (callSent.current !== fromCall) return false
       if (routed) {
         if (!routed.passedOn) tell(t("This message didn't reach the bot. Retry to send it again."))
+        else if (routed.message === WORKSTREAM_CALL_UNKNOWN)
+          tell(t('Hermes didn’t say whether that reached the workstream, and it may have. Check its chat in the Work panel before sending it again.'))
+        if (waitingPicture.current) {
+          removeCallPicture()
+          tell(t('The picture didn’t go: a workstream takes only words.'))
+        }
         return routed.passedOn
       }
     }
@@ -659,15 +667,15 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // While a live call is kept with the Bot Chat, the hidden work-update turns it draws are queued for the model.
   const reportsActive = calling && botChat && !scheduled && !sideOwn && !!chatId
   useEffect(() => {
-    if (!reportsActive) {
+    if (!reportsActive || chatLoading) {
       reportTracker.current = null
-      setReports(current => (current.length ? [] : current))
+      if (!reportsActive) setReports(current => (current.length ? [] : current))
       return
     }
     if (!reportTracker.current) reportTracker.current = new ChatReportTracker(store.get().items)
     const fresh = reportTracker.current.push(store.get().items)
     if (fresh.length) setReports(current => [...current, ...fresh].slice(-MAX_REPORTS))
-  }, [reportsActive, items, store])
+  }, [reportsActive, chatLoading, items, store])
   // A side chat call hears its replies from the side chat, and starts knowing its home.
   const sideStore = sideData?.store ?? EMPTY_SIDE_STORE
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS

@@ -24,9 +24,8 @@ import { correctTurn, type Correction } from './localLive'
 import { turnControl } from './turnControl'
 import { STATUS_PATH, pluginStatus, serves } from './plugin'
 import { modelWords } from './requestWords'
+import { workPath } from './work'
 import { discardTurnSurface, reportTurnSurface } from './turnSurface'
-
-const withProfile = (path: string, profile?: string) => (profile && profile !== 'default' ? `${path}?profile=${encodeURIComponent(profile)}` : path)
 
 /**
  * A correction may have reached Hermes unless the gateway gave a definitive answer (issue 732): one with no
@@ -64,14 +63,14 @@ export async function adoptJob(
   chat?: string | null,
   call?: string | null
 ): Promise<boolean> {
-  const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
+  const status = await gateway.http('GET', workPath(STATUS_PATH, profile), undefined, 15_000).then(pluginStatus, () => null)
   if (!status || !serves(status, [ADOPT_CAPABILITY])) return false
   const body: Record<string, unknown> = { session_id: sessionId, title, via: 'phone', goal: goal.slice(0, 2_000) }
   if (chat) body.chat = chat
   if (call) body.call = call
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      await gateway.http('POST', withProfile(ADOPT_PATH, profile), body, 15_000)
+      await gateway.http('POST', workPath(ADOPT_PATH, profile), body, 15_000)
       return true
     } catch {
       if (attempt === 1) await new Promise(resolve => setTimeout(resolve, 3_000))
@@ -91,12 +90,12 @@ export async function callEndedJob(profile: string | undefined, chat: string, ca
   const body: Record<string, unknown> = { chat }
   if (call) body.call = call
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const status = await gateway.http('GET', withProfile(STATUS_PATH, profile), undefined, 15_000)
+    const status = await gateway.http('GET', workPath(STATUS_PATH, profile), undefined, 15_000)
       .then(pluginStatus, () => null)
     if (status && !serves(status, [CALL_ENDED_CAPABILITY])) return false
     if (status) {
       try {
-        await gateway.http('POST', withProfile(CALL_ENDED_PATH, profile), body, 15_000)
+        await gateway.http('POST', workPath(CALL_ENDED_PATH, profile), body, 15_000)
         return true
       } catch {
         // One more try below, after ~3 s.

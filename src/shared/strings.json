@@ -77383,5 +77383,35 @@
     "tr": "{bot} yanıt verdi.",
     "zh-Hans": "{bot} 已回复。",
     "zh-Hant": "{bot} 已回覆。"
+  },
+  "Hermes didn’t say whether that reached the workstream, and it may have. Check its chat in the Work panel before sending it again.": {
+    "de": "Hermes hat nicht bestätigt, ob das den Workstream erreicht hat, und möglicherweise ist es dort angekommen. Prüfe seinen Chat im Work-Panel, bevor du es erneut sendest.",
+    "es": "Hermes no confirmó si eso llegó al workstream, y puede que sí. Revisa su chat en el panel Work antes de volver a enviarlo.",
+    "fr": "Hermes n’a pas confirmé que ce soit arrivé au workstream, et c’est peut-être le cas. Vérifiez sa discussion dans le panneau Work avant de le renvoyer.",
+    "id": "Hermes tidak memastikan apakah itu sampai ke workstream, dan mungkin sudah sampai. Periksa chatnya di panel Work sebelum mengirimnya lagi.",
+    "it": "Hermes non ha confermato se è arrivato al workstream, e potrebbe essere arrivato. Controlla la sua chat nel pannello Work prima di inviarlo di nuovo.",
+    "ja": "Hermes はそれがワークストリームに届いたか確認できておらず、届いている可能性があります。再送する前に Work パネルのチャットを確認してください。",
+    "ko": "Hermes가 워크스트림에 전달되었는지 확인하지 못했으며, 이미 전달되었을 수 있습니다. 다시 보내기 전에 Work 패널의 채팅을 확인하세요.",
+    "pl": "Hermes nie potwierdził, czy to dotarło do workstreamu — mogło dotrzeć. Sprawdź jego czat w panelu Work, zanim wyślesz to ponownie.",
+    "pt-BR": "O Hermes não confirmou se isso chegou ao workstream, e pode ter chegado. Verifique o chat dele no painel Work antes de enviar de novo.",
+    "ru": "Hermes не подтвердил, дошло ли это до воркстрима, и оно могло дойти. Проверьте его чат на панели Work, прежде чем отправлять снова.",
+    "tr": "Hermes bunun workstream'e ulaşıp ulaşmadığını doğrulayamadı; ulaşmış olabilir. Tekrar göndermeden önce Work panelindeki sohbetini kontrol edin.",
+    "zh-Hans": "Hermes 无法确认该内容是否已送达工作流，它可能已经送达。再次发送前，请先查看 Work 面板中的该工作流聊天。",
+    "zh-Hant": "Hermes 無法確認該內容是否已送達工作流程，它可能已經送達。再次傳送前，請先查看 Work 面板中的該工作流程聊天。"
+  },
+  "The picture didn’t go: a workstream takes only words.": {
+    "de": "Das Bild ist nicht mitgegangen: Ein Workstream nimmt nur Text an.",
+    "es": "La imagen no se envió: un workstream solo admite palabras.",
+    "fr": "L’image n’est pas partie : un workstream ne prend que du texte.",
+    "id": "Gambarnya tidak terkirim: workstream hanya menerima kata-kata.",
+    "it": "L’immagine non è partita: un workstream accetta solo testo.",
+    "ja": "画像は送信されませんでした。ワークストリームはテキストのみ受け付けます。",
+    "ko": "사진은 전송되지 않았습니다. 워크스트림은 텍스트만 받습니다.",
+    "pl": "Zdjęcie nie zostało wysłane: workstream przyjmuje tylko tekst.",
+    "pt-BR": "A imagem não foi enviada: um workstream só aceita palavras.",
+    "ru": "Изображение не отправилось: воркстрим принимает только текст.",
+    "tr": "Görsel gönderilmedi: bir workstream yalnızca metin alır.",
+    "zh-Hans": "图片未发送：工作流只接受文字。",
+    "zh-Hant": "圖片未傳送：工作流程只接受文字。"
   }
 }

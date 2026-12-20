@@ -174,6 +174,19 @@ describe('a call kept with a workstream’s chat sends requests into that workst
     view.unmount()
   })
 
+  it('tells a Classic call when the workstream send may have landed', async () => {
+    postError = new GatewayError('Request timed out')
+    const view = mount()
+    act(() => view.call().start())
+    await settle()
+    act(() => classicDrawn?.onSay('use the staging database'))
+    await settle()
+    expect(homeSends).toEqual([])
+    expect(notices.join(' ')).toContain('may have')
+    expect(posts().filter(call => String(call[1]).includes('/workstreams/W3/send'))).toHaveLength(1)
+    view.unmount()
+  })
+
   it('returns the workstream answer to a live model, with the left-picture note', async () => {
     localStorage.setItem('conduit.voiceMode', 'gpt')
     localStorage.setItem(consentKey('gpt'), 'true')

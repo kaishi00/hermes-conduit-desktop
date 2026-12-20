@@ -7,6 +7,7 @@ vi.mock('../src/renderer/src/gateway', async original => {
 })
 
 import { GatewayError } from '../src/renderer/src/gateway'
+import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 import {
   ADOPT_PATH,
   CALL_ENDED_CAPABILITY,
@@ -55,6 +56,26 @@ describe('adopting a voice job with its chat and call', () => {
     http.mockImplementation(async () => status(['work-call-ended']))
     expect(await adoptJob(undefined, 'stored1', 'Job', 'job', 'chat', 'call')).toBe(false)
     expect(postCalls()).toEqual([])
+  })
+
+  it('names a secondary bot with conduit_profile when the plugin reads dashboard profiles', async () => {
+    setDashboardProfilesHost('test-host')
+    noteDashboardProfiles('test-host', ['dashboard-profiles', 'work-adopt', 'work-call-ended'])
+    try {
+      http.mockImplementation(async (method: string) => (method === 'GET' ? status(['work-adopt']) : { ok: true }))
+      expect(await adoptJob('work', 'stored1', 'Job', 'job', 'bot-chat', 'desktop-call')).toBe(true)
+      expect(postCalls()).toEqual([
+        [
+          'POST',
+          `${ADOPT_PATH}?conduit_profile=work`,
+          { session_id: 'stored1', title: 'Job', via: 'phone', goal: 'job', chat: 'bot-chat', call: 'desktop-call' },
+          15_000
+        ]
+      ])
+      expect(http.mock.calls[0]![1]).toBe(`${'/api/plugins/conduit_push/capabilities'}?conduit_profile=work`)
+    } finally {
+      setDashboardProfilesHost('')
+    }
   })
 })
 

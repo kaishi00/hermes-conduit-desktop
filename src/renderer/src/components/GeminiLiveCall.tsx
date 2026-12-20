@@ -259,14 +259,17 @@ export function GeminiLiveCall({
       }
     )
     jobs.current = kept
-    // Jobs an earlier call in this chat left come back; this call's are kept with it and its call.
-    const keepChat = keepChatId === undefined ? chatId : keepChatId
-    kept.keepWith(keepChat, keepChat ? callId.current : null)
     return () => {
       kept.dispose()
       void asked.hangUp()
     }
   }, [])
+  // Jobs an earlier call in this chat left come back; this call's are kept with it and its call. A call in a new
+  // chat learns its chat id after the first send, so bind then as well.
+  useEffect(() => {
+    const keepChat = keepChatId === undefined ? chatId : keepChatId
+    jobs.current?.keepWith(keepChat, keepChat ? callId.current : null)
+  }, [chatId, keepChatId])
 
   const socket = useRef<string | null>(null)
   // The steps Diagnostics shows for the last Qwen Live call: kinds and levels, never words.

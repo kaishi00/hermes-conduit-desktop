@@ -247,14 +247,17 @@ export function GptLiveCall({
       }
     )
     jobs.current = kept
-    // Jobs an earlier call in this chat left come back; this call's are kept with it and its call.
-    const keepChat = keepChatId === undefined ? chatId : keepChatId
-    kept.keepWith(keepChat, keepChat ? callId.current : null)
     return () => {
       kept.dispose()
       void asked.hangUp()
     }
   }, [])
+  // Jobs an earlier call in this chat left come back; this call's are kept with it and its call. A call in a new
+  // chat learns its chat id after the first send, so bind then as well.
+  useEffect(() => {
+    const keepChat = keepChatId === undefined ? chatId : keepChatId
+    jobs.current?.keepWith(keepChat, keepChat ? callId.current : null)
+  }, [chatId, keepChatId])
   const ending = useRef(false)
   const lineId = useRef(0)
   // The user's words since the last delegation: finished turns, and the one still being said.

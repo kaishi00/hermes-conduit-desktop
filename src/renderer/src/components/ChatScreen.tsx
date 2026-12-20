@@ -529,7 +529,8 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     sessionAuthority: status.sessionAuthority === true,
     title,
     botChat,
-    workSnapshot: work.snapshot
+    workSnapshot: work.snapshot,
+    chatLoading: loading
   })
   const calling = calls && chatCall.calling
   const endCall = chatCall.end

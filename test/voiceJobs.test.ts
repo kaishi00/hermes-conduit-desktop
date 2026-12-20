@@ -153,6 +153,12 @@ describe('background jobs from a call', () => {
     bare.jobs.keepWith(null, 'desktop-call')
     await bare.jobs.start('Check the disk')
     expect(bare.adoptedCalls).toEqual([[undefined, undefined]])
+
+    const late = setup()
+    late.jobs.keepWith(null, 'desktop-call')
+    late.jobs.keepWith('chat-late', 'desktop-call')
+    await late.jobs.start('Check the network')
+    expect(late.adoptedCalls).toEqual([['chat-late', 'desktop-call']])
   })
 })
 

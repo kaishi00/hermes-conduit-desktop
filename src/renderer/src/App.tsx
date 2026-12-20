@@ -1471,7 +1471,8 @@ function Shell({
     pets: !callTarget?.host || callTarget.host === status.url,
     title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || ''),
     botChat: callBotChat,
-    workSnapshot: !callTarget || (callProfile ?? 'default') === (selected.profile ?? 'default') ? work.snapshot : null
+    workSnapshot: !callTarget || (callProfile ?? 'default') === (selected.profile ?? 'default') ? work.snapshot : null,
+    chatLoading: !callTarget || callTargetSelected ? loading : false
   })
   const calling = chatCall.calling
   const endCall = chatCall.end
