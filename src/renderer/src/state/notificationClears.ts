@@ -13,7 +13,7 @@ import {
   waitingClearedBy,
   type NotificationClearItem
 } from './notificationTracking'
-import { normalizeHost, normalizeProfile, profileKey, notificationScope } from './notificationScope'
+import { normalizeHost, normalizeProfile, profileKey, notificationScope, scopeMatches } from './notificationScope'
 
 export const NOTIFICATION_CLEAR_PATH = '/api/plugins/conduit_push/notifications/clear'
 export const NOTIFICATION_CLEARS_PATH = '/api/plugins/conduit_push/notifications/clears'
@@ -96,7 +96,7 @@ export function applyNotificationClear(
   if (clear.kind === 'waiting') {
     if (clear.requestId) {
       const closed = closeTrackedNotifications(
-        entry => entry.kind === 'waiting' && entry.requestId === clear.requestId && (!scope || scopeMatchesEntry(entry, scope))
+        entry => entry.kind === 'waiting' && entry.requestId === clear.requestId && scopeMatches(entry, scope)
       )
       if (!closed) onWaitingClear?.()
       return closed
@@ -107,10 +107,6 @@ export function applyNotificationClear(
   }
   return 0
 }
-
-const scopeMatchesEntry = (entry: { host?: string; profile?: string }, scope: { host?: string; profile?: string }) =>
-  (scope.host === undefined || normalizeHost(entry.host) === normalizeHost(scope.host)) &&
-  (scope.profile === undefined || profileKey(entry.profile) === profileKey(scope.profile))
 
 /** A chat read report sent to the plugin; 404 backs off per host+profile, other failures are ignored. */
 const readBackoff = new Map<string, { misses: number; blockedUntil: number }>()
@@ -175,7 +171,7 @@ export function useNotificationClears(connected: boolean, host: string, options:
     if (!canonical.has(key)) canonical.set(key, name)
   }
   const profileKeyNames = [...canonical.keys()].sort()
-  const profileKey = profileKeyNames.join('\n')
+  const profileNamesKey = profileKeyNames.join('\n')
   const profileNames = profileKeyNames.map(key => canonical.get(key) ?? '')
   const onWaitingClear = useRef(options.onWaitingClear)
   onWaitingClear.current = options.onWaitingClear
@@ -189,7 +185,7 @@ export function useNotificationClears(connected: boolean, host: string, options:
     const gen = ++generation.current
     let stopped = false
     const current = () => !stopped && gen === generation.current
-    const names = profileKey ? profileNames : ['']
+    const names = profileNamesKey ? profileNames : ['']
     const inFlight = new Set<string>()
     const read = async () => {
       const now = Date.now()

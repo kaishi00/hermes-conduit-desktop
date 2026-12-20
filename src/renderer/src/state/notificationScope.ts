@@ -28,6 +28,11 @@ export const notificationScope = (host?: string, profile?: string): Notification
 export function scopeMatches(entry: { host?: string; profile?: string }, scope?: NotificationScope): boolean {
   if (!scope) return true
   if (scope.host !== undefined && normalizeHost(entry.host) !== normalizeHost(scope.host)) return false
-  if (scope.profile !== undefined && profileKey(entry.profile) !== profileKey(scope.profile)) return false
+  if (scope.profile !== undefined) {
+    // A notification whose chat wasn't in any list when it arrived has no profile (or the default one)
+    // and must still close when its chat is read or cleared on any one profile.
+    const entryProfile = normalizeProfile(entry.profile)
+    if (entryProfile && profileKey(entryProfile) !== profileKey(scope.profile)) return false
+  }
   return true
 }

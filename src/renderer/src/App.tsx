@@ -4335,7 +4335,7 @@ function Shell({
   }, [section, dockedChat])
   useEffect(() => {
     void readOpenChat()
-  }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl])
+  }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl, connected])
   useEffect(() => {
     const onFocus = () => void readOpenChat()
     const onVisible = () => {

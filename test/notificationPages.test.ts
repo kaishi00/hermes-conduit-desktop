@@ -56,9 +56,10 @@ describe('App read gating and retry', () => {
     expect(read).toContain("if (ctx.section !== 'chats' || ctx.dockedChat) return")
     expect(read).toContain("if (document.visibilityState !== 'visible' || !document.hasFocus()) return")
     expect(read).toContain('closeCompletionNotificationsForSessions(list, notificationScope(ctx.host, profile))')
-    // Explicit selection/open effect has no waiting/connected dependency.
+    // Explicit selection/open effect re-runs on a reconnect so a read made while disconnected reports when back;
+    // still gated within readOpenChat by visibility/focus.
     expect(app).toContain(
-      'useEffect(() => {\n    void readOpenChat()\n  }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl])'
+      'useEffect(() => {\n    void readOpenChat()\n  }, [readOpenChat, section, dockedChat, selected.id, selected.profile, chat.storedId, chat.liveId, statusUrl, connected])'
     )
     // Focus/visibility becoming visible is an explicit read action.
     expect(app).toContain('window.addEventListener(\'focus\', onFocus)')
