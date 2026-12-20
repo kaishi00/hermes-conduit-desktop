@@ -131,7 +131,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { rosterFromProfiles, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
-import { forgetAvatars, setAvatarHost, useBots } from './state/useBots'
+import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
 import { disbandWarning, followRoom, type Room } from './state/groups'
 import { readRoomChatsKept, useRooms } from './state/useGroups'
@@ -2898,6 +2898,9 @@ function Shell({
             return null
           if (far) {
             await keptGateway(host!).http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
+            forgetBotAvatar(host!, bot.name)
+            // Its own background and stored picture on that host go with it too (desktop#1265).
+            void forgetBotBackground(host!, bot.name, { deleted: true })
           } else {
             await gateway.http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)
             forgetAvatars()

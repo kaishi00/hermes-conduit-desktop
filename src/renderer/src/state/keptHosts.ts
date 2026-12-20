@@ -1027,6 +1027,7 @@ export function forgetAfterSwitch(host: string): void {
   if (pendingRoom?.host === host) pendingRoom = null
   if (pendingBot?.host === host) pendingBot = null
   if (pendingProfile?.host === host) pendingProfile = null
+  if (pendingEdit?.host === host) pendingEdit = null
   if (pendingNewChat?.host === host) pendingNewChat = null
 }
 

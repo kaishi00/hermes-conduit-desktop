@@ -743,13 +743,22 @@ describe('group chats in a combined group', () => {
 
 describe('a switch a dashboard window took', () => {
   it('drops what waited for it, so a later switch there opens none of it', async () => {
-    const { forgetAfterSwitch, showProfileAfterSwitch, takeProfileAfterSwitch, newChatAfterSwitch, takeNewChatAfterSwitch } = await import(
-      '../src/renderer/src/state/keptHosts'
-    )
+    const {
+      forgetAfterSwitch,
+      showProfileAfterSwitch,
+      takeProfileAfterSwitch,
+      newChatAfterSwitch,
+      takeNewChatAfterSwitch,
+      editProfileAfterSwitch,
+      takeEditProfileAfterSwitch
+    } = await import('../src/renderer/src/state/keptHosts')
     newChatAfterSwitch('https://b.example', { text: 'Hi', profile: 'default', sends: false } as never)
     showProfileAfterSwitch({ host: 'https://c.example', bot: { name: 'raiden' } } as never)
+    editProfileAfterSwitch({ host: 'https://b.example', bot: { name: 'mira' } } as never)
     forgetAfterSwitch('https://b.example')
     expect(takeNewChatAfterSwitch('https://b.example')).toBeNull()
+    // The Edit Bot asked for on a switch that didn't happen doesn't open the editor on a later one.
+    expect(takeEditProfileAfterSwitch('https://b.example', [{ name: 'mira' }] as never)).toBeNull()
     // Another host's carry stays.
     expect(takeProfileAfterSwitch('https://c.example', [{ name: 'raiden' }] as never)?.name).toBe('raiden')
   })

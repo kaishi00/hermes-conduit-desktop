@@ -41,6 +41,8 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
     expect(source).toContain('const far = !!host && host !== status.url')
     expect(source).toContain("const rpc = far ? keptGateway(host!).rpc : (method: string, params?: Record<string, unknown>) => gateway.rpc(method, params)")
     expect(source).toContain("await keptGateway(host!).http('DELETE', `/api/profiles/${encodeURIComponent(bot.name)}`, undefined, 30000)")
+    expect(source).toContain('forgetBotAvatar(host!, bot.name)')
+    expect(source).toContain('forgetBotBackground(host!, bot.name, { deleted: true })')
     expect(source).toContain('if (far) window.dispatchEvent(new Event(KEPT_BOTS_CHANGED))')
     // A duplicate's free name is read from the host it will be made on.
     expect(source).toContain("await rpc('profiles.list', {})")
