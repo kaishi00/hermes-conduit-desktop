@@ -217,6 +217,37 @@ describe('cross-window typing and stale writes', () => {
     expect(store.peek(key('work', 's1'))?.text).toBe('newer')
   })
 
+  it('keeps a local edit newer than a host timestamp from a clock ahead of this one', () => {
+    let now = 1100
+    const store = new DraftStore(12, null, () => now)
+    const keyName = key('work', 's1')
+    store.save(keyName, words('old'))
+    store.applyRemote(keyName, { text: 'phone future words', quotes: [], updatedAt: 5000 })
+    expect(store.updatedAtOf(keyName)).toBe(5000)
+    now = 1150
+    store.save(keyName, words('typing here'))
+    expect(store.updatedAtOf(keyName)).toBeGreaterThan(5000)
+    expect(store.peek(keyName)?.text).toBe('typing here')
+    // A peer copy at the old host time can't replace the newer local edit.
+    store.applyPeerChanges([{ kind: 'set', key: keyName, draft: { text: 'phone future words', attachments: [], quotes: [], updatedAt: 5000 } }])
+    expect(store.peek(keyName)?.text).toBe('typing here')
+  })
+
+  it('doesn’t let an older peer set or drop undo a local clear', () => {
+    let now = 200
+    const store = new DraftStore(12, null, () => now)
+    const keyName = key('work', 's1')
+    store.save(keyName, words('old'))
+    store.save(keyName, words(''))
+    expect(store.peek(keyName)).toBeNull()
+    store.applyPeerChanges([{ kind: 'set', key: keyName, draft: { text: 'stale words', attachments: [], quotes: [], updatedAt: 150 } }])
+    expect(store.peek(keyName)).toBeNull()
+    store.applyPeerChanges([{ kind: 'drop', key: keyName, at: 100 }])
+    // The clear's own time is still recorded: a newer peer set applies normally.
+    store.applyPeerChanges([{ kind: 'set', key: keyName, draft: { text: 'newer words', attachments: [], quotes: [], updatedAt: 300 } }])
+    expect(store.peek(keyName)?.text).toBe('newer words')
+  })
+
   it('records a clear’s time on the disk drop so an older drop is ignored', () => {
     let now = 900
     const sent: DraftChange[] = []
@@ -224,8 +255,9 @@ describe('cross-window typing and stale writes', () => {
     store.save(key('work', 's1'), words('bye'))
     store.flush()
     sent.length = 0
+    now = 950
     store.save(key('work', 's1'), words(''))
     store.flush()
-    expect(sent).toEqual([{ kind: 'drop', key: key('work', 's1'), at: 900 }])
+    expect(sent).toEqual([{ kind: 'drop', key: key('work', 's1'), at: 950 }])
   })
 })

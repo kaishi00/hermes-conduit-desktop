@@ -103,6 +103,17 @@ function keepFile(id: string, base64: string): boolean {
 }
 
 /** Keeps a draft's files and its words; the ids whose bytes couldn't be written go back to the window. */
+function withBytes(draft: StoredDraft): StoredDraft {
+  const attachments = draft.attachments.map(attachment => {
+    try {
+      return { ...attachment, base64: readFileSync(join(filesFolder(), fileName(attachment.id))).toString('base64') }
+    } catch {
+      return attachment
+    }
+  })
+  return { ...draft, attachments }
+}
+
 function set(list: Map<string, StoredDraft>, key: string, raw: StoredDraft, unkept: string[]): StoredDraft | null {
   list.delete(key)
   const attachments = raw.attachments.flatMap(({ base64, ...attachment }) => {
@@ -130,16 +141,18 @@ export function changeComposerDrafts(
   if (!changes.length) return []
   const unkept: string[] = []
   const list = load()
+  let mutated = false
   for (const change of changes) {
     if (change.kind === 'set') {
       const existing = list.get(change.key)
       // A stale window can't put older words over a newer edit kept here from
-      // another window. Tell that window what was kept instead.
+      // another window. Tell that window what was kept instead, with its bytes.
       if (existing && (existing.updatedAt ?? 0) > (change.draft.updatedAt ?? 0)) {
-        corrections.push({ kind: 'set', key: change.key, draft: existing })
+        corrections.push({ kind: 'set', key: change.key, draft: withBytes(existing) })
         continue
       }
       const draft = set(list, change.key, change.draft, unkept)
+      mutated = true
       if (!draft) {
         applied.push({ kind: 'drop', key: change.key })
       } else {
@@ -152,14 +165,16 @@ export function changeComposerDrafts(
       // A clear older than a newer edit kept from another window is ignored;
       // an edit after that clear is newer and simply wins.
       if (existing && change.at !== undefined && (existing.updatedAt ?? 0) > change.at) {
-        corrections.push({ kind: 'set', key: change.key, draft: existing })
+        corrections.push({ kind: 'set', key: change.key, draft: withBytes(existing) })
         continue
       }
       list.delete(change.key)
+      mutated = true
       applied.push(change)
     } else if (change.kind === 'dropHost') {
       sweepWanted = true
       for (const key of [...list.keys()]) if (key.startsWith(`${change.host}\u0000`)) list.delete(key)
+      mutated = true
       applied.push(change)
     } else if (change.from !== change.to) {
       for (const [key, draft] of [...list]) {
@@ -167,15 +182,18 @@ export function changeComposerDrafts(
         list.delete(key)
         list.set(`${change.to}\u0000${key.slice(change.from.length + 1)}`, draft)
       }
+      mutated = true
       applied.push(change)
     }
   }
-  dirty = true
-  if (timer) clearTimeout(timer)
-  timer = null
-  // After the quit's flush no timer would fire: a closing window's last changes are written now.
-  if (quitting) flushComposerDrafts()
-  else timer = setTimeout(flushComposerDrafts, WRITE_DELAY_MS)
+  if (mutated) {
+    dirty = true
+    if (timer) clearTimeout(timer)
+    timer = null
+    // After the quit's flush no timer would fire: a closing window's last changes are written now.
+    if (quitting) flushComposerDrafts()
+    else timer = setTimeout(flushComposerDrafts, WRITE_DELAY_MS)
+  }
   return unkept
 }
 

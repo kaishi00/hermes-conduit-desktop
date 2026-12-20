@@ -437,7 +437,9 @@ export class DraftStore {
       })
       return
     }
-    const at = this.now()
+    // Never move backwards under a host timestamp ahead of this clock: the
+    // next local edit stays newer than the copy it replaces.
+    const at = Math.max(this.now(), (this.timestamps.get(key) ?? 0) + 1)
     const parsed = parseDraftKey(key)
     const real = parsed && !isNewChatDraftId(parsed.chatId) ? parsed : null
     if (empty || this.capacity <= 0) {
@@ -501,6 +503,8 @@ export class DraftStore {
         // older change; its flush uploads and the main process keeps the newer.
         const incomingAt = change.draft.updatedAt ?? 0
         if ((this.timestamps.get(change.key) ?? 0) > incomingAt) continue
+        const clearedAt = this.dropTimes.get(change.key)
+        if (clearedAt !== undefined && incomingAt <= clearedAt) continue
         this.dropTimes.delete(change.key)
         const prev = this.drafts.get(change.key)
         const draft: ComposerDraft = {
@@ -534,7 +538,9 @@ export class DraftStore {
         // A clear older than a newer local edit here doesn't drop the words
         // the person is still typing; their next save keeps and uploads them.
         if (change.at !== undefined && (this.timestamps.get(change.key) ?? 0) > change.at) continue
-        this.dropTimes.delete(change.key)
+        const clearedAt = this.dropTimes.get(change.key)
+        if (clearedAt !== undefined && change.at !== undefined && change.at < clearedAt) continue
+        if (clearedAt === undefined || change.at === undefined || change.at >= clearedAt) this.dropTimes.delete(change.key)
         this.removePeerKey(change.key)
         this.replaceShown(change.key, { text: '', attachments: [], quotes: [] })
         this.notify(change.key)
@@ -555,6 +561,12 @@ export class DraftStore {
           const next = `${change.to}\u0000${key.slice(change.from.length + 1)}`
           this.drafts.set(next, draft)
           if (at !== undefined) this.timestamps.set(next, at)
+        }
+        for (const key of [...this.dropTimes.keys()]) {
+          if (!key.startsWith(`${change.from}\u0000`)) continue
+          const at = this.dropTimes.get(key)
+          this.dropTimes.delete(key)
+          if (at !== undefined) this.dropTimes.set(`${change.to}\u0000${key.slice(change.from.length + 1)}`, at)
         }
       }
     }
@@ -654,6 +666,12 @@ export class DraftStore {
       if (!key.startsWith(`${from}\u0000`)) continue
       this.unsent.delete(key)
       this.unsent.add(`${to}\u0000${key.slice(from.length + 1)}`)
+    }
+    for (const key of [...this.dropTimes.keys()]) {
+      if (!key.startsWith(`${from}\u0000`)) continue
+      const at = this.dropTimes.get(key)
+      this.dropTimes.delete(key)
+      if (at !== undefined) this.dropTimes.set(`${to}\u0000${key.slice(from.length + 1)}`, at)
     }
   }
 
