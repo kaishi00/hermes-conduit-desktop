@@ -57,6 +57,8 @@ describe('guest chat', () => {
       .mockResolvedValueOnce(answer([3, 4], true))
       .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
       .mockResolvedValueOnce(answer([4, 5], true))
+      .mockResolvedValueOnce(answer([8, 9], true))
+      .mockResolvedValueOnce(answer([5, 6, 7], true))
     const timer = vi.spyOn(globalThis, 'setInterval')
     const { host, unmount } = await mount('c_history', undefined, true)
     try {
@@ -71,6 +73,13 @@ describe('guest chat', () => {
       await settle()
       expect(page).toHaveBeenCalledTimes(3)
       expect(host.textContent?.match(/row-\d/g)).toEqual(['row-1', 'row-2', 'row-3', 'row-4', 'row-5'])
+      expect(host.textContent).not.toContain('Show earlier messages')
+      // A busy chat can move by more than a full page between ticks.
+      await act(async () => { tick() })
+      const gap = host.querySelector<HTMLButtonElement>('button.link-button')!
+      await act(async () => gap.click())
+      expect(page.mock.calls[4][2]).toBe(8)
+      expect(host.textContent?.match(/row-\d/g)).toEqual(Array.from({ length: 9 }, (_, i) => `row-${i + 1}`))
       expect(host.textContent).not.toContain('Show earlier messages')
     } finally { unmount(); page.mockRestore(); timer.mockRestore() }
   })

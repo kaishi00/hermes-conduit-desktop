@@ -4,11 +4,11 @@
  * runs, stops or fails. Conduit on iPhone's twins are GuestChatView and
  * GuestChatModel.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
-import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
+import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
@@ -20,6 +20,31 @@ import { ask } from '../../state/dialogs'
 import { Markdown, StreamingMarkdown } from '../Markdown'
 import { Icon } from '../icons'
 
+
+interface History {
+  messages: GuestMessageRow[]
+  /** A page can be as short as one large message. Keep a cursor at every unfilled gap. */
+  earlier: Set<number>
+}
+
+function mergePage(previous: History, page: GuestPageRows, before?: number): History {
+  if (before !== undefined && !previous.earlier.has(before)) return previous
+  const incoming = page.messages.filter((row) => before === undefined || row.id < before)
+  const first = incoming[0]?.id
+  if (page.more && first === undefined) return previous
+
+  // The mailbox returns ascending message ids. Replace only the range it answered.
+  const older = page.more ? previous.messages.filter((row) => row.id < first) : []
+  const newer = before === undefined ? [] : previous.messages.filter((row) => row.id >= before)
+  const earlier = new Set(older.filter((row) => previous.earlier.has(row.id)).map((row) => row.id))
+  for (const row of newer) {
+    if (row.id !== before && previous.earlier.has(row.id)) earlier.add(row.id)
+  }
+  // A disjoint refresh must not strand messages between the loaded history and the newest page.
+  if (page.more && (previous.earlier.has(first) || !previous.messages.some((row) => row.id === first))) earlier.add(first)
+  const messages = [...older, ...new Map(incoming.map((row) => [row.id, row])).values(), ...newer]
+  return { messages, earlier }
+}
 
 export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed }: {
   owner: GuestOwner
@@ -33,7 +58,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
-  const [{ messages, more }, setPage] = useState<{ messages: GuestMessageRow[]; more: boolean }>({ messages: [], more: false })
+  const [{ messages, earlier }, setPage] = useState<History>({ messages: [], earlier: new Set() })
   const [reading, setReading] = useState(false)
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
   const [sending, setSending] = useState(0)
@@ -74,7 +99,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   // fetch history); a second click must never reread the same cursor.
   const flight = useRef<{ refresh: boolean } | null>(null)
   useEffect(() => {
-    setPage({ messages: [], more: false })
+    setPage({ messages: [], earlier: new Set() })
     setReading(false)
     return () => { flight.current = null }
   }, [inbox, chat])
@@ -94,16 +119,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         const page = await api.page(inbox, chat, cursor)
         if (flight.current !== active) return
         if (page.ok) {
-          setPage((previous) => {
-            const first = previous.messages[0]
-            if (cursor !== undefined && first?.id !== cursor) return previous
-            const incoming = page.value.messages
-            // A refresh owns the newest window, not the history above it or its `more` flag.
-            const keepHistory = cursor === undefined && page.value.more && first && incoming[0]?.id > first.id
-            const rows = cursor !== undefined ? [...incoming, ...previous.messages]
-              : keepHistory ? [...previous.messages.filter((row) => row.id < incoming[0].id), ...incoming] : incoming
-            return { messages: [...new Map(rows.map((row) => [row.id, row])).values()], more: keepHistory ? previous.more : page.value.more }
-          })
+          setPage((previous) => mergePage(previous, page.value, cursor))
         } else if (cursor === undefined) return take(page.code)
         before = undefined
       } while (active.refresh)
@@ -369,8 +385,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {shared ? <span className="guest-chip">{t('Shared with {owner}', { owner: ownerLabel(owner.ownerName) })}</span> : null}
       </header>
       <div className="guest-chat-body">
-        {more ? <button className="link-button" type="button" disabled={reading || !messages.length} onClick={() => void load(messages[0].id)}>{t('Show earlier messages')}</button> : null}
-        {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)} />)}
+        {messages.map((message) => (
+          <Fragment key={message.id}>
+            {earlier.has(message.id) ? <button className="link-button" type="button" disabled={reading} onClick={() => void load(message.id)}>{t('Show earlier messages')}</button> : null}
+            <GuestMessage message={message} owner={owner} onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)} />
+          </Fragment>
+        ))}
         {rows.map((row) => (
           <GuestTurn key={row.snapshot.turn} row={row} bot={bot} owner={inbox} now={now} retried={retried.has(row.snapshot.turn)}
             onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)}
