@@ -86,6 +86,8 @@ export function TerminalDrawer({
 
   const drawer = useRef<HTMLElement>(null)
   const [clients] = useState(() => new Map<string, Terminal>())
+  // Rows whose socket is open now; paging a fullscreen program needs one.
+  const liveSockets = useRef(new Set<string>())
   const scope = terminalScope(hostKey, profile, root)
   const [order, setOrder] = useState(() => readOrder(scope))
   const [splits, setGroups] = useState<Pane[]>([])
@@ -254,6 +256,7 @@ export function TerminalDrawer({
     <section ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
         font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
+        connected={id => liveSockets.current.has(id)}
         pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}
         detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
@@ -324,7 +327,8 @@ export function TerminalDrawer({
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
             font={code ? font : 12.5} onFocus={() => pick(row.id)}
-            onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)} />
+            onEnded={exitCode => ended(row.id, exitCode)} onGone={() => gone(row.id)}
+            onLive={value => { if (value) liveSockets.current.add(row.id); else liveSockets.current.delete(row.id) }} />
         ))}
         {group && geometry.dividers.map((divider, index) => (
           <TerminalDivider key={index} divider={divider} change={ratio =>
@@ -361,7 +365,8 @@ export function TerminalView({
   onFocus,
   onEnded,
   onGone,
-  onDisconnected
+  onDisconnected,
+  onLive
 }: {
   code: boolean
   row: TerminalRow
@@ -377,13 +382,15 @@ export function TerminalView({
   onGone: () => void
   /** A resumed shell waits for the person to reconnect rather than retrying. */
   onDisconnected?: () => void
+  /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
+  onLive: (live: boolean) => void
 }) {
   const paneAway = useContext(PaneAway)
   const away = code && paneAway
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<{ term: Terminal; fit: FitAddon } | null>(null)
-  const callbacks = useRef({ onEnded, onGone, onDisconnected })
-  callbacks.current = { onEnded, onGone, onDisconnected }
+  const callbacks = useRef({ onEnded, onGone, onDisconnected, onLive })
+  callbacks.current = { onEnded, onGone, onDisconnected, onLive }
 
   useEffect(() => {
     if (!host.current) return
@@ -446,6 +453,7 @@ export function TerminalView({
       if (event.id !== socket) return
       if (event.type === 'open') {
         attempt = 0
+        callbacks.current.onLive(true)
         send(resizeFrame(term.cols, term.rows))
       } else if (event.type === 'message') {
         const frame = parseFrame(event.data)
@@ -455,11 +463,13 @@ export function TerminalView({
           if (fresh) term.write(fresh)
         } else if (frame.type === 'exit') {
           exited = true
+          callbacks.current.onLive(false)
           term.write(`\r\n\x1b[2m${t('[The shell ended with code {code}]', { code: frame.code ?? 0 })}\x1b[0m\r\n`)
           callbacks.current.onEnded(frame.code)
         }
       } else if (event.type === 'close') {
         socket = null
+        callbacks.current.onLive(false)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
         if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
         if (reconnects(event.code, exited)) later()
@@ -508,6 +518,7 @@ export function TerminalView({
       resized.dispose()
       observer.disconnect()
       if (socket) window.conduit.liveClose(socket)
+      callbacks.current.onLive(false)
       clients.delete(row.id)
       term.dispose()
       view.current = null

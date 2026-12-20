@@ -199,6 +199,21 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('a retry of a files-only message sends the same files again', async () => {
+    const files = [{ upload: '20261219-' + 'd'.repeat(32), name: 'menu.png' }]
+    const voice = { upload: '20261219-' + 'e'.repeat(32), name: 'voice.webm' }
+    const { session, mailbox } = fixture((o) => o.kind === 'guest.send' ? ok(o, { turn: o.body.turn, chat: 'c_1' }) : [])
+    session.start()
+    try {
+      const first = await session.send('c_1', 'furina', '', null, files, voice)
+      await session.send('c_1', 'furina', '', first.turn)
+      const retried = mailbox.sent.filter((s) => s.opened?.kind === 'guest.send').at(-1)!.opened!.body
+      expect(retried.retry_of).toBe(first.turn)
+      expect(retried.files).toEqual(files)
+      expect(retried.voice).toEqual(voice)
+    } finally { session.stop() }
+  })
+
   it('a refused send tells windows the turn is gone', async () => {
     const events: { turn: string; gone: boolean }[] = []
     const { session } = fixture((o) => o.kind === 'guest.send' ? [['guest.reply', { req: o.body.req, ok: false, code: 'busy' }]] : [], [], {},

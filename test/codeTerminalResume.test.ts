@@ -181,6 +181,7 @@ describe('Code terminal handoff', () => {
     await settle()
     expect(terminals).toHaveLength(1)
     const button = (label: string) => div.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    act(() => notify({ id: 'socket-1', type: 'open' }))
     act(() => button('Scroll up').click())
     act(() => button('Scroll down').click())
     expect(pages.mock.calls).toEqual([[-1], [1]])
@@ -190,6 +191,13 @@ describe('Code terminal handoff', () => {
     act(() => button('Scroll up').click())
     expect(shellInput.mock.calls).toEqual([['\x1b[5~', true]])
     expect(pages.mock.calls).toEqual([[-1], [1]])
+    // Without a live socket a fullscreen program is left alone; local scrollback still pages.
+    act(() => notify({ id: 'socket-1', type: 'close', code: 4401 }))
+    act(() => button('Scroll up').click())
+    expect(shellInput.mock.calls).toEqual([['\x1b[5~', true]])
+    terminals[0]!.buffer.active.type = 'normal'
+    act(() => button('Scroll down').click())
+    expect(pages.mock.calls).toEqual([[-1], [1], [1]])
 
     act(() => button('Zoom In').click())
     expect(terminals[0]!.options.fontSize).toBe(13.5)

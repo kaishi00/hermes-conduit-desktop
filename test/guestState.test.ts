@@ -18,7 +18,7 @@ describe('guest state', () => {
     owners = [owner]
     await guestState.refresh()
     guestState.take({ owner: 'i_eric', chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 1, retryOf: null, gone: false,
-      snapshot: { turn: 't1', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'arriving' } } })
+      snapshot: { turn: 't1', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'arriving' }, files: [], cards: null } })
     expect(guestState.turnsOf('i_eric').size).toBe(1)
     owners = []
     await guestState.refresh()

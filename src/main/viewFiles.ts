@@ -13,7 +13,7 @@
 import { app, protocol, shell } from 'electron'
 import { createReadStream, rmSync } from 'node:fs'
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { DOWNLOAD_IDLE_MS, copyDown, hostFileName, type DataUrl, type Download, type ReadText } from './hostFiles'
@@ -30,6 +30,8 @@ interface View {
 }
 
 const views = new Map<string, View>()
+/** Files a guest fetched from an owner (guestDownloads.ts): kept in the app's data folder, never removed by this file's eviction. */
+const guestViews = new Map<string, View>()
 
 const folder = () => join(app.getPath('temp'), 'conduit-view')
 
@@ -53,7 +55,7 @@ export function serveViewedFiles(): void {
     const url = new URL(request.url)
     // The background pictures' addresses (wallpaper.ts): the Everywhere copy and bots' own, apart from the temporary copies.
     const wallpaper = wallpaperRequestFile(url)
-    const view: View | undefined = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : views.get(url.hostname)
+    const view: View | undefined = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : (views.get(url.hostname) ?? guestViews.get(url.hostname))
     if (view?.stream) return streamed(view.type, view.stream, request)
     const size = view ? await stat(view.file).then(s => s.size, () => null) : null
     if (!view || size === null) return new Response('Not found', { status: 404 })
@@ -197,6 +199,16 @@ export async function viewStagedFile(name: string, mime: string, base64: string)
   const file = join(folder(), id)
   await writeFile(file, Buffer.from(base64, 'base64'))
   return keepView(id, { file, type }, viewed)
+}
+
+/**
+ * A guest's fetched file, served from where guestDownloads.ts keeps it: one address per file, the
+ * same every time, so a chat's pictures load again without a second copy.
+ */
+export function viewGuestFile(file: string, name: string): string {
+  const id = 'g' + createHash('sha256').update(file).digest('hex').slice(0, 40)
+  guestViews.set(id, { file, type: viewedType(name) ?? 'application/octet-stream' })
+  return viewedFileUrl(id, name)
 }
 
 /** Serves a copy (or a stream) under `id`, removing the oldest past the six kept. */

@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GuestAccessStore, memoryVault } from '../src/main/guestAccess'
 import type { GuestInvite } from '../src/main/guestInvite'
@@ -18,7 +21,7 @@ const inviteText = (invite: GuestInvite = testInvite()) => {
   return `Join me on Conduit: conduit://guest#${b64u(Buffer.from(JSON.stringify({ v: 1, owner: owner ?? '', ...rest })))} see you`
 }
 
-function fixture(vault = memoryVault()) {
+function fixture(vault = memoryVault(), roots: { uploadsRoot?: string; filesRoot?: string } = {}) {
   const clock = new TestClock()
   const store = new GuestAccessStore(vault)
   const mailbox = new FakeOwnerMailbox(clock)
@@ -28,7 +31,7 @@ function fixture(vault = memoryVault()) {
   let ownersChanged = 0
   const service = new GuestService({
     store, mailboxFor: () => mailbox, deviceName: () => 'Mei’s Mac', clock, requestWait: 0.05,
-    onTurn: (e) => turns.push(e), onRevoked: (n) => notices.push(n), onOwners: () => { ownersChanged += 1 },
+    onTurn: (e) => turns.push(e), onRevoked: (n) => notices.push(n), onOwners: () => { ownersChanged += 1 }, ...roots,
   })
   return { clock, store, mailbox, service, turns, notices, owners: () => ownersChanged }
 }
@@ -118,5 +121,73 @@ describe('guest service', () => {
       await until(() => first.service.owners()[0]?.joined === true)
       expect(first.owners()).toBe(1)
     } finally { first.service.stopAll() }
+  })
+
+  it('a send with files stores them first, then sends, then drops the staged copies', async () => {
+    const roots = { uploadsRoot: mkdtempSync(join(tmpdir(), 'gsu-')), filesRoot: mkdtempSync(join(tmpdir(), 'gsf-')) }
+    const { service, mailbox } = fixture(memoryVault(), roots)
+    const held = new Set<string>()
+    mailbox.respond = (o) => {
+      if (o.kind === 'guest.join') return welcomeFor(o)
+      if (o.kind === 'guest.upload') { held.add(o.body.upload as string); return [] }
+      if (o.kind === 'guest.attach') return [['guest.reply', { req: o.body.req, ok: true, data: held.has(o.body.upload as string) ? { stored: true, size: 4, name: 'menu.jpg' } : { missing: [0] } }]]
+      if (o.kind === 'guest.send') return [['guest.reply', { req: o.body.req, ok: true, data: { turn: o.body.turn, chat: 'c_1' } }]]
+      return []
+    }
+    await service.join(inviteText())
+    try {
+      const staged = service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+      await service.send(OWNER.inbox, 'c_1', 'furina', '', null, [staged.upload])
+      expect(mailbox.kinds.filter((k) => k !== 'guest.join')).toEqual(['guest.upload', 'guest.attach', 'guest.send'])
+      expect(mailbox.sent.at(-1)!.opened!.body.files).toEqual([{ upload: staged.upload, name: 'menu.jpg' }])
+      expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toEqual([])
+    } finally { service.stopAll() }
+  })
+
+  it('a send whose file the owner refuses sends nothing and keeps the file', async () => {
+    const roots = { uploadsRoot: mkdtempSync(join(tmpdir(), 'gsu-')) }
+    const { service, mailbox } = fixture(memoryVault(), roots)
+    mailbox.respond = (o) => {
+      if (o.kind === 'guest.join') return welcomeFor(o)
+      if (o.kind === 'guest.upload') return [['guest.reply', { req: o.body.req, ok: false, code: 'upload_budget' }]]
+      if (o.kind === 'guest.attach') return [['guest.reply', { req: o.body.req, ok: true, data: { missing: [0] } }]]
+      return []
+    }
+    await service.join(inviteText())
+    try {
+      const staged = service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+      expect(await outcome(() => service.send(OWNER.inbox, 'c_1', 'furina', 'Look', null, [staged.upload]))).toEqual({ ok: false, code: 'upload_budget' })
+      expect(mailbox.kinds).not.toContain('guest.send')
+      expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toEqual([staged.upload])
+    } finally { service.stopAll() }
+  })
+
+  it("leaving removes the owner's staged and fetched files", async () => {
+    const roots = { uploadsRoot: mkdtempSync(join(tmpdir(), 'gsu-')), filesRoot: mkdtempSync(join(tmpdir(), 'gsf-')) }
+    const { service, mailbox, clock } = fixture(memoryVault(), roots)
+    mailbox.advancesOnEmptyPoll = true
+    await service.join(inviteText())
+    service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+    clock.advance(0)
+    await service.leave(OWNER.inbox)
+    expect(existsSync(join(roots.uploadsRoot, OWNER.inbox))).toBe(false)
+  })
+
+  it('never touches files for an owner id that is not an owner inbox', async () => {
+    // Deep in a sandbox: even '../..' from a root stays inside it, so a run without the check deletes nothing else.
+    const sandbox = mkdtempSync(join(tmpdir(), 'gsp-'))
+    const roots = { uploadsRoot: join(sandbox, 'a', 'b', 'uploads'), filesRoot: join(sandbox, 'a', 'b', 'files') }
+    const { service, mailbox } = fixture(memoryVault(), roots)
+    mailbox.advancesOnEmptyPoll = true
+    await service.join(inviteText())
+    service.stage(OWNER.inbox, 'menu.jpg', 'image/jpeg', Buffer.from('menu').toString('base64'))
+    try {
+      for (const owner of ['', '..', '../..', `${OWNER.inbox}/..`]) {
+        await expect(service.leave(owner)).rejects.toThrow()
+        expect(() => service.unstage(owner, 'x')).toThrow()
+        await expect(service.fetchFile(owner, { file: `f.${'a'.repeat(32)}`, name: 'a.png', size: 1, mime: 'image/png', kind: 'image' })).rejects.toThrow()
+      }
+      expect(readdirSync(join(roots.uploadsRoot, OWNER.inbox))).toHaveLength(1)
+    } finally { service.stopAll() }
   })
 })

@@ -9,8 +9,9 @@
 import { GuestTranscript, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
 import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
-import { openFromOwner, randomId, sealToOwner } from './guestJoin'
+import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import type { GuestBot } from './guestInvite'
+import { FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
@@ -29,10 +30,16 @@ export class GuestRequestError extends Error {
 export type GuestStartedBy = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatRow { id: string; title: string; updatedAt: number; startedBy: GuestStartedBy; mine: boolean }
 export type GuestAuthor = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
-export interface GuestMessage { id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean }
+export interface GuestMessage {
+  id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean
+  files: GuestFileRow[]; cards: GuestCardsRow | null; missingPictures: number
+}
 export interface GuestPage { messages: GuestMessage[]; more: boolean }
 
 type Json = Record<string, unknown>
+
+/** A `guest.file` answer's head. */
+export interface FileHead { file: string; name: string; size: number; mime: string; sha256: string; of: number; from: number }
 
 export interface GuestSessionOptions {
   /** Unix seconds. */
@@ -65,6 +72,11 @@ export class GuestSession {
   /** Sends that stopped waiting for their accept, by req: a late accept still names the turn's chat. */
   private lateSends = new Map<string, string>()
   private syncRequests = new Map<string, string>()
+  /** Each upload chunk's req, by req, so a refused chunk's reply is kept for its upload's attach. */
+  private chunkReqs = new Map<string, string>()
+  private uploadRefusals = new Map<string, string>()
+  /** `guest.file` requests waiting for their chunks, by req. */
+  private chunkWaiters = new Map<string, { chunks: Map<number, Buffer>; want: Set<number> | null; wake: (() => void) | null }>()
   private lastHeard = new Map<string, number>()
   private lastSync = new Map<string, number>()
   private unansweredSyncs = new Map<string, number>()
@@ -80,7 +92,8 @@ export class GuestSession {
     this.requestWait = options.requestWait ?? REQUEST_WAIT_S
     for (const open of access.openTurns) {
       this.transcripts.set(open.turn, new GuestTranscript(open.turn))
-      this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf })
+      this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf,
+        files: open.files ?? [], voice: open.voice ?? null })
       if (open.chat !== 'new') this.chatOfTurn.set(open.turn, open.chat)
     }
   }
@@ -157,7 +170,11 @@ export class GuestSession {
         const req = typeof body.req === 'string' ? body.req : null
         if (!req) return
         const turn = this.syncRequests.get(req)
-        if (turn !== undefined) {
+        const upload = this.chunkReqs.get(req)
+        if (upload !== undefined) {
+          this.chunkReqs.delete(req)
+          if (body.ok === false && !this.uploadRefusals.has(upload)) this.uploadRefusals.set(upload, typeof body.code === 'string' ? body.code : 'unavailable')
+        } else if (turn !== undefined) {
           this.syncRequests.delete(req)
           if (body.ok === false) this.syncRefused(turn, typeof body.code === 'string' ? body.code : 'unavailable')
         } else if (this.waiting.has(req)) {
@@ -195,6 +212,14 @@ export class GuestSession {
         if (isClosed(transcript.state)) this.closed(turn)
         return
       }
+      case 'guest.chunk': {
+        const req = typeof body.req === 'string' ? body.req : null
+        const waiter = req ? this.chunkWaiters.get(req) : undefined
+        if (!waiter || typeof body.i !== 'number' || !Number.isInteger(body.i) || body.i < 0 || typeof body.data !== 'string') return
+        if (waiter.chunks.size < FILE_WINDOW * 2) waiter.chunks.set(body.i, Buffer.from(body.data, 'base64'))
+        if (waiter.want && [...waiter.want].every((i) => waiter.chunks.has(i))) waiter.wake?.()
+        return
+      }
       case 'guest.revoked':
         this.revokedNow()
     }
@@ -225,19 +250,22 @@ export class GuestSession {
   // Requests
 
   async bots(): Promise<GuestBot[]> {
-    const data = await this.request('guest.bots', {})
-    return (Array.isArray(data.bots) ? data.bots : []).flatMap((row: unknown) => {
-      const r = row as Json
-      return r && typeof r.id === 'string' && typeof r.name === 'string' ? [{ id: r.id, name: r.name }] : []
-    })
+    return (await this.botsReply()).bots
   }
 
-  /** Asks the owner which bots they share now and keeps the answer, so a bot added or taken back
-   * shows without another invite; true when it changed. */
+  private async botsReply(): Promise<{ bots: GuestBot[]; features: string[] }> {
+    const data = await this.request('guest.bots', {})
+    return { bots: botsOf(data.bots) ?? [], features: featuresOf(data.features) }
+  }
+
+  /** Asks the owner which bots they share now (and what their plugin takes) and keeps the answer, so a
+   * bot added or taken back shows without another invite; true when it changed. */
   async refreshBots(): Promise<boolean> {
-    const bots = await this.bots()
-    if (JSON.stringify(bots) === JSON.stringify(this.access.bots)) return false
+    const { bots, features } = await this.botsReply()
+    if (JSON.stringify(bots) === JSON.stringify(this.access.bots)
+      && JSON.stringify(features) === JSON.stringify(this.access.features ?? [])) return false
     this.access.bots = bots
+    this.access.features = features
     this.persist()
     return true
   }
@@ -266,7 +294,9 @@ export class GuestSession {
         const a = r.author as Json
         author = { kind: 'guest', id: typeof a.id === 'string' ? a.id : null, name: a.name as string }
       }
-      return [{ id: r.id, role: r.role, text: typeof r.text === 'string' ? r.text : '', at: seconds(r.at), author, truncated: r.truncated === true }]
+      const missing = typeof r.missing_pictures === 'number' && Number.isInteger(r.missing_pictures) ? Math.max(0, Math.min(r.missing_pictures, 50)) : 0
+      return [{ id: r.id, role: r.role, text: typeof r.text === 'string' ? r.text : '', at: seconds(r.at), author, truncated: r.truncated === true,
+        files: fileRows(r.files), cards: cardsRow(r.cards), missingPictures: missing }]
     })
     return { messages, more: data.more === true }
   }
@@ -276,17 +306,24 @@ export class GuestSession {
    * turn and its chat (a `new` chat's id comes from the owner's accept; while it hasn't come, the
    * turn stays open and is asked after, so this returns "new" then).
    */
-  async send(chat: string, bot: string | null, text: string, retryOf: string | null = null): Promise<{ turn: string; chat: string }> {
+  async send(chat: string, bot: string | null, text: string, retryOf: string | null = null,
+    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null): Promise<{ turn: string; chat: string }> {
     if (text.startsWith('/')) throw new GuestRequestError('slash_refused')
-    if (!text || [...text].length > MAX_TEXT) throw new GuestRequestError('too_large')
+    // A retry names the files and recording its message sent: they're still with the owner, so the same refs go again.
+    const retried = retryOf && !files.length && !voice ? this.sentTurns.get(retryOf) : undefined
+    if (retried) {
+      files = retried.files ?? []
+      voice = retried.voice ?? null
+    }
+    if ((!text && !files.length && !voice) || [...text].length > MAX_TEXT) throw new GuestRequestError('too_large')
     const turn = 't' + randomId(21)
-    this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf })
+    this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice })
     this.transcripts.set(turn, new GuestTranscript(turn))
-    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf })
+    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf, files, voice })
     this.persist()
     this.changed(turn)
     try {
-      const data = await this.sendTurn(turn, chat, bot, text, retryOf)
+      const data = await this.sendTurn(turn, chat, bot, text, retryOf, files, voice)
       const accepted = typeof data.chat === 'string' ? data.chat : chat
       this.accept(turn, accepted)
       return { turn, chat: accepted }
@@ -305,6 +342,64 @@ export class GuestSession {
     await this.request('guest.answer', { turn, prompt, choice })
     this.transcripts.get(turn)?.answered(prompt, choice)
     this.changed(turn)
+  }
+
+  /** One chunk of an upload. A chunk the owner takes gets no answer; a refused one's reply is dropped, and
+   * the attach after the last chunk says what the owner holds (or refuses with the code). */
+  async uploadChunk(chunk: { upload: string; name: string; size: number; sha256: string; i: number; of: number; data: Buffer }): Promise<void> {
+    const req = 'u' + randomId(15)
+    if (this.chunkReqs.size > 4096) this.chunkReqs.clear()
+    this.chunkReqs.set(req, chunk.upload)
+    await this.post('guest.upload', req, {
+      req, upload: chunk.upload, name: chunk.name, size: chunk.size, sha256: chunk.sha256, i: chunk.i, of: chunk.of,
+      data: chunk.data.toString('base64'),
+    })
+  }
+
+  /** What the owner holds of an upload: stored whole, or the chunks it still needs. A chunk the owner refused
+   * (too large, over the day's budget) refuses the attach with its code. */
+  async attach(upload: string): Promise<{ stored: true; size: number; name: string } | { stored: false; missing: number[] }> {
+    const data = await this.request('guest.attach', { upload })
+    const refused = this.uploadRefusals.get(upload)
+    if (refused !== undefined) {
+      this.uploadRefusals.delete(upload)
+      if (data.stored !== true) throw new GuestRequestError(refused)
+    }
+    if (data.stored === true) return { stored: true, size: seconds(data.size), name: typeof data.name === 'string' ? data.name : '' }
+    const missing = Array.isArray(data.missing) ? data.missing.filter((i): i is number => Number.isInteger(i) && (i as number) >= 0) : []
+    return { stored: false, missing }
+  }
+
+  /**
+   * One window of an offered file: its head (`{file, name, size, mime, sha256, of, from}`) and the
+   * chunks that arrived within the request wait, from `from` up to FILE_WINDOW of them. A chunk
+   * that didn't arrive is asked for again by the caller (`from` = the first gap).
+   */
+  async fileWindow(offer: string, from: number): Promise<{ head: FileHead; chunks: Map<number, Buffer> }> {
+    if (!isOfferId(offer)) throw new GuestRequestError('not_yours')
+    const req = 'f' + randomId(15)
+    const waiter: { chunks: Map<number, Buffer>; want: Set<number> | null; wake: (() => void) | null } = { chunks: new Map(), want: null, wake: null }
+    this.chunkWaiters.set(req, waiter)
+    try {
+      const data = await this.request('guest.file', { file: offer, from }, undefined, req)
+      const head: FileHead = {
+        file: offer, name: typeof data.name === 'string' ? data.name : '', size: seconds(data.size),
+        mime: typeof data.mime === 'string' ? data.mime : 'application/octet-stream',
+        sha256: typeof data.sha256 === 'string' ? data.sha256 : '', of: Math.max(0, seconds(data.of)), from: seconds(data.from),
+      }
+      const end = Math.min(head.of, head.from + FILE_WINDOW)
+      waiter.want = new Set(Array.from({ length: Math.max(0, end - head.from) }, (_, k) => head.from + k))
+      if (![...waiter.want].every((i) => waiter.chunks.has(i))) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, this.requestWait * 1000)
+          waiter.wake = () => { clearTimeout(timer); resolve() }
+        })
+      }
+      const chunks = new Map([...waiter.chunks].filter(([i]) => waiter.want!.has(i)))
+      return { head, chunks }
+    } finally {
+      this.chunkWaiters.delete(req)
+    }
   }
 
   /** Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply. */
@@ -346,8 +441,13 @@ export class GuestSession {
     return [...this.transcripts.keys()].flatMap((turn) => this.row(turn) ?? [])
   }
 
-  private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null): Promise<Json> {
-    return this.request('guest.send', { turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}) }, turn)
+  private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null,
+    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null): Promise<Json> {
+    return this.request('guest.send', {
+      turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}),
+      ...(files.length ? { files: files.map((f) => ({ upload: f.upload, name: f.name })) } : {}),
+      ...(voice ? { voice: { upload: voice.upload, name: voice.name, ...(voice.words ? { words: voice.words } : {}) } } : {}),
+    }, turn)
   }
 
   /**
@@ -355,9 +455,9 @@ export class GuestSession {
    * same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
    */
   /** `lateTurn`: a send's turn, whose answer is still taken after this stops waiting. */
-  private async request(kind: string, fields: Json, lateTurn?: string): Promise<Json> {
+  private async request(kind: string, fields: Json, lateTurn?: string, givenReq?: string): Promise<Json> {
     if (this.revoked) throw new GuestRequestError('revoked')
-    const req = 'q' + randomId(15)
+    const req = givenReq ?? 'q' + randomId(15)
     const body = { req, ...fields }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await this.post(kind, req, body)
@@ -440,7 +540,7 @@ export class GuestSession {
         return
       }
       this.resentUnknown.add(turn)
-      this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf)
+      this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf, open.files ?? [], open.voice ?? null)
         .then((data) => this.accept(turn, typeof data.chat === 'string' ? data.chat : open.chat))
         .catch(() => undefined)
     } else if (code === 'not_yours' || code === 'revoked') {

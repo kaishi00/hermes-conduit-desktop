@@ -1,17 +1,31 @@
 /** What the renderer and the main process pass about guest access (guestService.ts). Never keys or tokens. */
 import type { GuestTurnSnapshot } from './guestTranscript'
+import type { GuestAvatar, GuestCardsRow, GuestFileRow, GuestUploadRef, GuestVoiceRef } from './guestFiles'
 
-export interface GuestBotRow { id: string; name: string }
+export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind'] }
+export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
+
+export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
 
 /** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
-export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean }
+export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean
+  /** What the owner's plugin takes past stage 2 (`files`, `push`): the composer's Attach and mic, and Notifications. */
+  features: string[]
+  /** This computer notifies for this owner's replies (Settings > Notifications). */
+  notify: boolean }
 
 export interface GuestInvitePreview { ownerName: string | null; bots: GuestBotRow[]; expired: boolean; alreadyJoined: boolean }
 
 export type GuestStartedByRow = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatEntry { id: string; title: string; updatedAt: number; startedBy: GuestStartedByRow; mine: boolean }
 export type GuestAuthorRow = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
-export interface GuestMessageRow { id: number; role: string; text: string; at: number; author: GuestAuthorRow | null; truncated: boolean }
+export interface GuestMessageRow {
+  id: number; role: string; text: string; at: number; author: GuestAuthorRow | null; truncated: boolean
+  /** Stage 3 owners: the message's files and cards. */
+  files?: GuestFileRow[]; cards?: GuestCardsRow | null
+  /** Pictures the owner couldn't offer: one placeholder each. */
+  missingPictures?: number
+}
 export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
 
 /** A turn's reply changed. `chat` null until the owner's accept names it. */
@@ -20,7 +34,11 @@ export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
  * (`new` until the owner's accept names a new chat), and its reply so far. `gone`: the send was
  * refused, so no window shows it.
  */
-export interface GuestTurnMeta { chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean }
+export interface GuestTurnMeta {
+  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean
+  /** The uploads the send named, the same on a resend. */
+  files?: GuestUploadRef[]; voice?: GuestVoiceRef | null
+}
 export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
@@ -37,7 +55,20 @@ export interface GuestApi {
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>
-  send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** `uploads`: staged files (stage()), stored with the owner before the send; `voice`: a staged recording and its words. */
+  send(owner: string, chat: string, bot: string | null, text: string, retryOf?: string | null, uploads?: string[],
+    voice?: { upload: string; words?: string } | null): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */
+  stage(owner: string, name: string, mime: string, base64: string): Promise<GuestOutcome<GuestStagedRow>>
+  unstage(owner: string, upload: string): Promise<void>
+  /** A file the guest is shown, fetched and checked: its address for the page, or why not. */
+  file(owner: string, file: GuestFileRow): Promise<GuestFileOutcome>
+  /** A bot's picture's address, once fetched; null for the starter face. */
+  avatar(owner: string, bot: string): Promise<string | null>
+  /** Opens a fetched file with the computer's own app. */
+  /** Saves a fetched file where the person picks; a bot's file is never opened by the system, so it can't run. */
+  saveFile(owner: string, file: GuestFileRow): Promise<'saved' | 'cancelled' | 'failed'>
+  setNotify(owner: string, on: boolean): Promise<void>
   stop(owner: string, turn: string): Promise<GuestOutcome<void>>
   answer(owner: string, turn: string, prompt: string, choice: string): Promise<GuestOutcome<void>>
   sync(owner: string, turn: string, after: number): Promise<GuestOutcome<void>>

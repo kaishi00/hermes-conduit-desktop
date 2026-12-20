@@ -4,12 +4,17 @@
  * runs, stops or fails. Conduit on iPhone's twins are GuestChatView and
  * GuestChatModel.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
-import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestTurnRow } from '@shared/guestTypes'
-import { authorName, chatTurns, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS } from '../../state/guestCopy'
+import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
+import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
+import { authorName, chatTurns, guestFileSize, offersAlways, ownerLabel, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
+import { useRecorder } from '../../state/useRecorder'
+import { GuestCards, GuestFiles } from './GuestMedia'
+import { guestOnScreen } from '../../state/guestNotify'
 import { useGuestTurns } from '../../state/guestApp'
 import { ask } from '../../state/dialogs'
 import { Markdown, StreamingMarkdown } from '../Markdown'
@@ -37,6 +42,13 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const turns = useGuestTurns(owner.inbox)
   const inbox = owner.inbox
   const api = window.conduit.guest
+  /** The owner's plugin takes files and voice messages (plugin 0.310+). */
+  const canAttach = (owner.features ?? []).includes('files')
+  /** Files kept for the next send; `pending` counts the ones still being kept. */
+  const [staged, setStaged] = useState<GuestStagedRow[]>([])
+  const [pending, setPending] = useState(0)
+  const recorder = useRecorder()
+  const picker = useRef<HTMLInputElement>(null)
 
   const take = useCallback((code: string) => {
     if (code === 'not_yours' || code === 'revoked') onClosed?.()
@@ -59,6 +71,14 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
 
   useEffect(() => { void load() }, [chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  // This chat is on screen: its replies don't notify while the window has focus.
+  useEffect(() => {
+    guestOnScreen.owner = inbox
+    guestOnScreen.chat = chat
+    return () => {
+      if (guestOnScreen.owner === inbox && guestOnScreen.chat === chat) Object.assign(guestOnScreen, { owner: null, chat: null })
+    }
+  }, [inbox, chat])
   useEffect(() => {
     if (!shared || !chat) return
     const timer = setInterval(() => void load(), SHARED_REFRESH_MS)
@@ -85,11 +105,11 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const retried = useMemo(() => new Set([...turns.values()].flatMap((row) => (row.retryOf ? [row.retryOf] : []))), [turns])
 
   /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
-  async function send(text: string, retryOf: string | null = null): Promise<boolean> {
+  async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
     setNotice(null)
     setSending(true)
     try {
-      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf)
+      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice)
       if (!outcome.ok) {
         take(outcome.code)
         return false
@@ -106,10 +126,72 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   async function submit() {
     const text = draft.trim()
-    if (!text || running || sending) return
+    if ((!text && !staged.length) || running || sending || pending) return
+    const files = staged
     setDraft('')
-    // Refused (busy, too long, unavailable): the words go back in the box to send again.
-    if (!(await send(text))) setDraft((now) => (now ? now : text))
+    setStaged([])
+    // Refused (busy, too long, a file the owner didn't take, unavailable): the words and files go back to send again.
+    if (!(await send(text, null, files.map((f) => f.upload)))) {
+      setDraft((now) => (now ? now : text))
+      setStaged((now) => (now.length ? now : files))
+    }
+  }
+
+  /** Keeps files picked, pasted or dropped for the next send. */
+  async function addFiles(list: readonly File[]) {
+    if (!canAttach || !list.length) return
+    setNotice(null)
+    if (staged.length + pending + list.length > MAX_FILES_PER_SEND) {
+      setNotice(tooManyFilesMessage())
+      return
+    }
+    for (const file of list) {
+      if (file.size > MAX_FILE_BYTES) {
+        setNotice(stageErrorMessage('too_large', bot.name, owner.ownerName))
+        continue
+      }
+      setPending((n) => n + 1)
+      try {
+        const kept = await api.stage(inbox, file.name || 'file', file.type || 'application/octet-stream', await blobToBase64(file))
+        if (kept.ok) setStaged((rows) => [...rows, kept.value])
+        else setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+      } finally {
+        setPending((n) => n - 1)
+      }
+    }
+  }
+
+  function unstage(file: GuestStagedRow) {
+    setStaged((rows) => rows.filter((row) => row.upload !== file.upload))
+    void api.unstage(inbox, file.upload)
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = [...event.clipboardData.files]
+    if (!canAttach || !files.length) return
+    event.preventDefault()
+    void addFiles(files)
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    if (!canAttach || !event.dataTransfer.files.length) return
+    event.preventDefault()
+    void addFiles([...event.dataTransfer.files])
+  }
+
+  /** The microphone: the recording goes as a voice message, and the owner's Hermes hears its words. */
+  async function toggleRecording() {
+    if (!recorder.recording) {
+      if (running) return setNotice(t('Voice messages send once the reply has finished.'))
+      await recorder.start()
+      return
+    }
+    const recording = await recorder.stop()
+    if (!recording) return
+    const extension = recording.mime.includes('ogg') ? 'ogg' : recording.mime.includes('mp4') ? 'm4a' : 'webm'
+    const kept = await api.stage(inbox, voiceFileName(extension), recording.mime, await blobToBase64(recording.blob))
+    if (!kept.ok) return setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+    if (!(await send('', null, [], { upload: kept.value.upload }))) void api.unstage(inbox, kept.value.upload)
   }
 
   async function stop() {
@@ -157,44 +239,85 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       </header>
       <div className="guest-chat-body">
         {more ? <button className="link-button" type="button" onClick={() => void earlier()}>{t('Show earlier messages')}</button> : null}
-        {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} />)}
+        {messages.map((message) => <GuestMessage key={message.id} message={message} owner={owner} onFollowUp={running ? undefined : (text) => void send(text)} />)}
         {rows.map((row) => (
-          <GuestTurn key={row.snapshot.turn} row={row} bot={bot} now={now} retried={retried.has(row.snapshot.turn)}
+          <GuestTurn key={row.snapshot.turn} row={row} bot={bot} owner={inbox} now={now} retried={retried.has(row.snapshot.turn)}
+            onFollowUp={running ? undefined : (text) => void send(text)}
             onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
             onAnswer={(prompt, choice) => void answer(row.snapshot.turn, prompt, choice)} />
         ))}
         {notice ? <div className="error-text" role="alert">{notice}</div> : null}
         <div ref={bottom} />
       </div>
-      <div className="guest-composer">
-        <textarea rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKey}
+      {staged.length || pending ? (
+        <div className="guest-staged" aria-label={t('Files to send')}>
+          {staged.map((file) => (
+            <span key={file.upload} className="guest-staged-file">
+              <Icon name={file.kind === 'image' ? 'image' : file.kind === 'audio' ? 'audio' : file.kind === 'video' ? 'video' : 'file'} />
+              <span className="guest-file-name">{file.name}</span>
+              <span className="hint">{guestFileSize(file.size)}</span>
+              <button type="button" className="icon-button" onClick={() => unstage(file)} aria-label={t('Remove {name}', { name: file.name })} title={t('Remove')}><Icon name="close" /></button>
+            </span>
+          ))}
+          {pending ? <span className="hint">{t('Adding…')}</span> : null}
+        </div>
+      ) : null}
+      {recorder.recording ? (
+        <div className="voice-strip" role="status">
+          <span className="voice-dot" />
+          <span className="voice-time">{durationLabel(recorder.elapsed)}</span>
+        </div>
+      ) : null}
+      <div className="guest-composer" onDragOver={canAttach ? (event) => event.preventDefault() : undefined} onDrop={onDrop}>
+        {canAttach ? (
+          <>
+            <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-label={t('Attach files')} onChange={(event) => {
+              const files = [...(event.target.files ?? [])]
+              event.target.value = ''
+              void addFiles(files)
+            }} />
+            <button type="button" className="icon-button" onClick={() => picker.current?.click()} aria-label={t('Attach files')} title={t('Attach files')}><Icon name="paperclip" /></button>
+          </>
+        ) : null}
+        <textarea rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
           placeholder={t('Message {bot}', { bot: bot.name })} aria-label={t('Message {bot}', { bot: bot.name })} />
+        {canAttach && !running ? (
+          <button type="button" className={`icon-button${recorder.recording ? ' recording' : ''}`} onClick={() => void toggleRecording()}
+            aria-label={recorder.recording ? t('Send voice message') : t('Record a voice message')}
+            title={recorder.recording ? t('Send voice message') : t('Record a voice message')}><Icon name="mic" /></button>
+        ) : null}
         {running ? (
           <button type="button" className="guest-send" onClick={() => void stop()} aria-label={t('Stop')} title={t('Stop')}><Icon name="stop" /></button>
         ) : (
-          <button type="button" className="guest-send" onClick={() => void submit()} disabled={!draft.trim() || sending} aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
+          <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length) || sending || pending > 0}
+            aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
         )}
       </div>
     </div>
   )
 }
 
-function GuestMessage({ message, owner }: { message: GuestMessageRow; owner: GuestOwner }) {
+function GuestMessage({ message, owner, onFollowUp }: { message: GuestMessageRow; owner: GuestOwner; onFollowUp?: (text: string) => void }) {
   const author = message.role === 'user' ? authorName(message, owner) : null
   return (
     <div className={`guest-message ${message.role === 'user' ? 'user' : 'bot'}`}>
       {author ? <div className="guest-author">{author}</div> : null}
       {/* Everything here comes from someone else's Hermes: drawn as outside text, nothing fetched or run. */}
-      <Markdown text={message.text} sent />
+      {message.text ? <Markdown text={message.text} sent /> : null}
+      <GuestFiles owner={owner.inbox} files={message.files ?? []} missingPictures={message.missingPictures ?? 0} />
+      <GuestCards cards={message.cards} onFollowUp={onFollowUp} />
       {message.truncated ? <p className="hint">{t("(shortened: open on {owner}'s computer for the rest)", { owner: ownerLabel(owner.ownerName) })}</p> : null}
     </div>
   )
 }
 
-export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAnswer }: {
+export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain, onAnswer, onFollowUp }: {
   /** `wordsOnPage`: the page above already shows the message, so only the reply is drawn. */
   row: GuestTurnRow & { wordsOnPage?: boolean }
   bot: GuestBotRow
+  /** The owner's inbox, for the reply's files. */
+  owner?: string
+  onFollowUp?: (text: string) => void
   now: number
   /** A retry of this turn was sent already: no second Retry. */
   retried: boolean
@@ -210,7 +333,10 @@ export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAns
       {row.wordsOnPage ? null : (
         <div className="guest-message user">
           <div className="guest-author">{t('You')}</div>
-          <Markdown text={row.text} sent />
+          {row.text ? <Markdown text={row.text} sent /> : null}
+          {row.files?.length || row.voice ? (
+            <p className="hint">{[...(row.files ?? []).map((f) => f.name), ...(row.voice ? [t('Voice message')] : [])].join(' · ')}</p>
+          ) : null}
         </div>
       )}
       <div className="guest-message bot">
@@ -225,7 +351,13 @@ export function GuestTurn({ row, bot, now, retried, onRetry, onCheckAgain, onAns
             </p>
           </>
         ) : null}
-        {view.kind === 'done' ? <Markdown text={view.text} sent /> : null}
+        {view.kind === 'done' ? (
+          <>
+            {view.text ? <Markdown text={view.text} sent /> : null}
+            {owner ? <GuestFiles owner={owner} files={row.snapshot.files ?? []} /> : null}
+            <GuestCards cards={row.snapshot.cards} onFollowUp={onFollowUp} />
+          </>
+        ) : null}
         {view.kind === 'didnt-finish' ? (
           <>
             {view.text ? <Markdown text={view.text} sent /> : null}

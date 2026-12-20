@@ -22,6 +22,7 @@ type Props = {
   available: boolean
   drawer: RefObject<HTMLElement | null>
   clients: Map<string, Terminal>
+  connected: (id: string) => boolean
   pick: (id: string) => void
   order: (ids: string[]) => void
   rename: (row: TerminalRow, title: string) => Promise<boolean>
@@ -33,7 +34,7 @@ type Props = {
 }
 
 export function TerminalTabs({ rows, active, panes, zoomed, font, busy, available, drawer, clients,
-  pick, order, rename, close, start, detach, zoom, resize }: Props) {
+  connected, pick, order, rename, close, start, detach, zoom, resize }: Props) {
   const away = useContext(PaneAway)
   type Panel = 'rename' | 'search' | 'close'
   const [pending, setPending] = useState<{ id: string; kind: Panel; token?: number } | null>(null)
@@ -247,7 +248,7 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 10h16"/></svg>
         </button>
         {split && <button className="terminal-action" aria-label={zoomTitle} title={zoomTitle} onClick={zoom}><Icon name={zoomed ? 'collapse' : 'maximize'} /></button>}
-        <TerminalScrollButtons clients={clients} active={active} exited={current.exited} />
+        <TerminalScrollButtons clients={clients} active={active} exited={current.exited} connected={connected} />
         <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={search}><Icon name="search" /></button>
         <button className="terminal-action" title={t('Terminal actions')} aria-label={t('Terminal actions')} aria-expanded={!!menu} onClick={e => {
           const r = e.currentTarget.getBoundingClientRect()

@@ -13,6 +13,7 @@ import { guestInbox, newGuestKeys, openEnvelope, sealEnvelope, type OpenedEnvelo
 import { GuestMailboxError, isToken, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, type GuestBot, type GuestInvite } from './guestInvite'
+import { avatarOf, featuresOf } from '../shared/guestFiles'
 
 /** The sender the owner's lane sends into the guest's inbox as. */
 export const LANE_SENDER = 'lane'
@@ -70,10 +71,12 @@ export function openFromOwner(access: GuestAccess, delivered: Delivered, now: nu
   }
 }
 
-const botsOf = (rows: unknown): GuestBot[] | null => Array.isArray(rows)
+export const botsOf = (rows: unknown): GuestBot[] | null => Array.isArray(rows)
   ? rows.flatMap((row: unknown) => {
-    const r = row as { id?: unknown; name?: unknown }
-    return r && typeof r.id === 'string' && typeof r.name === 'string' ? [{ id: r.id, name: r.name }] : []
+    const r = row as { id?: unknown; name?: unknown; avatar?: unknown }
+    if (!r || typeof r.id !== 'string' || typeof r.name !== 'string') return []
+    const avatar = avatarOf(r.avatar)
+    return [avatar ? { id: r.id, name: r.name, avatar } : { id: r.id, name: r.name }]
   })
   : null
 
@@ -168,6 +171,7 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
         access.sendToken = b.token
         if (typeof b.owner === 'string' && b.owner) access.ownerName = b.owner
         access.bots = botsOf(b.bots) ?? access.bots
+        access.features = featuresOf(b.features)
         access.pendingJoin = null
       } else if (opened.kind === 'guest.reply' && b.ok === false) {
         const code = typeof b.code === 'string' ? b.code : 'unavailable'

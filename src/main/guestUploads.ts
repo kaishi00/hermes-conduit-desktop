@@ -1,0 +1,146 @@
+/**
+ * Files a guest sends to an owner: staged here under the app's data folder, then sent as
+ * `guest.upload` chunks and checked with `guest.attach`, which answers what the owner still needs,
+ * so a send after a quit or a lost chunk sends only that. A send goes only once every file it
+ * names is stored whole. Conduit on iPhone's twin is GuestUploads.swift.
+ */
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CHUNK_BYTES, MAX_FILE_BYTES, chunkCount, isOwnerInbox, isUploadId, kindOfName, newUploadId, safeName, type GuestFileKind, type GuestUploadRef } from '../shared/guestFiles'
+import { GuestRequestError } from './guestSession'
+
+/** Unfinished uploads are swept after a day, as the owner sweeps its half (guest_files.INCOMING_TTL_S). */
+export const UPLOAD_TTL_MS = 24 * 3600 * 1000
+/** Chunks in flight at once. */
+const IN_FLIGHT = 4
+/** Rounds of resending what attach says is missing before the send gives up. */
+const ROUNDS = 3
+
+export interface StagedUpload { upload: string; name: string; size: number; mime: string; kind: GuestFileKind }
+interface UploadState { name: string; size: number; mime: string; sha256: string; at: number; sent: boolean }
+
+export interface GuestUploading {
+  uploadChunk(chunk: { upload: string; name: string; size: number; sha256: string; i: number; of: number; data: Buffer }): Promise<void>
+  attach(upload: string): Promise<{ stored: true; size: number; name: string } | { stored: false; missing: number[] }>
+}
+
+export class GuestUploads {
+  /** `root`: the uploads folder; each owner's files live in a folder of its own under it. */
+  constructor(private readonly root: string, private readonly owner: string, private readonly now: () => number = Date.now) {
+    // The owner's folder is root/<inbox>: nothing else may name it.
+    if (!isOwnerInbox(owner)) throw new Error('not an owner inbox')
+  }
+
+  private get folder() {
+    return join(this.root, this.owner)
+  }
+
+  private dir(upload: string) {
+    if (!isUploadId(upload)) throw new GuestRequestError('not_yours')
+    return join(this.folder, upload)
+  }
+
+  private read(upload: string): UploadState | null {
+    try {
+      return JSON.parse(readFileSync(join(this.dir(upload), 'state.json'), 'utf8')) as UploadState
+    } catch {
+      return null
+    }
+  }
+
+  /** Keeps a picked, pasted or recorded file for a send. Refused `too_large` past 16 MB. */
+  stage(name: string, data: Buffer, mime: string): StagedUpload {
+    if (data.length > MAX_FILE_BYTES) throw new GuestRequestError('too_large')
+    const clean = safeName(name)
+    const upload = newUploadId(new Date(this.now()), randomBytes(16).toString('hex'))
+    const dir = this.dir(upload)
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    writeFileSync(join(dir, 'data'), data, { mode: 0o600 })
+    const state: UploadState = { name: clean, size: data.length, mime, sha256: createHash('sha256').update(data).digest('hex'), at: this.now(), sent: false }
+    writeFileSync(join(dir, 'state.json'), JSON.stringify(state), { mode: 0o600 })
+    return { upload, name: clean, size: data.length, mime, kind: kindOfName(clean) }
+  }
+
+  remove(upload: string): void {
+    if (isUploadId(upload)) rmSync(this.dir(upload), { recursive: true, force: true })
+  }
+
+  /** The send went: its files are the owner's now. */
+  finished(uploads: string[]): void {
+    for (const upload of uploads) this.remove(upload)
+  }
+
+  /** Stores every upload with the owner, resuming each from what it already holds. Throws the owner's code. */
+  async store(session: GuestUploading, uploads: string[]): Promise<GuestUploadRef[]> {
+    const refs: GuestUploadRef[] = []
+    for (const upload of uploads) refs.push(await this.storeOne(session, upload))
+    return refs
+  }
+
+  private async storeOne(session: GuestUploading, upload: string): Promise<GuestUploadRef> {
+    const state = this.read(upload)
+    if (!state) throw new GuestRequestError('upload_incomplete')
+    const of = chunkCount(state.size)
+    // Marked sent before the first chunk goes, so a quit partway through asks the owner what it holds.
+    let owed: number[] | null = null
+    if (state.sent) {
+      // Sent before (a quit, or a send that didn't take): ask the owner what it still needs first.
+      const held = await this.attach(session, upload)
+      if (held === 'stored') return { upload, name: state.name }
+      owed = held && held.filter((i) => i < of)
+    } else {
+      state.sent = true
+      writeFileSync(join(this.dir(upload), 'state.json'), JSON.stringify(state), { mode: 0o600 })
+    }
+    const data = readFileSync(join(this.dir(upload), 'data'))
+    for (let round = 0; round < ROUNDS; round += 1) {
+      await this.sendChunks(session, upload, state, data, owed?.length ? owed : Array.from({ length: of }, (_, i) => i))
+      const held = await this.attach(session, upload)
+      if (held === 'stored') return { upload, name: state.name }
+      owed = held && held.filter((i) => i < of)
+    }
+    throw new GuestRequestError('bad_upload')
+  }
+
+  /** What the owner still needs of an upload: 'stored', the missing chunks, or null when it has none of it (`no_upload`). */
+  private async attach(session: GuestUploading, upload: string): Promise<'stored' | number[] | null> {
+    try {
+      const held = await session.attach(upload)
+      return held.stored ? 'stored' : held.missing
+    } catch (error) {
+      if (error instanceof GuestRequestError && error.code === 'no_upload') return null
+      throw error
+    }
+  }
+
+  private async sendChunks(session: GuestUploading, upload: string, state: UploadState, data: Buffer, owed: number[]): Promise<void> {
+    const queue = [...owed]
+    const of = chunkCount(state.size)
+    const worker = async () => {
+      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        await session.uploadChunk({
+          upload, name: state.name, size: state.size, sha256: state.sha256, i, of,
+          data: data.subarray(i * CHUNK_BYTES, Math.min(state.size, (i + 1) * CHUNK_BYTES)),
+        })
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, queue.length) }, worker))
+  }
+
+  /** At launch: what a quit left for more than a day is gone on the owner's side too. */
+  sweep(): void {
+    if (!existsSync(this.folder)) return
+    for (const name of readdirSync(this.folder)) {
+      const dir = join(this.folder, name)
+      try {
+        if (this.now() - statSync(dir).mtimeMs > UPLOAD_TTL_MS) rmSync(dir, { recursive: true, force: true })
+      } catch { /* gone meanwhile */ }
+    }
+  }
+
+  /** Leave or revoke: nothing of this owner's stays. */
+  wipe(): void {
+    rmSync(this.folder, { recursive: true, force: true })
+  }
+}

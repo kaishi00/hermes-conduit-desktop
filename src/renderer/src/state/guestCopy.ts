@@ -4,6 +4,7 @@
  * which screen the window opens on. Conduit on iPhone's twins are
  * GuestJoinModel, GuestChatModel and GuestRootRoute (the same words and rules).
  */
+import { sizeText } from './kanban'
 import { t } from '../../../shared/i18n'
 import type { LostTool, GuestPrompt, GuestTurnSnapshot } from '../../../shared/guestTranscript'
 import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
@@ -54,9 +55,26 @@ export function refusal(code: string, bot: string): string | null {
     case 'too_large': return t('This message is too long to send.')
     case 'already_retried': return t('This reply was already retried.')
     case 'not_sent': return t("This message didn't reach the bot. Retry to send it again.")
+    case 'upload_budget': return t("You've sent a lot of files today. Try again tomorrow.")
+    case 'bad_upload': return t("A file didn't arrive whole. Try sending it again.")
+    case 'upload_incomplete': return t('A file is still on its way. Try again in a moment.')
     default: return null
   }
 }
+
+/** Why a file couldn't be added to a message. */
+export const stageErrorMessage = (code: string, bot: string, owner: string | null) =>
+  code === 'too_large' ? t('This file is over 16 MB.') : requestErrorMessage(code, bot, owner)
+
+/** At most this many files go with one message (guest_protocol.MAX_FILES_PER_SEND). */
+export const tooManyFilesMessage = () => t('You can send up to 10 files at a time.')
+
+/** Settings > Notifications' caption for one owner's bots. */
+export const notifyCaption = (bots: readonly string[]) =>
+  t('Get a notification for replies and questions from {bots}.', { bots: new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(bots) })
+
+/** A file's size as its row shows it (as Finder and Explorer say it). */
+export const guestFileSize = (bytes: number) => sizeText(bytes)
 
 /** A refusal's words, or "Couldn't reach Eric's Hermes…" for the rest. */
 export const requestErrorMessage = (code: string, bot: string, owner: string | null) =>

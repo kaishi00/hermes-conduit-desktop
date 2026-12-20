@@ -36,6 +36,8 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [searching, setSearching] = useState(false)
   const request = useRef(0)
   const pane = useRef<HTMLDivElement>(null)
+  // Rows whose socket is open now; paging a fullscreen program needs one.
+  const liveSockets = useRef(new Set<string>())
   // Read on mount over a connection, and again after a reconnect while a list or
   // notice was on screen; a resumed terminal keeps its own Reconnect instead.
   const reread = useRef(true)
@@ -158,7 +160,8 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
               <TerminalSearchForm terminal={clients.get(terminal.row.id)} onClose={closeSearch} />
             ) : (
               <>
-                <TerminalScrollButtons clients={clients} active={terminal.row.id} exited={terminal.row.exited || terminal.status === 'ended'} />
+                <TerminalScrollButtons clients={clients} active={terminal.row.id}
+                  exited={terminal.row.exited || terminal.status === 'ended'} connected={id => liveSockets.current.has(id)} />
                 <TerminalZoomControls font={font} onChange={value => setFont(clampFont(value))} />
                 <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={() => setSearching(true)}><Icon name="search" /></button>
               </>
@@ -168,8 +171,11 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
           {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
           <div className="bench-drawer code-resume-terminal" ref={pane}>
             <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={font}
-              onFocus={() => {}} onDisconnected={() => terminalStatus('disconnected')} onEnded={() => terminalStatus('ended')}
-              onGone={() => setScreen({ kind: 'notice', text: t('That terminal is no longer running.') })} />
+              onFocus={() => {}}
+              onDisconnected={() => terminalStatus('disconnected')}
+              onEnded={() => terminalStatus('ended')}
+              onGone={() => setScreen({ kind: 'notice', text: t('That terminal is no longer running.') })}
+              onLive={value => { if (value) liveSockets.current.add(terminal.row.id); else liveSockets.current.delete(terminal.row.id) }} />
           </div>
         </>
       ) : null}

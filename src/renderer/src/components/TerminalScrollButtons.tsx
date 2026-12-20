@@ -10,11 +10,13 @@ import '../styles/terminalTabs.css'
  * owns its viewport. Shared by the folder Code tab bar and the resume screen,
  * which draws no tab bar of its own.
  */
-export function TerminalScrollButtons({ clients, active, exited }: {
+export function TerminalScrollButtons({ clients, active, exited, connected }: {
   clients: Map<string, Terminal>
   active: string
   /** The shell has ended: a fullscreen program no longer takes paging keys. */
   exited: boolean
+  /** The row's socket is open now (desktop#2165): a fullscreen program only pages while it is. */
+  connected: (id: string) => boolean
 }) {
   // A primary press should not blur the terminal the user is reading.
   // Keep the normal focus behavior for keyboard and toolbar navigation.
@@ -27,9 +29,11 @@ export function TerminalScrollButtons({ clients, active, exited }: {
     if (terminal.buffer.active.type === 'normal') {
       // Read local scrollback without sending keys to the shell.
       terminal.scrollPages(by)
-    } else if (!exited) {
+    } else if (!exited && connected(active)) {
       // A fullscreen program owns its viewport. An explicit click is
       // equivalent to pressing Page Up/Down in this pane, not a shell command.
+      // Without a live socket the key would be silently dropped, so the
+      // button leaves the program alone rather than looking live.
       terminal.input(by === -1 ? '\x1b[5~' : '\x1b[6~', true)
     }
   }
