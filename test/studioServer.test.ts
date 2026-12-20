@@ -2378,8 +2378,10 @@ describe('Stage observability and Start here', () => {
       id: 'r', hash: 'new', version: 2, approved: null, error: null,
       renders: [{ hash: 'old', version: 1, file: '/nonexistent/r.mp4', frames: 24, at: 1, fps: 24 }]
     }
-    await p.framesFor({ scene: 'r', at_s: 2.5 })
+    const stale = await p.framesFor({ scene: 'r', at_s: 2.5 })
     expect(asked.at(-1)).toEqual([2.5])
+    // the stale render no longer sets the scene length, so no seconds is reported for it
+    expect(stale.seconds).toBeUndefined()
     await expect(p.framesFor({ scene: 'r', at_s: 3 })).rejects.toThrow(/scene r is 3 s long/)
     // a clip replaced by a shorter file while the plan keeps a larger in: min(1, 4) - 2 is negative, not a bound
     const folder = tmp()

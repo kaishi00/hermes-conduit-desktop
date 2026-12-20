@@ -3060,8 +3060,7 @@ export class Production extends EventEmitter {
     else if (a.at_s !== undefined) reqs = nums(a.at_s, 'at_s').map(t => ({ frame: Math.floor(t * fps + 1e-6), t }))
     else throw new Error('scene frames: give at_s (seconds into the scene) or frame (0-based frame in the scene)')
     const version = this.s.scenes[id]?.version ?? 0
-    const spec = this.renderOf(id, plan)
-    const whole = wholeScene(sc, spec)
+    const whole = wholeScene(sc)
     const offset = whole ? 0 : secondsOf(sc.in ?? { value: 0, rate: 1 })
     const cur = this.s.scenes[id]
     const r = cur?.renders.at(-1)
