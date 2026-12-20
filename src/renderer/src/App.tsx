@@ -1713,7 +1713,14 @@ function Shell({
   // the chat, as the panel click does.
   const botsSideHolds =
     botsSide && !!roster.bots?.length && (dockedChat ? dockedChat.botChat === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
-  const work = useWork(selected.profile, connected, section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '')))
+  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
+  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
+  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
+  const [beside, setBeside] = useState<BesideChat | null>(null)
+  // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
+  // beside) may show the plan line, so its checklist follows as the Work panel's does.
+  const workLive = section === 'chats' && (workOpen || botsSideHolds || !!openBotChat || workSessions.has(selected.id ?? '') || !!workBeside || !!beside)
+  const work = useWork(selected.profile, connected, workLive)
   // A resolved workstream is on the bot's Resolved page, so its chat keeps its title line, as the phone's does.
   const openWorkItem = selected.id ? work.snapshot?.items.find(item => item.kind === 'workstream' && item.sessionId === selected.id) : undefined
   const workItem: WorkItem | undefined =
@@ -1767,8 +1774,6 @@ function Shell({
   const outputs = useTranscriptValue(transcriptStore, state => state.items.filter(item => item.kind === 'output').length)
   const controlPulse = turnsDone + outputs
   const workBot = roster.bots?.find(bot => bot.name === (selected.profile ?? 'default'))
-  // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
-  const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
   // The bot's browser: its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(
     () => (section === 'chats' && status.url ? { host: status.url, profile: selected.profile ?? 'default', botName: workBot?.title ?? 'Hermes' } : null),
@@ -2049,8 +2054,6 @@ function Shell({
     setBenchStored(width)
     writeWidth(BENCH_COLUMN, width)
   }
-  // A chat beside the open one: only where both fit, else the pane hides until the window widens.
-  const [beside, setBeside] = useState<BesideChat | null>(null)
   const besideFits = besideChatFits(windowWidth, listTaken)
   const sameProfileAs = (a?: string, b?: string) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
   // The chats in windows of their own (up to six), from the main process.
@@ -3595,6 +3598,8 @@ function Shell({
           return
         }
         if (event.type !== 'message.complete' || isWatching(sid, watching.current.liveId, watching.current.onChats)) return
+        // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
+        if (panelChatDrawn(sid, chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current))) return
         const spec = turnNotification(sid, event.payload, chats.current.get(sid), end?.streamed)
         // Notifications off: the mutes aren't asked at all (desktop#539).
         if (!spec || mutedRef.current(sid) || !notificationsEnabled()) return

@@ -79,6 +79,17 @@ describe('the side panel draws the main column’s chat screen (Eric, 2026-12-19
     // A request in the chat on screen is skipped before the panel's check: the column handles its own chat.
     const loop = app.slice(app.indexOf('for (const request of requests)'), app.indexOf('for (const request of requests)') + 900)
     expect(loop.indexOf('isWatching(request.sessionId')).toBeLessThan(loop.indexOf('panelChatDrawn('))
+    // Turns too: a background turn of the chat a side panel draws isn't announced a second time by the main window.
+    const turnLoop = app.slice(app.indexOf("if (event.type !== 'message.complete' || isWatching(sid"))
+    expect(turnLoop.indexOf('isWatching(sid')).toBeLessThan(turnLoop.indexOf('panelChatDrawn(sid'))
+    expect(turnLoop.slice(0, 900)).toContain('panelChatDrawn(sid, chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current))')
+  })
+
+  it('polls the shared work list live while a side-panel chat may show its plan line', () => {
+    const app = read('App.tsx')
+    // A workstream chat in the beside pane (or opened in the Work panel) keeps the main window's read live.
+    expect(app).toMatch(/const workLive = section === 'chats' && \(workOpen \|\| botsSideHolds \|\| !!openBotChat \|\| workSessions\.has\(selected\.id \?\? ''\) \|\| !!workBeside \|\| !!beside\)/)
+    expect(app).toContain('useWork(selected.profile, connected, workLive)')
   })
 
   it('wires the workstream pane in a chat window’s Work tab like the window’s own chat', () => {

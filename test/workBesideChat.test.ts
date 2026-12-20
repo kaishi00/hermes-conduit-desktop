@@ -22,6 +22,7 @@ const chatState = vi.hoisted(() => ({
   predictedFor: [] as (string | undefined)[],
   workItems: [] as unknown[],
   workLive: [] as boolean[],
+  workEnabled: [] as boolean[],
   // The last props the shared screen gave the transcript (beside's own or the main column's).
   transcript: { current: null as null | Record<string, unknown> },
   requests: [] as unknown[],
@@ -138,8 +139,9 @@ vi.mock('../src/renderer/src/state/useAgents', () => ({
 }))
 vi.mock('../src/renderer/src/state/useChatTasks', () => ({ useChatTasks: () => ({ tasks: [], refresh: async () => undefined }) }))
 vi.mock('../src/renderer/src/state/useWork', () => ({
-  useWork: (_profile: unknown, _connected: unknown, live: boolean) => {
+  useWork: (_profile: unknown, _connected: unknown, live: boolean, enabled = true) => {
     chatState.workLive.push(live)
+    chatState.workEnabled.push(enabled)
     return {
       snapshot: chatState.workItems.length ? { items: chatState.workItems, sessionIds: [], working: 1, needsYou: 0, ready: 0, background: 0, resolvedCount: 0, questions: [], policy: 'on' } : null,
       resolved: null,
@@ -204,6 +206,7 @@ beforeEach(() => {
   chatState.predictedFor = []
   chatState.workItems = []
   chatState.workLive = []
+  chatState.workEnabled = []
   chatState.transcript.current = null
   chatState.requests = []
   chatState.waitingRows = []
@@ -281,6 +284,26 @@ describe('a workstream’s Tasks line in the pane (desktop issue 1457)', () => {
     })
     expect(host.querySelector('.plan-dock')).toBeNull()
     root.unmount()
+  })
+
+  it('reads the main window’s work list when given it (one poll, one snapshot), and its own when not', async () => {
+    const shared = {
+      snapshot: { items: [workstream(false)], sessionIds: [], working: 1, needsYou: 0, ready: 0, background: 0, resolvedCount: 0, questions: [], policy: 'on' },
+      resolved: null,
+      error: null,
+      reload: async () => null,
+      readResolved: () => undefined
+    }
+    const { host, root } = await draw({ onBack: vi.fn(), work: shared })
+    expect(host.querySelector('.plan-dock')?.textContent).toContain('1 of 3')
+    // The pane's own read is off: the main window's list (polled by the main window while the pane is open) is the one.
+    expect(chatState.workEnabled.at(-1)).toBe(false)
+    act(() => root.unmount())
+    // No list given: the pane reads and polls its own.
+    const own = await draw({ onBack: vi.fn(), chat: { id: 's2', profile: 'carl' } })
+    expect(chatState.workEnabled.at(-1)).toBe(true)
+    expect(chatState.workLive.at(-1)).toBe(true)
+    act(() => own.root.unmount())
   })
 })
 
