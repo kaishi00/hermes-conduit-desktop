@@ -6,6 +6,8 @@ import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
 import { WORK, workPath } from '../state/work'
 import {
+  WATCH_BUDGET_LIMITS,
+  WATCH_BUDGET_PRESETS,
   approvalsCaption,
   coordinationCaption,
   modelBody,
@@ -16,7 +18,12 @@ import {
   policyCaption,
   policyChoices,
   quickStepsChoices,
+  watchBudgetBody,
+  watchBudgetChoice,
+  watchBudgetFromInput,
   type Policy,
+  type WatchBudget,
+  type WatchBudgetChoice,
   type WorkSettings
 } from '../state/workSettings'
 import { Select } from './Select'
@@ -34,15 +41,23 @@ interface Props {
  * Edit Bot > Work, after the phone's: each change saves at once, shows
  * what Hermes kept, and says so when it didn't save.
  */
-export function BotWorkSettings({ bot, botName, providers, host }: Props) {
+export function BotWorkSettings(props: Props) {
   const contextHost = useContext(SummaryHost)
-  const pageHost = host ?? (contextHost || undefined)
+  const host = props.host ?? (contextHost || undefined)
+  // A late load or save for the previous profile cannot populate this form.
+  return <WorkSettingsForm key={JSON.stringify([host, props.bot])} {...props} host={host} />
+}
+
+function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   const http = useMemo(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
   const [settings, setSettings] = useState<WorkSettings | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [saveError, setSaveError] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [customBudgetOpen, setCustomBudgetOpen] = useState(false)
+  const [readsInput, setReadsInput] = useState('')
+  const [wakeupsInput, setWakeupsInput] = useState('')
   const path = workPath(`${WORK}/settings`, bot)
 
   const load = async () => {
@@ -60,21 +75,41 @@ export function BotWorkSettings({ bot, botName, providers, host }: Props) {
     void load()
   }, [bot])
 
-  const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>) => {
-    if (!settings) return
+  // Custom inputs start at what the host holds; a different pair (another bot, or a preset saved) refreshes them.
+  useEffect(() => {
+    const budget = settings?.watchBudget
+    if (!budget) return
+    setReadsInput(String(budget.reads))
+    setWakeupsInput(String(budget.wakeups))
+  }, [bot, settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
+
+  const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>): Promise<boolean> => {
+    if (!settings || saving) return false
     const before = settings
-    setSettings({ ...settings, ...shown })
+    // Keep the committed pair visible until confirmed. In particular, don't
+    // overwrite a custom draft on a failed save: Apply must be retryable.
+    if (!shown.watchBudget) setSettings({ ...settings, ...shown })
     setSaving(true)
     setSaveError(false)
     try {
-      setSettings(parseWorkSettings(await http('POST', path, change)))
+      const saved = parseWorkSettings(await http('POST', path, change))
+      const expected = shown.watchBudget
+      if (expected && (saved.watchBudget?.reads !== expected.reads || saved.watchBudget.wakeups !== expected.wakeups)) {
+        setSaveError(true)
+        return false
+      }
+      setSettings(saved)
+      return true
     } catch {
       setSettings(before)
       setSaveError(true)
+      return false
     } finally {
       setSaving(false)
     }
   }
+
+  const saveBudget = (budget: WatchBudget) => save(watchBudgetBody(budget), { watchBudget: budget })
 
   if (missing) return null
   if (!settings)
@@ -97,6 +132,33 @@ export function BotWorkSettings({ bot, botName, providers, host }: Props) {
   const on = settings.policy !== 'off'
   const steps = quickStepsChoices(settings)
   const modelValue = workModelValue(settings.model)
+  const watchBudget = settings.watchBudget
+  const budgetChoice: WatchBudgetChoice = customBudgetOpen ? 'custom' : watchBudget ? watchBudgetChoice(watchBudget) : 'standard'
+  const budgetDraft = watchBudgetFromInput(readsInput, wakeupsInput)
+  const canApplyBudget =
+    !!budgetDraft && !!watchBudget && !saving && (budgetDraft.reads !== watchBudget.reads || budgetDraft.wakeups !== watchBudget.wakeups)
+
+  const pickBudget = (picked: string) => {
+    const choice = picked as WatchBudgetChoice
+    if (choice === 'custom') {
+      if (watchBudget) {
+        setReadsInput(String(watchBudget.reads))
+        setWakeupsInput(String(watchBudget.wakeups))
+      }
+      setCustomBudgetOpen(true)
+      return
+    }
+    setCustomBudgetOpen(false)
+    if (!watchBudget) return
+    const preset = WATCH_BUDGET_PRESETS[choice]
+    if (preset.reads === watchBudget.reads && preset.wakeups === watchBudget.wakeups) return
+    void saveBudget(preset)
+  }
+
+  const applyBudget = async () => {
+    if (!budgetDraft || !canApplyBudget) return
+    if (await saveBudget(budgetDraft)) setCustomBudgetOpen(false)
+  }
 
   return (
     <>
@@ -206,6 +268,79 @@ export function BotWorkSettings({ bot, botName, providers, host }: Props) {
             </Select>
           </div>
           <p className="meta">{coordinationCaption(settings.coordination, botName)}</p>
+          {settings.coordination !== 'off' && watchBudget ? (
+            <>
+              <div className="pset-row">
+                <span>{t('Watch Budget')}</span>
+                <Select
+                  className="language-select"
+                  aria-label={t('Watch Budget')}
+                  value={budgetChoice}
+                  disabled={saving}
+                  onChange={pickBudget}
+                >
+                  <option value="economy">{t('Economy')}</option>
+                  <option value="standard">{t('Standard')}</option>
+                  <option value="high">{t('High')}</option>
+                  <option value="custom">{t('Custom')}</option>
+                </Select>
+              </div>
+              <p className="meta">
+                {t('{reads} helper model reads and {wakeups} Bot Chat wakeups per rolling hour.', {
+                  reads: String(watchBudget.reads),
+                  wakeups: String(watchBudget.wakeups)
+                })}
+              </p>
+              {budgetChoice === 'custom' ? (
+                <>
+                  <div className="pset-row watch-budget-row">
+                    <label className="watch-budget-field">
+                      <span>{t('Helper Model Reads')}</span>
+                      <input
+                        className="pset-number"
+                        type="number"
+                        min={WATCH_BUDGET_LIMITS.reads.min}
+                        max={WATCH_BUDGET_LIMITS.reads.max}
+                        step={1}
+                        aria-label={t('Helper Model Reads')}
+                        value={readsInput}
+                        disabled={saving}
+                        onChange={e => setReadsInput(e.target.value)}
+                      />
+                    </label>
+                    <label className="watch-budget-field">
+                      <span>{t('Bot Chat Wakeups')}</span>
+                      <input
+                        className="pset-number"
+                        type="number"
+                        min={WATCH_BUDGET_LIMITS.wakeups.min}
+                        max={WATCH_BUDGET_LIMITS.wakeups.max}
+                        step={1}
+                        aria-label={t('Bot Chat Wakeups')}
+                        value={wakeupsInput}
+                        disabled={saving}
+                        onChange={e => setWakeupsInput(e.target.value)}
+                      />
+                    </label>
+                    <button type="button" className="secondary" disabled={!canApplyBudget} onClick={() => void applyBudget()}>
+                      {t('Apply')}
+                    </button>
+                  </div>
+                  {!budgetDraft ? (
+                    <p className="meta" role="alert">
+                      {t('Reads must be 1 to 240, and wakeups 1 to 120.')}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+              <p className="meta">{t('Each rolling hour: Economy allows 10 reads and 4 wakeups, Standard allows 30 reads and 12 wakeups, and High allows 120 reads and 48 wakeups.')}</p>
+              <p className="meta">
+                {t(
+                  'A read is the helper model reading what workstreams report; a wakeup is a turn started in the bot’s Bot Chat. Higher limits may spend more tokens; lower limits may miss checks or delay alerts. These limits don’t cap total tokens or ordinary work completion updates, and they don’t change how many workstreams run at once or what they’re allowed to do.'
+                )}
+              </p>
+            </>
+          ) : null}
           <p className="meta">{t('This doesn’t change what workstreams may do: their approvals stay as set under Safety.')}</p>
         </section>
       ) : null}

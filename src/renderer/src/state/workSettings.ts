@@ -10,6 +10,72 @@ export type Policy = 'off' | 'strict' | 'lookups' | 'open'
 export type Coordination = 'off' | 'ask' | 'auto'
 export type Approvals = 'chats' | 'ask' | 'off'
 
+/** A bot's hourly watch limits: helper model reads and Bot Chat wakeups. */
+export interface WatchBudget {
+  reads: number
+  wakeups: number
+}
+
+export type WatchBudgetPreset = 'economy' | 'standard' | 'high'
+export type WatchBudgetChoice = WatchBudgetPreset | 'custom'
+
+export const WATCH_BUDGET_LIMITS = {
+  reads: { min: 1, max: 240 },
+  wakeups: { min: 1, max: 120 }
+} as const
+
+/** Economy 10/4, Standard 30/12 (the default), High 120/48. */
+export const WATCH_BUDGET_PRESETS: Record<WatchBudgetPreset, WatchBudget> = {
+  economy: { reads: 10, wakeups: 4 },
+  standard: { reads: 30, wakeups: 12 },
+  high: { reads: 120, wakeups: 48 }
+}
+
+/** Both limits whole numbers inside their own bounds. */
+export function watchBudgetInBounds(reads: number, wakeups: number): boolean {
+  return (
+    Number.isInteger(reads) &&
+    Number.isInteger(wakeups) &&
+    reads >= WATCH_BUDGET_LIMITS.reads.min &&
+    reads <= WATCH_BUDGET_LIMITS.reads.max &&
+    wakeups >= WATCH_BUDGET_LIMITS.wakeups.min &&
+    wakeups <= WATCH_BUDGET_LIMITS.wakeups.max
+  )
+}
+
+/** A host's watch_budget: a valid full pair, or null for a missing/invalid value (a legacy host). */
+export function parseWatchBudget(raw: unknown): WatchBudget | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Row
+  const reads = o.reads
+  const wakeups = o.wakeups
+  if (typeof reads !== 'number' || typeof wakeups !== 'number' || !watchBudgetInBounds(reads, wakeups)) return null
+  return { reads, wakeups }
+}
+
+/** Which preset a budget matches, or Custom. */
+export function watchBudgetChoice(budget: WatchBudget): WatchBudgetChoice {
+  for (const id of ['economy', 'standard', 'high'] as const) {
+    const preset = WATCH_BUDGET_PRESETS[id]
+    if (preset.reads === budget.reads && preset.wakeups === budget.wakeups) return id
+  }
+  return 'custom'
+}
+
+/** Custom inputs: whole numbers inside both bounds, or null while the text isn't one. */
+export function watchBudgetFromInput(readsText: string, wakeupsText: string): WatchBudget | null {
+  const reads = readsText.trim()
+  const wakeups = wakeupsText.trim()
+  if (!/^\d+$/.test(reads) || !/^\d+$/.test(wakeups)) return null
+  const next = { reads: Number(reads), wakeups: Number(wakeups) }
+  return watchBudgetInBounds(next.reads, next.wakeups) ? next : null
+}
+
+/** The body that saves a watch budget: always the exact full pair. */
+export function watchBudgetBody(budget: WatchBudget): Row {
+  return { watch_budget: { reads: budget.reads, wakeups: budget.wakeups } }
+}
+
 /** A workstream model; an empty `model` with a level runs the Bot Chat's model at that level. */
 export interface WorkModel {
   model: string
@@ -23,6 +89,8 @@ export interface WorkSettings {
   quickSteps?: number
   quickStepsChoices: number[]
   coordination?: Coordination
+  /** The bot's watch limits; undefined when the host is older or sent an invalid pair. */
+  watchBudget?: WatchBudget
   maxRunning: number
   maxRunningLimit: number
   afterRestart: 'continue' | 'ask'
@@ -48,6 +116,7 @@ export function parseWorkSettings(raw: unknown): WorkSettings {
     quickSteps: int(o.quick_steps),
     quickStepsChoices: (Array.isArray(o.quick_steps_choices) ? o.quick_steps_choices : []).filter((n): n is number => Number.isInteger(n) && (n as number) > 0),
     coordination: ['off', 'ask', 'auto'].includes(coordination) ? (coordination as Coordination) : undefined,
+    watchBudget: parseWatchBudget(o.watch_budget) ?? undefined,
     maxRunning: Math.max(1, int(o.max_running) ?? 3),
     maxRunningLimit: Math.max(1, int(o.max_running_limit) ?? 8),
     afterRestart: o.after_restart === 'ask' ? 'ask' : 'continue',

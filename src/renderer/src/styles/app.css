@@ -8616,6 +8616,19 @@ a.file-link:hover {
   text-align: right;
 }
 
+/* Edit Bot > Work > Coordination: the custom watch budget's two limits and Apply. */
+.watch-budget-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.watch-budget-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
 .call-settings {
   margin-top: 0;
   align-self: stretch;
