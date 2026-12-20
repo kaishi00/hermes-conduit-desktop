@@ -84,6 +84,7 @@ export class GuestSession {
   private leaving = false
   /** Set by stop(): work still in flight then changes nothing saved, so a removed record is never written back. */
   private stopped = false
+  private readonly writes = new AbortController()
 
   constructor(access: GuestAccess, private readonly store: GuestAccessStore, private readonly mailbox: GuestMailboxing,
     private readonly options: GuestSessionOptions = {}) {
@@ -103,8 +104,7 @@ export class GuestSession {
   }
 
   start(): void {
-    if (this.reader || this.revoked) return
-    this.stopped = false
+    if (this.reader || this.revoked || this.stopped) return
     // A turn still open from before a relaunch is asked after at once: its text wasn't kept, so from the start.
     for (const open of this.access.openTurns) this.sync(open.turn, -1)
     const reader = new AbortController()
@@ -115,6 +115,8 @@ export class GuestSession {
 
   stop(): void {
     this.stopped = true
+    this.writes.abort()
+    this.syncRequests.clear()
     this.reader?.abort()
     this.reader = null
     if (this.watchdog) clearInterval(this.watchdog)
@@ -147,7 +149,11 @@ export class GuestSession {
         const page = await this.mailbox.fetch(this.access.keys, this.access.cursor, 50, MAX_WAIT_S, signal)
         if (signal.aborted || this.stopped) return
         failures = 0
-        for (const delivered of page.envelopes) this.handle(delivered)
+        for (const delivered of page.envelopes) {
+          this.handle(delivered)
+          // A revoke stops the session synchronously: no later rows or ack for this page.
+          if (signal.aborted || this.stopped) return
+        }
         const last = page.envelopes.at(-1)
         if (last) await this.mailbox.ack(this.access.keys, last.seq).catch(() => undefined)
         if (page.next > this.access.cursor) {
@@ -187,17 +193,10 @@ export class GuestSession {
           // The accept of a send that stopped waiting: its turn runs in the chat it names.
           const late = this.lateSends.get(req)!
           this.lateSends.delete(req)
-          const data = body.data as Json | undefined
-          if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
-          else if (body.ok === false) {
-            const code = typeof body.code === 'string' ? body.code : 'unavailable'
-            // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
-            this.transcripts.get(late)?.fail(code)
-            this.changed(late)
-            this.closed(late)
-            if (code === 'not_yours' || code === 'revoked') this.drop(late)
-          }
-        } else if (this.early.size < 64) {
+          this.resolveLateSend(late, body)
+        } else {
+          // A stale reply backlog must not permanently lock out new replies racing their POST.
+          if (this.early.size >= 64) this.early.delete(this.early.keys().next().value!)
           this.early.set(req, body)
         }
         return
@@ -233,6 +232,7 @@ export class GuestSession {
 
   /** The watchdog's tick: asks after every open turn that needs it, at most once per SYNC_EVERY_S. */
   checkOpenTurns(): void {
+    if (this.stopped || this.revoked || this.leaving) return
     const moment = this.now()
     for (const open of this.access.openTurns) {
       const transcript = this.transcripts.get(open.turn)
@@ -334,7 +334,7 @@ export class GuestSession {
       this.accept(turn, accepted)
       return { turn, chat: accepted }
     } catch (error) {
-      if (error instanceof GuestRequestError && error.code === 'unreachable') return { turn, chat } // it may have gone: the watchdog asks after it
+      if (error instanceof GuestRequestError && error.code === 'unreachable') return { turn, chat: this.chatOfTurn.get(turn) ?? chat }
       this.forget(turn)
       throw error
     }
@@ -412,6 +412,7 @@ export class GuestSession {
 
   /** Asks the owner where a turn stands. Its answer is the turn's envelopes; only a refusal is a reply. */
   sync(turn: string, after: number): void {
+    if (this.stopped || this.revoked || this.leaving) return
     const req = 's' + randomId(15)
     this.syncRequests.set(req, turn)
     this.lastSync.set(turn, this.now())
@@ -468,14 +469,44 @@ export class GuestSession {
     const req = givenReq ?? 'q' + randomId(15)
     const body = { req, ...fields }
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      await this.post(kind, req, body)
+      try {
+        await this.post(kind, req, body)
+      } catch (error) {
+        if (lateTurn && error instanceof GuestRequestError && error.code === 'unreachable') this.trackLateSend(req, lateTurn)
+        throw error
+      }
       const reply = await this.waitReply(req)
       if (!reply) continue
       if (reply.ok !== true) throw new GuestRequestError(typeof reply.code === 'string' ? reply.code : 'unavailable')
       return (reply.data && typeof reply.data === 'object' ? reply.data : {}) as Json
     }
-    if (lateTurn && this.lateSends.size < 64) this.lateSends.set(req, lateTurn)
+    if (lateTurn) this.trackLateSend(req, lateTurn)
     throw new GuestRequestError('unreachable')
+  }
+
+  /** The owner can answer before the HTTP receipt fails, or any time afterwards. */
+  private trackLateSend(req: string, turn: string) {
+    const reply = this.early.get(req)
+    if (reply) {
+      this.early.delete(req)
+      this.resolveLateSend(turn, reply)
+      return
+    }
+    if (this.lateSends.size >= 64) this.lateSends.delete(this.lateSends.keys().next().value!)
+    this.lateSends.set(req, turn)
+  }
+
+  private resolveLateSend(late: string, body: Json) {
+    const data = body.data as Json | undefined
+    if (body.ok === true && data && typeof data.chat === 'string') this.accept(late, data.chat)
+    else if (body.ok === false) {
+      const code = typeof body.code === 'string' ? body.code : 'unavailable'
+      // Refused after all: the turn shows the owner's refusal, not a message that never arrived.
+      this.transcripts.get(late)?.fail(code)
+      this.changed(late)
+      this.closed(late)
+      if (code === 'not_yours' || code === 'revoked') this.drop(late)
+    }
   }
 
   private async post(kind: string, req: string, body: Json): Promise<void> {
@@ -486,13 +517,18 @@ export class GuestSession {
     const id = `q.${req}`
     const data = sealToOwner(this.access, kind, id, body, this.now())
     try {
-      await this.mailbox.send(this.access.ownerInbox, token, data, id)
+      await this.mailbox.send(this.access.ownerInbox, token, data, id, this.writes.signal)
     } catch (error) {
+      if (this.stopped) throw new GuestRequestError(this.revoked ? 'revoked' : 'unavailable')
       if (error instanceof GuestMailboxError && (error.status === 401 || error.status === 403)) {
         this.revokedNow()
         throw new GuestRequestError('revoked')
       }
-      if (error instanceof GuestMailboxError) throw new GuestRequestError(error.retryable ? 'unreachable' : 'unavailable')
+      if (error instanceof GuestMailboxError) {
+        // Even an oversized success receipt can mean the turn went through. Keep its id for sync.
+        const uncertainSend = kind === 'guest.send' && error.status !== null && error.status >= 200 && error.status < 300
+        throw new GuestRequestError(error.retryable || uncertainSend ? 'unreachable' : 'unavailable')
+      }
       throw error
     }
   }
@@ -503,6 +539,7 @@ export class GuestSession {
       this.early.delete(req)
       return Promise.resolve(early)
     }
+    if (this.stopped) return Promise.resolve(null)
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.waiting.get(req) === done) this.waiting.delete(req)

@@ -936,9 +936,10 @@ export class Production extends EventEmitter {
   /** The shelf as Studio and the agents see it: each clip with its own frame rate, once known; each slot's role resolved. */
   shelfView(): ShelfItem[] {
     const plan = this.plan()
+    const board = this.board()
     return this.s.shelf.map(e => {
       const fps = VIDEO_FILE.test(e.file) ? this.rateOf(absOf(this.folder, e.file)) : null
-      const role = this.roleOfSlot(e.slot, plan)
+      const role = this.roleOfSlot(e.slot, plan, board)
       return { ...e, ...(fps ? { fps } : {}), ...(role ? { role } : {}) }
     })
   }
@@ -1322,7 +1323,7 @@ export class Production extends EventEmitter {
     const technicalPending = pendingSlots.length - reviewPending.length
     if (reviewPending.length) out.push(`${plural(reviewPending.length, 'shelf asset')} waiting for ${this.person}’s review.`)
     if (technicalPending) out.push(`${plural(technicalPending, 'technical input')} not approved yet (sources, overlays and sounds); they can be planned without a review.`)
-    out.push(...this.outOfStep())
+    out.push(...this.outOfStep(beats))
     const agents = Object.values(this.s.agents).map(a => a.name)
     if (agents.length) out.push(`Agents on this film: ${[...new Set(agents)].join(', ')}.`)
     const others = this.pages.names().filter(n => n.toLowerCase() !== START_HERE.toLowerCase())
@@ -1337,7 +1338,7 @@ export class Production extends EventEmitter {
    * plain line; none when the Cut is in step. A still nobody asked for on a shot, or one a beat leans on, is a
    * reference, not a shot, so it's never counted as unplayed (but it does count as approved work with no Cut).
    */
-  outOfStep(): string[] {
+  outOfStep(beats: Beat[] = this.board()): string[] {
     const plan = this.plan()
     const shelfOf = (f: string | null | undefined) => {
       if (!f) return undefined
@@ -1368,7 +1369,6 @@ export class Production extends EventEmitter {
       if (n && n.version > u.e.version) out.push(`${u.what} plays version ${u.e.version} of “${u.e.slot}”; ${this.person} approved version ${n.version}.`)
     }
     const used = new Set(uses.map(u => u.e.slot))
-    const beats = this.board()
     const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const named = (slots: string[]) => `${slots.slice(0, 8).map(x => `“${x}”`).join(', ')}${slots.length > 8 ? ` and ${slots.length - 8} more` : ''}`
     const approvedSlots = [...new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))]
@@ -1416,9 +1416,10 @@ export class Production extends EventEmitter {
   noCutOffer(): { choices: string[]; note: string } | undefined {
     const plan = this.plan()
     if (plan.scenes.length) return undefined
+    const board = this.board()
     const footage =
       this.media.some(f => VIDEO_FILE.test(f)) ||
-      this.s.shelf.some(e => VIDEO_FILE.test(e.file) && ['source', 'overlay', undefined].includes(this.roleOfSlot(e.slot, plan)))
+      this.s.shelf.some(e => VIDEO_FILE.test(e.file) && ['source', 'overlay', undefined].includes(this.roleOfSlot(e.slot, plan, board)))
     if (!footage) return undefined
     return {
       choices: ['Build editable draft', 'Shelf comparison only'],
@@ -2455,7 +2456,7 @@ export class Production extends EventEmitter {
       }
       // a command that rendered only the scene's stretch wrote a file that starts at its in and stops at its out
       // so did Studio, for a scene it made: its render is the scene, start to end
-      const whole = composes(p) || (!p.file && !!p.render && rendersRange(p.render))
+      const whole = wholeScene(p)
       const a = whole ? 0 : Math.min(Math.max(0, p.in ? framesAt(p.in, fps) : 0), Math.max(0, r.frames - 1))
       const b = whole ? r.frames : Math.max(a + 1, Math.min(r.frames, p.out ? framesAt(p.out, fps) : r.frames))
       const behind = kind === 'working' && sc.hash !== r.hash
@@ -3059,12 +3060,13 @@ export class Production extends EventEmitter {
     else if (a.at_s !== undefined) reqs = nums(a.at_s, 'at_s').map(t => ({ frame: Math.floor(t * fps + 1e-6), t }))
     else throw new Error('scene frames: give at_s (seconds into the scene) or frame (0-based frame in the scene)')
     const version = this.s.scenes[id]?.version ?? 0
-    const spec = this.renderOf(id, plan)
-    const madeByStudio = composes(sc)
-    const whole = madeByStudio || (!!spec && rendersRange(spec))
+    const whole = wholeScene(sc)
     const offset = whole ? 0 : secondsOf(sc.in ?? { value: 0, rate: 1 })
-    const r = this.s.scenes[id]?.renders.at(-1)
-    const renderDur = r?.frames ? r.frames / (r.fps ?? fps) : undefined
+    const cur = this.s.scenes[id]
+    const r = cur?.renders.at(-1)
+    // only a render of the scene as it is now tells its length; a stale one (the scene was edited, its render not
+    // redone yet) would refuse frames the Cut already plays
+    const renderDur = r && r.frames && r.hash === cur?.hash ? r.frames / (r.fps ?? fps) : undefined
     const length = (() => {
       if (whole) return renderDur ?? (sc.out ? secondsOf(sc.out) - secondsOf(sc.in ?? { value: 0, rate: 1 }) : undefined)
       const sourceDur = renderDur ?? (this.isClip(id, plan) ? (this.secondsOf(this.clipFile(id, plan) ?? '') ?? undefined) : undefined)
@@ -3072,7 +3074,8 @@ export class Production extends EventEmitter {
       const inS = secondsOf(sc.in ?? { value: 0, rate: 1 })
       return sourceDur !== undefined ? Math.min(sourceDur, out ?? sourceDur) - inS : out !== undefined ? out - inS : undefined
     })()
-    if (length !== undefined && reqs.some(x => x.t > length - 1e-6)) {
+    // only a positive length bounds the scene: a hand-edited in >= out or a shorter clip must not refuse every frame
+    if (length !== undefined && length > 0 && reqs.some(x => x.t > length - 1e-6)) {
       throw new Error(`scene ${id} is ${+length.toFixed(2)} s long; at_s and frame must be inside it`)
     }
     const shots = await this.shots(id, reqs.map(x => offset + x.t), { jpeg: true })
@@ -4639,6 +4642,15 @@ export function rangeOf(p: PlanScene, spec: RenderSpec | null): PlanScene {
     op.op === 'freeze' ? { ...op, at: back(op.at) } : op.op === 'remap' ? { ...op, src: typeof op.src === 'number' ? back(op.src) : op.src.map(k => ({ ...k, v: back(k.v) })) } : op
   )
   return { ...p, in: undefined, out: p.out ? { value: back(secondsOf(p.out)), rate: 1 } : undefined, ...(ops ? { ops } : {}) }
+}
+
+/**
+ * Whether a scene's source already starts at its first used frame: a scene Studio composes, or a range render
+ * command over a file-less scene. Everything else (a clip, a code page, a whole-timeline command) starts at 0,
+ * so its in, out and frame times move back by in.
+ */
+export function wholeScene(p: PlanScene, spec: RenderSpec | null = p.file ? null : p.render ?? null): boolean {
+  return composes(p) || (!p.file && !!spec && rendersRange(spec))
 }
 
 export function timeOf(v: unknown, fps: number): RationalTime | undefined {

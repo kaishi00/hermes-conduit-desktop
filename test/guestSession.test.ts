@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { GuestAccessStore, memoryVault, type GuestAccess, type GuestOpenTurn } from '../src/main/guestAccess'
 import { GuestSession, type GuestSessionOptions } from '../src/main/guestSession'
+import { GuestMailboxError } from '../src/main/guestMailbox'
 import { guestInbox } from '../src/main/roomEnvelope'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
@@ -95,6 +96,48 @@ describe('guest session', () => {
       await vi.waitFor(() => expect(session.turnRows().find((r) => r.snapshot.turn === sent.turn)?.snapshot.state)
         .toMatchObject({ kind: 'failed', code: 'cap_reached' }))
     } finally { session.stop() }
+  })
+
+  it.each(['early', 'late'])('routes an %s accept when a new chat POST loses its receipt', async (timing) => {
+    const { session, mailbox, store } = fixture()
+    const accept = () => {
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: true, data: { chat: 'c_9' } }, sent.link, 1))
+    }
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      if (timing === 'early') accept()
+      throw timing === 'early' ? new GuestMailboxError('unreachable') : new GuestMailboxError('bad_answer', 201)
+    }
+    const sent = await session.send('new', 'furina', 'Hello')
+    expect(sent.chat).toBe(timing === 'early' ? 'c_9' : 'new')
+    if (timing === 'late') accept()
+    expect(session.turnRows()[0]?.chat).toBe('c_9')
+    expect(store.access(OWNER.inbox)?.openTurns[0]?.chat).toBe('c_9')
+    expect(mailbox.sent).toHaveLength(1)
+  })
+
+  it('honors a refusal that beats an interrupted POST receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    const deliver = mailbox.send.bind(mailbox)
+    mailbox.send = async (...args) => {
+      await deliver(...args)
+      const sent = mailbox.sent[0].opened!
+      session.handle(mailbox.sealedForGuest('guest.reply', { req: sent.body.req, ok: false, code: 'cap_reached' }, sent.link, 1))
+      throw new GuestMailboxError('unreachable')
+    }
+    await session.send('new', 'furina', 'Hello')
+    expect(session.turnRows()[0]?.snapshot.state).toMatchObject({ kind: 'failed', code: 'cap_reached' })
+    expect(store.access(OWNER.inbox)?.openTurns).toEqual([])
+  })
+
+  it('keeps a sent turn for sync when the mailbox returns an oversized success receipt', async () => {
+    const { session, mailbox, store } = fixture()
+    mailbox.sendError = () => new GuestMailboxError('bad_answer', 201)
+    const { turn } = await session.send('c_1', 'furina', 'Hello')
+    expect(store.access(OWNER.inbox)?.openTurns.map((open) => open.turn)).toEqual([turn])
+    expect(mailbox.sent).toHaveLength(1)
   })
 
   it('no answer twice is unreachable', async () => {
@@ -303,6 +346,30 @@ describe('guest session', () => {
     try {
       await until(() => session.snapshot('t_x')?.text === 'Hi')
       expect(store.access(OWNER.inbox)!.cursor).toBe(1)
+    } finally { session.stop() }
+  })
+
+  it('aborts outstanding writes and does not restart or sync after stop', async () => {
+    const { session, mailbox, clock } = fixture(() => [], [open()])
+    const send = vi.spyOn(mailbox, 'send')
+    session.start()
+    session.stop()
+    clock.advance(60)
+    session.checkOpenTurns()
+    session.sync('t_open', 0)
+    session.start()
+    await expect(session.bots()).rejects.toMatchObject({ code: 'unavailable' })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0].at(-1)).toMatchObject({ aborted: true })
+  })
+
+  it('does not write an ack after a revoke in a fetched page', async () => {
+    const { session, mailbox } = fixture()
+    mailbox.deliver('guest.revoked', {}, 'dev_mei_mac')
+    session.start()
+    try {
+      await until(() => session.revoked)
+      expect(mailbox.acks).toEqual([])
     } finally { session.stop() }
   })
 

@@ -15,6 +15,7 @@ import {
   permissionsNote, usageLine, type GuestInviteMade, type GuestMode, type GuestsClient, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
+import { keepLinkName, MAX_NAME_LENGTH, readLinkName } from '../state/roomLinks'
 import { inSelectMenu, Select } from './Select'
 import { SwitchRow } from './ModelSheet'
 
@@ -307,17 +308,25 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // No Multiplayer name yet: ask, so the guest doesn't see the invite as from "Your host".
+  // Read again when the sheet opens: a name typed in an earlier sheet this visit is kept, not the page's copy.
+  const [keptOwner] = useState(() => owner?.trim() || readLinkName().trim() || null)
+  const asksOwner = !keptOwner
+  const [ownerName, setOwnerName] = useState('')
   const trimmed = name.trim()
   const guestName = trimmed || t('Your guest')
   const botName = shared.length === 1 ? shared[0]!.name : t('these bots')
   const addable = bots.filter((b) => !shared.some((s) => s.id === b.id))
 
   async function make() {
-    if (!trimmed || !shared.length || working) return
+    if (!trimmed || !shared.length || working || (asksOwner && !ownerName.trim())) return
     setWorking(true)
     setError(null)
     try {
-      setMade(await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, shared.map((b) => b.id), owner, guest?.id))
+      const typedOwner = ownerName.trim().slice(0, MAX_NAME_LENGTH)
+      if (asksOwner && typedOwner) keepLinkName(typedOwner)
+      setMade(await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, shared.map((b) => b.id),
+        asksOwner ? typedOwner || null : keptOwner, guest?.id))
     } catch (e) {
       setError(guestsMessage(e))
     }
@@ -353,6 +362,13 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
             <input className="input-ask-field" autoFocus value={name} maxLength={MAX_GUEST_NAME} placeholder={t("Guest's name")}
               aria-label={t("Guest's name")} onChange={(e) => setName(e.target.value)} />
           )}
+          {asksOwner ? (
+            <>
+              <input className="input-ask-field" value={ownerName} maxLength={MAX_NAME_LENGTH} placeholder={t('Your name')}
+                aria-label={t('Your name')} onChange={(e) => setOwnerName(e.target.value)} />
+              <p className="meta">{t('Your guest sees the invite is from this name.')}</p>
+            </>
+          ) : null}
           <h3>{t('How they share {bot}', { bot: botName })}</h3>
           <div className="segmented" role="group" aria-label={t('How they share {bot}', { bot: botName })}>
             {(['shared', 'private'] as const).map((each) => (
@@ -379,7 +395,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, onClose }
           ) : null}
           {error ? <p className="error-text">{error}</p> : null}
           <div className="link-actions">
-            <button type="submit" className="primary" disabled={working || !trimmed || !shared.length}>
+            <button type="submit" className="primary" disabled={working || !trimmed || !shared.length || (asksOwner && !ownerName.trim())}>
               {working ? t('Working…') : t('Show invite code')}
             </button>
           </div>
