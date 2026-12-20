@@ -491,9 +491,33 @@ export function useKeptCanDisband(kept: readonly KeptHost[], on: boolean): Reado
 export const KEPT_CAPABILITIES_RETRY_MS = 30_000
 
 /**
+ * Whether the Bots page's auto-open (it opens the bot last here whenever nothing else does) waits a commit:
+ * an Edit Bot carried across a switch opens in the same commit that effect reads `editingBot` as still null,
+ * so the carry holds it and the auto-open stays put until the editor is set. `hold()` before opening the
+ * carried editor; `blocks()` in the auto-open; `release()` once Bots is showing the editor (or is left).
+ */
+export class BotsAutoOpenHold {
+  private held = false
+
+  hold(): void {
+    this.held = true
+  }
+
+  blocks(): boolean {
+    return this.held
+  }
+
+  release(): void {
+    this.held = false
+  }
+}
+
+/**
  * The other combined dashboards whose plugin keeps guests, read once while the bots list shows: a far bot's
  * right-click menu offers Share with a guest where its own host serves it (`GUESTS_CAPABILITY`), as this
- * dashboard's bots do. A failed read keeps what the host showed before; Bots showing again reads every host anew.
+ * dashboard's bots do. A host whose read failed is asked again a little later, alone, keeping what it said
+ * last meanwhile (as `useKeptCanDisband` does); one that answered, or whose Hermes has no status route
+ * (404), is final until the list is shown again or a host's live state changes.
  */
 export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): ReadonlySet<string> {
   const live = kept
@@ -501,17 +525,30 @@ export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): Reado
     .map(h => h.url)
     .join('\n')
   const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set())
+  const [retry, setRetry] = useState<{ live: string; urls: readonly string[] } | null>(null)
+  // A retry narrows one read only, the one its timer starts: a host leaving and coming back, or the list
+  // shown again, asks every host afresh.
+  const retried = useRef<object | null>(null)
   useEffect(() => {
     if (!on || !live) return
     let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     const urls = live.split('\n')
+    const narrowed = retry !== null && retry.live === live && retried.current !== retry
+    retried.current = retry
+    const asked = narrowed ? urls.filter(url => retry.urls.includes(url)) : urls
     const read = async (url: string) => {
-      const outcome = await window.conduit.keptHttp(url, STATUS_PATH).catch(() => ({ ok: false as const, error: '' }))
-      if (!outcome.ok) return { url, can: null as boolean | null }
+      let outcome: RpcOutcome
+      try {
+        outcome = await window.conduit.keptHttp(url, STATUS_PATH)
+      } catch {
+        outcome = { ok: false, error: '' }
+      }
+      if (!outcome.ok) return { url, final: outcome.code === 404, can: null as boolean | null }
       const status = pluginStatus(outcome.result)
-      return { url, can: status.state === 'reported' && status.capabilities.includes(GUESTS_CAPABILITY) }
+      return { url, final: true, can: status.state === 'reported' && status.capabilities.includes(GUESTS_CAPABILITY) }
     }
-    void Promise.all(urls.map(read)).then(found => {
+    void Promise.all(asked.map(read)).then(found => {
       if (stopped) return
       setHosts(before => {
         const after = new Set(
@@ -522,11 +559,14 @@ export function useKeptGuestHosts(kept: readonly KeptHost[], on: boolean): Reado
         )
         return after.size === before.size && [...after].every(url => before.has(url)) ? before : after
       })
+      const failed = found.filter(f => !f.final).map(f => f.url)
+      if (failed.length) timer = setTimeout(() => setRetry({ live, urls: failed }), KEPT_CAPABILITIES_RETRY_MS)
     })
     return () => {
       stopped = true
+      if (timer) clearTimeout(timer)
     }
-  }, [live, on])
+  }, [live, on, retry])
   return hosts
 }
 

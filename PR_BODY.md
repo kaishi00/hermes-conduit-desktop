@@ -9,11 +9,11 @@ Right-clicking a bot on the Bots list now shows the same menu whichever combined
 - **Edit Bot** (and Edit profile on the chat list's profile column) — opens on the bot's own dashboard: the window switches there and opens the editor once that host's bots are read (`editProfileAfterSwitch` / `takeEditProfileAfterSwitch`, beside the existing `showProfileAfterSwitch` / `openBotAfterSwitch`). The editor is wired to the shown dashboard's connection, so it can't edit a far host's bot in place.
 - **Move Earlier / Move Later** — a far bot steps in the group's one order like this dashboard's bots; the menu's step now takes the tile instead of rebuilding a mixed key from the shown host (it used to compute a far bot's key on the wrong host).
 
-Only Share with a guest can be absent, and only for a bot whose host doesn't keep guests — the same condition this dashboard's bots already had. No other item is hidden on a far bot. Sibling iOS PR: kaishi00/hermes-conduit#<IOS_PR> (the phone's long-press menu gets the same full menu).
+Only Share with a guest can be absent, and only for a bot whose host doesn't keep guests — the same condition this dashboard's bots already had. No other item is hidden on a far bot. Sibling iOS PR: kaishi00/hermes-conduit#5047 (the phone's long-press menu gets the same full menu).
 
 ## Feature map
 
-- hermes-conduit `docs/FEATURE_MAP.md` entries **Bots Home** and **Combined dashboards**: updated in the iOS sibling PR (kaishi00/hermes-conduit#<IOS_PR>), which carries the phone's side of the same fix. This repo's side is `src/renderer/src/components/BotsHome.tsx` (bot menu), `src/renderer/src/components/ProfileColumn.tsx` (Edit profile on every face), `src/renderer/src/App.tsx` (routing) and this repo's `src/main/keptHosts.ts` write rules.
+- hermes-conduit `docs/FEATURE_MAP.md` entries **Bots Home** and **Combined dashboards**: updated in the iOS sibling PR (kaishi00/hermes-conduit#5047), which carries the phone's side of the same fix. This repo's side is `src/renderer/src/components/BotsHome.tsx` (bot menu), `src/renderer/src/components/ProfileColumn.tsx` (Edit profile on every face), `src/renderer/src/App.tsx` (routing) and this repo's `src/main/keptHosts.ts` write rules.
 
 ## Testing
 

@@ -24,7 +24,11 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
     expect(source).toContain('editProfileAfterSwitch({ host, bot })')
     expect(source).toContain('switchCarrying(host)')
     expect(source).toContain('const bot = takeEditProfileAfterSwitch(statusUrl, roster.bots)')
-    expect(source).toContain('if (bot) editProfile(bot)')
+    // The edit opens in a commit the Bots auto-open still sees `editingBot` null in: the carry holds the auto-open.
+    expect(source).toContain('const botsAutoOpen = useRef(new BotsAutoOpenHold())')
+    expect(source).toContain('botsAutoOpen.current.hold() editProfile(bot)')
+    expect(source).toContain('botsAutoOpen.current.release()')
+    expect(source).toContain('if (botsAutoOpen.current.blocks()) return')
   })
 
   it("offers Share with a guest per host and points the sheet at the bot's own host's guest routes", () => {
