@@ -115,7 +115,8 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     if (!change) return
     if (change.state === 'ended') {
       ended.current.set(change.key, request.current)
-      void read(undefined, true)
+      // A shown terminal keeps its view; the next list read after the settle clears it.
+      if (screenKind.current === 'list') void read(undefined, true)
       return
     }
     if (change.state !== 'refused') return

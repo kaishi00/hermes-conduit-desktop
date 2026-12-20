@@ -449,4 +449,20 @@ describe('Code terminal handoff', () => {
     expect(div.textContent).toContain('one')
     act(() => root.unmount())
   })
+
+  it('keeps an open resumed terminal when another shell\'s End settles', async () => {
+    http.mockResolvedValue(list(row('chosen'), row('other', '/work/web')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    expect(open).toHaveBeenCalledTimes(1)
+    const gets = http.mock.calls.filter(call => call[1] === 'GET').length
+    await act(async () => { await endTerminal(terminalEndKey(studio, 'dev', 'other'), async () => {}) })
+    await settle()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(http.mock.calls.filter(call => call[1] === 'GET')).toHaveLength(gets)
+    expect(div.textContent).toContain('Running terminals')
+    act(() => root.unmount())
+  })
 })
