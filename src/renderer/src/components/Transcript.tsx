@@ -1062,7 +1062,7 @@ export function ConnectorEventCard({ event, at }: { event: ConnectorEvent; at?: 
 export function HandoffNoteCard({ note, at }: { note: HandoffItem; at?: number }) {
   const shown = useMemo(() => cronReportMediaTags(note.body), [note.body])
   return (
-    <div className="cron-report handoff-note">
+    <div className="cron-report">
       <div className="cron-report-head">
         <Icon name={note.isReceipt ? 'check' : 'send'} />
         <strong>{note.title}</strong>
