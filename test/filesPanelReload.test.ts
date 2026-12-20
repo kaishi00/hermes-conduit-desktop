@@ -6,11 +6,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // The host's file: its text and date move on as a scheduled job rewrites it.
 let version = 1
 let dateless = false
+let saveCode = 0
 const saves: unknown[] = []
 const reads: string[] = []
 // While set, a text read waits until `release` is called.
 let held: (() => void) | null = null
 let holdReads = false
+// While set, a save answer waits until its release is called.
+let heldSave: (() => void) | null = null
+let holdSaves = false
+// Dialogs: answer at once, or wait for the test to answer.
+const asked: string[] = []
+let askAnswer = true
+let heldAsk: ((ok: boolean) => void) | null = null
+let holdAsk = false
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (_method: string, path: string, body?: unknown) => {
@@ -31,6 +40,12 @@ vi.mock('../src/renderer/src/gateway', () => ({
       }
       if (url.pathname.endsWith('/save')) {
         saves.push(body)
+        if (holdSaves) await new Promise<void>(resolve => (heldSave = resolve))
+        if (saveCode) {
+          const code = saveCode
+          saveCode = 0
+          throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
+        }
         return dateless ? {} : { entry: { mtime: 100 } }
       }
       return {}
@@ -38,14 +53,29 @@ vi.mock('../src/renderer/src/gateway', () => ({
   },
   GatewayError: class extends Error {}
 }))
+vi.mock('../src/renderer/src/state/dialogs', () => {
+  const ask = async (message: string) => {
+    asked.push(message)
+    if (holdAsk) return new Promise<boolean>(resolve => (heldAsk = resolve))
+    return askAnswer
+  }
+  return { usePageDialogs: () => ({ ask, askText: async () => null }) }
+})
 
 beforeEach(() => {
   holdReads = false
   held = null
+  holdSaves = false
+  heldSave = null
+  saveCode = 0
   version = 1
   dateless = false
   saves.length = 0
   reads.length = 0
+  asked.length = 0
+  askAnswer = true
+  holdAsk = false
+  heldAsk = null
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
     { platform: 'linux' } as Record<string, unknown>,
@@ -313,6 +343,213 @@ describe('a file open in the Folder shows what the host has now', () => {
     await settle()
     expect(shiftCanceled).toBe(false)
     expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')!.value).toBe('  version 1')
+    act(() => root.unmount())
+  })
+})
+
+// desktop#2246: a save's answer or 409 confirmation can arrive after its tab,
+// draft or words changed.
+describe('a Folder save that lands after its tab or draft changed', () => {
+  const mountFolder = async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    const row = (name: string) =>
+      [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes(name)) as HTMLButtonElement
+    const button = (label: string) =>
+      [...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === label) as HTMLButtonElement
+    const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.ws-tab [role="tab"]')]
+    const click = async (control: Element | null | undefined) => {
+      if (!control) throw new Error('control missing')
+      act(() => (control as HTMLElement).click())
+      await settle()
+    }
+    const type = async (text: string) => {
+      const editor = host.querySelector<HTMLTextAreaElement>('.ws-editor')!
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      act(() => {
+        setValue.call(editor, text)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await settle()
+    }
+    return { host, root, row, button, tabs, click, type }
+  }
+  const shown = (host: HTMLElement) => host.querySelector('.ws-code, .ws-markdown')?.textContent ?? ''
+  const asksReplace = () => asked.some(message => message.includes('Replace it with your changes?'))
+
+  it('a fresh read after a dateless save pairs the new date with the text, and the next save sends that date', async () => {
+    dateless = true
+    const { host, root, row, button, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('saved text')
+    await click(button('Save'))
+    expect(saves).toHaveLength(1)
+
+    version = 5
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]') as HTMLButtonElement)
+    expect(shown(host)).toContain('version 5')
+
+    await click(button('Edit'))
+    await type('after repair')
+    await click(button('Save'))
+    expect(saves[1]).toMatchObject({ content: 'after repair', expected_mtime: 5 })
+    act(() => root.unmount())
+  })
+
+  it('a save held while its tab is closed and reopened leaves the replacement tab’s text and date alone', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    await click(tabs().find(tab => tab.textContent?.includes('notes.md')))
+    await click(button('Edit'))
+    await type('old tab text')
+
+    holdSaves = true
+    await click(button('Save'))
+    expect(heldSave).not.toBeNull()
+    expect(saves).toHaveLength(1)
+
+    // Close the tab that is saving (the discard is confirmed), then reopen it
+    // on a fresh read and edit it.
+    await click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    await click(host.querySelector('[data-back]'))
+    version = 2
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]') as HTMLButtonElement)
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('replacement draft')
+
+    holdSaves = false
+    act(() => heldSave!())
+    await settle()
+    expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('replacement draft')
+    await click(button('Save'))
+    expect(saves[1]).toMatchObject({ content: 'replacement draft', expected_mtime: 2 })
+    act(() => root.unmount())
+  })
+
+  it('an immediate 409 asks to replace and saves the draft without the old guard', async () => {
+    const { host, root, row, button, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('first draft')
+
+    saveCode = 409
+    await click(button('Save'))
+    expect(asksReplace()).toBe(true)
+    expect(saves).toHaveLength(2)
+    expect(saves[0]).toMatchObject({ content: 'first draft', expected_mtime: 1 })
+    expect(saves[1]).toMatchObject({ content: 'first draft' })
+    expect((saves[1] as { expected_mtime?: number }).expected_mtime).toBeUndefined()
+    expect(shown(host)).toContain('first draft')
+    act(() => root.unmount())
+  })
+
+  it('a 409 confirmation saves the draft as it stands when confirmed, not the one saved before', async () => {
+    const { host, root, row, button, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('first draft')
+
+    holdSaves = true
+    saveCode = 409
+    await click(button('Save'))
+    expect(heldSave).not.toBeNull()
+    // Typed while the save waited, and again while its Replace question waits.
+    await type('second draft')
+    holdSaves = false
+    holdAsk = true
+    act(() => heldSave!())
+    await settle()
+    expect(asksReplace()).toBe(true)
+    expect(heldAsk).not.toBeNull()
+
+    await type('third draft')
+    act(() => heldAsk!(true))
+    await settle()
+    expect(saves).toHaveLength(2)
+    expect(saves[1]).toMatchObject({ content: 'third draft' })
+    expect((saves[1] as { expected_mtime?: number }).expected_mtime).toBeUndefined()
+    expect(shown(host)).toContain('third draft')
+    act(() => root.unmount())
+  })
+
+  it('a held 409 after its tab was closed and reopened neither prompts nor replaces the new draft', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    await click(tabs().find(tab => tab.textContent?.includes('notes.md')))
+    await click(button('Edit'))
+    await type('old draft')
+
+    holdSaves = true
+    saveCode = 409
+    await click(button('Save'))
+    expect(heldSave).not.toBeNull()
+
+    await click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    await click(host.querySelector('[data-back]'))
+    version = 2
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]') as HTMLButtonElement)
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('replacement draft')
+
+    const askedBefore = asked.length
+    holdSaves = false
+    act(() => heldSave!())
+    await settle()
+    expect(asked.slice(askedBefore).some(message => message.includes('Replace it with your changes?'))).toBe(false)
+    expect(saves).toHaveLength(1)
+    expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('replacement draft')
+    await click(button('Save'))
+    expect(saves[1]).toMatchObject({ content: 'replacement draft', expected_mtime: 2 })
+    act(() => root.unmount())
+  })
+
+  it('a 409 confirmation after its tab was closed and reopened does not replace the new draft', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    await click(tabs().find(tab => tab.textContent?.includes('notes.md')))
+    await click(button('Edit'))
+    await type('old draft')
+
+    holdSaves = true
+    saveCode = 409
+    await click(button('Save'))
+    expect(heldSave).not.toBeNull()
+    holdSaves = false
+    holdAsk = true
+    act(() => heldSave!())
+    await settle()
+    expect(asksReplace()).toBe(true)
+    expect(heldAsk).not.toBeNull()
+
+    // While the conflict question waits, leave that tab and open the file
+    // again with a new draft. The discard question answers at once.
+    holdAsk = false
+    await click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    await click(host.querySelector('[data-back]'))
+    version = 2
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]') as HTMLButtonElement)
+    await click(row('notes.md'))
+    await click(button('Edit'))
+    await type('replacement draft')
+
+    act(() => heldAsk!(true))
+    await settle()
+    expect(saves).toHaveLength(1)
+    expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('replacement draft')
     act(() => root.unmount())
   })
 })

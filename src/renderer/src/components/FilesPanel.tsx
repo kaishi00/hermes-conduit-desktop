@@ -108,10 +108,16 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<WorkspaceSearch | 'loading' | { error: string } | null>(null)
   // The open files, a tab each (issue 454); `open` is the one shown, none while the tree shows.
-  const [files, setFiles] = useState<FolderTabs<OpenFile>>(NO_TABS)
+  const [files, setFilesState] = useState<FolderTabs<OpenFile>>(NO_TABS)
   const open = files.files.find(f => f.entry.path === files.active) ?? null
+  // Every change lands in the ref at once: a save's answer or a Replace
+  // question can arrive before React draws the tab that began it (#2246).
   const filesRef = useRef(files)
-  filesRef.current = files
+  const setFiles = useCallback((change: FolderTabs<OpenFile> | ((current: FolderTabs<OpenFile>) => FolderTabs<OpenFile>)) => {
+    const next = typeof change === 'function' ? change(filesRef.current) : change
+    filesRef.current = next
+    setFilesState(next)
+  }, [])
   const setTab = (path: string, change: (file: OpenFile) => OpenFile) => setFiles(current => updateTab(current, path, change))
   const [menu, setMenu] = useState<Menu | null>(null)
   const menuFit = useFittedMenu(menu)
@@ -210,6 +216,9 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         // A refresh started before a save cannot vouch for the saved text,
         // even if the save kept the old date or the listing looks newer.
         if (tab.saving || tab.saveID !== shown.saveID || !tab.preview) return tab
+        // Overlapping refreshes: one may have already adopted a newer listing
+        // while this read ran, so this read only replaces it when its own
+        // listing is newer still. Saves change saveID and stop above.
         const newer = dated.mtime !== undefined && tab.entry.mtime !== undefined && dated.mtime > tab.entry.mtime
         if (tab.entry.mtime !== shown.entry.mtime && !newer) return tab
         // Typed into meanwhile: the changes stay, on the text they began from.
@@ -465,12 +474,17 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     }
   }
 
-  const save = async (replace = false) => {
-    if (!open || open.draft === undefined) return
-    const { entry, draft } = open
+  const save = async (replace = false, retry?: { path: string; saveID: symbol }) => {
+    const target = retry ? filesRef.current.files.find(f => f.entry.path === retry.path) : open
+    if (!target || target.draft === undefined) return
+    // A Replace answer acts on the tab that asked, with the draft it shows
+    // now: not a tab closed and opened again, or another save begun since.
+    if (retry && (target.saveID !== retry.saveID || target.saving)) return
+    const { entry, draft } = target
     const saveID = Symbol()
     setTab(entry.path, current => ({ ...current, saving: true, saveID }))
     setNote(null)
+    const owns = () => filesRef.current.files.find(f => f.entry.path === entry.path)?.saveID === saveID
     try {
       const answer = (await gateway.http('POST', changePath('save', profile), {
         root,
@@ -493,8 +507,13 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       void list(parentPath(entry.path))
     } catch (e) {
       setTab(entry.path, current => current.saveID !== saveID ? current : { ...current, saving: false })
-      if ((e as { code?: unknown }).code === 409 && await ask(`${message(e)}\n\n${t('Replace it with your changes?')}`)) void save(true)
-      else setNote(message(e))
+      // A late failure for a tab that changed meanwhile (or another save) is
+      // not this tab's to ask about or write.
+      if (!owns()) return
+      const text = message(e)
+      if ((e as { code?: unknown }).code === 409 && await ask(`${text}\n\n${t('Replace it with your changes?')}`)) {
+        if (owns()) void save(true, { path: entry.path, saveID })
+      } else if (owns()) setNote(text)
     }
   }
 
