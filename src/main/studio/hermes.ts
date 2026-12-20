@@ -47,6 +47,7 @@ const TOOLS: Record<string, string> = {
   sources: 'studio_sources',
   transcript: 'studio_transcript',
   frames: 'studio_frames',
+  stage_state: 'studio_stage_state',
   rhythm: 'studio_rhythm'
 }
 

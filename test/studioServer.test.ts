@@ -2216,6 +2216,67 @@ describe('editorial roles and the start of a Cut', () => {
 
 })
 
+describe('Stage observability and Start here', () => {
+  it('reads Stage state and scene-local frames without moving the Stage', async () => {
+    const { p, renderer } = production()
+    const calls: { url: string; times: number[] }[] = []
+    const fake = renderer.frames
+    renderer.frames = async (url, times, opts) => {
+      calls.push({ url, times })
+      return fake(url, times, opts)
+    }
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 's13' }, { id: 's14' }] }, { files: true, by: 'Codex' })
+    p.setStage({ scene: 's13', w: 1280, h: 720, dur: 4 })
+    const st = p.stageState()
+    expect(st).toMatchObject({ read_only: true, scene: 's13', fps: 24, size: { w: 1280, h: 720 }, dur: 4 })
+    expect(st.page).toContain('127.0.0.1:5173')
+    expect(st.url).toContain('s13')
+    expect(st.scenes.map(x => [x.id, !!x.on_stage])).toEqual([['s13', true], ['s14', false]])
+    expect(st.note).toMatch(/playhead is not kept/i)
+    // scene-local frame 32 at 24 fps is 32/24 s into s13, read from the scene itself
+    const local = await p.framesFor({ scene: 's13', frame: 32 })
+    expect(local).toMatchObject({ scene: 's13', fps: 24 })
+    expect(local.frames).toEqual([{ scene: 's13', version: local.version, frame: 32, time_s: +((32 / 24).toFixed(4)) }])
+    expect(calls.at(-1)!.times).toEqual([+((32 / 24).toFixed(6))])
+    expect(calls.at(-1)!.url).toContain('s13')
+    expect(local.images[0].caption).toMatch(/^scene s13 v\d+ at 1\.33 s \(frame 32 at 24 fps\)$/)
+    // seconds into the scene land on the same scene-local frame
+    const bySec = await p.framesFor({ scene: 's13', at_s: 1.5 })
+    expect(bySec.frames[0]).toMatchObject({ scene: 's13', frame: 36, time_s: 1.5 })
+    // read-only: neither call moved the Stage's selected scene
+    expect(p.stageState().scene).toBe('s13')
+    expect(p.view('', null).stageScene).toBe('s13')
+    await expect(p.framesFor({ scene: 'nope', frame: 1 })).rejects.toThrow(/no scene nope/)
+    await expect(p.framesFor({ scene: 's13' })).rejects.toThrow(/give at_s.*or frame/)
+    await expect(p.framesFor({ scene: 's13', frame: -1 })).rejects.toThrow(/whole frame number/)
+    await expect(p.framesFor({ scene: 's13', frame: 1.5 })).rejects.toThrow(/whole frame number/)
+    await expect(p.framesFor({ scene: 's13', frame: 1, at_s: 1 })).rejects.toThrow(/not both/)
+    await expect(p.framesFor({ scene: 's13', frame: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] })).rejects.toThrow(/up to 12/)
+  })
+
+  it('shows slot and version in Start here and counts technical inputs apart from review requests', () => {
+    const { p } = production()
+    const src = tmp()
+    for (const f of ['oath.wav', 'plate.mp4', 'room.wav', 'ref1.png']) writeFileSync(join(src, f), f)
+    const oath = p.publish('Nahida', join(src, 'oath.wav'), { title: 'The Oath', slot: 'The Oath', role: 'audio' })
+    p.approveAsset(oath.id)
+    p.setPlanFrom({ music: 'The Oath' }, { files: true, by: 'Codex' })
+    const facts = p.facts()
+    expect(facts).toContain('Music: “The Oath” v1.')
+    expect(facts.join('\n')).not.toContain(oath.sha)
+    expect(p.shelfView().find(e => e.id === oath.id)?.role).toBe('audio')
+    // technical inputs (sources, overlays, sounds) are not review requests, while approval status stays as it was
+    p.publish('Nahida', join(src, 'plate.mp4'), { title: 'Plate', slot: 'Plate', role: 'source' })
+    p.publish('Nahida', join(src, 'room.wav'), { title: 'Room tone', slot: 'Room tone', role: 'audio' })
+    const look = p.publish('Nahida', join(src, 'ref1.png'), { title: 'Look', slot: 'Look', role: 'reference' })
+    const waiting = p.facts()
+    expect(waiting).toContain('1 shelf asset waiting for Eric’s review.')
+    expect(waiting.join('\n')).toContain('2 technical inputs not approved yet (sources, overlays and sounds); they can be planned without a review.')
+    expect(p.shelfItems().find(e => e.id === look.id)?.approved).toBe(false)
+    expect(p.shelfItems().filter(e => ['Plate', 'Room tone'].includes(e.slot)).every(e => !e.approved)).toBe(true)
+  })
+})
+
 describe('the MCP server', () => {
   let p: Production
   let server: StudioServer
@@ -2270,6 +2331,19 @@ describe('the MCP server', () => {
     writeFileSync(join(cwd, 'a.mp4'), 'clip')
     expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
     expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
+  })
+
+  it('exposes read-only stage_state and scene-local frames through the MCP tools', async () => {
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 's13' }] }, { files: true, by: 'Codex' })
+    p.setStage({ scene: 's13', w: 1280, h: 720, dur: 2 })
+    const st = await call('studio_stage_state')
+    expect(st.json).toMatchObject({ read_only: true, scene: 's13', fps: 24, size: { w: 1280, h: 720 }, dur: 2 })
+    expect(st.json.scenes).toEqual([{ id: 's13', version: expect.any(Number), on_stage: true }])
+    const fr = await call('studio_frames', { scene: 's13', frame: 32 })
+    expect(fr.json.frames[0]).toMatchObject({ scene: 's13', frame: 32, time_s: 1.3333 })
+    expect(fr.content.some(c => c.type === 'text' && /scene s13 v\d+ at 1\.33 s \(frame 32 at 24 fps\)/.test(c.text ?? ''))).toBe(true)
+    expect((await call('studio_frames', { scene: 'nope', frame: 1 })).error).toBe(true)
+    expect(p.stageState().scene).toBe('s13')
   })
 
   it('takes editorial roles on publish, classifies slots and links beats with a dry run', async () => {

@@ -342,18 +342,26 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_frames',
     description:
-      "Look at a Cut: its frames at given seconds (at_s, up to 12), each from its scene's own clip or page at the production's full size when that is what the Cut shows, or a contact sheet of a stretch (from_s, to_s, count up to 48) from the Cut itself. Each picture says which scene and how far into it. Check a trim, a crossfade or a whole pass without copying the Cut anywhere.",
+      "Look at a Cut: its frames at given seconds (at_s, up to 12), each from its scene's own clip or page at the production's full size when that is what the Cut shows, or a contact sheet of a stretch (from_s, to_s, count up to 48) from the Cut itself. Each picture says which scene and how far into it. Check a trim, a crossfade or a whole pass without copying the Cut anywhere. With scene, look at that scene's own frames instead, at scene-local seconds (at_s) or 0-based frames (frame, at the Cut's rate): read-only, it never moves the Stage's playhead. Read the Stage's selected scene with studio_stage_state.",
     inputSchema: {
       type: 'object',
       properties: {
         cut: { type: 'string', description: 'working (default), approved, or a saved pass by its name' },
-        at_s: { type: ['number', 'array'], items: { type: 'number' }, description: 'seconds in the Cut' },
+        scene: { type: 'string', description: 'a scene id from the plan: return that scene\'s own frames at scene-local at_s or frame' },
+        at_s: { type: ['number', 'array'], items: { type: 'number' }, description: 'seconds in the Cut, or with scene, seconds into that scene' },
+        frame: { type: ['number', 'array'], items: { type: 'number' }, description: 'with scene: a 0-based frame in that scene at the Cut\'s rate, or a list (up to 12)' },
         full: { type: 'boolean', description: 'false: the Cut’s own frames at its preview size, as assembled' },
         from_s: { type: 'number' },
         to_s: { type: 'number' },
         count: { type: 'number', description: 'frames on the contact sheet (default 12)' }
       }
     }
+  },
+  {
+    name: 'studio_stage_state',
+    description:
+      "Read what the Stage has selected, without changing it: the scene id and its version, the Stage URL, the scene page address, the frame size, duration and Cut rate, and every scene in the plan with the one on the Stage marked. The playhead is not persisted: to look at a scene-local moment use studio_frames with scene and at_s or frame; use studio_notes for the person's changes pinned to the live Stage.",
+    inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'studio_rhythm',
@@ -911,6 +919,8 @@ export class StudioServer {
         return (await p.rhythmView(a, { files: !remote })) as unknown as Out
       case 'studio_frames':
         return (await p.framesFor(a)) as unknown as Out
+      case 'studio_stage_state':
+        return p.stageState() as unknown as Out
       case 'studio_kit': {
         if (remote) throw new Error('Scenes written in code need an agent on the person\'s computer for now: publish clips and lay them out with plan.')
         const dest = resolve(cwd, str('dest') ?? join('src', KIT_FILE))

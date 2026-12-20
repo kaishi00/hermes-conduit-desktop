@@ -76,6 +76,7 @@ import {
   type Need,
   EDITORIAL_ROLES,
   MATERIAL_ROLES,
+  isTechnicalRole,
   type EditorialRole,
   SHELF_FILE,
   NEED_FILE,
@@ -701,6 +702,39 @@ export class Production extends EventEmitter {
     return { w: this.s.stage.w, h: this.s.stage.h }
   }
 
+  /**
+   * What the Stage has selected, as Studio keeps it on disk (read-only): the scene, its version and URL, the frame
+   * size and duration. The Stage's playhead is not persisted, so a moment is located with scene-local frames.
+   */
+  stageState(): {
+    read_only: true
+    scene: string | null
+    version: number | null
+    url: string
+    page: string
+    fps: number
+    size: { w: number; h: number }
+    dur: number
+    scenes: { id: string; version: number; on_stage?: true }[]
+    note: string
+  } {
+    const plan = this.plan()
+    const scene = this.s.stage.scene
+    const sc = scene ? this.s.scenes[scene] : undefined
+    return {
+      read_only: true,
+      scene: scene ?? null,
+      version: sc?.version ?? null,
+      url: this.stageUrl(),
+      page: this.s.sceneUrl,
+      fps: this.fps(plan),
+      size: this.stageSize(),
+      dur: this.s.stage.dur,
+      scenes: plan.scenes.map(x => ({ id: x.id, version: this.s.scenes[x.id]?.version ?? 0, ...(x.id === scene ? { on_stage: true as const } : {}) })),
+      note: 'Read-only: the Stage\'s selected scene, size and duration as Studio keeps them. The playhead is not kept; look at scene-local frames with studio_frames scene=<id> at_s or frame.'
+    }
+  }
+
   /** Pictures of a scene at exact times: from the clip itself, or from the live scene page. */
   private async shots(id: string | null | undefined, times: number[], o: { box?: number[] | null; scale?: number; jpeg?: boolean }): Promise<Buffer[]> {
     const made = id ? this.plan().scenes.find(x => x.id === id) : undefined
@@ -1255,7 +1289,12 @@ export class Production extends EventEmitter {
     else if (!this.s.shelf.some(e => e.approved && !e.declined)) out.push('Nothing is made yet: the plan has no scenes.')
     const ap = this.s.cuts.approved
     if (ap?.items.length) out.push(`${cap(this.person)} approved a Cut of ${plural(ap.items.length, 'shot')} on ${new Date(ap.at).toISOString().slice(0, 10)}.`)
-    out.push(plan.music ? `Music: ${basename(plan.music)}.` : 'No music yet.')
+    const musicItem = (() => {
+      if (!plan.music) return undefined
+      const abs = resolve(isAbsolute(plan.music) ? plan.music : join(this.folder, plan.music))
+      return this.s.shelf.find(e => samePath(resolve(e.file), abs, this.folds))
+    })()
+    out.push(plan.music ? `Music: ${musicItem ? `“${musicItem.slot}” v${musicItem.version}` : basename(plan.music)}.` : 'No music yet.')
     const beats = this.board()
     if (beats.length) {
       const planned = beats.filter(b => !b.scene || !plan.scenes.some(x => x.id === b.scene)).length
@@ -1274,11 +1313,15 @@ export class Production extends EventEmitter {
     if (needs.length) out.push(`Waiting for ${this.person} to make: ${needs.slice(0, 8).map(n => n.slot).join(', ')}${needs.length > 8 ? ` and ${needs.length - 8} more` : ''}.`)
     const slots = new Map<string, ShelfItem[]>()
     for (const e of this.s.shelf) slots.set(e.slot, [...(slots.get(e.slot) ?? []), e])
-    const unseen = [...slots.values()].filter(all => {
+    const pendingSlots = [...slots.values()].filter(all => {
       const e = slotVersion(all)
       return e && !e.approved && !e.declined
-    }).length
-    if (unseen) out.push(`${plural(unseen, 'shelf asset')} waiting for ${this.person}’s review.`)
+    })
+    // technical inputs (sources, overlays, sounds) are dependencies of the assembly, not review requests: count them apart
+    const reviewPending = pendingSlots.filter(all => !isTechnicalRole(this.roleOfSlot(all[0].slot, plan)))
+    const technicalPending = pendingSlots.length - reviewPending.length
+    if (reviewPending.length) out.push(`${plural(reviewPending.length, 'shelf asset')} waiting for ${this.person}’s review.`)
+    if (technicalPending) out.push(`${plural(technicalPending, 'technical input')} not approved yet (sources, overlays and sounds); they can be planned without a review.`)
     out.push(...this.outOfStep())
     const agents = Object.values(this.s.agents).map(a => a.name)
     if (agents.length) out.push(`Agents on this film: ${[...new Set(agents)].join(', ')}.`)
@@ -2974,11 +3017,54 @@ export class Production extends EventEmitter {
   }
 
   /**
+   * Scene-local frames for an agent to look at: a scene's own frames at scene-local seconds (`at_s`) or 0-based frames
+   * (`frame`) at the Cut's rate, from its own clip or page at the production's full size. Read-only: never moves the Stage.
+   */
+  private async sceneFrames(a: Record<string, unknown>): Promise<{ scene: string; version: number; fps: number; seconds?: number; frames: object[]; images: Image[] }> {
+    const id = typeof a.scene === 'string' ? a.scene.trim() : ''
+    if (!id) throw new Error('scene is a scene id from the plan')
+    const plan = this.plan()
+    const sc = plan.scenes.find(x => x.id === id)
+    if (!sc) throw new Error(`no scene ${id} in the plan; studio_plan lists the scenes`)
+    if (a.frame !== undefined && a.at_s !== undefined) throw new Error('give at_s or frame, not both')
+    const nums = (v: unknown, what: string, whole = false) => {
+      const list = Array.isArray(v) ? v : [v]
+      if (!list.length || list.length > 12 || list.some(x => typeof x !== 'number' || !Number.isFinite(x) || x < 0 || (whole && !Number.isInteger(x)))) {
+        throw new Error(`${what} is ${whole ? 'a whole frame number' : 'seconds into the scene'}, 0 or more${Array.isArray(v) ? ', up to 12' : ''}`)
+      }
+      return list as number[]
+    }
+    const fps = this.fps(plan)
+    let reqs: { frame: number; t: number }[]
+    if (a.frame !== undefined) reqs = nums(a.frame, 'frame', true).map(f => ({ frame: f, t: +((f / fps).toFixed(6)) }))
+    else if (a.at_s !== undefined) reqs = nums(a.at_s, 'at_s').map(t => ({ frame: Math.floor(t * fps + 1e-6), t }))
+    else throw new Error('scene frames: give at_s (seconds into the scene) or frame (0-based frame in the scene)')
+    const version = this.s.scenes[id]?.version ?? 0
+    const composed = !!this.renderOf(id, plan) || composes(sc)
+    const offset = !composed && this.isClip(id, plan) ? secondsOf(sc.in ?? { value: 0, rate: 1 }) : 0
+    const shots = await this.shots(id, reqs.map(r => offset + r.t), { jpeg: true })
+    const r = this.s.scenes[id]?.renders.at(-1)
+    return {
+      scene: id,
+      version,
+      fps,
+      ...(r?.frames ? { seconds: +(r.frames / (r.fps ?? fps)).toFixed(4) } : {}),
+      frames: reqs.map(x => ({ scene: id, version, frame: x.frame, time_s: +x.t.toFixed(4) })),
+      images: shots.map((buf, i) => ({
+        caption: `scene ${id} v${version} at ${reqs[i].t.toFixed(2)} s (frame ${reqs[i].frame} at ${+fps.toFixed(3)} fps)`,
+        b64: buf.toString('base64'),
+        mime: 'image/jpeg'
+      }))
+    }
+  }
+
+  /**
    * Frames of a Cut for an agent to look at: at given seconds, each from its scene's own files at the
    * production's full size where those are what the Cut shows (else the Cut's own frame), or a contact sheet of
    * a stretch, from the Cut itself.
    */
-  async framesFor(a: Record<string, unknown>): Promise<{ cut: string; fps: number; seconds: number; frames: object[]; images: Image[] }> {
+  async framesFor(a: Record<string, unknown>): Promise<{ cut?: string; scene?: string; version?: number; fps: number; seconds?: number; frames: object[]; images: Image[] }> {
+    if (a.scene !== undefined) return this.sceneFrames(a)
     const id = typeof a.cut === 'string' && a.cut.trim() ? a.cut.trim() : 'working'
     const pass = this.s.passes.find(p => p.id === id || p.name === id)
     const c = pass ?? this.cutById(id)

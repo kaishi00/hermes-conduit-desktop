@@ -5,7 +5,7 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
@@ -70,9 +70,11 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
     if (focus) (setPick(focus.id), setFilter('all'), setLook(focus))
   }, [focus])
   const lead = (all: ShelfItem[]) => all.find(e => e.approved) ?? all[0]
+  // technical inputs (sources, overlays, sounds) aren't review requests: they stay under All, not Waiting
+  const needsReview = (all: ShelfItem[]) => ['new', 'said'].includes(shelfState(lead(all))) && !isTechnicalRole(lead(all).role)
   const shown = slots.filter(all => {
     const s = shelfState(lead(all))
-    return filter === 'all' || (filter === 'waiting' ? s === 'new' || s === 'said' : filter === 'approved' ? s === 'approved' : s === 'declined')
+    return filter === 'all' || (filter === 'waiting' ? needsReview(all) : filter === 'approved' ? s === 'approved' : s === 'declined')
   })
   const said = v.shelf.filter(e => shelfState(e) === 'said')
   // one approval a slot: Confirm all approves the newest said version of each
@@ -81,7 +83,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
   const current = v.shelf.find(e => e.id === pick) ?? (shown[0] ? lead(shown[0]) : undefined)
   const counts = {
     all: slots.length,
-    waiting: slots.filter(all => ['new', 'said'].includes(shelfState(lead(all)))).length,
+    waiting: slots.filter(needsReview).length,
     approved: slots.filter(all => shelfState(lead(all)) === 'approved').length,
     declined: slots.filter(all => shelfState(lead(all)) === 'declined').length
   }

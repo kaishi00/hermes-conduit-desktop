@@ -107,6 +107,23 @@ describe('the Shelf, drawn', () => {
     expect(cards()).toEqual([['Sky', 'Approved']])
   })
 
+  it('counts review requests apart from technical inputs in Waiting', () => {
+    draw(
+      view([
+        item({ id: 'plate', slot: 'Plate', version: 1, role: 'source', created: 12 }),
+        item({ id: 'glow', slot: 'Glow', version: 1, role: 'overlay', created: 11 }),
+        item({ id: 'look', slot: 'Look', version: 1, role: 'reference', created: 10 })
+      ])
+    )
+    const waitingTab = () => button('Waiting', element.querySelector('.shelf-filter')!)
+    expect(waitingTab().querySelector('.n')?.textContent).toBe('1')
+    act(() => waitingTab().click())
+    expect(cards()).toEqual([['Look', 'Waiting for you']])
+    // a technical input remains under All and keeps its own pending approval state
+    act(() => button('All', element.querySelector('.shelf-filter')!).click())
+    expect(cards().map(c => c[0])).toEqual(['Plate', 'Glow', 'Look'])
+  })
+
   it('reviews another version clean, links the shots that use it, and sends a turn-down with its reason', async () => {
     draw(view(shelf))
     act(() => (element.querySelectorAll('.shelf-card')[1] as HTMLButtonElement).click())

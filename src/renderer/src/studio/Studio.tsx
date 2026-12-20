@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, onWork, shownState, type AgentView, type Anchor, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, isTechnicalRole, onWork, shownState, type AgentView, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
@@ -357,7 +357,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }
   const empty = !v.plan.scenes.length && !v.stageScene
   // shelf versions nobody has decided on yet, the newest of each slot
-  const waiting = new Set(v.shelf.filter(e => !e.approved && !e.declined && !v.shelf.some(x => x.slot === e.slot && (x.approved || x.version > e.version))).map(e => e.slot)).size
+  // review requests waiting on the person; technical inputs (sources, overlays, sounds) aren't requests to review
+  const waiting = new Set(v.shelf.filter(e => !isTechnicalRole(e.role) && !e.approved && !e.declined && !v.shelf.some(x => x.slot === e.slot && (x.approved || x.version > e.version))).map(e => e.slot)).size
 
   const lookOf = (id: string) => looks[id]
   return (

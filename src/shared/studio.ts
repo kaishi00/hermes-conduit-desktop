@@ -544,6 +544,8 @@ export type EditorialRole = 'reference' | 'source' | 'overlay' | 'audio' | 'revi
 export const EDITORIAL_ROLES: readonly EditorialRole[] = ['reference', 'source', 'overlay', 'audio', 'review', 'master']
 /** Roles a Cut uses as material (a reference, review export or master is never inserted). */
 export const MATERIAL_ROLES: readonly EditorialRole[] = ['source', 'overlay', 'audio']
+/** Roles that are technical dependencies of the assembly, not requests for the person's review. */
+export const isTechnicalRole = (role?: string | null): boolean => role === 'source' || role === 'overlay' || role === 'audio'
 export interface ShelfItem {
   id: string
   sha: string
