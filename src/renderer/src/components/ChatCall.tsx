@@ -16,7 +16,7 @@ import { dataUrlBlob, type CallPicture, type PictureKind, type PictureNote } fro
 import { modelFrame, stageFile } from '../state/picture'
 import { archiveClassicChat, tagVoiceSession } from '../state/voiceList'
 import { useCallPresence } from '../state/rings'
-import { lastFailureOf, lastReplyOf, settledReplyOf } from '../state/transcriptReads'
+import { lastFailureOf, readableReplyOf, settledReplyOf } from '../state/transcriptReads'
 import { SEND_REFUSED } from '../state/slash'
 import { TranscriptStore, useTranscriptValue } from '../state/transcriptStore'
 import { emptyTranscript, type TranscriptItem } from '../state/transcript'
@@ -699,7 +699,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // A call's transcript and last reply: a call draws them as they stream, so only a call reads them every frame.
   const items = useTranscriptValue(store, state => (calling ? state.items : null)) ?? NO_ITEMS
   const homeReply = useTranscriptValue(store, state => (calling ? settledReplyOf(state.items) : null))
-  const homeReadable = useTranscriptValue(store, state => (calling ? lastReplyOf(state.items) : null))
+  const homeReadable = useTranscriptValue(store, state => (calling ? readableReplyOf(state.items) : null))
   // While a live call is kept with the Bot Chat, the hidden work-update turns it draws are queued for the model.
   const reportsActive = calling && callMode !== 'classic' && botChat && !scheduled && !sideOwn && !!chatId
   useEffect(() => {
@@ -716,7 +716,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const sideStore = sideData?.store ?? EMPTY_SIDE_STORE
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS
   const sideReply = useTranscriptValue(sideStore, state => (calling && side ? settledReplyOf(state.items) : null))
-  const sideReadable = useTranscriptValue(sideStore, state => (calling && side ? lastReplyOf(state.items) : null))
+  const sideReadable = useTranscriptValue(sideStore, state => (calling && side ? readableReplyOf(state.items) : null))
   const lastReply = side ? sideReply : homeReply
   // Explicit Read Last Reply and call context still see a display progress note (iOS #5109).
   const readableReply = side ? sideReadable : homeReadable

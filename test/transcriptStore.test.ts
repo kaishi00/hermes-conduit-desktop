@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { TranscriptStore } from '../src/renderer/src/state/transcriptStore'
-import { lastFailureOf, lastReplyOf, revealedKey, settledReplyOf } from '../src/renderer/src/state/transcriptReads'
+import { lastFailureOf, lastReplyOf, readableReplyOf, revealedKey, settledReplyOf } from '../src/renderer/src/state/transcriptReads'
 import { emptyTranscript, type TranscriptItem } from '../src/renderer/src/state/transcript'
 
 describe('the open chat’s transcript store (desktop#212)', () => {
@@ -58,6 +58,11 @@ describe('what the window reads from the transcript', () => {
 
     // A newer user message still starts a new turn.
     expect(settledReplyOf([...afterFinal, user('u2', 'Again')])).toBeNull()
+
+    // Explicit readback keeps a completed display note, but not a display note still streaming.
+    expect(readableReplyOf(afterFinal)).toBe('Checking')
+    expect(readableReplyOf([user('u1', 'Hi'), answer('a1', 'Hello'), { ...note('n1', 'Checking'), streaming: true } as TranscriptItem])).toBe('Hello')
+    expect(readableReplyOf([user('u1', 'Hi'), { ...note('n1', 'Checking'), streaming: true } as TranscriptItem])).toBeNull()
   })
 
   it('automatic Read Aloud reads the settled reply, not a display note (desktop#2227)', () => {
