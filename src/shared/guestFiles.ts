@@ -46,9 +46,16 @@ function fit(name: string): string {
   if (bytes(name) <= MAX_NAME_BYTES) return name
   const dot = name.lastIndexOf('.')
   const suffix = dot > 0 && bytes(name.slice(dot)) <= 17 ? name.slice(dot) : ''
-  const stem = [...(suffix ? name.slice(0, dot) : name)]
-  while (stem.length && bytes(stem.join('')) + bytes(suffix) > MAX_NAME_BYTES) stem.pop()
-  return stem.join('') + suffix
+  // One pass over the stem's code points, stopping at the byte budget: linear for any name.
+  let budget = MAX_NAME_BYTES - bytes(suffix)
+  let stem = ''
+  for (const c of suffix ? name.slice(0, dot) : name) {
+    const size = bytes(c)
+    if (size > budget) break
+    budget -= size
+    stem += c
+  }
+  return stem + suffix
 }
 
 /** Chunks a file of `size` bytes is sent in: at least one, as the owner checks it. */

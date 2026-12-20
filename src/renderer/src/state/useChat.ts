@@ -798,13 +798,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           const key = result.stored_session_id ?? storedId
           void loadBoards(state, key, profile, () => ticket === request.current, dispatch, skippedIds(key), ids => rememberRead(key, ids))
         }
-        // How full the window is, before the first reply ticks it.
+        // How full the window is, before the first reply ticks it. Both reads name the profile
+        // that opened the session, as message.react does, so Hermes finds a non-default chat.
+        const scoped = { session_id: result.session_id, ...(profile ? { profile } : {}) }
         gateway
-          .rpc('session.usage', { session_id: result.session_id })
+          .rpc('session.usage', scoped)
           .then(usage => contextFromUsage(usage))
           .catch(() => null)
           // Before the first call Hermes may not know the window yet; its breakdown does.
-          .then(async context => context ?? parseBreakdown(await gateway.rpc('session.context_breakdown', { session_id: result.session_id })).window)
+          .then(async context => context ?? parseBreakdown(await gateway.rpc('session.context_breakdown', scoped)).window)
           .then(context => {
             if (context && ticket === request.current) setChat(c => ({ ...c, context }))
           })
@@ -1077,11 +1079,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    * on a gateway without it.
    */
   const readContext = useCallback((sid: string) => {
+    const scoped = { session_id: sid, ...(chatRef.current.profile ? { profile: chatRef.current.profile } : {}) }
     gateway
-      .rpc('session.context_breakdown', { session_id: sid })
+      .rpc('session.context_breakdown', scoped)
       .then(raw => parseBreakdown(raw).window)
       .catch(() => null)
-      .then(async context => context ?? contextFromUsage(await gateway.rpc('session.usage', { session_id: sid })))
+      .then(async context => context ?? contextFromUsage(await gateway.rpc('session.usage', scoped)))
       .then(context => {
         if (context && liveId.current === sid) setChat(c => ({ ...c, context }))
       })
@@ -2229,7 +2232,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     reactingTo.current.set(key, attempt)
     dispatch({ type: 'reactions', key, reactions: applyingReaction(previous, pick) })
     try {
-      const result = (await gateway.rpc('message.react', { session_id: sid, author: 'user', emoji: pick, ...target })) as { row_id?: unknown; reactions?: unknown }
+      // Name the profile that opened this live session so Hermes finds its chat.
+      const result = (await gateway.rpc('message.react', { session_id: sid, ...(chatRef.current.profile ? { profile: chatRef.current.profile } : {}), author: 'user', emoji: pick, ...target })) as { row_id?: unknown; reactions?: unknown }
       if (liveId.current !== sid || reactingTo.current.get(key) !== attempt) return
       const rowId = typeof result?.row_id === 'number' ? result.row_id : undefined
       // "The newest reply" is named when Hermes takes the call: keep the answer only for the reply it still is.

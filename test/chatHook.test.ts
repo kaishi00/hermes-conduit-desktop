@@ -24,6 +24,7 @@ let resumes: Record<string, { messages: unknown[]; held?: boolean; info?: Record
 let pendingResumes: (() => void)[] = []
 let holdResumes = false
 let calls: string[] = []
+let rpcCalls: { method: string; params: Record<string, unknown> }[] = []
 let heldCompress: ((result: unknown) => void) | null = null
 let holdCompress = false
 
@@ -35,11 +36,13 @@ beforeEach(() => {
   pendingResumes = []
   holdResumes = false
   calls = []
+  rpcCalls = []
   heldCompress = null
   holdCompress = false
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: (method: string, params: Record<string, unknown>) => {
       calls.push(method)
+      rpcCalls.push({ method, params })
       if (method === 'session.resume') {
         const id = String(params.session_id)
         const answer = { ok: true, result: { session_id: `live-${id}`, stored_session_id: id, messages: resumes[id]?.messages ?? [], ...(resumes[id]?.info ? { info: resumes[id]!.info } : {}) } }
@@ -50,6 +53,7 @@ beforeEach(() => {
         return new Promise(resolve => (heldCompress = result => resolve({ ok: true, result })))
       }
       if (method === 'session.create') return Promise.resolve({ ok: true, result: { session_id: 'live-new', stored_session_id: 'new' } })
+      if (method === 'message.react') return Promise.resolve({ ok: true, result: { row_id: params.row_id, reactions: [{ emoji: params.emoji, author: 'user' }] } })
       return Promise.resolve({ ok: true, result: {} })
     },
     httpOutcome: async () => ({ ok: false, error: 'none', code: 404 }),
@@ -85,6 +89,36 @@ const mount: typeof renderHook = (hook, props) => {
 const emit = (event: Event) => act(() => listeners.forEach(l => l(event)))
 
 describe("the open chat's profile", () => {
+  it('scopes a reaction to the profile that opened the live chat', async () => {
+    resumes.a = { messages: [{ role: 'assistant', content: 'hello', row_id: 2 }] }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', profile: 'furina' })
+    await settle()
+    await act(async () => hook.result().react('row-2', '👍'))
+    expect(rpcCalls.find(call => call.method === 'message.react')?.params).toEqual({
+      session_id: 'live-a', profile: 'furina', author: 'user', emoji: '👍', row_id: 2
+    })
+  })
+
+  it("scopes the opening window reads to the chat's profile", async () => {
+    resumes.a = { messages: [{ role: 'assistant', content: 'hello', row_id: 2 }] }
+    mount(chatInApp, { storedId: 'a', connected: true, url: 'h1', profile: 'furina' })
+    await settle()
+    const usage = rpcCalls.find(call => call.method === 'session.usage')
+    expect(usage?.params).toEqual({ session_id: 'live-a', profile: 'furina' })
+    const breakdown = rpcCalls.find(call => call.method === 'session.context_breakdown')
+    expect(breakdown?.params).toEqual({ session_id: 'live-a', profile: 'furina' })
+  })
+
+  it('does not send a profile for a default chat', async () => {
+    resumes.a = { messages: [{ role: 'assistant', content: 'hello', row_id: 2 }] }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    await act(async () => hook.result().react('row-2', '👍'))
+    expect(rpcCalls.find(call => call.method === 'message.react')?.params).toEqual({
+      session_id: 'live-a', author: 'user', emoji: '👍', row_id: 2
+    })
+  })
+
   it('stays the one its live session opened in on the render after a pick, then becomes the new one', async () => {
     const renders: { liveId: string | null; profile?: string }[] = []
     const hook = mount(

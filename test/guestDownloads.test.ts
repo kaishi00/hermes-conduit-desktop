@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GuestDownloads, type GuestFetching } from '../src/main/guestDownloads'
 import { GuestRequestError, type FileHead } from '../src/main/guestSession'
-import { CHUNK_BYTES, FILE_WINDOW, type GuestFileRow } from '../src/shared/guestFiles'
+import { CHUNK_BYTES, FILE_WINDOW, MAX_FILE_BYTES, type GuestFileRow } from '../src/shared/guestFiles'
 
 const OWNER = 'ownerInbox0123456789abcdefghijklmnopqrstuvw'
 const OFFER = 'f.0a1b2c3d4e5f60710a1b2c3d4e5f6071'
@@ -117,6 +117,37 @@ describe('guest downloads', () => {
     const downloads = new GuestDownloads(root, OWNER)
     await downloads.fetch(new FakeFiles(bytes(10)), file())
     downloads.wipe()
+    expect(existsSync(join(root, OWNER))).toBe(false)
+  })
+
+  it("an owner's head past 16 MB, or with a chunk count that doesn't fit, keeps nothing", async () => {
+    for (const change of [{ size: MAX_FILE_BYTES + 1 }, { of: 5 }]) {
+      const root = mkdtempSync(join(tmpdir(), 'gd-'))
+      const owner = new FakeFiles(bytes(10))
+      const window = owner.fileWindow.bind(owner)
+      owner.fileWindow = async (offer: string, from: number) => {
+        const got = await window(offer, from)
+        return { ...got, head: { ...got.head, ...change } }
+      }
+      expect((await new GuestDownloads(root, OWNER).fetch(owner, file())).kind).toBe('failed')
+      expect(existsSync(join(root, OWNER))).toBe(false)
+      // Refused at the first head: no further window is asked for.
+      expect(owner.windows).toHaveLength(1)
+    }
+  })
+
+  it('a download still running at a wipe writes nothing back', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'gd-'))
+    const downloads = new GuestDownloads(root, OWNER)
+    const owner = new FakeFiles(bytes(10))
+    let release = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const window = owner.fileWindow.bind(owner)
+    owner.fileWindow = async (offer: string, from: number) => { await gate; return window(offer, from) }
+    const fetching = downloads.fetch(owner, file())
+    downloads.wipe()
+    release()
+    expect((await fetching).kind).toBe('unavailable')
     expect(existsSync(join(root, OWNER))).toBe(false)
   })
 })

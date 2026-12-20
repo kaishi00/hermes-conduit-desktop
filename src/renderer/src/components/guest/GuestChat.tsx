@@ -133,7 +133,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     // Refused (busy, too long, a file the owner didn't take, unavailable): the words and files go back to send again.
     if (!(await send(text, null, files.map((f) => f.upload)))) {
       setDraft((now) => (now ? now : text))
-      setStaged((now) => (now.length ? now : files))
+      // The failed message's files back, ahead of any picked meanwhile.
+      setStaged((now) => [...files, ...now.filter((f) => !files.some((g) => g.upload === f.upload))])
     }
   }
 

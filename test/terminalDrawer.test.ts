@@ -9,11 +9,12 @@ const http = vi.fn()
 type MockTerminal = {
   buffer: { active: { type: 'normal' | 'alternate' } }
   scrollPages: ReturnType<typeof vi.fn>
+  inputs: string[]
   element?: HTMLElement
 }
 let terminals: MockTerminal[] = []
-const sent = vi.fn()
-let liveListeners: Set<(event: {type: 'close' | 'message'; id: string; code?: number; data?: string}) => void>
+const sent = vi.fn<(id: string, data: string) => void>()
+let liveListeners: Set<(event: {type: 'open' | 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
@@ -25,11 +26,12 @@ vi.mock('@xterm/xterm', () => ({
     rows = 24
     buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
     scrollPages = vi.fn()
+    inputs: string[] = []
     send: ((data: string) => void) | undefined
-    input(data: string) { this.send?.(data) }
+    input(data: string) { this.inputs.push(data); this.send?.(data) }
     loadAddon() {}
     element?: HTMLElement
-    open(element: HTMLElement) { this.element = element; terminals.push(this) }
+    open(element: HTMLElement) { this.element = element; terminals.push(this as unknown as MockTerminal) }
     write() {}
     hasSelection() { return false }
     focus() { focus() }
@@ -183,20 +185,64 @@ describe('Code and the Workbench share the terminal drawer', () => {
 
     terminals[0]!.buffer.active.type = 'alternate'
     act(() => host.querySelector<HTMLButtonElement>('[role="tab"][title="first"]')!.click())
+    const pageKeys = () => sent.mock.calls
+      .map(([id, frame]) => { const msg = JSON.parse(frame); return msg.type === 'input' ? [id, msg.data] as [string, string] : null })
+      .filter((entry): entry is [string, string] => entry !== null)
+    page('up')
+    page('down')
+    expect(pageKeys()).toEqual([])
+    expect(terminals[0]!.inputs).toEqual([])
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
     page('up')
     page('down')
     expect(terminals[0]!.scrollPages).not.toHaveBeenCalled()
-    expect(sent.mock.calls.map(([id, frame]) => [id, JSON.parse(frame).data])).toEqual([
+    expect(pageKeys()).toEqual([
       ['socket-1', '\x1b[5~'], ['socket-1', '\x1b[6~']
     ])
     sent.mockClear()
+    const paged = terminals[0]!.scrollPages.mock.calls.length
     act(() => {
       for (const listener of liveListeners) listener({type: 'close', id: 'socket-1', code: 4401})
     })
     page('up')
     page('down')
     expect(sent).not.toHaveBeenCalled()
+    expect(terminals[0]!.inputs).toEqual(['\x1b[5~', '\x1b[6~'])
+    expect(terminals[0]!.scrollPages).toHaveBeenCalledTimes(paged)
     expect(terminals[1]!.scrollPages.mock.calls).toEqual([[-1], [1]])
+    act(() => root.unmount())
+  })
+
+  it('sends no alternate-screen paging keys after the shell exits', async () => {
+    http.mockResolvedValue(list('first'))
+    const { host, root } = await mount(true)
+    const page = (direction: 'up' | 'down') => act(() =>
+      host.querySelector<HTMLButtonElement>(`[aria-label="Scroll ${direction}"]`)!.click()
+    )
+    const pageKeys = () => sent.mock.calls
+      .map(([, frame]) => JSON.parse(String(frame)))
+      .filter(msg => msg.type === 'input')
+      .map(msg => msg.data)
+    terminals[0]!.buffer.active.type = 'alternate'
+    page('up')
+    expect(pageKeys()).toEqual([])
+    act(() => {
+      for (const listener of liveListeners) listener({type: 'open', id: 'socket-1'})
+    })
+    page('up')
+    expect(pageKeys()).toEqual(['\x1b[5~'])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) {
+        listener({type: 'message', id: 'socket-1', data: JSON.stringify({ type: 'exit', code: 0, end: 0 })})
+      }
+    })
+    page('up')
+    page('down')
+    expect(pageKeys()).toEqual([])
+    expect(terminals[0]!.inputs).toEqual(['\x1b[5~'])
     act(() => root.unmount())
   })
 
