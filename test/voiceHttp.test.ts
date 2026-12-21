@@ -10,14 +10,14 @@ const host = 'https://dashboard.example'
 
 // Hold the real connection's credential fetch or force a retry. Only the
 // transport and IPC endpoints are doubles; record the serialized fetch bodies.
-function connection(method: 'open' | 'browser', fetch: typeof globalThis.fetch) {
+function connection(method: 'open' | 'browser' | 'password', fetch: typeof globalThis.fetch) {
   const client = new Connection({
     fetch,
     store: { load: () => null, save: () => {}, clear: () => {} },
     createSocket: () => { throw new Error('unexpected socket') },
     onStatus: () => {}, onEvent: () => {}
   })
-  Object.assign(client, { saved: { url: host, method } })
+  Object.assign(client, { saved: { url: host, method, cookies: method === 'password' ? { hermes_session: 'existing' } : undefined } })
   return client
 }
 
@@ -80,6 +80,20 @@ describe('GPT-Live permission at HTTP dispatch', () => {
     h.answer(second, { briefing: 'rules' })
     await offer
     expect(sent.map(row => JSON.parse(row).briefing)).toEqual(['rules + memory', 'rules'])
+  })
+
+  it.each([307, 308])('preserves password authentication when a %i sets another cookie', async status => {
+    const seen: string[] = []
+    const client = connection('password', async (_url, init) => {
+      const cookies = new Headers(init?.headers).get('Cookie') ?? ''
+      seen.push(cookies)
+      if (seen.length === 1) return new Response(null, { status, headers: { Location: '/api/session', 'Set-Cookie': 'route=blue; Path=/' } })
+      return new Response('{}', { status: cookies.includes('hermes_session=existing') ? 200 : 401 })
+    })
+    const prepare = vi.fn(async () => ({ briefing: 'rules' }))
+    await expect(client.http('POST', path, prepare)).resolves.toEqual({})
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(seen).toEqual(['hermes_session=existing', 'hermes_session=existing; route=blue'])
   })
 
   it.each(['abort', 'host', 'close', 'revoked'])('never fetches a retired recall (%s)', async reason => {

@@ -1108,7 +1108,10 @@ export class Connection {
     const init: RequestInit = { method: 'POST', headers, signal, redirect: 'manual' }
     if (saved.method === 'oidc') return send(fetchImpl, url, init)
     const browser = saved.method === 'browser'
-    const { response, jar } = await fetchKeepingCookies(fetchImpl, url, init, browser ? saved.cookies ?? {} : {}, { stopAtSignIn: true, send })
+    // Use one jar across hops. A proxy's Set-Cookie must not replace the
+    // password session, nor should a deleted cookie survive in headers.
+    const cookies = browser || saved.method === 'password' ? saved.cookies ?? {} : {}
+    const { response, jar } = await fetchKeepingCookies(fetchImpl, url, init, cookies, { stopAtSignIn: true, send })
     if (browser) this.keepCookies(saved, jar)
     return response
   }
@@ -1123,7 +1126,7 @@ export class Connection {
       const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS, ...raw?.headers }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
       if (raw?.body) headers['Content-Type'] = 'application/octet-stream'
-      if (saved.method === 'password' && saved.cookies) headers.Cookie = cookieHeader(saved.cookies)
+      if (saved.method === 'password' && saved.cookies && typeof body !== 'function') headers.Cookie = cookieHeader(saved.cookies)
       if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
       if (saved.method === 'token' && saved.token) headers[SESSION_TOKEN_HEADER] = saved.token
       if (saved.method === 'open') {
