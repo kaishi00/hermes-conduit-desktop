@@ -287,6 +287,25 @@ describe('guest copy', () => {
     }
   })
 
+  it('keeps the later send’s match when its reserved copy scrolls into retained history', () => {
+    for (const sentAt of [100, 100.2]) {
+      const turns = new Map([
+        ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+        ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+      ])
+      const copy = { text: 'Yes', at: 100, firstSeenAt: 103.2 }
+      // same copy first on the newest page, then after it scrolls into retained history (newest time ≥ 103)
+      expect(chatTurns(turns, 'c_1', 'furina', [copy], 100)
+        .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
+      for (const newest of [103, 110]) {
+        expect(chatTurns(turns, 'c_1', 'furina', [], newest, null, [copy])
+          .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
+      }
+    }
+  })
+
   it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {
     const turns = new Map([
       ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,

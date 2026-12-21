@@ -238,7 +238,8 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     const { text, sentAt } = row
     const done = row.snapshot.state.kind === 'done'
     const next = nextSend.get(row)
-    const superseded = done && next !== undefined && onPage.get(text)?.some(copy =>
+    // A freshly read copy may still be in the newest page or already in retained history; either way it belongs to the next send
+    const superseded = done && next !== undefined && [...(onPage.get(text) ?? []), ...(retained.get(text) ?? [])].some(copy =>
       copy.firstSeenAt !== undefined && copy.firstSeenAt >= next && Math.abs(copy.at - next) <= PAGE_CLOCK_GRACE_S)
     if (superseded) return []
     // For a dropped done turn without observation metadata, never take a later
