@@ -256,17 +256,15 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   // the parser's implied closes: a start tag drops the open element it ends and everything inside it, unless a
   // scoping or special element stands in between (the walk stays inside the current template's content)
   const closeImplied = (names: string[], depth: number, stop: Set<string>) => {
-    const floor = templateFloor()
-    for (let index = openHTML.length - 1; index >= floor; index--) {
-      const entry = openHTML[index]
-      if (entry.depth < depth) break
-      if (entry.depth > depth) continue
-      if (names.includes(entry.name)) {
-        while (openHTML.length > index) dropLastHTML()
-        return
-      }
-      if (stop.has(entry.name)) return
+    // Look up the nearest target and intervening boundaries by name. Walking every open ancestor
+    // for each block start makes a run of unclosed divs quadratic on the page-serving thread.
+    let target = -1
+    for (const name of names) target = Math.max(target, lastHTML.get(name) ?? -1)
+    if (target < templateFloor() || openHTML[target].depth !== depth) return
+    for (const boundary of stop) {
+      if ((lastHTML.get(boundary) ?? -1) > target) return
     }
+    while (openHTML.length > target) dropLastHTML()
   }
   const atMathTextPoint = () => {
     if (nesting.length === 0) return false

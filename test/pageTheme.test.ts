@@ -204,6 +204,14 @@ describe('the look a drawn page is told, after the phone', () => {
     }
   })
 
+  it('handles deep blocks both without a paragraph and with one beyond a button boundary', () => {
+    const blocks = '<div>'.repeat(40000)
+    for (const prefix of ['', '<p><button>']) {
+      const page = `<template>${prefix}${blocks}</template><html><head>`
+      expect(scanTags(page).head).toBe(page.length)
+    }
+  })
+
   it('stops the implied list walk at a special <search>, so its <dd> stays open like the parser’s (issue #2256)', () => {
     const sample = '<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>'
     const html = `<!doctype html>${sample}<html><head></head><body>x</body></html>`
