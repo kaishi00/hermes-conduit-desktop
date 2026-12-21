@@ -77054,6 +77054,21 @@
     "zh-Hans": "Hermes 无法更改这位访客。请重试。",
     "zh-Hant": "Hermes 無法更改這位訪客。請重試。"
   },
+  "Couldn't read the guest list. Try again.": {
+    "de": "Die Gästeliste konnte nicht gelesen werden. Versuch es erneut.",
+    "es": "No se pudo leer la lista de invitados. Vuelve a intentarlo.",
+    "fr": "Impossible de lire la liste des invités. Réessayez.",
+    "id": "Tidak dapat membaca daftar tamu. Coba lagi.",
+    "it": "Non è stato possibile leggere l'elenco degli ospiti. Riprova.",
+    "ja": "ゲストリストを読み取れませんでした。もう一度お試しください。",
+    "ko": "게스트 목록을 읽지 못했어요. 다시 시도하세요.",
+    "pl": "Nie udało się odczytać listy gości. Spróbuj ponownie.",
+    "pt-BR": "Não foi possível ler a lista de convidados. Tente de novo.",
+    "ru": "Не удалось прочитать список гостей. Повторите попытку.",
+    "tr": "Misafir listesi okunamadı. Yeniden deneyin.",
+    "zh-Hans": "无法读取访客列表。请重试。",
+    "zh-Hant": "無法讀取訪客清單。請重試。"
+  },
   "Lets {name}'s turns use the terminal, run code, schedule jobs and control the desktop, and reach the Hermes folder. Off keeps those out; the bot tells {name} why.": {
     "de": "Erlaubt den Turns von {name}, das Terminal zu nutzen, Code auszuführen, Jobs zu planen, den Desktop zu steuern und auf den Hermes-Ordner zuzugreifen. Aus hält das fern; der Bot sagt {name}, warum.",
     "es": "Permite que los turnos de {name} usen la terminal, ejecuten código, programen tareas, controlen el escritorio y accedan a la carpeta de Hermes. Desactivado, todo eso queda fuera; el bot le dice a {name} por qué.",

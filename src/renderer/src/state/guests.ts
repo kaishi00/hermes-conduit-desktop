@@ -221,6 +221,7 @@ export function guestsMessage(error: unknown, guest?: string): string {
     case 'unknown_bot': return t("One of those bots isn't on this Hermes anymore.")
     case 'grant_changed': return t("This guest's bots changed somewhere else. Reload and check the bots shown now before trying again.")
     case 'stale_bot': return t("One of this guest's bots is no longer on this host. Remove or replace it, then try again.")
+    case 'incomplete_roster': return t("Couldn't read the guest list. Try again.")
     case 'bot_not_ready': return guestsDetail(error, 'bot_not_ready')
       || t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
     case null: return error instanceof Error ? error.message : String(error)

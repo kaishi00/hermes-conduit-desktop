@@ -250,6 +250,18 @@ describe('owner Share disclosures', () => {
     expect(host.textContent).not.toContain('stays on your computer')
     expect([...host.querySelectorAll('.segmented button')].every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
   })
+
+  it('refuses to invite another device from a partially decoded roster with a retry message', async () => {
+    const { client, invite } = ownerClient()
+    client.list = async () => ({ guests: [], privateSessions: new Set<string>(), complete: false })
+    const host = await shareSheet(client, bots, guestRow())
+    await settle()
+    await act(async () => host.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+    await settle()
+    expect(invite).not.toHaveBeenCalled()
+    expect(host.querySelector('.error-text')?.textContent).toBe("Couldn't read the guest list. Try again.")
+    expect(host.textContent).not.toContain('changed somewhere else')
+  })
 })
 
 describe('guest editor disclosures', () => {
