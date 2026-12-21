@@ -227,6 +227,55 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 45_000)
 
+  it('exports a Cut with sound clips but no music even when a leftover musicIn sits on the plan', async () => {
+    await fixture(async (p, folder) => {
+      const sound = (path: string, hz: number) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${hz}:d=2`, path])
+      sound(join(folder, 'song.wav'), 300)
+      sound(join(folder, 'hit.wav'), 440)
+      p.setPlanFrom({ music: 'song.wav', musicIn: 0.5, audio: [{ file: 'hit.wav', at: 0.1 }] }, { files: true, by: 'tester' })
+      let withSong = p.view('', null).cuts.working
+      for (let i = 0; i < 240 && !(withSong?.music && withSong.mix?.clips?.length); i++) {
+        await sleep(50)
+        withSong = p.view('', null).cuts.working
+      }
+      expect(withSong?.music).toBe('song.wav')
+      expect(withSong?.mix?.clips).toHaveLength(1)
+      // removing the music leaves musicIn on the plan; assemble ignores it without music and stores no musicIn on the Cut
+      p.setPlanFrom({ music: null }, { files: true, by: 'tester' })
+      let shown = p.view('', null).cuts.working
+      for (let i = 0; i < 240 && !(shown?.key && shown.key !== withSong!.key && !shown.music && shown.mix?.clips?.length); i++) {
+        await sleep(50)
+        shown = p.view('', null).cuts.working
+      }
+      expect(shown?.key).not.toBe(withSong!.key)
+      expect(shown?.music).toBeUndefined()
+      expect(shown?.mix?.clips).toHaveLength(1)
+      const dest = join(folder, 'no-music-export.mp4')
+      expect(await p.exportCut('working', dest, shown!.key)).toMatchObject({ done: true })
+      expect(frames(dest)).toBe(24)
+    })
+  }, 45_000)
+
+  it('refuses a Cut whose sound source became unreadable at publish time as unavailable, not as changed audio', async () => {
+    await fixture(async (p, folder) => {
+      const hit = join(folder, 'hit.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=2', hit])
+      p.setPlanFrom({ audio: [{ file: 'hit.wav', at: 0.1 }] }, { files: true, by: 'tester' })
+      let shown = p.view('', null).cuts.working
+      for (let i = 0; i < 240 && !(shown?.key && shown.mix?.clips?.length); i++) {
+        await sleep(50)
+        shown = p.view('', null).cuts.working
+      }
+      expect(shown?.mix?.clips).toHaveLength(1)
+      // a source that can no longer be hashed at publish time (audioIdentity returns null) is a read failure, not changed audio
+      const internal = p as unknown as { audioIdentity: () => string | null }
+      internal.audioIdentity = () => null
+      const dest = join(folder, 'unreadable-source.mp4')
+      expect(await p.exportCut('working', dest, shown!.key)).toMatchObject({ error: expect.stringContaining('no longer available') })
+      expect(existsSync(dest)).toBe(false)
+    })
+  }, 45_000)
+
   it('refuses a legacy Cut with no saved mix before the dialog and on export, writing nothing', async () => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)

@@ -2873,7 +2873,8 @@ export class Production extends EventEmitter {
       clips.push([sum, c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
     }
     return createHash('sha1')
-      .update(JSON.stringify([!!music, musicSum ?? '', musicIn, fps, mix.musicGain ?? null, mix.musicFadeIn ?? null, mix.musicFadeOut ?? null, clips]))
+      // without music the start offset is ignored by assemble and never stored on the Cut; it must not change the identity
+      .update(JSON.stringify([!!music, musicSum ?? '', music ? musicIn : 0, fps, mix.musicGain ?? null, mix.musicFadeIn ?? null, mix.musicFadeOut ?? null, clips]))
       .digest('hex')
   }
 
