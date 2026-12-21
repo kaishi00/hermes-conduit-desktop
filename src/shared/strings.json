@@ -68474,20 +68474,20 @@
     "zh-Hans": "请先显示要导出的剪辑。",
     "zh-Hant": "請先顯示要輸出的剪輯。"
   },
-  "That Cut is no longer available. Show the Cut you want and export it again.": {
-    "de": "Dieser Schnitt ist nicht mehr verfügbar. Zeige den gewünschten Schnitt an und exportiere ihn erneut.",
-    "es": "Ese montaje ya no está disponible. Muestra el que quieres y vuelve a exportarlo.",
-    "fr": "Ce montage n’est plus disponible. Affichez le montage souhaité et exportez-le à nouveau.",
-    "id": "Potongan itu tidak lagi tersedia. Tampilkan potongan yang diinginkan dan ekspor lagi.",
-    "it": "Quel montaggio non è più disponibile. Mostra quello che vuoi ed esportalo di nuovo.",
-    "ja": "そのカットはもう利用できません。目的のカットを表示し、もう一度書き出してください。",
-    "ko": "해당 컷은 더 이상 사용할 수 없습니다. 원하는 컷을 표시하고 다시 내보내세요.",
-    "pl": "Ten montaż nie jest już dostępny. Wyświetl wybrany montaż i ponownie go wyeksportuj.",
-    "pt-BR": "Esse corte não está mais disponível. Mostre o corte desejado e exporte-o novamente.",
-    "ru": "Этот монтаж больше недоступен. Откройте нужный монтаж и повторите экспорт.",
-    "tr": "Bu kurgu artık kullanılamıyor. İstediğiniz kurguyu gösterip yeniden dışa aktarın.",
-    "zh-Hans": "该剪辑已不可用。请显示所需的剪辑并重新导出。",
-    "zh-Hant": "該剪輯已無法使用。請顯示所需的剪輯並重新輸出。"
+  "That Cut is no longer available. Save a copy of the Cut instead.": {
+    "de": "Dieser Schnitt ist nicht mehr verfügbar. Speichere stattdessen eine Kopie des Schnitts.",
+    "es": "Ese montaje ya no está disponible. Guarda una copia del montaje en su lugar.",
+    "fr": "Ce montage n’est plus disponible. Enregistrez plutôt une copie du montage.",
+    "id": "Potongan itu tidak lagi tersedia. Simpan salinan potongan sebagai gantinya.",
+    "it": "Quel montaggio non è più disponibile. Salva invece una copia del montaggio.",
+    "ja": "そのカットはもう利用できません。代わりにカットのコピーを保存してください。",
+    "ko": "해당 컷은 더 이상 사용할 수 없습니다. 대신 컷의 복사본을 저장하세요.",
+    "pl": "Ten montaż nie jest już dostępny. Zamiast tego zapisz kopię montażu.",
+    "pt-BR": "Esse corte não está mais disponível. Salve uma cópia do corte em vez disso.",
+    "ru": "Этот монтаж больше недоступен. Вместо этого сохраните копию монтажа.",
+    "tr": "Bu kurgu artık kullanılamıyor. Bunun yerine kurgunun bir kopyasını kaydedin.",
+    "zh-Hans": "该剪辑已不可用。请改为保存剪辑副本。",
+    "zh-Hant": "該剪輯已無法使用。請改為儲存剪輯副本。"
   },
   "This older Cut has no saved audio mix. Save a copy of the Cut instead.": {
     "de": "Für diesen älteren Schnitt ist keine Tonmischung gespeichert. Speichere stattdessen eine Kopie des Schnitts.",

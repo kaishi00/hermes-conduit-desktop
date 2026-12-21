@@ -324,6 +324,9 @@ export interface CutState {
   musicIn?: number
   /** The music's level and fades and the sounds under it, as it was mixed (an export mixes it again so). */
   mix?: CutMix
+  /** The audio this Cut mixes, by the content of its sound files and its mix settings (no paths, no encoder):
+   * an export checks its own mix against it, so a moved folder or an upgraded FFmpeg still matches, a changed sound does not. */
+  audio?: string
   starts?: number[]
   items: CutItem[]
   missing: string[]

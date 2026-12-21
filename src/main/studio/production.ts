@@ -97,7 +97,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, soundtrack, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2527,7 +2527,9 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     const fps = this.fps(plan)
     const mix = this.mixOf(plan, out)
-    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(plan), plan.musicIn ?? 0, fps, mix)
+    const music = this.musicFile(plan)
+    const audio = this.audioIdentity(music, plan.musicIn ?? 0, mix, fps)
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, music, plan.musicIn ?? 0, fps, mix)
     const prev = this.s.cuts[kind]
     if (kind === 'working' && prev?.key && prev.file && prev.key !== a.key) this.remember(prev)
     this.s.cuts[kind] = {
@@ -2539,6 +2541,7 @@ export class Production extends EventEmitter {
       // what an export mixes again at full quality, as this Cut was
       // kept even when empty, so only a Cut made before Cuts kept their mix ever takes the plan's
       mix,
+      ...(audio ? { audio } : {}),
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
@@ -2658,14 +2661,18 @@ export class Production extends EventEmitter {
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
       const changed = () => new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
-      if (key !== undefined && cut.music && !music) throw changed()
+      const unavailable = () => new Error(t('That Cut is no longer available. Save a copy of the Cut instead.'))
+      if (key !== undefined && cut.music && !music) throw unavailable()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
       if (stopped()) throw new Error('stopped')
       // A move rebases music and sound paths without changing the displayed Cut's key.
-      // Compare the staged mix itself before publishing; even edits preserving size and time count.
-      if (key !== undefined && (music || mix.clips?.length)) {
-        const original = await soundtrack(tools, cut.file!).catch(() => null)
-        if (!original || original !== await soundtrack(tools, a.file).catch(() => null)) throw changed()
+      // Compare the mix's own source identity, never two files' encoded packets: an FFmpeg upgrade re-encodes the
+      // same sound differently, while a changed sound file, mix setting or vanished Cut changes this.
+      if (key !== undefined && (cut.music || mix.clips?.length)) {
+        if (!cut.file || !existsSync(cut.file)) throw unavailable()
+        const staged = this.audioIdentity(music, cut.musicIn ?? 0, mix, fps)
+        if (!staged) throw unavailable()
+        if (!cut.audio || cut.audio !== staged) throw changed()
         if (stopped()) throw new Error('stopped')
       }
       copyFileSync(a.file, dest)
@@ -2702,10 +2709,10 @@ export class Production extends EventEmitter {
     if (this.exportBusy()) return t('An export is already under way.')
     if (!this.deps.tools()) return t('Exporting needs FFmpeg.')
     const cut = this.exportSelection(kind, key)
-    if (!cut && key !== undefined) return t('That Cut is no longer available. Show the Cut you want and export it again.')
+    if (!cut && key !== undefined) return t('That Cut is no longer available. Save a copy of the Cut instead.')
     if (!cut?.file || !cut.items.length) return t('That Cut has no shots yet.')
     const exact = key !== undefined
-    if (exact && !cut.mix) return t('This older Cut has no saved audio mix. Save a copy of the Cut instead.')
+    if (exact && (!cut.mix || !cut.audio)) return t('This older Cut has no saved audio mix. Save a copy of the Cut instead.')
     const shots = this.cutShots(cut, exact)
     if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i, exact)).map(i => i.id).join(', ') })
     // the song and the sounds it was mixed with, still there
@@ -2839,7 +2846,35 @@ export class Production extends EventEmitter {
   private earlier: CutState[] = []
 
   private remember(c: CutState): void {
-    this.earlier = [...this.earlier.filter(x => x.key !== c.key), c].slice(-6)
+    const kept = [...this.earlier.filter(x => x.key !== c.key), c]
+    // the Cut a window still shows stays, its export and marks name it however many newer edits arrive; it goes
+    // once the window shows another
+    const shown = (x: CutState) => !!this.watched && !!x.file && basename(x.file) === this.watched
+    while (kept.length > 6) {
+      const i = kept.findIndex(x => !shown(x))
+      if (i < 0) break
+      kept.splice(i, 1)
+    }
+    this.earlier = kept
+  }
+
+  /**
+   * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
+   * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
+   * sound file does not. Null when a source file can't be read.
+   */
+  private audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number): string | null {
+    const musicSum = music ? this.sum(music) : null
+    if (music && !musicSum) return null
+    const clips: unknown[] = []
+    for (const c of mix.clips ?? []) {
+      const sum = this.sum(c.file)
+      if (!sum) return null
+      clips.push([sum, c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
+    }
+    return createHash('sha1')
+      .update(JSON.stringify([!!music, musicSum ?? '', musicIn, fps, mix.musicGain ?? null, mix.musicFadeIn ?? null, mix.musicFadeOut ?? null, clips]))
+      .digest('hex')
   }
 
   /** The Cut a window shows: by id, or a Working Cut that was replaced while the window kept showing it (by its key). */

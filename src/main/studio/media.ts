@@ -462,15 +462,6 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
   return { file: out, frames, starts, key, reused: false, parts: parts.length, reencoded: parts.filter(p => !p.includes('.gops')).length }
 }
 
-/** Hash the actual mixed AAC packets, not their location, video track or container metadata.
- * Both preview and full-size assembly encode the same audio. A missing stream fails closed. */
-export async function soundtrack(tools: Tools, file: string): Promise<string> {
-  const result = await capture(tools.ffmpeg, ['-v', 'error', '-xerror', '-i', file, '-map', '0:a:0', '-c:a', 'copy', '-f', 'hash', '-hash', 'sha256', '-'])
-  const hash = String(result).trim()
-  if (!/^SHA256=[a-f0-9]{64}$/i.test(hash)) throw new Error('Missing audio digest')
-  return hash
-}
-
 /** One exact frame of a file, as a PNG. */
 export async function frameOf(tools: Tools, file: string, frame: number, out: string, fps = 30): Promise<string> {
   const g0 = Math.floor(frame / GOP) * GOP
