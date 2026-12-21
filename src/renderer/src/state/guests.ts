@@ -42,7 +42,12 @@ export interface OwnerGuest {
   allowed: OwnerGuestAllowed[]
   revoked: boolean
 }
-export interface GuestsList { guests: OwnerGuest[]; privateSessions: Set<string> }
+export interface GuestsList {
+  guests: OwnerGuest[]
+  privateSessions: Set<string>
+  /** False when a guest row could not be decoded; owner management rejects it instead of treating the row as absent. */
+  complete: boolean
+}
 export interface GuestInviteMade { url: string; id: string; name: string; expiresAt: number }
 
 /** A refusal from the guests routes, by its code. */
@@ -141,9 +146,11 @@ export function guestsClient(http: GuestsHttp) {
     async list(): Promise<GuestsList> {
       const response = await call('GET', GUESTS_PATH)
       if (!Array.isArray(response.guests)) throw new GuestsError('invalid_response')
+      const rows = response.guests.map((row) => parseGuest(row))
       return {
-        guests: response.guests.flatMap((row) => parseGuest(row) ?? []),
+        guests: rows.filter((guest): guest is OwnerGuest => guest !== null),
         privateSessions: new Set(Array.isArray(response.private_sessions) ? response.private_sessions.filter((s): s is string => typeof s === 'string') : []),
+        complete: rows.every((guest) => guest !== null),
       }
     },
     async invite(name: string, mode: GuestMode, bots: string[], owner: string | null, guestId?: string, grantRevision?: string | null): Promise<GuestInviteMade> {

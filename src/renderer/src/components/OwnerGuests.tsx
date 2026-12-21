@@ -44,15 +44,21 @@ export function useOwnerGuests(client: OwnerClient) {
   const generation = useRef(new Map<string, number>())
   const epochs = useRef(new Map<string, number>())
   const confirmed = useRef(new Map<string, OwnerGuest>())
+  // Only the newest owner list read may apply; an older reply or error must not replace it or revive a revoked guest.
+  const loads = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++loads.current
     try {
       const list = await client.list()
+      if (loads.current !== mine) return
+      if (list.complete === false) throw new GuestsError('invalid_response')
       const shown = list.guests.filter((g) => !g.revoked)
       setGuests(shown)
       confirmed.current = new Map(shown.map((g) => [g.id, g]))
       setLoadError(null)
     } catch (error) {
+      if (loads.current !== mine) return
       setLoadError(guestsMessage(error))
     }
   }, [client])
@@ -181,7 +187,10 @@ export function useOwnerGuests(client: OwnerClient) {
     clearAllowed: (id: string, allowed: OwnerGuest['allowed'][number]) =>
       change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
     revoke: (id: string, deletePrivateChats: boolean) =>
-      ending(id, () => client.revoke(id, deletePrivateChats), () => setGuests((all) => all.filter((g) => g.id !== id))),
+      ending(id, () => client.revoke(id, deletePrivateChats), () => {
+        loads.current += 1
+        setGuests((all) => all.filter((g) => g.id !== id))
+      }),
     /** Try again on a "still stopping" notice. */
     stopAgain: (id: string) => again.current.get(id)?.() ?? Promise.resolve(false),
     removeDevice: (id: string, device: string) =>

@@ -11,6 +11,13 @@ const row = (over: Record<string, unknown> = {}) => ({
   allowed: [{ bot: 'furina', pattern: 'ls *' }], revoked: false, ...over,
 })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
 function recorder(answer: (method: string, path: string, body: unknown) => unknown) {
   const calls: { method: string; path: string; body: unknown; timeoutMs?: number }[] = []
   const http: GuestsHttp = async <T,>(method: string, path: string, body?: unknown, timeoutMs?: number) => {
@@ -48,6 +55,7 @@ describe('guests client', () => {
     expect(list.guests[0]).toMatchObject({ id: 'g_mei', commands: false, turnsToday: 2, turnsThisMonth: 40, capPerDay: null })
     expect(list.guests[0]!.devices[0]).toEqual({ id: 'd1', name: 'Mei’s iPhone', lastSeen: 1_797_600_000 })
     expect([...list.privateSessions]).toEqual(['s_private'])
+    expect(list.complete).toBe(true)
     expect(await client.invite('Mei', 'private', ['furina'], 'Eric')).toEqual({ url: 'https://hermesconduit.app/join#abc', id: 'inv1', name: 'Mei', expiresAt: 1_797_686_400 })
     expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { name: 'Mei', mode: 'private', bots: ['furina'], owner: 'Eric' }, timeoutMs: 55_000 })
     await client.invite('Mei', 'shared', ['furina'], null, 'g_mei')
@@ -79,6 +87,17 @@ describe('guests client', () => {
     expect(list.guests[1]).toMatchObject({ bots: ['furina', 'hidden'], staleBots: null, grantRevision: null })
     expect(list.guests[2]).toMatchObject({ bots: ['furina'], staleBots: [], grantRevision: 'rev-2' })
     expect(list.guests[3]).toMatchObject({ bots: ['furina'], staleBots: null, grantRevision: null })
+  })
+
+  it('list flags a partially decoded roster while keeping valid rows and private sessions', async () => {
+    const { client } = recorder(() => ({
+      guests: [row(), { id: 'g_bad' }, row({ id: 'g_ok' })],
+      private_sessions: ['s_private'],
+    }))
+    const list = await client.list()
+    expect(list.guests.map((g) => g.id)).toEqual(['g_mei', 'g_ok'])
+    expect(list.complete).toBe(false)
+    expect([...list.privateSessions]).toEqual(['s_private'])
   })
 
   it('sends grant_revision with bot PATCHes and device invites, and omits it on an old host', async () => {
@@ -275,6 +294,182 @@ describe('owner guests', () => {
     expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(1)
     expect(hook.result().errors.g_mei).toContain('changed somewhere else')
     expect(hook.result().guests[0]!.bots).toEqual(['furina'])
+    hook.unmount()
+  })
+
+  it('a late owner list reply cannot re-display a guest removed by a grant_changed reload', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { id: string }[]; errors: Record<string, string> } }
+    const delayed = deferred<unknown>()
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) return { guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' })] }
+        if (reads === 2) return delayed.promise
+        return { guests: [] }
+      }
+      throw new Error('grant_changed: bots changed')
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const pending = hook.result().load()
+    const readiness = { check: async () => ({ status: 'ready', blockers: new Map() }), status: () => 'ready' }
+    await hook.result().setBot('g_mei', 'zhongli', true, readiness)
+    await settle()
+    expect(reads).toBe(3)
+    expect(hook.result().guests).toEqual([])
+    delayed.resolve({ guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' })] })
+    await pending
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    expect(hook.result().errors.g_mei).toContain('changed somewhere else')
+    hook.unmount()
+  })
+
+  it('a late owner list reply cannot replace a newer confirmed grant', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { bots: string[]; grantRevision: string | null }[]; errors: Record<string, string> } }
+    const delayed = deferred<unknown>()
+    let reads = 0
+    let patches = 0
+    const { calls, client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) return { guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' })] }
+        if (reads === 2) return delayed.promise
+        return { guests: [row({ bots: ['furina', 'nahida'], stale_bots: [], grant_revision: 'rev-2' })] }
+      }
+      patches += 1
+      if (patches === 1) throw new Error('grant_changed: bots changed')
+      return { guest: row({ bots: ['furina', 'nahida', 'zhongli'], stale_bots: [], grant_revision: 'rev-3' }) }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const pending = hook.result().load()
+    const readiness = { check: async () => ({ status: 'ready', blockers: new Map() }), status: () => 'ready' }
+    await hook.result().setBot('g_mei', 'zhongli', true, readiness)
+    await settle()
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    delayed.resolve({ guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' })] })
+    await pending
+    await settle()
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'nahida'])
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    await hook.result().setBot('g_mei', 'zhongli', true, readiness)
+    await settle()
+    expect(patches).toBe(2)
+    expect((calls.at(-1)!.body as { grant_revision: string }).grant_revision).toBe('rev-2')
+    hook.unmount()
+  })
+
+  it('a late owner list reply cannot re-display a revoked guest', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; revoke: (id: string, del: boolean) => Promise<boolean>; guests: { id: string }[] } }
+    const delayed = deferred<unknown>()
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        return reads === 2 ? delayed.promise : { guests: [row()] }
+      }
+      return { ok: true }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const pending = hook.result().load()
+    expect(await hook.result().revoke('g_mei', false)).toBe(true)
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    delayed.resolve({ guests: [row()] })
+    await pending
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    hook.unmount()
+  })
+
+  it('a late owner list error cannot replace a newer list', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; guests: { id: string }[]; loadError: string | null } }
+    const delayed = deferred<unknown>()
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 2) return delayed.promise
+        return { guests: reads === 1 ? [row()] : [] }
+      }
+      return {}
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const stale = hook.result().load()
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    delayed.reject(new Error('HTTP 502'))
+    await stale
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    expect(hook.result().loadError).toBeNull()
+    hook.unmount()
+  })
+
+  it('a late owner list error after revoke does not show', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; revoke: (id: string, del: boolean) => Promise<boolean>; guests: { id: string }[]; loadError: string | null } }
+    const delayed = deferred<unknown>()
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        return reads === 2 ? delayed.promise : { guests: [row()] }
+      }
+      return { ok: true }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const stale = hook.result().load()
+    expect(await hook.result().revoke('g_mei', false)).toBe(true)
+    await settle()
+    delayed.reject(new Error('HTTP 502'))
+    await stale
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    expect(hook.result().loadError).toBeNull()
+    hook.unmount()
+  })
+
+  it('a partially decoded owner list keeps the prior guest and retries', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; guests: { id: string }[]; loadError: string | null } }
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method !== 'GET') return {}
+      reads += 1
+      if (reads === 1) return { guests: [row()] }
+      if (reads === 2) return { guests: [{ id: 'g_mei' }] }
+      return { guests: [] }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei'])
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei'])
+    expect(hook.result().loadError).toContain('Try again')
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    expect(hook.result().loadError).toBeNull()
     hook.unmount()
   })
 
