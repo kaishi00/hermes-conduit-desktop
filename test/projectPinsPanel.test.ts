@@ -7,6 +7,7 @@ const posts: { path: string; body: Record<string, unknown> }[] = []
 let capabilities = ['project-pins']
 let capabilityFailures = 0
 let items: unknown[] = []
+let pendingPost: Promise<void> | undefined
 let read: (() => Promise<{ ok: true; items: unknown[] }>) | undefined
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
@@ -20,6 +21,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
       }
       if (method === 'POST') {
         posts.push({ path, body: body ?? {} })
+        await pendingPost
         return { ok: true }
       }
       return read ? read() : { ok: true, items }
@@ -34,6 +36,7 @@ beforeEach(() => {
   posts.length = 0
   capabilities = ['project-pins']
   capabilityFailures = 0
+  pendingPost = undefined
   read = undefined
   items = [
     { id: 'a1b2c3', kind: 'note', title: 'This week', text: 'Shadows only', updated_at: 5 },
@@ -95,6 +98,30 @@ describe('ProjectPins', () => {
     capabilities = []
     const host = await mount()
     expect(host.querySelector('.project-pins')).toBeNull()
+  })
+
+  it.each(['/src/game', '/src/other'])('refreshes only the original board after a POST survives reconnect to %s', async folder => {
+    const host = await mount()
+    const path = '../src/renderer/src/components/ProjectPins.tsx'
+    const { ProjectPins } = await import(/* @vite-ignore */ path)
+    let finish!: () => void
+    pendingPost = new Promise<void>(resolve => { finish = resolve })
+    const input = host.querySelector<HTMLInputElement>('input[type=file]')!
+    Object.defineProperty(input, 'files', { value: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await settle()
+    expect(posts).toHaveLength(1)
+    for (const connected of [false, true]) {
+      act(() => root!.render(createElement(ProjectPins, { folder, profile: 'work', connected })))
+      await settle()
+      await settle()
+    }
+    expect(host.textContent).toContain('This week')
+    read = vi.fn().mockResolvedValue({ ok: true, items: [...items, { id: 'abc123', kind: 'file', title: 'a.txt' }] })
+    await act(async () => finish())
+    expect(read).toHaveBeenCalledTimes(folder === '/src/game' ? 1 : 0)
+    expect(host.textContent?.includes('a.txt')).toBe(folder === '/src/game')
+    expect(posts).toHaveLength(1)
   })
 
   it('does not replace a newer file list with a late list from the first upload', async () => {

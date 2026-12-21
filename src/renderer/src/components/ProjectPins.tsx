@@ -86,7 +86,9 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
 
   const reload = useCallback(async () => {
     const scope = requests.current
-    if (scope?.board !== board || !board.connected) return
+    // HTTP writes can finish after a socket reconnect. Read into the active
+    // generation of this board, never into a different folder or profile.
+    if (!scope?.board.connected || scope.board.folder !== board.folder || scope.board.profile !== board.profile) return
     const revision = ++scope.latest
     const latest = () => requests.current === scope && revision === scope.latest
     try {
@@ -112,6 +114,7 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
     setSaving(true)
     try {
       await gateway.http('POST', actionPath(action, profile), { folder, ...body }, 90_000)
+      if (requests.current !== scope) void reload()
       return requests.current === scope
     } catch (e) {
       if (requests.current === scope) void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
