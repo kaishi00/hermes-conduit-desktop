@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import catalog from '../src/shared/strings.json'
+import { LANGUAGES, setLanguage, t } from '../src/shared/i18n'
 import {
+  WATCH_BUDGET_LIMITS,
   WATCH_BUDGET_PRESETS,
   modelBody,
   parseWatchBudget,
@@ -11,6 +16,18 @@ import {
   watchBudgetFromInput,
   watchBudgetInBounds
 } from '../src/renderer/src/state/workSettings'
+
+const strings = catalog as Record<string, Partial<Record<string, string>>>
+
+/** The numbers a sentence names, in the order it names them. */
+const numbersIn = (text: string) => [...text.matchAll(/\d+/g)].map(match => Number(match[0]))
+
+/** Whether `wanted` appears in `actual`, in order (a translation may spell a time unit in digits too, like ja's 1時間). */
+function namesInOrder(actual: number[], wanted: number[]): boolean {
+  let at = 0
+  for (const number of actual) if (at < wanted.length && number === wanted[at]) at += 1
+  return at === wanted.length
+}
 
 describe('work settings', () => {
   it('reads what the plugin sends, with safe defaults', () => {
@@ -92,6 +109,48 @@ describe('work settings', () => {
     expect(watchBudgetBody(parsed.watchBudget!)).toEqual({ watch_budget: { reads: 45, wakeups: 9 } })
     expect(Object.keys(watchBudgetBody(parsed.watchBudget!))).toEqual(['watch_budget'])
     expect(Object.keys((watchBudgetBody(parsed.watchBudget!).watch_budget as object))).toEqual(['reads', 'wakeups'])
+  })
+
+  it('keeps the watch-budget wording in step with the limits and presets in every language', () => {
+    const source = readFileSync(join(__dirname, '../src/renderer/src/components/BotWorkSettings.tsx'), 'utf8')
+    const key = (pattern: RegExp) => {
+      const found = source.match(pattern)?.[1]
+      expect(found, `key ${String(pattern)}`).toBeTruthy()
+      return found as string
+    }
+    const boundsKey = key(/t\('(Reads must be [^']*)'\)/)
+    const presetsKey = key(/t\('(Each rolling hour: [^']*)'\)/)
+    const bounds = [
+      WATCH_BUDGET_LIMITS.reads.min,
+      WATCH_BUDGET_LIMITS.reads.max,
+      WATCH_BUDGET_LIMITS.wakeups.min,
+      WATCH_BUDGET_LIMITS.wakeups.max
+    ]
+    const presets = [
+      WATCH_BUDGET_PRESETS.economy.reads,
+      WATCH_BUDGET_PRESETS.economy.wakeups,
+      WATCH_BUDGET_PRESETS.standard.reads,
+      WATCH_BUDGET_PRESETS.standard.wakeups,
+      WATCH_BUDGET_PRESETS.high.reads,
+      WATCH_BUDGET_PRESETS.high.wakeups
+    ]
+    try {
+      for (const language of LANGUAGES) {
+        setLanguage(language)
+        if (language !== 'en') {
+          expect(strings[boundsKey]?.[language], `${language}: ${boundsKey}`).toBeTruthy()
+          expect(strings[presetsKey]?.[language], `${language}: ${presetsKey}`).toBeTruthy()
+        }
+        for (const [text, wanted] of [
+          [t(boundsKey), bounds],
+          [t(presetsKey), presets]
+        ] as const) {
+          expect(namesInOrder(numbersIn(text), [...wanted]), `${language}: ${text}`).toBe(true)
+        }
+      }
+    } finally {
+      setLanguage('en')
+    }
   })
 
   it('reads custom inputs only while both are whole numbers in bounds', () => {

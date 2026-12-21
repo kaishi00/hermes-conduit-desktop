@@ -56,8 +56,10 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   const [saveError, setSaveError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [customBudgetOpen, setCustomBudgetOpen] = useState(false)
-  const [readsInput, setReadsInput] = useState('')
-  const [wakeupsInput, setWakeupsInput] = useState('')
+  // null while the fields follow the host's pair, so a stored pair shows its own
+  // numbers on the first paint instead of flashing the bounds warning (#2266).
+  const [readsInput, setReadsInput] = useState<string | null>(null)
+  const [wakeupsInput, setWakeupsInput] = useState<string | null>(null)
   const path = workPath(`${WORK}/settings`, bot)
 
   const load = async () => {
@@ -75,12 +77,10 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     void load()
   }, [bot])
 
-  // Custom inputs start at what the host holds; a different pair (another bot, or a preset saved) refreshes them.
+  // A draft follows the host's pair again when that pair changes (another bot, or a preset saved).
   useEffect(() => {
-    const budget = settings?.watchBudget
-    if (!budget) return
-    setReadsInput(String(budget.reads))
-    setWakeupsInput(String(budget.wakeups))
+    setReadsInput(null)
+    setWakeupsInput(null)
   }, [bot, settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
 
   const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>): Promise<boolean> => {
@@ -134,17 +134,18 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   const modelValue = workModelValue(settings.model)
   const watchBudget = settings.watchBudget
   const budgetChoice: WatchBudgetChoice = customBudgetOpen ? 'custom' : watchBudget ? watchBudgetChoice(watchBudget) : 'standard'
-  const budgetDraft = watchBudgetFromInput(readsInput, wakeupsInput)
+  const readsShown = readsInput ?? (watchBudget ? String(watchBudget.reads) : '')
+  const wakeupsShown = wakeupsInput ?? (watchBudget ? String(watchBudget.wakeups) : '')
+  const budgetDraft = watchBudgetFromInput(readsShown, wakeupsShown)
   const canApplyBudget =
     !!budgetDraft && !!watchBudget && !saving && (budgetDraft.reads !== watchBudget.reads || budgetDraft.wakeups !== watchBudget.wakeups)
 
   const pickBudget = (picked: string) => {
     const choice = picked as WatchBudgetChoice
     if (choice === 'custom') {
-      if (watchBudget) {
-        setReadsInput(String(watchBudget.reads))
-        setWakeupsInput(String(watchBudget.wakeups))
-      }
+      // A fresh draft starts at what the host holds, not at an earlier edit.
+      setReadsInput(null)
+      setWakeupsInput(null)
       setCustomBudgetOpen(true)
       return
     }
@@ -303,7 +304,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
                         max={WATCH_BUDGET_LIMITS.reads.max}
                         step={1}
                         aria-label={t('Helper Model Reads')}
-                        value={readsInput}
+                        value={readsShown}
                         disabled={saving}
                         onChange={e => setReadsInput(e.target.value)}
                       />
@@ -317,7 +318,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
                         max={WATCH_BUDGET_LIMITS.wakeups.max}
                         step={1}
                         aria-label={t('Bot Chat Wakeups')}
-                        value={wakeupsInput}
+                        value={wakeupsShown}
                         disabled={saving}
                         onChange={e => setWakeupsInput(e.target.value)}
                       />

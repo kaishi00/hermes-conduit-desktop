@@ -5,7 +5,7 @@
  * legacy hosts keep the controls away, stale echoes never look saved, and
  * each bot + dashboard keeps its own values and retries cleanly.
  */
-import { act, createElement } from 'react'
+import { act, createElement, Profiler } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
@@ -75,21 +75,22 @@ const Component = async () => {
   return mod.BotWorkSettings
 }
 
-async function render(props: { bot?: string; botName?: string; host?: string } = {}) {
+async function render(props: { bot?: string; botName?: string; host?: string } = {}, onCommit?: (text: string) => void) {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   const BotWorkSettings = await Component()
+  const form = createElement(BotWorkSettings as never, {
+    bot: props.bot ?? 'worker',
+    botName: props.botName ?? 'Worker',
+    providers: null,
+    host: props.host ?? HOST_A,
+    ...props
+  } as never)
   await act(async () => {
-    root.render(
-      createElement(BotWorkSettings as never, {
-        bot: props.bot ?? 'worker',
-        botName: props.botName ?? 'Worker',
-        providers: null,
-        host: props.host ?? HOST_A,
-        ...props
-      } as never)
-    )
+    // A Profiler's onRender runs after each commit's DOM changes, before passive effects: the way to see a
+    // warning that a field-seeding effect would clear before the next paint.
+    root.render(onCommit ? createElement(Profiler, { id: 'commits', onRender: () => onCommit(container.textContent ?? '') }, form) : form)
     for (let i = 0; i < 8; i++) await settle()
   })
   const entry = { root, container }
@@ -201,6 +202,55 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     expect(posts()[1]!.body).toEqual({ coordination: 'auto' })
     expect('watch_budget' in (posts()[1]!.body as object)).toBe(false)
     expect(trigger('Watch Budget')!.textContent).toContain('Economy')
+  })
+
+  it('starts a stored Custom pair without a bounds warning and lets an edit be retried', async () => {
+    const warning = 'Reads must be 1 to 240, and wakeups 1 to 120.'
+    // Every commit counts: a warning that shows for one commit before a field effect
+    // seeds the inputs is still a flash the person sees.
+    const commits: string[] = []
+    const row = baseSettings({ watch_budget: { reads: 45, wakeups: 9 } })
+    serve({ [`${HOST_A}|worker`]: row }, { failNext: true })
+    const page = await render({}, text => commits.push(text))
+
+    expect(commits.length).toBeGreaterThan(0)
+    expect(commits.filter(text => text.includes(warning))).toEqual([])
+    expect(posts()).toHaveLength(0)
+    expect(trigger('Watch Budget')!.textContent).toContain('Custom')
+    expect(page.container.textContent).toContain('45 helper model reads and 9 Bot Chat wakeups per rolling hour.')
+    const reads = page.container.querySelector('input[aria-label="Helper Model Reads"]')!
+    const wakeups = page.container.querySelector('input[aria-label="Bot Chat Wakeups"]')!
+    expect((reads as HTMLInputElement).value).toBe('45')
+    expect((wakeups as HTMLInputElement).value).toBe('9')
+    expect(page.container.textContent).not.toContain(warning)
+    expect(buttonWithText(page.container, 'Apply')!.disabled).toBe(true)
+
+    // An out-of-bounds edit still warns; a valid edit enables Apply again.
+    await typeInto(reads, '0')
+    expect(page.container.textContent).toContain(warning)
+    expect(buttonWithText(page.container, 'Apply')!.disabled).toBe(true)
+    expect(posts()).toHaveLength(0)
+
+    await typeInto(reads, '50')
+    expect(page.container.textContent).not.toContain(warning)
+    expect(buttonWithText(page.container, 'Apply')!.disabled).toBe(false)
+
+    // A failed save keeps the draft and the retry lands it.
+    await click(buttonWithText(page.container, 'Apply')!)
+    expect(page.container.textContent).toContain('Couldn’t save that change. Try again.')
+    expect((reads as HTMLInputElement).value).toBe('50')
+    expect((wakeups as HTMLInputElement).value).toBe('9')
+    expect(page.container.textContent).not.toContain(warning)
+    expect(buttonWithText(page.container, 'Apply')!.disabled).toBe(false)
+    expect(posts()).toHaveLength(1)
+
+    await click(buttonWithText(page.container, 'Apply')!)
+    expect(posts()).toHaveLength(2)
+    expect(posts()[1]!.body).toEqual({ watch_budget: { reads: 50, wakeups: 9 } })
+    expect(row.watch_budget).toEqual({ reads: 50, wakeups: 9 })
+    expect(page.container.textContent).toContain('50 helper model reads and 9 Bot Chat wakeups per rolling hour.')
+    expect(page.container.textContent).not.toContain(warning)
+    expect(buttonWithText(page.container, 'Apply')!.disabled).toBe(true)
   })
 
   it('edits custom limits within their bounds and only applies on Apply', async () => {
