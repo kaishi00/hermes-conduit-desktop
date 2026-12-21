@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 
 const no = () => undefined
@@ -23,6 +23,7 @@ it('Save video sends the visible held Cut key, before a newer Working Cut is loa
     v: { ...fixture, cuts: { working } }, detail: false, onDetail: no, focus: null, onStage: no
   })))
   const button = (name: string) => [...div.querySelectorAll('button')].find(b => b.textContent?.trim() === name) as HTMLButtonElement
+  const errors = vi.spyOn(console, 'error')
   try {
     draw(cut('shown', 24))
     await settle()
@@ -38,7 +39,9 @@ it('Save video sends the visible held Cut key, before a newer Working Cut is loa
     act(() => button('Export full quality…').click())
     await settle()
     expect(calls.find(x => x.op === 'export-cut')).toEqual({ op: 'export-cut', cut: 'working', key: 'shown' })
+    expect(errors.mock.calls.map(args => args.join(' ')).filter(message => /NaN/.test(message) && /width/.test(message))).toEqual([])
   } finally {
+    errors.mockRestore()
     act(() => root.unmount())
     div.remove()
   }

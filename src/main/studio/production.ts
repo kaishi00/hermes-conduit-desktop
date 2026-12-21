@@ -2528,8 +2528,9 @@ export class Production extends EventEmitter {
     const fps = this.fps(plan)
     const mix = this.mixOf(plan, out)
     const music = this.musicFile(plan)
-    const audio = this.audioIdentity(music, plan.musicIn ?? 0, mix, fps)
-    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, music, plan.musicIn ?? 0, fps, mix)
+    const audio = music || mix.clips?.length ? await this.audioIdentity(music, plan.musicIn ?? 0, mix, fps) : undefined
+    if (audio === null) throw new Error('Could not verify sound sources')
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, music, plan.musicIn ?? 0, fps, mix, audio)
     const prev = this.s.cuts[kind]
     if (kind === 'working' && prev?.key && prev.file && prev.key !== a.key) this.remember(prev)
     this.s.cuts[kind] = {
@@ -2537,11 +2538,11 @@ export class Production extends EventEmitter {
       file: a.file,
       frames: a.frames,
       ...(fps !== STUDIO_FPS ? { fps } : {}),
-      ...(plan.music && this.musicFile(plan) ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
+      ...(plan.music && music ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
       // what an export mixes again at full quality, as this Cut was
       // kept even when empty, so only a Cut made before Cuts kept their mix ever takes the plan's
       mix,
-      ...(audio ? { audio } : {}),
+      ...(audio ? { audio: audio.identity } : {}),
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
@@ -2633,6 +2634,20 @@ export class Production extends EventEmitter {
       // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
       rmSync(dir, { recursive: true, force: true })
       mkdirSync(join(dir, 'renders'), { recursive: true })
+      // Verify before spending time on full-size shots. Keep watching the same source generations through the mix.
+      const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
+      const mix = cut.mix ?? this.mixOf(this.plan(), out)
+      const changed = () => new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
+      const unavailable = () => new Error(t('That Cut is no longer available. Save a copy of the Cut instead.'))
+      if (key !== undefined && cut.music && !music) throw unavailable()
+      const audio = key !== undefined && (music || mix.clips?.length) ? await this.audioIdentity(music, cut.musicIn ?? 0, mix, fps) : undefined
+      if (audio === null) throw unavailable()
+      if (audio && audio.identity !== cut.audio) throw changed()
+      const checkSources = () => {
+        const status = audio?.status()
+        if (status === 'unavailable') throw unavailable()
+        if (status === 'changed') throw changed()
+      }
       const full: typeof out = []
       for (let i = 0; i < out.length; i++) {
         if (stopped()) throw new Error('stopped')
@@ -2657,24 +2672,11 @@ export class Production extends EventEmitter {
       if (stopped()) throw new Error('stopped')
       state.progress = 0.96
       this.push()
-      // a Cut assembled before Cuts kept their mix takes the plan's
-      const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
-      const mix = cut.mix ?? this.mixOf(this.plan(), out)
-      const changed = () => new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
-      const unavailable = () => new Error(t('That Cut is no longer available. Save a copy of the Cut instead.'))
-      if (key !== undefined && cut.music && !music) throw unavailable()
+      checkSources()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
       if (stopped()) throw new Error('stopped')
-      // A move rebases music and sound paths without changing the displayed Cut's key.
-      // Compare the mix's own source identity, never two files' encoded packets: an FFmpeg upgrade re-encodes the
-      // same sound differently, while a changed sound file, mix setting or vanished Cut changes this.
-      if (key !== undefined && (cut.music || mix.clips?.length)) {
-        if (!cut.file || !existsSync(cut.file)) throw unavailable()
-        const staged = this.audioIdentity(music, cut.musicIn ?? 0, mix, fps)
-        if (!staged) throw unavailable()
-        if (!cut.audio || cut.audio !== staged) throw changed()
-        if (stopped()) throw new Error('stopped')
-      }
+      if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
+      checkSources()
       copyFileSync(a.file, dest)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
@@ -2712,7 +2714,8 @@ export class Production extends EventEmitter {
     if (!cut && key !== undefined) return t('That Cut is no longer available. Save a copy of the Cut instead.')
     if (!cut?.file || !cut.items.length) return t('That Cut has no shots yet.')
     const exact = key !== undefined
-    if (exact && (!cut.mix || !cut.audio)) return t('This older Cut has no saved audio mix. Save a copy of the Cut instead.')
+    if (exact && !cut.mix) return t('This older Cut has no saved audio mix. Save a copy of the Cut instead.')
+    if (exact && (cut.music || cut.mix?.clips?.length) && !cut.audio) return t('That Cut is no longer available. Save a copy of the Cut instead.')
     const shots = this.cutShots(cut, exact)
     if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i, exact)).map(i => i.id).join(', ') })
     // the song and the sounds it was mixed with, still there
@@ -2863,19 +2866,46 @@ export class Production extends EventEmitter {
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
    * sound file does not. Null when a source file can't be read.
    */
-  private audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number): string | null {
-    const musicSum = music ? this.sum(music) : null
-    if (music && !musicSum) return null
-    const clips: unknown[] = []
-    for (const c of mix.clips ?? []) {
-      const sum = this.sum(c.file)
-      if (!sum) return null
-      clips.push([sum, c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
+  private async audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number) {
+    // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
+    const sums = new Map<string, string>()
+    const versions = new Map<string, string>()
+    const version = (file: string) => {
+      try {
+        const s = statSync(file, { bigint: true })
+        return s.isFile() ? `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` : null
+      } catch {
+        return null
+      }
     }
-    return createHash('sha1')
+    try {
+      for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
+        if (file === null) continue
+        const before = version(file)
+        if (!before) return null
+        versions.set(file, before)
+        const hash = createHash('sha1')
+        for await (const chunk of createReadStream(file)) hash.update(chunk)
+        sums.set(file, hash.digest('hex'))
+      }
+    } catch {
+      return null
+    }
+    const status = (): 'same' | 'changed' | 'unavailable' => {
+      for (const [file, before] of versions) {
+        const current = version(file)
+        if (!current) return 'unavailable'
+        if (current !== before) return 'changed'
+      }
+      return 'same'
+    }
+    if (status() !== 'same') return null
+    const clips = (mix.clips ?? []).map(c => [sums.get(c.file), c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
+    const identity = createHash('sha1')
       // without music the start offset is ignored by assemble and never stored on the Cut; it must not change the identity
-      .update(JSON.stringify([!!music, musicSum ?? '', music ? musicIn : 0, fps, mix.musicGain ?? null, mix.musicFadeIn ?? null, mix.musicFadeOut ?? null, clips]))
+      .update(JSON.stringify([!!music, music ? sums.get(music) : '', music ? musicIn : 0, fps, mix.musicGain ?? null, mix.musicFadeIn ?? null, mix.musicFadeOut ?? null, clips]))
       .digest('hex')
+    return { identity, status }
   }
 
   /** The Cut a window shows: by id, or a Working Cut that was replaced while the window kept showing it (by its key). */

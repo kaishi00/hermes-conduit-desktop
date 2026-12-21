@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -194,6 +194,30 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 120_000)
 
+  it('rejects a same-size soundtrack replacement with preserved timestamps', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      const tone = (hz: number) => {
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=f=${hz}:d=1`, song])
+        utimesSync(song, 1700000000, 1700000000)
+        return statSync(song)
+      }
+      const first = tone(300)
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const second = tone(880)
+      expect([second.size, second.mtimeMs]).toEqual([first.size, first.mtimeMs])
+      const dest = join(folder, 'replacement.mp4')
+      writeFileSync(dest, 'keep me')
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ error: expect.stringContaining('audio in that Cut changed') })
+      expect(readFileSync(dest, 'utf8')).toBe('keep me')
+      await p.rebuild('working')
+      const rebuilt = await cutWithMusic(p)
+      expect(rebuilt.key).not.toBe(shown.key)
+      expect(await p.exportCut('working', dest, rebuilt.key)).toMatchObject({ done: true })
+    })
+  }, 45_000)
+
   it('exports a held Cut when an encoder upgrade changed its preview audio packets but not its sources', async () => {
     await fixture(async (p, folder) => {
       const song = join(folder, 'song.wav')
@@ -248,6 +272,7 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
         shown = p.view('', null).cuts.working
       }
       expect(shown?.key).not.toBe(withSong!.key)
+      expect(p.view('', null).plan.musicIn).toBe(0.5)
       expect(shown?.music).toBeUndefined()
       expect(shown?.mix?.clips).toHaveLength(1)
       const dest = join(folder, 'no-music-export.mp4')
@@ -256,7 +281,7 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 45_000)
 
-  it('refuses a Cut whose sound source became unreadable at publish time as unavailable, not as changed audio', async () => {
+  it('refuses a Cut whose sound source became unreadable before rendering as unavailable, not as changed audio', async () => {
     await fixture(async (p, folder) => {
       const hit = join(folder, 'hit.wav')
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=2', hit])
@@ -267,11 +292,28 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
         shown = p.view('', null).cuts.working
       }
       expect(shown?.mix?.clips).toHaveLength(1)
-      // a source that can no longer be hashed at publish time (audioIdentity returns null) is a read failure, not changed audio
-      const internal = p as unknown as { audioIdentity: () => string | null }
-      internal.audioIdentity = () => null
+      // a source that can no longer be hashed before rendering (audioIdentity returns null) is a read failure, not changed audio
+      const internal = p as unknown as { audioIdentity: () => Promise<null> }
+      internal.audioIdentity = async () => null
       const dest = join(folder, 'unreadable-source.mp4')
       expect(await p.exportCut('working', dest, shown!.key)).toMatchObject({ error: expect.stringContaining('no longer available') })
+      expect(existsSync(dest)).toBe(false)
+    })
+  }, 45_000)
+
+  it('does not publish if a sound disappears during the full-size render', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const dest = join(folder, 'lost.mp4')
+      const internal = p as unknown as { fullShot: () => Promise<boolean> }
+      internal.fullShot = async () => {
+        rmSync(song)
+        return false // conform the existing preview, then check the sources again
+      }
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ error: expect.stringContaining('no longer available') })
       expect(existsSync(dest)).toBe(false)
     })
   }, 45_000)
