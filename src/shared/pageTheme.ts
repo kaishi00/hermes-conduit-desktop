@@ -119,6 +119,19 @@ const ALWAYS_OPEN = new Set(['p', 'br', 'body'])
 const VOID = new Set('area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr'.split(' '))
 /** Start tags allowed while the document's head is open; any other body content closes it. */
 const HEAD_CONTENT = new Set('base basefont bgsound link meta noframes noscript script style template title'.split(' '))
+/**
+ * HTML start tags whose "in body" rules close an open `<p>` in button scope before they go in (a block start,
+ * a heading, a table). `li` and `dd`/`dt` close their own predecessor too, in `closeImplied`.
+ */
+const P_CLOSE = new Set(
+  'address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr listing main menu nav ol p plaintext pre search section summary table ul xmp'.split(' ')
+)
+/** HTML elements that stop the parser's "in scope" search for an open `<p>` (the list is "in scope" plus button). */
+const BUTTON_SCOPE = new Set('applet button caption html marquee object table td th'.split(' '))
+/** HTML "special" elements that stop a list item or term start's walk up the stack, minus address, div and p. */
+const SPECIAL_STOP = new Set(
+  'applet area article aside base basefont bgsound blockquote body br button caption center col colgroup dd details dir dl dt embed fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html iframe img input keygen li link listing main marquee menu meta nav noembed noframes noscript object ol plaintext pre script section select source style summary table tbody td template textarea tfoot th thead title tr track ul wbr xmp'.split(' ')
+)
 const SPACE = /[\t\n\f\r ]/
 
 /** Whether the byte at `at` ends a tag name: HTML whitespace, `/`, `>` or the end. */
@@ -195,12 +208,17 @@ function tagAttributes(html: string, from: number, to: number): Record<string, s
  * text (a script's or a style's source, a title's or a textarea's text), quoted attribute values and a
  * `<template>`'s content. A `<head>` written inside one of those is text, and a prelude put there would
  * land in the page's own script or show as text (phone issue 4902, `Conduit/Views/Components/HTMLTagScan.swift`).
+ * A `<template>`'s content is its own scope, and the HTML elements a start tag implicitly closes (`<p>` by a
+ * block start, `<li>`/`<dd>`/`<dt>` by the next item or term) are closed before the following tag is read.
  * Nothing after a `<plaintext>` is a tag.
  */
 export function scanTags(html: string): { head: number | null; html: number | null } {
   const found: { head: number | null; html: number | null } = { head: null, html: null }
   const count = html.length
-  let template = 0
+  // open HTML templates: the nesting depth and openHTML length at entry, so `</template>` restores both and
+  // elements inside a template stay out of reach of the outer document (the parser scopes them to the template)
+  const templates: { depth: number; openHTMLLength: number }[] = []
+  const templateFloor = () => (templates.length ? templates[templates.length - 1].openHTMLLength : 0)
   // the open SVG, MathML and integration-point elements, innermost last: the top says whether content is HTML
   const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
   // how many of each name are on it, so a closing tag that matches none never searches it
@@ -227,8 +245,27 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   const innermostHTMLDepth = () => nesting.map(entry => entry.space).lastIndexOf('html') + 1
   const closeHTML = (name: string, depth: number) => {
     const index = lastHTML.get(name)
-    if (index !== undefined && openHTML[index].depth === depth) {
+    if (index !== undefined && index >= templateFloor() && openHTML[index].depth === depth) {
       while (openHTML.length > index) dropLastHTML()
+    }
+  }
+  const hasOpenHTML = (name: string) => {
+    const index = lastHTML.get(name)
+    return index !== undefined && index >= templateFloor()
+  }
+  // the parser's implied closes: a start tag drops the open element it ends and everything inside it, unless a
+  // scoping or special element stands in between (the walk stays inside the current template's content)
+  const closeImplied = (names: string[], depth: number, stop: Set<string>) => {
+    const floor = templateFloor()
+    for (let index = openHTML.length - 1; index >= floor; index--) {
+      const entry = openHTML[index]
+      if (entry.depth < depth) break
+      if (entry.depth > depth) continue
+      if (names.includes(entry.name)) {
+        while (openHTML.length > index) dropLastHTML()
+        return
+      }
+      if (stop.has(entry.name)) return
     }
   }
   const atMathTextPoint = () => {
@@ -292,11 +329,15 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (name === 'template') {
       if (!closing) {
         // HTML ignores the self-closing flag on <template/>; a foreign <template> is not an HTML template
-        if (!foreignBefore) template++
-      } else if (!foreignBefore) template = Math.max(0, template - 1)
-      else if (template > 0) {
-        pop(innermostHTMLDepth())
-        template = Math.max(0, template - 1)
+        if (!foreignBefore) templates.push({ depth: nesting.length, openHTMLLength: openHTML.length })
+      } else {
+        // `</template>` closes the parser's template scope wherever it stands: everything opened inside the
+        // template goes, including SVG/MathML ancestors and their HTML integration points
+        const frame = templates.pop()
+        if (frame) {
+          while (openHTML.length > frame.openHTMLLength) dropLastHTML()
+          pop(frame.depth)
+        }
       }
     }
     // a breakout tag ends the SVG or MathML it stands in, an end tag that closes an open HTML element too
@@ -311,7 +352,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (
       foreignBefore &&
       ((!closing && (BREAKOUT.has(name) || fontBreakout)) ||
-        (closing && (ALWAYS_OPEN.has(name) || (template === 0 && lastHTML.has(name)))))
+        (closing && (ALWAYS_OPEN.has(name) || (name !== 'template' && hasOpenHTML(name)))))
     ) {
       pop(innermostHTMLDepth())
     }
@@ -321,13 +362,21 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     // mglyph and malignmark inside a MathML text integration point are MathML elements, not HTML
     const mathTextForeign =
       !closing && space === 'html' && atMathTextPoint() && (name === 'mglyph' || name === 'malignmark')
-    if (template === 0 && !foreign && !mathTextForeign) {
+    if (!foreign && !mathTextForeign) {
       const depth = nesting.length
       if (closing) {
         if (name === 'body' || name === 'html' || name === 'br') closeHTML('head', depth)
-        closeHTML(name, depth)
+        // `</template>` restored its own scope above; closing an outer template's element from inside is ignored
+        if (name !== 'template') closeHTML(name, depth)
       } else {
         if (name !== 'head' && name !== 'html' && !HEAD_CONTENT.has(name)) closeHTML('head', depth)
+        // implied closes the parser applies before inserting the new element: a list item or term ends its
+        // predecessor, and a block start (or one of those) ends an open paragraph in button scope
+        if (name === 'li') closeImplied(['li'], depth, SPECIAL_STOP)
+        else if (name === 'dd' || name === 'dt') closeImplied(['dd', 'dt'], depth, SPECIAL_STOP)
+        if (P_CLOSE.has(name) || name === 'li' || name === 'dd' || name === 'dt') {
+          closeImplied(['p'], depth, BUTTON_SCOPE)
+        }
         if (!VOID.has(name) && !FOREIGN.has(name) && !RAW_TEXT.has(name)) {
           lastHTML.set(name, openHTML.push({ name, depth, previous: lastHTML.get(name) }) - 1)
         }
@@ -343,7 +392,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       else if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
       else if (foreign && integrationPoint(name, space, attrs)) push(name, 'html')
     }
-    if (!closing && template === 0 && nesting.length === 0 && !foreign) {
+    if (!closing && templates.length === 0 && nesting.length === 0 && !foreign) {
       if (name === 'head' && found.head === null) found.head = end
       if (name === 'html' && found.html === null) found.html = end
     }

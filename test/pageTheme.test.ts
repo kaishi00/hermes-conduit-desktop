@@ -169,6 +169,37 @@ describe('the look a drawn page is told, after the phone', () => {
     )
   })
 
+  it('closes template content and implied HTML ancestors where the parser does (issue #2256)', () => {
+    const tail = '<html><head></head><body>x</body></html>'
+    for (const sample of [
+      // </template> closes the SVG and integration points opened inside its content, so the head after it is found
+      '<template><svg><foreignObject><div>x</template>',
+      '<template><template><svg><foreignObject><div>x</template></template>',
+      // an end tag of an HTML element opened inside a template still breaks out of that template's SVG
+      '<template><span><svg></span><script>var s = "<head></body>";</script></template>',
+      // an end tag inside the template does not close an HTML element of the outer document, so the CDATA
+      // (with its fake </template> and <head>) stays text
+      '<div><template><svg></div><![CDATA[y > </template><html><head>]]></svg></template></div>',
+      // the implied closes also run inside a template, so its CDATA keeps its fake </template> and <head> as text
+      '<template><svg><foreignObject><p><div></div><![CDATA[y > </template><html><head>]]></foreignObject></svg></template>',
+      // an HTML element still open inside a template makes the CDATA a bogus comment, so its </template> closes it
+      '<template><svg><foreignObject><div><![CDATA[y > </template>]]></div></foreignObject></svg>',
+      // an end tag inside a template cannot close an HTML element of the outer document; a later </span> in SVG
+      // still breaks out, so the script after it is raw text and its <head> is no tag
+      '<span><template></span></template><svg></span><script>var s = "<head></body>";</script>',
+      // a block start implicitly closes an open <p>, so the CDATA after the closed div is text and its <head> fake
+      '<svg><foreignObject><p><div></div><![CDATA[y > </foreignObject></svg><head>]]></foreignObject></svg>',
+      // a list item and a term close their predecessor and an open <p> the same way
+      '<svg><foreignObject><p><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>',
+      '<svg><foreignObject><p><dt></dt><div></div><![CDATA[y > </foreignObject></svg><head>]]></dt></foreignObject></svg>',
+      '<svg><foreignObject><p><dd></dd><div></div><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>',
+      '<svg><foreignObject><dd><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>',
+      '<svg><foreignObject><li><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>'
+    ]) {
+      expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
+    }
+  })
+
   it('is added when the page is served with a look, and the address without one serves it as it was', async () => {
     servePages()
     const url = pageUrl('<html><head></head><body>page</body></html>')!
