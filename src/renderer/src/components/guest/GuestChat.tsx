@@ -36,8 +36,10 @@ function mergePage(previous: History, page: GuestPageRows, receivedAt: number, b
   // The owner dates messages, but this local observation and sentAt share a clock.
   // Re-reading a row cannot turn it into a copy of a later identical send.
   const seen = new Map(previous.messages.map(row => [row.id, row.firstSeenAt]))
+  // Earlier rows existed by the time we requested their cursor, even if read later.
+  const knownBy = before === undefined ? receivedAt : seen.get(before) ?? receivedAt
   const incoming = page.messages.filter(row => before === undefined || row.id < before)
-    .map(row => ({ ...row, firstSeenAt: seen.get(row.id) ?? receivedAt }))
+    .map(row => ({ ...row, firstSeenAt: seen.get(row.id) ?? knownBy }))
   const first = incoming[0]?.id
   if (page.more && first === undefined) return previous
 

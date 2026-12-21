@@ -271,6 +271,22 @@ describe('guest copy', () => {
     expect(chatTurns(done, 'c_1', 'furina', texts(['ok', 500]), 500).map((r) => r.snapshot.turn)).toEqual([])
   })
 
+  it('reserves the newest copy for a later send when the owner clock trails an older finished turn', () => {
+    for (const sentAt of [100, 100.2]) {
+      const turns = new Map([
+        ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+        ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false,
+          snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+      ])
+      const page = [{ text: 'Yes', at: 100, firstSeenAt: 103.2 }]
+      for (const retained of [[], [{ text: 'Yes', at: 97, firstSeenAt: 101 }]]) {
+        expect(chatTurns(turns, 'c_1', 'furina', page, 100, null, retained)
+          .map(r => [r.snapshot.turn, r.wordsOnPage])).toEqual([['next', true]])
+      }
+    }
+  })
+
   it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {
     const turns = new Map([
       ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,

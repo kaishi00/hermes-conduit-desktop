@@ -107,6 +107,26 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore() }
   })
 
+  it('does not borrow rows from a read started before the send or from its earlier history', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const row = { id: 2, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const answer = { ok: true as const, value: { messages: [row], more: true } }
+    let finish!: (page: typeof answer) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ ok: true, value: { messages: [{ ...row, id: 1 }], more: false } })
+    const { host, unmount } = await mount('c_clock_flight')
+    try {
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_clock_flight', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_clock_flight', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      await act(async () => finish(answer))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(3)
+    } finally { unmount(); page.mockRestore(); clock.mockRestore() }
+  })
+
   it('does not lend a row already on screen to a later identical send within clock grace', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
     const old = { id: 1, role: 'user', text: 'Yes', at: 100, author: null, truncated: false }

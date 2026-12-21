@@ -223,25 +223,31 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     times.splice(index, 1)
     return true
   }
-  // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
-  const takeOlder = (text: string, sentAt: number) => take(retained, text, sentAt) || take(onPage, text, sentAt)
-  // A done turn left to the page consumes only a copy at or before its own send: a copy after its send can be a
-  // later same-text turn's row, which still owns it within the grace window.
-  const takeOlderDone = (text: string, sentAt: number) => take(retained, text, sentAt, sentAt) || take(onPage, text, sentAt, sentAt)
+  // A refresh can leave an old done turn in the renderer after its page row has
+  // scrolled away. Reserve a newly read copy for the next identical send when
+  // the read could include it, even if the owner's clock trails the old send.
+  const nextSend = new Map<GuestTurnRow, number>()
+  const nextByText = new Map<string, number>()
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    const next = nextByText.get(row.text)
+    if (next !== undefined) nextSend.set(row, next)
+    nextByText.set(row.text, row.sentAt)
+  }
   return rows.flatMap((row) => {
-    const older = row.sentAt <= pageNewestAt
-    // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
-    // notice and Retry, and draws its message only while the page doesn't hold it.
-    if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text, row.sentAt) : take(onPage, row.text, row.sentAt) }]
-    // Finished before the page's newest message: the page is its record (in a long chat, past the page's window),
-    // and its copy is consumed so a later send of the same words can't take that row as its own.
-    if (row.sentAt < pageNewestAt) {
-      takeOlderDone(row.text, row.sentAt)
-      return []
-    }
-    // Finished in the newest page's second: left to the page when it holds a copy (on the page or in the
-    // retained rows); without one yet (a page read raced the send) it stays drawn until the refresh lands.
-    if (row.sentAt === pageNewestAt && (take(onPage, row.text, row.sentAt) || takeOlder(row.text, row.sentAt))) return []
-    return take(onPage, row.text, row.sentAt) ? [] : [{ ...row, wordsOnPage: false }]
+    const { text, sentAt } = row
+    const done = row.snapshot.state.kind === 'done'
+    const next = nextSend.get(row)
+    const superseded = done && next !== undefined && onPage.get(text)?.some(copy =>
+      copy.firstSeenAt !== undefined && copy.firstSeenAt >= next && Math.abs(copy.at - next) <= PAGE_CLOCK_GRACE_S)
+    if (superseded) return []
+    // For a dropped done turn without observation metadata, never take a later
+    // send's row just because it falls inside the clock window.
+    const past = done && sentAt < pageNewestAt
+    const latest = past ? sentAt : sentAt + PAGE_CLOCK_GRACE_S
+    const matched = ((done || sentAt <= pageNewestAt) && take(retained, text, sentAt, latest))
+      || take(onPage, text, sentAt, latest)
+    if (done && (past || matched)) return []
+    return [{ ...row, wordsOnPage: matched }]
   })
 }
