@@ -5,6 +5,7 @@
  * the keychain isn't available the sign-in lasts for this launch only.
  */
 import { app, safeStorage } from 'electron'
+import { secretStorageAvailable } from './secretStorage'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeFileAtomic } from './atomicWrite'
@@ -17,7 +18,7 @@ export function createCloudFileStorage(): CloudStorage {
   return {
     load() {
       if (memory) return memory
-      if (!safeStorage.isEncryptionAvailable()) return null
+      if (!secretStorageAvailable()) return null
       try {
         const stored = JSON.parse(readFileSync(path(), 'utf8')) as { secret?: unknown }
         if (typeof stored.secret !== 'string') return null
@@ -32,7 +33,7 @@ export function createCloudFileStorage(): CloudStorage {
     save(state) {
       memory = state
       try {
-        if (!safeStorage.isEncryptionAvailable()) throw new Error('no keychain')
+        if (!secretStorageAvailable()) throw new Error('no keychain')
         writeFileAtomic(path(), JSON.stringify({ secret: safeStorage.encryptString(JSON.stringify(state)).toString('base64') }), 0o600)
       } catch {
         // Not written (a full disk, a keychain that went away): the sign-in

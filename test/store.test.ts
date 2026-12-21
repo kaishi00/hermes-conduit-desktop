@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => state.dir },
   safeStorage: {
     // As on Windows: nothing decrypts until the app is ready.
+    getSelectedStorageBackend: () => 'gnome_libsecret',
     isEncryptionAvailable: () => state.ready,
     encryptString: (text: string) => Buffer.from(`enc:${text}`),
     decryptString: (data: Buffer) => {
