@@ -131,11 +131,13 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       do {
         active.refresh = false
         const cursor = before
+        // When this read was asked for, not when it answered: a read already in
+        // flight when a turn is sent holds rows that were there before that send.
+        const askedAt = Date.now() / 1000
         const page = await api.page(inbox, chat, cursor)
         if (flight.current !== active) return
         if (page.ok) {
-          const receivedAt = Date.now() / 1000
-          setPage((previous) => mergePage(previous, page.value, receivedAt, cursor))
+          setPage((previous) => mergePage(previous, page.value, askedAt, cursor))
         } else {
           take(page.code)
           if (page.code === 'revoked' || page.code === 'not_yours') return

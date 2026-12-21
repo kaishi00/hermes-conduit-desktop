@@ -133,6 +133,31 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
+  it('a page read already in flight when a turn is sent cannot lend its pre-send row to that send', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const answer = (rows: { id: number; text: string; at: number }[]) => ({ ok: true as const, value: { more: false, messages: rows.map(({ id, text, at }) => ({ id, role: 'user' as const, text, at, author: null, truncated: false })) } })
+    let finish!: (page: ReturnType<typeof answer>) => void
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce(answer([]))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_inflight', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      // The shared refresh is asked for at 100, before the send, but answers after it.
+      await act(async () => { tick() })
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_inflight', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_inflight', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      clock.mockReturnValue(104_000)
+      const old = { id: 2, text: 'Yes', at: 102 }
+      await act(async () => finish(answer([old])))
+      await settle()
+      // Its row was already there before the send: it stays an old row, and the new send draws its own words.
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
   it('does not hide a new turn whose words match retained history', async () => {
     const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')
