@@ -4,7 +4,7 @@
  * runs, stops or fails. Conduit on iPhone's twins are GuestChatView and
  * GuestChatModel.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
@@ -21,25 +21,30 @@ import { Markdown, StreamingMarkdown } from '../Markdown'
 import { Icon } from '../icons'
 
 
-type SeenMessage = GuestMessageRow & { firstSeenAt: number }
+type SeenMessage = GuestMessageRow & { firstSeenAt: number; returnedAt: number }
 
 interface History {
   /** Only the newest read can account for a newly sent turn. */
+  readAt: number
   newest: SeenMessage[]
   messages: SeenMessage[]
   /** A page can be as short as one large message. Keep a cursor at every unfilled gap. */
   earlier: Set<number>
 }
 
-function mergePage(previous: History, page: GuestPageRows, receivedAt: number, before?: number): History {
+function mergePage(previous: History, page: GuestPageRows, askedAt: number, returnedAt: number, before?: number): History {
   if (before !== undefined && !previous.earlier.has(before)) return previous
   // The owner dates messages, but this local observation and sentAt share a clock.
   // Re-reading a row cannot turn it into a copy of a later identical send.
-  const seen = new Map(previous.messages.map(row => [row.id, row.firstSeenAt]))
-  // Earlier rows existed by the time we requested their cursor, even if read later.
-  const knownBy = before === undefined ? receivedAt : seen.get(before) ?? receivedAt
+  const seen = new Map(previous.messages.map(row => [row.id, row]))
+  // Earlier rows inherit the cursor's entire observation interval, not the
+  // later time when the user clicked Show earlier messages.
+  const cursor = before === undefined ? undefined : seen.get(before)
   const incoming = page.messages.filter(row => before === undefined || row.id < before)
-    .map(row => ({ ...row, firstSeenAt: seen.get(row.id) ?? knownBy }))
+    .map(row => {
+      const known = seen.get(row.id) ?? cursor
+      return { ...row, firstSeenAt: known?.firstSeenAt ?? askedAt, returnedAt: known?.returnedAt ?? returnedAt }
+    })
   const first = incoming[0]?.id
   if (page.more && first === undefined) return previous
 
@@ -53,7 +58,7 @@ function mergePage(previous: History, page: GuestPageRows, receivedAt: number, b
   // A disjoint refresh must not strand messages between the loaded history and the newest page.
   if (page.more && older.at(-1)?.id !== first - 1 && (previous.earlier.has(first) || !previous.messages.some((row) => row.id === first))) earlier.add(first)
   const messages = [...older, ...new Map(incoming.map((row) => [row.id, row])).values(), ...newer]
-  return { messages, earlier, newest: before === undefined ? incoming : previous.newest }
+  return { messages, earlier, readAt: before === undefined ? askedAt : previous.readAt, newest: before === undefined ? incoming : previous.newest }
 }
 
 export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed }: {
@@ -68,7 +73,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
-  const [{ messages, earlier, newest }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [] })
+  const [{ messages, earlier, newest, readAt }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [], readAt: 0 })
   const [reading, setReading] = useState(false)
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
   const [sending, setSending] = useState(0)
@@ -116,7 +121,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   // fetch history); a second click must never reread the same cursor.
   const flight = useRef<{ refresh: boolean } | null>(null)
   useEffect(() => {
-    setPage({ messages: [], earlier: new Set(), newest: [] })
+    setPage({ messages: [], earlier: new Set(), newest: [], readAt: 0 })
     setReading(false)
     return () => { flight.current = null }
   }, [inbox, chat])
@@ -139,7 +144,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         const page = await api.page(inbox, chat, cursor)
         if (flight.current !== active) return
         if (page.ok) {
-          setPage((previous) => mergePage(previous, page.value, askedAt, cursor))
+          const returnedAt = Date.now() / 1000
+          setPage((previous) => mergePage(previous, page.value, askedAt, returnedAt, cursor))
         } else {
           take(page.code)
           if (page.code === 'revoked' || page.code === 'not_yours') return
@@ -176,7 +182,27 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     const fresh = [...turns.values()].filter((row) => !row.gone && row.chat === 'new' && row.bot === bot.id && !refusedTurn(row.snapshot.state))
     if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
   }, [turns, chat, bot.id])
-  const rows = useMemo(() => chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts), [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn, retainedUserTexts])
+  const historyState = useMemo(() => ({ claims: new Map<number, string>(), retries: new Map<string, number>() }), [inbox, chat])
+  const { rows, claims } = useMemo(() => {
+    const claims = new Map<number, string>()
+    for (const message of messages) {
+      const claimant = historyState.claims.get(message.id)
+      if (claimant) claims.set(message.id, claimant)
+    }
+    const rows = chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts,
+      { messages, earlier, readAt, claims })
+    return { rows, claims }
+  }, [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn, retainedUserTexts, messages, earlier, readAt, historyState])
+  useLayoutEffect(() => {
+    historyState.claims = claims
+    const awaiting = new Map<string, number>()
+    for (const { snapshot } of rows) {
+      if (snapshot.state.kind === 'done' && (snapshot.text || snapshot.files?.length || snapshot.cards)) {
+        awaiting.set(snapshot.turn, historyState.retries.get(snapshot.turn) ?? 5)
+      }
+    }
+    historyState.retries = awaiting
+  }, [historyState, claims, rows])
   // A refused not_yours/revoked new-chat turn that was already there when this chat opened belongs to an
   // earlier attempt; only one refused while this chat is open closes it.
   const [staleRefused] = useState(() => new Set([...turns.values()]
@@ -212,9 +238,19 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   }, [shared, chat, load])
   // "Taking a moment" turns on by the clock, not by a new envelope.
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => {
+      setNow(Date.now())
+      if (!chat || chat === 'new' || flight.current) return
+      let refresh = false
+      for (const [turn, remaining] of historyState.retries) {
+        if (remaining <= 0) continue
+        historyState.retries.set(turn, remaining - 1)
+        refresh = true
+      }
+      if (refresh) void load()
+    }, 1000)
     return () => clearInterval(timer)
-  }, [])
+  }, [chat, historyState, load])
   // A microphone that couldn't start says why, as the main composer does.
   useEffect(() => {
     if (recorder.error === 'denied') setNotice(t("Conduit can't use the microphone. Allow it for Conduit in your computer's privacy settings, then try again."))

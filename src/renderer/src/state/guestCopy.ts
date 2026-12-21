@@ -6,13 +6,12 @@
  */
 import { sizeText } from './kanban'
 import { t } from '../../../shared/i18n'
+import { guestReplyAfter, PAGE_CLOCK_GRACE_S } from '../../../shared/guestTranscript'
 import type { LostTool, GuestPrompt, GuestTurnSnapshot, GuestTurnState } from '../../../shared/guestTranscript'
 import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRevokedNotice, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
 export const MOMENT_AFTER_MS = 4000
-/** Page rows use the owner's clock, turns this computer's: a copy this many seconds before a send still matches it. */
-export const PAGE_CLOCK_GRACE_S = 5
 /** A chat others post in is read again this often while it's open. */
 export const SHARED_REFRESH_MS = 30_000
 
@@ -172,83 +171,103 @@ export const resetGuestNote = () =>
   t("This removes the saved guest sign-in on this computer. You'll need a new invite to join again.")
 export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
-/** A user message the page (or the rows kept from earlier pages) holds, with its time. */
-export interface GuestUserText { text: string; at: number; firstSeenAt?: number }
+/** Times are local except `at`, supplied by the owner. A read can span a send;
+ * only a subsequent newest read can confirm such a copy. */
+export interface GuestUserText {
+  id?: number; text: string; at: number; firstSeenAt?: number; returnedAt?: number
+}
 
-/** The page rows this computer wrote: its own guest id, or a legacy row with no author. */
-export const ownUserTexts = (messages: readonly (GuestMessageRow & { firstSeenAt?: number })[], guestId: string | null): GuestUserText[] =>
-  messages.flatMap((message) => message.role === 'user' && (message.author == null
-    || (message.author.kind === 'guest' && guestId !== null && message.author.id === guestId))
-    ? [{ text: message.text, at: message.at, firstSeenAt: message.firstSeenAt }] : [])
+export const ownUserTexts = (messages: readonly (GuestMessageRow & { firstSeenAt?: number; returnedAt?: number })[], guestId: string | null): GuestUserText[] =>
+  messages.flatMap(({ role, author, id, text, at, firstSeenAt, returnedAt }) => role === 'user' && (author == null
+    || (author.kind === 'guest' && guestId !== null && author.id === guestId))
+    ? [{ id, text, at, firstSeenAt, returnedAt }] : [])
 
-/**
- * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
- * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
- * A finished turn whose message the page now holds (or that is older than the page) is left to the page and its
- * copy consumed, once per copy of its words; one sent in the newest page's second stays drawn until the page
- * holds a copy (main's and the page's clocks are both seconds);
- * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
- * A turn sent no later than the newest page also matches retained rows: a busy chat's refresh can move its
- * own message off the newest page. Allow `PAGE_CLOCK_GRACE_S` either way on the owner's clock, but never
- * match a row already seen locally before this send. On a cold load, identical words first seen together
- * have no such ordering evidence; their timestamps and copy counts are the best available match.
- */
-/** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
+interface ChatHistory {
+  messages: readonly GuestMessageRow[]
+  readAt: number
+  claims: Map<number, string>
+  earlier: ReadonlySet<number>
+}
+
+/** Project each live turn exactly once. The caller supplies a private copy of
+ * the last committed claims, so an established row stays with its turn even
+ * when it moves off the newest page. No wire turn IDs exist on cold load. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
 
 export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null, bot: string, pageUserTexts: readonly GuestUserText[],
-  pageNewestAt = 0, newTurn: string | null = null, retainedUserTexts: readonly GuestUserText[] = []): ChatTurnRow[] {
+  pageNewestAt = 0, newTurn: string | null = null, retainedUserTexts: readonly GuestUserText[] = [], history?: ChatHistory): ChatTurnRow[] {
   const rows = [...turns.values()]
     .filter((row) => !row.gone && (chat && chat !== 'new' ? row.chat === chat
       : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
-  const collect = (copies: readonly GuestUserText[]) => {
-    const byText = new Map<string, GuestUserText[]>()
-    for (const copy of copies) {
-      const times = byText.get(copy.text)
-      if (times) times.push(copy)
-      else byText.set(copy.text, [copy])
-    }
-    for (const times of byText.values()) times.sort((a, b) => a.at - b.at)
-    return byText
+  const copies = new Map<string, GuestUserText[]>()
+  for (const copy of [...retainedUserTexts, ...pageUserTexts]) {
+    const group = copies.get(copy.text) ?? []
+    group.push(copy)
+    copies.set(copy.text, group)
   }
-  const onPage = collect(pageUserTexts)
-  const retained = collect(retainedUserTexts)
-  /** Takes the earliest copy of `text` within the clock grace on either side of when the turn was sent. */
-  const take = (copies: Map<string, GuestUserText[]>, text: string, sentAt: number, latest = sentAt + PAGE_CLOCK_GRACE_S) => {
-    const times = copies.get(text)
-    const index = times?.findIndex(({ at, firstSeenAt }) => (firstSeenAt === undefined || sentAt <= firstSeenAt)
-      && at >= sentAt - PAGE_CLOCK_GRACE_S && at <= latest) ?? -1
-    if (!times || index < 0) return false
-    times.splice(index, 1)
-    return true
-  }
-  // A refresh can leave an old done turn in the renderer after its page row has
-  // scrolled away. Reserve a newly read copy for the next identical send when
-  // the read could include it, even if the owner's clock trails the old send.
-  const nextSend = new Map<GuestTurnRow, number>()
   const nextByText = new Map<string, number>()
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i]!
+  const nextSend = new Map<GuestTurnRow, number>()
+  for (const row of [...rows].reverse()) {
     const next = nextByText.get(row.text)
     if (next !== undefined) nextSend.set(row, next)
     nextByText.set(row.text, row.sentAt)
   }
+  const eligible = (copy: GuestUserText, sent: number) => {
+    if (Math.abs(copy.at - sent) > PAGE_CLOCK_GRACE_S) return false
+    if (copy.firstSeenAt === undefined || copy.firstSeenAt >= sent) return true
+    // A known old row is never borrowed. A read spanning this send can be
+    // reconsidered on a later read, within the owner's timestamp precision.
+    return history !== undefined && history.readAt >= sent && (copy.returnedAt ?? 0) >= sent
+      && Math.floor(copy.at) >= Math.floor(sent)
+  }
+  const usedReplies = new Set<number>()
+  const previous = new Map<string, number>()
   return rows.flatMap((row) => {
-    const { text, sentAt } = row
-    const done = row.snapshot.state.kind === 'done'
+    const { text, sentAt, snapshot } = row
+    const done = snapshot.state.kind === 'done'
     const next = nextSend.get(row)
-    // A freshly read copy may still be in the newest page or already in retained history; either way it belongs to the next send
-    const superseded = done && next !== undefined && [...(onPage.get(text) ?? []), ...(retained.get(text) ?? [])].some(copy =>
-      copy.firstSeenAt !== undefined && copy.firstSeenAt >= next && Math.abs(copy.at - next) <= PAGE_CLOCK_GRACE_S)
-    if (superseded) return []
-    // For a dropped done turn without observation metadata, never take a later
-    // send's row just because it falls inside the clock window.
-    const past = done && sentAt < pageNewestAt
-    const latest = past ? sentAt : sentAt + PAGE_CLOCK_GRACE_S
-    const matched = ((done || sentAt <= pageNewestAt) && take(retained, text, sentAt, latest))
-      || take(onPage, text, sentAt, latest)
-    if (done && (past || matched)) return []
-    return [{ ...row, wordsOnPage: matched }]
+    const prior = previous.get(text)
+    previous.set(text, sentAt)
+    const group = copies.get(text) ?? []
+    const owner = (copy: GuestUserText) => copy.id === undefined ? undefined : history?.claims.get(copy.id)
+    const established = group.find(copy => owner(copy) === snapshot.turn)
+    const later = (copy: GuestUserText) => next !== undefined && eligible(copy, next)
+    const reserved = (copy: GuestUserText) => later(copy) && copy.firstSeenAt !== undefined
+    const available = group.filter(copy => !owner(copy) && eligible(copy, sentAt))
+    // Leave a sole fresh copy to the later identical send, including retained
+    // rows with a trailing owner clock. Prefer exclusive rows, then proximity.
+    const superseded = done && !established && group.some(reserved)
+    const between = (copy: GuestUserText) => prior !== undefined && copy.at > prior && copy.at < sentAt
+    const candidates = available.filter(copy => !done || copy.firstSeenAt !== undefined || sentAt >= pageNewestAt || copy.at <= sentAt)
+    candidates.sort((a, b) => Number(later(a)) - Number(later(b)) || Number(between(a)) - Number(between(b))
+      || Math.abs(a.at - sentAt) - Math.abs(b.at - sentAt))
+    const best = candidates[0]
+    const ownAnswer = best?.id !== undefined && best.at <= sentAt && history && snapshot.text
+      && guestReplyAfter(history.messages, best.id, snapshot.text, usedReplies, history.earlier) !== undefined
+    const yieldCopy = superseded && best && reserved(best) && candidates.length === 1 && !ownAnswer
+    const match = established ?? (yieldCopy ? undefined : best)
+    if (match) {
+      group.splice(group.indexOf(match), 1)
+      if (history && match.id !== undefined) history.claims.set(match.id, snapshot.turn)
+    }
+    const wordsOnPage = !!match || superseded
+    if (!done) return [{ ...row, wordsOnPage }]
+    if (history && (snapshot.text || snapshot.files?.length || snapshot.cards)) {
+      // The user's words alone cannot retire the locally completed answer.
+      // An unclaimed superseding row is evidence only for that same answer.
+      const anchor = match ?? group.find(copy => reserved(copy) && !owner(copy) && copy.at > sentAt)
+      if (anchor?.id !== undefined) {
+        const reply = guestReplyAfter(history.messages, anchor.id, snapshot.text, usedReplies, history.earlier)
+        if (reply !== undefined) {
+          usedReplies.add(reply)
+          return []
+        }
+      }
+      // Once the turn is outside the loaded window, leave it to paged history.
+      if (!wordsOnPage && sentAt + PAGE_CLOCK_GRACE_S < pageNewestAt) return []
+      return [{ ...row, wordsOnPage }]
+    }
+    return wordsOnPage || sentAt < pageNewestAt ? [] : [{ ...row, wordsOnPage: false }]
   })
 }

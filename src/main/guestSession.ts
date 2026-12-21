@@ -6,7 +6,7 @@
  * process (the keys never leave it); every window gets the transcripts'
  * snapshots. Conduit on iPhone's twin is Conduit/Services/Guests/GuestSession.swift.
  */
-import { GuestTranscript, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
+import { GuestTranscript, guestReplyAfter, PAGE_CLOCK_GRACE_S, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
 import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
@@ -563,30 +563,26 @@ export class GuestSession {
     this.changed(turn)
   }
 
-  /**
-   * Drops finished turns whose chat's newest page already holds their message: the page is their
-   * record now, as `chatTurns` draws it. Failed and lost turns stay for their notice and Retry.
-   */
+  /** A new window still needs the completed answer while history contains
+   * only the question. Never prune by a later timestamp or another guest's
+   * words alone. Each assistant row can retire at most one kept answer. */
   pruneClosed(chat: string, page: GuestPage): void {
-    const texts = new Map<string, number>()
-    for (const message of page.messages) {
-      if (message.role === 'user') texts.set(message.text, (texts.get(message.text) ?? 0) + 1)
-    }
-    const newest = page.messages.reduce((at, message) => Math.max(at, message.at), 0)
-    for (const [turn, sent] of [...this.sentTurns]) {
+    const replies = new Set<number>()
+    const questions = new Set<number>()
+    for (const [turn, sent] of this.sentTurns) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
-      if (this.access.openTurns.some((open) => open.turn === turn)) continue
-      if (this.transcripts.get(turn)?.state.kind !== 'done') continue
-      const left = texts.get(sent.text) ?? 0
-      if (!left && !(sent.sentAt < newest)) continue
-      if (left) texts.set(sent.text, left - 1)
-      this.transcripts.delete(turn)
-      this.sentTurns.delete(turn)
-      this.chatOfTurn.delete(turn)
-      this.lastHeard.delete(turn)
-      this.lastSync.delete(turn)
-      this.unansweredSyncs.delete(turn)
-      this.resentUnknown.delete(turn)
+      const transcript = this.transcripts.get(turn)
+      if (transcript?.state.kind !== 'done' || this.access.openTurns.some(open => open.turn === turn)) continue
+      const question = page.messages.filter(row => row.role === 'user' && !questions.has(row.id) && row.text === sent.text
+        && Math.abs(row.at - sent.sentAt) <= PAGE_CLOCK_GRACE_S && (row.author === null || (row.author.kind === 'guest'
+          && this.access.guestId !== null && row.author.id === this.access.guestId)))
+        .sort((a, b) => Math.abs(a.at - sent.sentAt) - Math.abs(b.at - sent.sentAt))[0]
+      if (!question) continue
+      const reply = guestReplyAfter(page.messages, question.id, transcript.text, replies)
+      if (reply === undefined) continue
+      questions.add(question.id)
+      replies.add(reply)
+      this.drop(turn)
     }
   }
 

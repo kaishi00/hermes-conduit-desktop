@@ -202,6 +202,55 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
+  it('reconsiders a straddled row on a later read, but not for a send after its arrival', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const row = { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const answer = { ok: true as const, value: { messages: [row], more: false } }
+    let finish!: (page: typeof answer) => void
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue(answer)
+      .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_span', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      const send = (turn: string, sentAt: number) => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_span', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
+        snapshot: { turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } } }))
+      clock.mockReturnValue(103_500)
+      await act(async () => send('t_span', 103.2))
+      await act(async () => finish(answer))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      clock.mockReturnValue(104_000)
+      await act(async () => tick())
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      await act(async () => send('t_later', 104))
+      await act(async () => tick())
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
+  it('keeps a finished reply through interleaving, bounds rereads and retires the exact reply once', async () => {
+    const own = { id: 1, role: 'user', text: 'Yes', at: 97, author: null, truncated: false }
+    const another = { ...own, id: 2, text: 'Other', at: 98 }
+    const later = { ...own, id: 3, role: 'assistant', text: 'Later reply', at: 99 }
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValueOnce({ ok: true, value: { messages: [], more: false } })
+      .mockResolvedValue({ ok: true, value: { messages: [own, another, later], more: false } })
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_kept', undefined, true)
+    try {
+      const tick = (ms: number) => (timer.mock.calls.filter(call => call[1] === ms).at(-1)![0] as () => void)()
+      const snapshot = { turn: 't_kept', text: 'Saved reply', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'done', usage: {} } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_kept', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent).toContain('Saved reply')
+      expect(host.textContent).toContain('Later reply')
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      for (let i = 0; i < 8; i++) await act(async () => tick(1000))
+      expect(page).toHaveBeenCalledTimes(7)
+      page.mockResolvedValue({ ok: true, value: { messages: [own, another, later, { ...later, id: 4, text: 'Saved reply' }], more: false } })
+      await act(async () => tick(30_000))
+      expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore() }
+  })
+
   it('matches a send’s own row when the read that returns it was asked after the send', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
     const answer = (rows: { id: number; text: string; at: number }[]) => ({ ok: true as const, value: { more: false, messages: rows.map(({ id, text, at }) => ({ id, role: 'user' as const, text, at, author: null, truncated: false })) } })
@@ -225,6 +274,8 @@ describe('guest chat', () => {
   })
 
   it('does not hide a new turn whose words match retained history', async () => {
+    // The owner and local send in this fixture use seconds 2 and 3, not today's wall clock.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(2000)
     const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')
       .mockResolvedValueOnce({ ok: true, value: { messages: [row], more: true } })
@@ -232,10 +283,11 @@ describe('guest chat', () => {
     const { host, unmount } = await mount('c_repeat')
     try {
       await act(async () => host.querySelector<HTMLButtonElement>('button.link-button')!.click())
+      clock.mockReturnValue(3000)
       const snapshot = { turn: 't_repeat', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
       await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat: 'c_repeat', bot: 'furina', text: 'Yes', sentAt: 3, retryOf: null, gone: false, snapshot })))
       expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
-    } finally { unmount(); page.mockRestore() }
+    } finally { unmount(); page.mockRestore(); clock.mockRestore() }
   })
 
   it("another guest's retained words do not stand in for this computer's stuck turn", async () => {

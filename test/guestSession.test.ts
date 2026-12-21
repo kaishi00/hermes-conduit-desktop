@@ -304,7 +304,7 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
-  it('a finished turn is dropped once the page holds its words, a failed one stays', async () => {
+  it('a finished turn survives a user-only page until its reply lands; a failed one stays', async () => {
     const page = (text: string) => ({ messages: [{ id: 1, role: 'user', text, at: START + 1, author: null, truncated: false, files: [], cards: null, missingPictures: 0 }], more: false })
     const finished = fixture((o) => o.kind === 'guest.send'
       ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]]
@@ -314,6 +314,10 @@ describe('guest session', () => {
       const sent = await finished.session.send('c_1', 'furina', 'Hi')
       await until(() => finished.session.snapshot(sent.turn)?.state.kind === 'done')
       finished.session.pruneClosed('c_1', page('Hi'))
+      expect(finished.session.turnRows().map(row => row.snapshot.text)).toEqual(['Hello'])
+      const history = page('Hi')
+      history.messages.push({ ...history.messages[0], id: 2, role: 'assistant', text: 'Hello' })
+      finished.session.pruneClosed('c_1', history)
       expect(finished.session.turnRows()).toEqual([])
     } finally { finished.session.stop() }
     const failed = fixture((o) => o.kind === 'guest.send'

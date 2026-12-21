@@ -15,6 +15,24 @@
 /** Silence this long (seconds) on an open turn with no open prompt asks for a sync. */
 export const GUEST_SILENCE_S = 20
 
+/** Owner history and local sends are timed by different clocks. */
+export const PAGE_CLOCK_GRACE_S = 5
+
+/** A reply can cross another user's message in a shared chat. A known text
+ * must agree; an empty answer (e.g. a card) needs uninterrupted ordering. */
+export function guestReplyAfter(messages: readonly { id: number; role: string; text: string }[],
+  after: number, text: string, used: ReadonlySet<number>, gaps?: ReadonlySet<number>): number | undefined {
+  let interleaved = false
+  for (const message of messages) {
+    if (message.id <= after) continue
+    if (message.role === 'user' || gaps?.has(message.id)) interleaved = true
+    if (message.role !== 'assistant') continue
+    if (!used.has(message.id) && (text ? message.text === text : !interleaved && !message.text)) return message.id
+    interleaved = true
+  }
+  return undefined
+}
+
 export interface LostTool { name: string; state: string }
 export interface ToolStep { name: string; state: string }
 export interface GuestPrompt { id: string; kind: string; text: string; choices: string[]; answered: string | null }
