@@ -187,6 +187,8 @@ interface ChatHistory {
   readAt: number
   claims: Map<number, string>
   earlier: ReadonlySet<number>
+  /** Page rows whose head a kept turn's complete reply already shows. */
+  hidden?: Set<number>
 }
 
 /** Project each live turn exactly once. The caller supplies a private copy of
@@ -269,6 +271,17 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       }
       // A later unrelated row doesn't resolve a read spanning this send.
       if (!wordsOnPage && !group.some(spansSend) && sentAt + PAGE_CLOCK_GRACE_S < pageNewestAt) return []
+      // A shortened page row carries only the head of a long reply. Never
+      // retire the kept turn on a prefix (that would discard the complete
+      // answer); while its full reply is drawn, hide that shortened row so
+      // the answer shows once and whole.
+      if (anchor?.id !== undefined) {
+        const nextReply = history.messages.find(message => message.id > anchor.id! && message.role === 'assistant')
+        if (nextReply?.truncated && nextReply.text.length > 0 && snapshot.text.startsWith(nextReply.text)
+          && (!history.claims.has(nextReply.id) || history.claims.get(nextReply.id) === snapshot.turn)) {
+          history.hidden?.add(nextReply.id)
+        }
+      }
       return [{ ...row, wordsOnPage }]
     }
     return wordsOnPage || sentAt < pageNewestAt ? [] : [{ ...row, wordsOnPage: false }]
