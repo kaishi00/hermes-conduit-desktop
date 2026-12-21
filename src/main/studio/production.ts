@@ -97,7 +97,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, cutKey, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, soundtrack, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2657,13 +2657,17 @@ export class Production extends EventEmitter {
       // a Cut assembled before Cuts kept their mix takes the plan's
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
-      const checkMix = () => {
-        if (key !== undefined && cutKey(out, music, cut.musicIn ?? 0, fps, mix) !== key) throw new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
-      }
-      checkMix()
+      const changed = () => new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
+      if (key !== undefined && cut.music && !music) throw changed()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
       if (stopped()) throw new Error('stopped')
-      checkMix()
+      // A move rebases music and sound paths without changing the displayed Cut's key.
+      // Compare the staged mix itself before publishing; even edits preserving size and time count.
+      if (key !== undefined && (music || mix.clips?.length)) {
+        const original = await soundtrack(tools, cut.file!).catch(() => null)
+        if (!original || original !== await soundtrack(tools, a.file).catch(() => null)) throw changed()
+        if (stopped()) throw new Error('stopped')
+      }
       copyFileSync(a.file, dest)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
@@ -2707,10 +2711,6 @@ export class Production extends EventEmitter {
     // the song and the sounds it was mixed with, still there
     const gone = [...(cut.music && !this.musicFile({ music: cut.music } as Plan) ? [cut.music] : []), ...(cut.mix?.clips ?? []).map(c => c.file).filter(f => !existsSync(f))]
     if (gone.length) return t('A sound in that Cut is gone: {files}', { files: [...new Set(gone.map(f => basename(f)))].join(', ') })
-    const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
-    if (exact && cutKey(shots, music, cut.musicIn ?? 0, cut.fps ?? STUDIO_FPS, cut.mix) !== key) {
-      return t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.')
-    }
     return null
   }
 
