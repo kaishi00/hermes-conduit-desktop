@@ -29,6 +29,51 @@
     "zh-Hans": "通话已停止。请检查机器人访问权限、主机版本、麦克风和离线语音功能。",
     "zh-Hant": "通話已停止。請檢查機器人存取權限、主機版本、麥克風和離線語音功能。"
   },
+  "Retry as text": {
+    "de": "Als Text erneut versuchen",
+    "es": "Reintentar como texto",
+    "fr": "Réessayer par écrit",
+    "id": "Coba lagi sebagai teks",
+    "it": "Riprova come testo",
+    "ja": "テキストで再試行",
+    "ko": "텍스트로 다시 시도",
+    "pl": "Ponów jako tekst",
+    "pt-BR": "Tentar de novo como texto",
+    "ru": "Повторить текстом",
+    "tr": "Metin olarak tekrar dene",
+    "zh-Hans": "以文字重试",
+    "zh-Hant": "以文字重試"
+  },
+  "Downloading speech model…": {
+    "de": "Sprachmodell wird geladen…",
+    "es": "Descargando modelo de voz…",
+    "fr": "Téléchargement du modèle vocal…",
+    "id": "Mengunduh model suara…",
+    "it": "Download del modello vocale…",
+    "ja": "音声モデルをダウンロード中…",
+    "ko": "음성 모델 다운로드 중…",
+    "pl": "Pobieranie modelu mowy…",
+    "pt-BR": "Baixando modelo de voz…",
+    "ru": "Загрузка речевой модели…",
+    "tr": "Konuşma modeli indiriliyor…",
+    "zh-Hans": "正在下载语音模型…",
+    "zh-Hant": "正在下載語音模型…"
+  },
+  "Speech model busy. Try again shortly.": {
+    "de": "Sprachmodell belegt. Versuche es gleich erneut.",
+    "es": "Modelo de voz ocupado. Inténtalo en un momento.",
+    "fr": "Modèle vocal occupé. Réessayez dans un instant.",
+    "id": "Model suara sedang digunakan. Coba lagi sebentar lagi.",
+    "it": "Modello vocale occupato. Riprova tra poco.",
+    "ja": "音声モデルは使用中です。しばらくしてから再試行してください。",
+    "ko": "음성 모델이 사용 중입니다. 잠시 후 다시 시도하세요.",
+    "pl": "Model mowy jest zajęty. Spróbuj za chwilę.",
+    "pt-BR": "Modelo de voz ocupado. Tente novamente em instantes.",
+    "ru": "Речевая модель занята. Повторите попытку чуть позже.",
+    "tr": "Konuşma modeli meşgul. Biraz sonra tekrar deneyin.",
+    "zh-Hans": "语音模型正忙，请稍后重试。",
+    "zh-Hant": "語音模型忙碌中，請稍後再試。"
+  },
   "Call {bot}": {
     "de": "{bot} anrufen",
     "es": "Llamar a {bot}",
@@ -32653,6 +32698,21 @@
     "tr": "Gönderilecek mesaj",
     "zh-Hans": "要发送的消息",
     "zh-Hant": "要傳送的訊息"
+  },
+  "That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit.": {
+    "de": "Diese Adresse gehört zu einem gespeicherten Dashboard, das Conduit nicht entsperren kann. Überprüfe den Schlüsselbund deines Systems und starte Conduit neu.",
+    "es": "Esta dirección pertenece a un panel guardado que Conduit no puede desbloquear. Revisa el llavero del sistema y reinicia Conduit.",
+    "fr": "Cette adresse appartient à un tableau de bord enregistré que Conduit ne peut pas déverrouiller. Vérifiez le trousseau du système et redémarrez Conduit.",
+    "id": "Alamat ini milik dasbor tersimpan yang tidak dapat dibuka oleh Conduit. Periksa penyimpanan kunci sistem dan mulai ulang Conduit.",
+    "it": "Questo indirizzo appartiene a una dashboard salvata che Conduit non riesce a sbloccare. Controlla il portachiavi di sistema e riavvia Conduit.",
+    "ja": "このアドレスは、Conduit がロックを解除できない保存済みダッシュボードのものです。システムのキーリングを確認し、Conduit を再起動してください。",
+    "ko": "이 주소는 Conduit에서 잠금을 해제할 수 없는 저장된 대시보드의 주소입니다. 시스템 키링을 확인하고 Conduit을 다시 시작하세요.",
+    "pl": "Ten adres należy do zapisanego pulpitu, którego Conduit nie może odblokować. Sprawdź systemowy pęk kluczy i uruchom ponownie Conduit.",
+    "pt-BR": "Esse endereço pertence a um painel salvo que o Conduit não consegue desbloquear. Verifique o chaveiro do sistema e reinicie o Conduit.",
+    "ru": "Этот адрес принадлежит сохранённой панели, которую Conduit не может разблокировать. Проверьте системную связку ключей и перезапустите Conduit.",
+    "tr": "Bu adres, Conduit’in kilidini açamadığı kayıtlı bir panoya ait. Sistem anahtarlığını kontrol edip Conduit’i yeniden başlatın.",
+    "zh-Hans": "此地址属于 Conduit 无法解锁的已保存仪表板。请检查系统密钥环并重新启动 Conduit。",
+    "zh-Hant": "此位址屬於 Conduit 無法解鎖的已儲存儀表板。請檢查系統鑰匙圈並重新啟動 Conduit。"
   },
   "That address is already saved as another dashboard, so the connection was not changed. Switch to it, or sign out of it first.": {
     "de": "Diese Adresse ist bereits als anderes Dashboard gespeichert, daher wurde die Verbindung nicht geändert. Wechsle zu ihm oder melde dich zuerst davon ab.",

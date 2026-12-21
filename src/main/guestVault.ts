@@ -1,5 +1,6 @@
 /** The guest records' file: safeStorage-encrypted, in the app's data folder (guestAccess.ts). */
 import { app, safeStorage } from 'electron'
+import { secretStorageAvailable } from './secretStorage'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeFileAtomic } from './atomicWrite'
@@ -9,18 +10,7 @@ import type { GuestVault } from './guestAccess'
 const path = () => join(app.getPath('userData'), 'guest-access.json')
 
 export const fileGuestVault: GuestVault = {
-  // On Linux Electron reports safeStorage available even when it chose the basic_text fallback, which
-  // encrypts with a hardcoded key and is effectively the clear. Refuse that backend so guest keys are
-  // never kept weakly, and leave any file an earlier secure run saved untouched (no save over it or reset).
-  available: () => {
-    if (!safeStorage.isEncryptionAvailable()) return false
-    if (process.platform !== 'linux') return true
-    try {
-      return safeStorage.getSelectedStorageBackend() !== 'basic_text'
-    } catch {
-      return false
-    }
-  },
+  available: secretStorageAvailable,
   // No file is no records; a file that can't be read or decrypted throws, so it's never written over.
   read() {
     let text: string

@@ -74,7 +74,8 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
 
   ipcMain.handle(IPC.wakeDownload, async (_event, lang: unknown) => {
     const choice = choices?.find(c => c.lang === lang)
-    if (!choice || downloading || caller) return
+    if (downloading || caller) return 'busy'
+    if (!choice) return 'failed'
     abort = new AbortController()
     downloading = { lang: choice.lang, received: 0, total: choice.bytes }
     error = undefined
@@ -93,8 +94,10 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
         },
         abort.signal
       )
+      return 'installed'
     } catch (e) {
       error = abort.signal.aborted ? undefined : e instanceof Error ? e.message : String(e)
+      return 'failed'
     } finally {
       downloading = null
       abort = null

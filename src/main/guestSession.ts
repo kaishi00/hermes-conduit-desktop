@@ -103,7 +103,7 @@ export class GuestSession {
     for (const open of access.openTurns) {
       this.transcripts.set(open.turn, new GuestTranscript(open.turn))
       this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf,
-        files: open.files ?? [], voice: open.voice ?? null })
+        files: open.files ?? [], voice: open.voice ?? null, ...(open.classic ? { classic: true } : {}) })
       if (open.chat !== 'new') this.chatOfTurn.set(open.turn, open.chat)
     }
   }
@@ -368,7 +368,7 @@ export class GuestSession {
     const turn = 't' + randomId(21)
     this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic } : {}) })
     this.transcripts.set(turn, new GuestTranscript(turn))
-    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf, files, voice })
+    this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic: true } : {}) })
     this.persist()
     this.changed(turn)
     try {

@@ -476,7 +476,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {rows.map((row) => (
           <GuestTurn key={row.snapshot.turn} row={row} bot={bot} owner={inbox} now={now} retried={retried.has(row.snapshot.turn)}
             onFollowUp={calling || running || sending > 0 ? undefined : (text) => void send(text)}
-            onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
+            onRetry={calling ? undefined : () => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
             onAnswer={(prompt, choice) => void answer(row.snapshot.turn, prompt, choice)} />
         ))}
         {notice ? <div className="error-text" role="alert">{notice}</div> : null}
@@ -573,7 +573,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
   now: number
   /** A retry of this turn was sent already: no second Retry. */
   retried: boolean
-  onRetry: () => void
+  onRetry?: () => void
   onCheckAgain: (after: number) => void
   onAnswer: (prompt: GuestPrompt, choice: string) => void
 }) {
@@ -615,7 +615,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
             {view.text ? <Markdown text={view.text} sent /> : null}
             <p className="hint">{view.notice ?? t("This reply didn't finish.")}</p>
             {view.tools.map((line) => <p key={line} className="hint">{line}</p>)}
-            {!retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}
+            {!retried && onRetry ? <button className="secondary" type="button" onClick={onRetry}>{row.classic ? t('Retry as text') : t('Retry')}</button> : null}
           </>
         ) : null}
         {view.kind === 'refused' ? <p className="hint">{view.words}</p> : null}

@@ -43,7 +43,7 @@ export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
  * refused, so no window shows it.
  */
 export interface GuestTurnMeta {
-  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean
+  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean; classic?: boolean
   /** The uploads the send named, the same on a resend. */
   files?: GuestUploadRef[]; voice?: GuestVoiceRef | null
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { language, t } from '@shared/i18n'
 import type { GuestTurnRow } from '@shared/guestTypes'
 import type { WakeModelChoice } from '@shared/ipc'
+import { spokenText } from '../../state/voice'
 import { modelLangFor } from '../../state/wakeSettings'
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
   close: () => void
 }
 
-type Phase = 'ready' | 'checking' | 'download' | 'starting' | 'listening' | 'waiting' | 'speaking' | 'muted' | 'failed'
+type Phase = 'ready' | 'checking' | 'download' | 'downloading' | 'busy' | 'starting' | 'listening' | 'waiting' | 'speaking' | 'muted' | 'failed'
 
 // Chromium may enumerate system voices asynchronously on first use. Never
 // leave the voice unset: its default may be a network service.
@@ -43,6 +44,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const [id] = useState(() => crypto.randomUUID())
   const marker = useRef<string | null>(null)
   const live = useRef(true)
+  const started = useRef(false)
   const voice = useRef<SpeechSynthesisVoice | null>(null)
   const speaking = useRef<SpeechSynthesisUtterance | null>(null)
   const next = useRef(send)
@@ -68,7 +70,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
 
   useLayoutEffect(() => {
     live.current = true
-    const hide = () => { if (document.hidden) fail() }
+    const hide = () => { if (document.hidden && started.current) fail() }
     document.addEventListener('visibilitychange', hide)
     return () => { document.removeEventListener('visibilitychange', hide); end() }
   }, [end, fail])
@@ -88,6 +90,8 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     if (!live.current) return
     setPhase('checking')
     if (!await verify()) return
+    if (document.hidden) return fail()
+    started.current = true
     setPhase('starting')
     wake.guestListen(id, 'listen')
   }, [verify, id, wake])
@@ -95,7 +99,13 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const begin = async () => {
     setPhase('checking')
     if (!await verify()) return
-    if (phase === 'download') await wake.download(lang)
+    if (phase === 'download') {
+      setPhase('downloading')
+      const result = await wake.download(lang)
+      if (!live.current) return
+      if (result === 'busy') return setPhase('busy')
+      if (result !== 'installed') return fail()
+    }
     const installed = await wake.modelCopy()
     if (!live.current) return
     if (!installed) {
@@ -116,7 +126,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
 
   // The sealed lane rechecks each queued turn. Also stop an idle mic or long
   // playback if access is withdrawn while there are no new turns to check.
-  const active = !['ready', 'failed', 'download'].includes(phase)
+  const active = !['ready', 'failed', 'download', 'downloading', 'busy'].includes(phase)
   useEffect(() => {
     if (!active) return
     let checking = false
@@ -151,14 +161,20 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const reply = turn ? turns.get(turn)?.snapshot : undefined
   useEffect(() => {
     if (!reply || phase !== 'waiting' || !live.current) return
+    if (reply.state.kind === 'failed' && reply.state.code === 'stopped') {
+      setTurn(undefined)
+      void listen().catch(fail)
+      return
+    }
     if (reply.state.kind === 'failed' || reply.state.kind === 'lost') return fail()
     if (reply.state.kind !== 'done') return
     setTurn(undefined)
     setPhase('checking')
     void verify().then(ok => {
       if (!ok || !live.current) return
-      if (!reply.text.trim()) return listen()
-      const speech = new SpeechSynthesisUtterance(reply.text)
+      const text = spokenText(reply.text)
+      if (!text.trim()) return listen()
+      const speech = new SpeechSynthesisUtterance(text)
       if (!voice.current?.localService) return fail()
       speech.voice = voice.current
       speech.lang = voice.current.lang
@@ -177,20 +193,24 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   return <div className="guest-classic">
     <div role="status" className="hint">
       {phase === 'ready' ? t('Classic call: speech stays on this device. Text goes to the shared bot like a chat.')
+        : phase === 'downloading' ? t('Downloading speech model…')
+        : phase === 'busy' ? t('Speech model busy. Try again shortly.')
         : phase === 'failed' ? t('Call stopped. Check bot access, host version, microphone and offline speech.')
         : phase === 'listening' ? t('Listening') : phase === 'muted' ? t('Muted') : phase === 'speaking' ? t('Speaking')
         : phase === 'waiting' ? t('Thinking') : phase === 'download' ? t('Download the speech model') : t('Connecting…')}
     </div>
+    {active && voice.current && <small>{t('Voice')}: {voice.current.name} ({voice.current.lang})</small>}
     {phase === 'download' && <select aria-label={t('Download the speech model')} value={lang} onChange={e => setLang(e.target.value)}>
       {choices.map(c => <option key={c.lang} value={c.lang}>{c.label}</option>)}
     </select>}
-    {(phase === 'ready' || phase === 'download') && <button type="button" onClick={() => void begin().catch(fail)}>
+    {phase === 'busy' && <button className="secondary" type="button" onClick={() => void begin().catch(fail)}>{t('Retry')}</button>}
+    {(phase === 'ready' || phase === 'download') && <button className="primary" type="button" onClick={() => void begin().catch(fail)}>
       {phase === 'ready' ? t('Call') : t('Download')}
     </button>}
-    {phase === 'listening' && <button type="button" onClick={() => { muted.current = true; wake.guestListen(id, 'mute'); setPhase('muted') }}>{t('Mute microphone')}</button>}
-    {phase === 'muted' && <button type="button" onClick={() => { muted.current = false; void listen().catch(fail) }}>{t('Unmute microphone')}</button>}
-    {phase === 'speaking' && <button type="button" onClick={() => { silence(); void listen().catch(fail) }}>{t('Interrupt')}</button>}
-    {phase === 'waiting' && turn && <button type="button" onClick={() => void stop()}>{t('Stop')}</button>}
-    <button type="button" onClick={() => { end(); close() }}>{phase === 'ready' || phase === 'download' ? t('Cancel') : t('End call')}</button>
+    {phase === 'listening' && <button className="secondary" type="button" onClick={() => { muted.current = true; wake.guestListen(id, 'mute'); setPhase('muted') }}>{t('Mute microphone')}</button>}
+    {phase === 'muted' && <button className="secondary" type="button" onClick={() => { muted.current = false; void listen().catch(fail) }}>{t('Unmute microphone')}</button>}
+    {phase === 'speaking' && <button className="secondary" type="button" onClick={() => { silence(); void listen().catch(fail) }}>{t('Interrupt')}</button>}
+    {phase === 'waiting' && turn && <button className="secondary" type="button" onClick={() => void stop()}>{t('Stop')}</button>}
+    <button className="secondary danger" type="button" onClick={() => { end(); close() }}>{phase === 'ready' || phase === 'download' ? t('Cancel') : t('End call')}</button>
   </div>
 }
