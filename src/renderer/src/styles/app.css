@@ -12561,9 +12561,6 @@ div.agent-tool {
   border-radius: 17px;
   transition: border-color .15s, box-shadow .15s;
 }
-@media (prefers-color-scheme: light) {
-  .live-pages-list[data-layout=gallery] .live-page-row { background: #fff; }
-}
 .live-page-row:hover, .live-page-row:focus-within {
   border-color: var(--line-strong);
   box-shadow: 0 4px 15px #0001;
