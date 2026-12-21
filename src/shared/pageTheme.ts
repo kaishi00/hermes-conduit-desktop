@@ -121,10 +121,10 @@ const VOID = new Set('area base basefont bgsound br col embed frame hr img input
 const HEAD_CONTENT = new Set('base basefont bgsound link meta noframes noscript script style template title'.split(' '))
 /**
  * HTML start tags whose "in body" rules close an open `<p>` in button scope before they go in (a block start,
- * a heading, a table). `li` and `dd`/`dt` close their own predecessor too, in `closeImplied`.
+ * a heading). Tables are mode-dependent. `li` and `dd`/`dt` close their own predecessor too, in `closeImplied`.
  */
 const P_CLOSE = new Set(
-  'address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr listing main menu nav ol p plaintext pre search section summary table ul xmp'.split(' ')
+  'address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr listing main menu nav ol p plaintext pre search section summary ul xmp'.split(' ')
 )
 /** HTML elements that stop the parser's "in scope" search for an open `<p>` (the list is "in scope" plus button). */
 const BUTTON_SCOPE = new Set('applet button caption html marquee object table td th'.split(' '))
@@ -213,19 +213,29 @@ function tagAttributes(html: string, from: number, to: number): Record<string, s
  * Nothing after a `<plaintext>` is a tag.
  */
 export function scanTags(html: string): { head: number | null; html: number | null } {
+  return scanPageTags(html, null)
+}
+
+// Electron treats CDATA directly under an integration point as a bogus comment. If the
+// spec scan crossed one, check its insertion point under that interpretation too: a tag
+// after the CDATA terminator could actually be inside a script started within the section.
+function scanPageTags(html: string, verifyFrom: number | null): { head: number | null; html: number | null } {
+  let crossedAmbiguousCDATA = false
   const found: { head: number | null; html: number | null } = { head: null, html: null }
   const count = html.length
-  // open HTML templates: the nesting depth and openHTML length at entry, so `</template>` restores both and
-  // elements inside a template stay out of reach of the outer document (the parser scopes them to the template)
-  const templates: { depth: number; openHTMLLength: number }[] = []
-  const templateFloor = () => (templates.length ? templates[templates.length - 1].openHTMLLength : 0)
+  // The leading doctype is our mode proxy; we do not classify legacy public/system identifiers.
+  const tableClosesParagraph = doctypeEnd(html) !== null
+  // Use source positions, not stack lengths: a foreign ancestor may close during a template,
+  // shrinking openHTML below its old floor. New entries can reuse indices, never source positions.
+  const templates: { depth: number; start: number }[] = []
+  const templateFloor = () => (templates.length ? templates[templates.length - 1].start : 0)
   // the open SVG, MathML and integration-point elements, innermost last: the top says whether content is HTML
   const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
   // how many of each name are on it, so a closing tag that matches none never searches it
   const nested = new Map<string, number>()
   // HTML elements open outside foreign content, oldest first, with the nesting depth they belong to
   // Same-name links avoid walking the whole stack on unmatched closes or repeated head checks.
-  const openHTML: { name: string; depth: number; previous: number | undefined }[] = []
+  const openHTML: { name: string; start: number; depth: number; previous: number | undefined }[] = []
   const lastHTML = new Map<string, number>()
   const dropLastHTML = () => {
     const entry = openHTML.pop()!
@@ -245,13 +255,13 @@ export function scanTags(html: string): { head: number | null; html: number | nu
   const innermostHTMLDepth = () => nesting.map(entry => entry.space).lastIndexOf('html') + 1
   const closeHTML = (name: string, depth: number) => {
     const index = lastHTML.get(name)
-    if (index !== undefined && index >= templateFloor() && openHTML[index].depth === depth) {
+    if (index !== undefined && openHTML[index].start >= templateFloor() && openHTML[index].depth === depth) {
       while (openHTML.length > index) dropLastHTML()
     }
   }
   const hasOpenHTML = (name: string) => {
     const index = lastHTML.get(name)
-    return index !== undefined && index >= templateFloor()
+    return index !== undefined && openHTML[index].start >= templateFloor()
   }
   // the parser's implied closes: a start tag drops the open element it ends and everything inside it, unless a
   // scoping or special element stands in between (the walk stays inside the current template's content)
@@ -260,7 +270,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     // for each block start makes a run of unclosed divs quadratic on the page-serving thread.
     let target = -1
     for (const name of names) target = Math.max(target, lastHTML.get(name) ?? -1)
-    if (target < templateFloor() || openHTML[target].depth !== depth) return
+    if (target < 0 || openHTML[target].start < templateFloor() || openHTML[target].depth !== depth) return
     for (const boundary of stop) {
       if ((lastHTML.get(boundary) ?? -1) > target) return
     }
@@ -283,7 +293,9 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       continue
     }
     // in SVG or MathML a CDATA section is text up to its ]]>
-    if (atForeignElement() && html.startsWith('<![CDATA[', at)) {
+    const integration = nesting.length > 0 && nesting[nesting.length - 1].space === 'html'
+    if (atForeignElement() && html.startsWith('<![CDATA[', at) && !(integration && verifyFrom !== null)) {
+      if (integration) crossedAmbiguousCDATA = true
       const close = html.indexOf(']]>', at + 9)
       if (close < 0) break
       at = close + 3
@@ -327,13 +339,13 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     if (name === 'template') {
       if (!closing) {
         // HTML ignores the self-closing flag on <template/>; a foreign <template> is not an HTML template
-        if (!foreignBefore) templates.push({ depth: nesting.length, openHTMLLength: openHTML.length })
+        if (!foreignBefore) templates.push({ depth: nesting.length, start: at })
       } else {
         // `</template>` closes the parser's template scope wherever it stands: everything opened inside the
         // template goes, including SVG/MathML ancestors and their HTML integration points
         const frame = templates.pop()
         if (frame) {
-          while (openHTML.length > frame.openHTMLLength) dropLastHTML()
+          while (openHTML.length && openHTML[openHTML.length - 1].start >= frame.start) dropLastHTML()
           // closure of a foreign ancestor while the template was open can leave the stack shallower than the
           // frame's entry depth; restoring must never extend `nesting` past its current length
           pop(Math.min(frame.depth, nesting.length))
@@ -374,11 +386,11 @@ export function scanTags(html: string): { head: number | null; html: number | nu
         // predecessor, and a block start (or one of those) ends an open paragraph in button scope
         if (name === 'li') closeImplied(['li'], depth, SPECIAL_STOP)
         else if (name === 'dd' || name === 'dt') closeImplied(['dd', 'dt'], depth, SPECIAL_STOP)
-        if (P_CLOSE.has(name) || name === 'li' || name === 'dd' || name === 'dt') {
+        if (P_CLOSE.has(name) || (name === 'table' && tableClosesParagraph) || name === 'li' || name === 'dd' || name === 'dt') {
           closeImplied(['p'], depth, BUTTON_SCOPE)
         }
         if (!VOID.has(name) && !FOREIGN.has(name) && !RAW_TEXT.has(name)) {
-          lastHTML.set(name, openHTML.push({ name, depth, previous: lastHTML.get(name) }) - 1)
+          lastHTML.set(name, openHTML.push({ name, start: at, depth, previous: lastHTML.get(name) }) - 1)
         }
       }
     }
@@ -392,7 +404,7 @@ export function scanTags(html: string): { head: number | null; html: number | nu
       else if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
       else if (foreign && integrationPoint(name, space, attrs)) push(name, 'html')
     }
-    if (!closing && templates.length === 0 && nesting.length === 0 && !foreign) {
+    if (!closing && templates.length === 0 && nesting.length === 0 && !foreign && end >= (verifyFrom ?? 0)) {
       if (name === 'head' && found.head === null) found.head = end
       if (name === 'html' && found.html === null) found.html = end
     }
@@ -406,6 +418,8 @@ export function scanTags(html: string): { head: number | null; html: number | nu
     }
     at = end
   }
+  const insertion = found.head ?? found.html
+  if (crossedAmbiguousCDATA && verifyFrom === null && insertion !== null) return scanPageTags(html, insertion)
   return found
 }
 

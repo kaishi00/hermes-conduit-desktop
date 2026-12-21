@@ -204,6 +204,24 @@ describe('the look a drawn page is told, after the phone', () => {
     }
   })
 
+  it('does not leak template-local elements when a foreign ancestor closes below the saved floor', () => {
+    for (const prefix of ['', '<!doctype html>']) {
+      for (const count of [1, 2]) {
+        const sample = `${prefix}<svg><foreignObject><div>${'<template>'.repeat(count)}</svg><span></span>${'</template>'.repeat(count)}<svg></span><![CDATA[x > <head>]]></svg><html><head>`
+        expect(withPrelude(sample, 'P')).toBe(sample + 'P')
+      }
+    }
+  })
+
+  it('keeps a paragraph open across a table without a doctype, so a script string stays text', () => {
+    const sample = '<svg><foreignObject><p><table></table><![CDATA[x ><script>var s = "]]></foreignObject></svg><head>";</script></foreignObject></svg><html><head></head><body>x</body></html>'
+    expect(withPrelude(sample, 'P')).toBe(sample.replace('</head>', 'P</head>'))
+    const standard = '<!--before--><!doctype html>' + sample
+    expect(withPrelude(standard, 'P')).toBe(standard.replace('</head>', 'P</head>'))
+    const block = standard.replace('<table></table>', '<div></div>')
+    expect(withPrelude(block, 'P')).toBe(block.replace('</head>', 'P</head>'))
+  })
+
   it('handles deep blocks both without a paragraph and with one beyond a button boundary', () => {
     const blocks = '<div>'.repeat(40000)
     for (const prefix of ['', '<p><button>']) {
