@@ -1552,6 +1552,38 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('keeps the first Markdown edit when Edit is triggered twice during a slow read', async () => {
+    const content = '# Notes'
+    const reads: ((value: { text: string }) => void)[] = []
+    let editing = false
+    const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.md', path: '/r/notes.md', mtime: 100 }] }
+      if (path.includes('read-text')) return editing
+        ? new Promise<{ text: string }>(resolve => reads.push(resolve))
+        : { text: content }
+      return undefined
+    })
+    try {
+      await openRow(host, 'notes.md')
+      editing = true
+      const edit = button(host, 'Edit')!
+      act(() => { edit.click(); edit.click() })
+      await settle()
+      expect(reads).toHaveLength(1)
+      await act(async () => reads[0]!({ text: content }))
+      const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      act(() => {
+        setter.call(editor, '# My unsaved heading')
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(editor.value).toBe('# My unsaved heading')
+      expect(host.querySelector('.document-editor-preview')?.textContent).toContain('My unsaved heading')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('formats and previews Markdown as a draft before explicitly saving and reopening', async () => {
     let text = '# Planning\n\nA budget.'
     let mtime = 100

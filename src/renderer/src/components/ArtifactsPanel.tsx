@@ -402,6 +402,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const ids = sessionIds.join('\n')
   const load = useRef(0)
   const openRun = useRef(0)
+  const editReadInFlight = useRef<number | null>(null)
+  const [editingRead, setEditingRead] = useState<number | null>(null)
   // Another chat or profile: a file left open from the last one closes, so an edit can't save it through this one, and
   // its note goes with it; an open, edit or save still on its way lands nowhere (`openRun`).
   const shownFor = useRef({ profile, ids })
@@ -848,18 +850,27 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (!path) return
     const itsProfile = item.storeProfile ?? profile
     const run = openRun.current
+    if (editReadInFlight.current === run || shown.draft !== undefined) return
+    editReadInFlight.current = run
+    setEditingRead(run)
     setNote(null)
     try {
       const root = editRoot(path)
       const version = editVersion(path, parseListing(await gateway.http('GET', workspaceListPath(root, root, itsProfile))))
       if (version === undefined) throw new Error(t("This file couldn't be opened for editing."))
+      if (run !== openRun.current) return
       const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
       if (preview.binary || preview.truncated) throw new Error(t("This file couldn't be opened for editing."))
       setViewer(current =>
-        run !== openRun.current || current?.item.id !== item.id ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true }
+        run !== openRun.current || current?.item.id !== item.id || current.draft !== undefined ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true }
       )
     } catch (e) {
       if (run === openRun.current) setNote(e instanceof Error ? e.message : String(e))
+    } finally {
+      if (editReadInFlight.current === run) {
+        editReadInFlight.current = null
+        setEditingRead(null)
+      }
     }
   }
 
@@ -1221,7 +1232,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         </button>
       ) : null}
       {editsFiles && sameStore(shown.item) && shown.text !== undefined && canEditArtifact(shown.item, shown, !!elsewhere(shown.item)) ? (
-        <button className="secondary" onClick={() => void startEdit(shown)}>
+        <button className="secondary" disabled={editingRead === openRun.current} onClick={() => void startEdit(shown)}>
           {t('Edit')}
         </button>
       ) : null}
