@@ -58,7 +58,7 @@ describe('Settings > Appearance > App icon', () => {
       APP_ICONS: string[]
       appIconUrl: (choice: string) => string
     }
-    expect(APP_ICONS).toEqual(['dark', 'light', 'mark'])
+    expect(APP_ICONS).toEqual(['mark', 'dark', 'light'])
     expect(appIconUrl('mark')).toContain('app-icon-mark')
     expect(appIconUrl('mark')).not.toBe(appIconUrl('dark'))
     expect(appIconUrl('mark')).not.toBe(appIconUrl('light'))
@@ -66,12 +66,12 @@ describe('Settings > Appearance > App icon', () => {
     const path = '../src/renderer/src/components/AppearancePage.tsx'
     const { AppearancePage } = (await import(/* @vite-ignore */ path)) as { AppearancePage: unknown }
     act(() => root.render(createElement(AppearancePage as never, { host: '', onBack: () => {} } as never)))
-    expect(buttons().map(b => b.querySelector('span')?.textContent)).toEqual(['Dark', 'Light', 'Conduit Mark'])
-    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+    expect(buttons().map(b => b.querySelector('span')?.textContent)).toEqual(['Conduit Mark', 'Dark', 'Light'])
+    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
     expect(buttons().map(b => b.querySelector('img')?.getAttribute('src'))).toEqual([
+      expect.stringContaining('app-icon-mark'),
       expect.stringContaining('app-icon.png'),
-      expect.stringContaining('app-icon-light'),
-      expect.stringContaining('app-icon-mark')
+      expect.stringContaining('app-icon-light')
     ])
   })
 
@@ -81,14 +81,14 @@ describe('Settings > Appearance > App icon', () => {
     act(() => root.render(createElement(AppearancePage as never, { host: '', onBack: () => {} } as never)))
     click('Light')
     expect(setAppIcon).toHaveBeenLastCalledWith('light')
-    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
     click('Conduit Mark')
     expect(setAppIcon).toHaveBeenLastCalledWith('mark')
-    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
-    act(() => listener?.('dark'))
     expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    act(() => listener?.('dark'))
+    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
     act(() => listener?.('mark'))
-    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+    expect(buttons().map(b => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
   })
 
   it('keeps Conduit Mark as the brand name in every language', async () => {
@@ -96,6 +96,6 @@ describe('Settings > Appearance > App icon', () => {
     const path = '../src/renderer/src/components/AppearancePage.tsx'
     const { AppearancePage } = (await import(/* @vite-ignore */ path)) as { AppearancePage: unknown }
     act(() => root.render(createElement(AppearancePage as never, { host: '', onBack: () => {} } as never)))
-    expect(buttons().map(b => b.querySelector('span')?.textContent)).toEqual(['Dunkel', 'Hell', 'Conduit Mark'])
+    expect(buttons().map(b => b.querySelector('span')?.textContent)).toEqual(['Conduit Mark', 'Dunkel', 'Hell'])
   })
 })

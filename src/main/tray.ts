@@ -45,7 +45,7 @@ export class ConduitTray {
 
   constructor(private readonly deps: TrayDeps) {}
 
-  create(icon: AppIconChoice = 'dark'): void {
+  create(icon: AppIconChoice = 'mark'): void {
     const mac = process.platform === 'darwin'
     const image = nativeImage.createFromPath(trayIconPath(mac ? 'trayTemplate.png' : trayFile(icon)))
     if (mac) image.setTemplateImage(true)

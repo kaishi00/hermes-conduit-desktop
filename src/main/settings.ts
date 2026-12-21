@@ -66,14 +66,14 @@ export function chooseLanguage(choice: LanguageChoice): Language {
 
 const THEMES: readonly ThemeChoice[] = ['system', 'dark', 'light']
 
-/** Settings > Appearance > App icon, as on the phone: dark (the default), light or Conduit Mark. */
+/** Settings > Appearance > App icon, as on the phone: Conduit Mark (the default), dark or light. */
 export function appIconChoice(): AppIconChoice {
   const stored = read().appIcon
-  return stored === 'light' || stored === 'mark' ? stored : 'dark'
+  return stored === 'light' || stored === 'dark' ? stored : 'mark'
 }
 
 export function chooseAppIcon(choice: AppIconChoice): AppIconChoice {
-  const valid: AppIconChoice = choice === 'light' || choice === 'mark' ? choice : 'dark'
+  const valid: AppIconChoice = choice === 'light' || choice === 'dark' ? choice : 'mark'
   try {
     writeFileAtomic(path(), JSON.stringify({ ...read(), appIcon: valid }, null, 2))
   } catch {
