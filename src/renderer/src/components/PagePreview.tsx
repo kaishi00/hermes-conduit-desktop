@@ -107,7 +107,8 @@ export function PageFrame({
   inline = false,
   onHeight,
   onEscape,
-  storage
+  storage,
+  freezeAppearance = false
 }: {
   url: string
   title: string
@@ -116,9 +117,12 @@ export function PageFrame({
   onHeight?: (height: number) => void
   onEscape?: () => void
   storage?: PageStorage
+  freezeAppearance?: boolean
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const theme = usePageTheme()
+  // Updating the framed address reloads its script; an active deck must keep its slide.
+  const [initialTheme] = useState(theme)
   useEffect(() => {
     if (!onHeight && !onEscape && !storage) return
     const listen = (event: MessageEvent) => {
@@ -147,7 +151,7 @@ export function PageFrame({
       ref={frame}
       className="page-frame"
       title={title}
-      src={themedPageUrl(url, theme, inline)}
+      src={themedPageUrl(url, freezeAppearance ? initialTheme : theme, inline)}
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       style={height === undefined ? undefined : { height }}
     />
@@ -214,7 +218,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 }
 
 /** A page over the whole window, with its name, the buttons its caller gives it and Done; Escape closes it. */
-export function PageFull({ url, name, onClose, children, storage, note }: { url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode }) {
+export function PageFull({ url, name, onClose, children, storage, note, freezeAppearance }: { url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
@@ -237,7 +241,7 @@ export function PageFull({ url, name, onClose, children, storage, note }: { url:
           </button>
         </div>
         {note}
-        {url ? <PageFrame url={url} title={name} onEscape={onClose} storage={storage} /> : note ? null : <div className="page-frame page-frame-loading" />}
+        {url ? <PageFrame url={url} title={name} onEscape={onClose} storage={storage} freezeAppearance={freezeAppearance} /> : note ? null : <div className="page-frame page-frame-loading" />}
       </div>
     </OverWindow>
   )

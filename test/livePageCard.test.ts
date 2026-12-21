@@ -282,6 +282,42 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     act(() => m.root.unmount())
   })
 
+  it('keeps the presented frame address stable when appearance changes and refreshes it on Done', async () => {
+    const m = hostWith({ html: () => DECK })
+    pageUrlOf().pageUrl = async (_html, storage) => storage ? 'about:blank#card' : 'about:blank#present'
+    const Card = await livePageCard()
+    const html = document.documentElement
+    const accent = html.style.getPropertyValue('--accent')
+    try {
+      await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+      await settle()
+      const click = (label: string) => act(() => [...document.querySelectorAll('button')].find(button => button.textContent === label)!.click())
+      click('Open full screen')
+      await settle()
+      const before = document.querySelector('iframe')!.getAttribute('src')!
+      click('Present slides')
+      await settle()
+      const present = document.querySelector('iframe')!
+      const address = present.getAttribute('src')
+      expect(address).toContain('#present')
+      act(() => {
+        html.style.setProperty('--accent', accent === '#aabbcc' ? '#ccbb22' : '#aabbcc')
+        window.dispatchEvent(new Event('conduit:accent-changed'))
+      })
+      await settle()
+      expect(document.querySelector('iframe')).toBe(present)
+      expect(present.getAttribute('src')).toBe(address)
+      click('Done')
+      await settle()
+      const after = document.querySelector('iframe')!.getAttribute('src')!
+      expect(after).toContain('#card')
+      expect(after).not.toBe(before)
+    } finally {
+      html.style.setProperty('--accent', accent)
+      act(() => m.root.unmount())
+    }
+  })
+
   it('says the deck is too large when Present slides gets no address or a rejected one, and can try again', async () => {
     for (const answer of [() => Promise.resolve(null), () => Promise.reject(new Error('too large'))]) {
       const m = hostWith({ html: () => DECK })

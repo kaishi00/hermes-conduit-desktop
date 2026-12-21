@@ -325,7 +325,7 @@ export function LivePageFull({
       if (run === presentRun.current) setPresentFailedOn(read)
     }
   }, [])
-  if (presenting) return <PageFull url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
+  if (presenting) return <PageFull key={presenting} freezeAppearance url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
       url={url}
