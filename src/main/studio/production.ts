@@ -97,7 +97,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, cutKey, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2600,7 +2600,7 @@ export class Production extends EventEmitter {
    * Cut is. A shot whose files changed since the Cut was made can't be made again as it was: it comes from its
    * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
-  async exportCut(kind: 'working' | 'approved', dest: string): Promise<ExportState> {
+  async exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
     // one at a time: a second never takes the place of the one under way
     if (this.exportBusy()) throw new Error(t('An export is already under way.'))
     const failed = (error: string) => {
@@ -2609,14 +2609,13 @@ export class Production extends EventEmitter {
       return this.exporting
     }
     // asked again after the Save dialog (a render or a sound may have gone meanwhile): the Cut bar says why
-    const refused = this.exportRefusal(kind)
+    const refused = this.exportRefusal(kind, key)
     if (refused) return failed(refused)
     const tools = this.deps.tools()!
-    // the Cut as it was assembled (its shots, trims, rate, music and mix), never the plan as it is now: an Approved
-    // Cut stays as approved while the plan moves on
-    const cut = this.s.cuts[kind]!
+    // Keep the exact selected cut; a new Working/Approved Cut cannot take over during the destination picker.
+    const cut = this.exportSelection(kind, key)!
     const fps = cut.fps ?? STUDIO_FPS
-    const out = this.cutShots(cut)!
+    const out = this.cutShots(cut, key !== undefined)!
     const dir = join(this.data, 'export')
     // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
@@ -2658,8 +2657,13 @@ export class Production extends EventEmitter {
       // a Cut assembled before Cuts kept their mix takes the plan's
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
+      const checkMix = () => {
+        if (key !== undefined && cutKey(out, music, cut.musicIn ?? 0, fps, mix) !== key) throw new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
+      }
+      checkMix()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
       if (stopped()) throw new Error('stopped')
+      checkMix()
       copyFileSync(a.file, dest)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
@@ -2681,32 +2685,47 @@ export class Production extends EventEmitter {
     return !!this.exporting && !this.exporting.done && !this.exporting.error
   }
 
-  /** Why the Cut can't be exported now (asked before the Save dialog opens), or null. */
-  exportRefusal(kind: 'working' | 'approved'): string | null {
+  private exportSelection(kind: 'working' | 'approved', key?: string): CutState | undefined {
+    if (key === undefined) return this.s.cuts[kind]
+    const cut = this.cutSeen(kind, key)
+    // cutSeen only searches past Working Cuts, and otherwise returns the current is-kind Cut.
+    // Check the identity for both kinds; never accept a different Approved or Working Cut.
+    return cut?.key === key && cut.file && existsSync(cut.file) ? cut : undefined
+  }
+
+  /** Why the exact Cut can't be exported now (checked before and after the destination picker), or null. */
+  exportRefusal(kind: 'working' | 'approved', key?: string): string | null {
     if (this.exportBusy()) return t('An export is already under way.')
     if (!this.deps.tools()) return t('Exporting needs FFmpeg.')
-    const cut = this.s.cuts[kind]
+    const cut = this.exportSelection(kind, key)
+    if (!cut && key !== undefined) return t('That Cut is no longer available. Show the Cut you want and export it again.')
     if (!cut?.file || !cut.items.length) return t('That Cut has no shots yet.')
-    const shots = this.cutShots(cut)
-    if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i)).map(i => i.id).join(', ') })
+    const exact = key !== undefined
+    if (exact && !cut.mix) return t('This older Cut has no saved audio mix. Save a copy of the Cut instead.')
+    const shots = this.cutShots(cut, exact)
+    if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i, exact)).map(i => i.id).join(', ') })
     // the song and the sounds it was mixed with, still there
     const gone = [...(cut.music && !this.musicFile({ music: cut.music } as Plan) ? [cut.music] : []), ...(cut.mix?.clips ?? []).map(c => c.file).filter(f => !existsSync(f))]
     if (gone.length) return t('A sound in that Cut is gone: {files}', { files: [...new Set(gone.map(f => basename(f)))].join(', ') })
+    const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
+    if (exact && cutKey(shots, music, cut.musicIn ?? 0, cut.fps ?? STUDIO_FPS, cut.mix) !== key) {
+      return t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.')
+    }
     return null
   }
 
   /** The render a Cut used for a shot (by its hash, version and the Cut's rate), while its file is there. */
-  private renderFor(cut: CutState, item: CutItem): Render | undefined {
+  private renderFor(cut: CutState, item: CutItem, exact = false): Render | undefined {
     const fps = cut.fps ?? STUDIO_FPS
     const rs = (this.s.scenes[item.id]?.renders ?? []).filter(r => r.hash === item.hash && (r.fps ?? STUDIO_FPS) === fps && existsSync(r.file))
-    return rs.find(r => r.version === item.version) ?? rs.at(-1)
+    return rs.find(r => r.version === item.version) ?? (exact ? undefined : rs.at(-1))
   }
 
   /** A Cut's shots as it was assembled, each with its render; null when one's render is gone. */
-  private cutShots(cut: CutState): (CutItem & { file: string; render: Render })[] | null {
+  private cutShots(cut: CutState, exact = false): (CutItem & { file: string; render: Render })[] | null {
     const out: (CutItem & { file: string; render: Render })[] = []
     for (const { behind: _b, broken: _x, ...i } of cut.items) {
-      const r = this.renderFor(cut, i)
+      const r = this.renderFor(cut, i, exact)
       if (!r) return null
       out.push({ ...i, file: r.file, render: r })
     }

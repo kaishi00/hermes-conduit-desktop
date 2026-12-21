@@ -30,6 +30,7 @@ import { bringHere, sendToHost, type MoveSizes } from './move'
 import { sizeWords } from './hermes'
 import { Films } from './films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
+import { requestCutExport } from './exportSelection'
 import { LooksCache, type HostLooks } from './looks'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
@@ -471,18 +472,18 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'reveal':
       return shell.openPath(p.folder)
     case 'export-cut': {
-      // the Cut made again at full quality, saved where the person picks; the view shows how far it is
       const kind = a.cut === 'approved' ? 'approved' : 'working'
-      const refused = p.exportRefusal(kind)
-      if (refused) throw new Error(refused)
-      if (!studioWindow) return null
-      const r = await dialog.showSaveDialog(studioWindow, {
-        defaultPath: join(videosDir(), cutCopyName(p.title, kind === 'approved' ? t('Approved Cut') : t('Working Cut'), new Date())),
-        filters: [{ name: t('Video'), extensions: ['mp4'] }]
+      const exportJob = await requestCutExport(p, kind, a.key, async () => {
+        if (!studioWindow) return undefined
+        const r = await dialog.showSaveDialog(studioWindow, {
+          defaultPath: join(videosDir(), cutCopyName(p.title, kind === 'approved' ? t('Approved Cut') : t('Working Cut'), new Date())),
+          filters: [{ name: t('Video'), extensions: ['mp4'] }]
+        })
+        return r.canceled ? undefined : r.filePath
       })
-      if (r.canceled || !r.filePath) return null
-      void p.exportCut(kind, r.filePath).catch(e => p.log(`Export failed: ${(e as Error).message}`))
-      return { started: r.filePath }
+      if (!exportJob) return null
+      void exportJob.completion.catch(e => p.log(`Export failed: ${(e as Error).message}`))
+      return { started: exportJob.path }
     }
     case 'save-cut': {
       // a copy of the Cut the person is watching, as Studio plays it, wherever they pick

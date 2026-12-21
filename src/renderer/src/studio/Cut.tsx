@@ -386,13 +386,13 @@ export function Cut({
                   <button
                     role="menuitem"
                     title={t('Make this Cut again at the film’s full size from the original clips, and save it as a video file')}
-                    disabled={exportBusy}
+                    disabled={exportBusy || !c?.key}
                     onClick={async () => {
                       setSaveMenu(false)
-                      if (asking) return
+                      if (asking || !c?.key) return
                       setAsking(true)
                       const r = await host()
-                        .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
+                        .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved', key: c.key })
                         .finally(() => setAsking(false))
                       if (r.error) setSavedNote({ text: r.error, failed: true })
                     }}
