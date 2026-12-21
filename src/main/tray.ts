@@ -31,7 +31,8 @@ export function trayLabel(waiting: number): string {
 }
 
 /** The Windows and Linux tray icon for the app icon picked. */
-export const trayFile = (icon: AppIconChoice) => (icon === 'light' ? 'tray-light.png' : 'tray.png')
+export const trayFile = (icon: AppIconChoice) =>
+  icon === 'light' ? 'tray-light.png' : icon === 'mark' ? 'tray-mark.png' : 'tray.png'
 
 export class ConduitTray {
   private tray: Tray | null = null

@@ -15954,14 +15954,15 @@ button.secondary.danger {
   max-height: none;
 }
 
-/* Settings > Appearance > App icon: the phone's two tiles, the picked one tinted with the accent. */
+/* Settings > Appearance > App icon: the phone's tiles, the picked one tinted with the accent. */
 .app-icon-choices {
   display: flex;
   gap: 12px;
-  max-width: 360px;
+  max-width: 440px;
 }
 .app-icon-choice {
   flex: 1;
+  min-width: 0;
   display: grid;
   justify-items: center;
   gap: 8px;

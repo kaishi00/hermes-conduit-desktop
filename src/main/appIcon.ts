@@ -1,14 +1,15 @@
 /**
- * Settings > Appearance > App icon, as on the phone: the dark icon or the light
- * one. The installer, the exe and the Start menu keep the dark icon they were
- * built with; what a running app can change follows the choice: each window's
- * icon (the taskbar button on Windows and Linux), the Mac's Dock icon, and the
- * tray icon (ConduitTray).
+ * Settings > Appearance > App icon, as on the phone: the dark icon, the light
+ * one or the black and gold Conduit Mark. The installer, the exe and the Start
+ * menu keep the dark icon they were built with; what a running app can change
+ * follows the choice: each window's icon (the taskbar button on Windows and
+ * Linux), the Mac's Dock icon, and the tray icon (ConduitTray).
  *
  * On the Mac the dark icon is the bundle's own (build/Conduit.icon), which
  * macOS 26 draws in the Dock's dark, tinted and clear styles. A Dock icon set
- * at run time is a flat picture macOS shows as it is, so only the light one is
- * set; choosing dark again hands the Dock back to the bundle (issue 855).
+ * at run time is a flat picture macOS shows as it is, so only light and
+ * Conduit Mark are set; choosing dark again hands the Dock back to the bundle
+ * (issue 855).
  */
 import { BrowserWindow, app, nativeImage, type NativeImage } from 'electron'
 import type { AppIconChoice } from '../shared/ipc'
@@ -21,8 +22,8 @@ let image: NativeImage | null = null
 let dockSet = false
 
 /**
- * The packaged icon for a choice: the Mac's has the inset its Dock expects. The Mac ships only the light
- * one (the dark is the bundle's own), so its Dock asks macDockIcon, never this.
+ * The packaged icon for a choice: the Mac's has the inset its Dock expects. The Mac ships the light and
+ * Conduit Mark inset versions (the dark is the bundle's own), so its Dock asks macDockIcon, never this.
  */
 export function appIconFile(choice: AppIconChoice, platform: string = process.platform): string {
   return platform === 'darwin' ? `app-icon-${choice}-mac.png` : `app-icon-${choice}.png`

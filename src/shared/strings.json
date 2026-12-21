@@ -6869,6 +6869,21 @@
     "zh-Hans": "Conduit 已锁定",
     "zh-Hant": "Conduit 已鎖定"
   },
+  "Conduit Mark": {
+    "de": "Conduit Mark",
+    "es": "Conduit Mark",
+    "fr": "Conduit Mark",
+    "id": "Conduit Mark",
+    "it": "Conduit Mark",
+    "ja": "Conduit Mark",
+    "ko": "Conduit Mark",
+    "pl": "Conduit Mark",
+    "pt-BR": "Conduit Mark",
+    "ru": "Conduit Mark",
+    "tr": "Conduit Mark",
+    "zh-Hans": "Conduit Mark",
+    "zh-Hant": "Conduit Mark"
+  },
   "Conduit manages this header itself, so it can't be set here.": {
     "de": "Conduit verwaltet diesen Header selbst, daher kann er hier nicht festgelegt werden.",
     "es": "Conduit gestiona este encabezado por sí mismo, así que no se puede definir aquí.",

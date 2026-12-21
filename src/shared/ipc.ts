@@ -302,8 +302,8 @@ export type LanguageChoice = 'system' | Language
 export type ThemeChoice = 'system' | 'dark' | 'light'
 /** Which browser a web link in a chat opens in when clicked: the computer's, or Conduit's own beside the chat. */
 export type LinksOpenIn = 'computer' | 'conduit'
-/** The app icon, as on the phone: dark (the default) or light. */
-export type AppIconChoice = 'dark' | 'light'
+/** The app icon, as on the phone: dark (the default), light or the black and gold Conduit Mark. */
+export type AppIconChoice = 'dark' | 'light' | 'mark'
 
 /** A global shortcut picked in Settings: Quick Ask's, or the one that starts a Live call. */
 export type HotkeyName = 'quickAsk' | 'liveCall' | 'liveCallHere'

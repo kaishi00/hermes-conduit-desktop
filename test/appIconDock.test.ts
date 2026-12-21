@@ -31,6 +31,8 @@ describe('the Mac Dock icon', () => {
     const { applyAppIcon } = await macModule()
     applyAppIcon('light')
     expect(setIcon).toHaveBeenLastCalledWith({ path: expect.stringContaining('app-icon-light-mac.png') })
+    applyAppIcon('mark')
+    expect(setIcon).toHaveBeenLastCalledWith({ path: expect.stringContaining('app-icon-mark-mac.png') })
     applyAppIcon('dark')
     expect(setIcon).toHaveBeenLastCalledWith(null)
     setIcon.mockClear()
