@@ -214,4 +214,25 @@ describe('guest copy', () => {
     // the old turn matches its newer page row, and the new turn never takes that older page row.
     expect(chatTurns(both, 'c_1', 'furina', texts(['Yes', 100]), 200, null, texts(['Yes', 50])).map((r) => r.wordsOnPage)).toEqual([true, false])
   })
+
+  it('matches a turn’s own page row when the owner’s clock runs a few seconds behind', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Hi', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    const stuck = new Map([['t1', row('t1', 100, { kind: 'failed', code: 'turn_failed', tools: null })]])
+    // The page's copy of a stuck turn's message is 3 s behind the send: one copy, shown on the page only.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Hi', 97]), 200).map((r) => r.wordsOnPage)).toEqual([true])
+    // Rows kept from earlier pages come from the same owner clock.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Newer', 300]), 300, null, texts(['Hi', 97])).map((r) => r.wordsOnPage)).toEqual([true])
+    // Beyond the grace window a same-text copy is not this turn's row.
+    expect(chatTurns(stuck, 'c_1', 'furina', texts(['Hi', 94]), 200).map((r) => r.wordsOnPage)).toEqual([false])
+  })
+
+  it('leaves a finished turn sent in the newest page’s second to the page, even when its row is only retained', () => {
+    const done: GuestTurnRow = { chat: 'c_1', bot: 'furina', text: 'Hi', sentAt: 100, retryOf: null, gone: false,
+      snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 't1' } }
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    // Another message at the same second is the newest on the page; this turn's row was pushed into retained rows.
+    expect(chatTurns(new Map([['t1', done]]), 'c_1', 'furina', texts(['Newer', 100]), 100, null, texts(['Hi', 100])).map((r) => r.snapshot.turn)).toEqual([])
+  })
 })

@@ -36,6 +36,8 @@ export function ownerClient(host: string, http: GuestsHttp & Http, capabilities?
 
 type Status = 'checking' | 'ready' | 'blocked' | 'unknown'
 interface Readiness { status: Status; blocker: string | null }
+/** A check's answer, with each bot's fresh blocker message; callers mustn't read `blocker()` before the re-render. */
+export interface GuestReadinessCheck { status: 'ready' | 'blocked' | 'unknown'; blockers: Map<string, string | null> }
 
 /** Checks are advisory until submit. A later check for the same bot, a new
  * selection/roster or leaving the sheet invalidates even a successful read. */
@@ -49,15 +51,15 @@ export function useGuestReadiness(client: OwnerClient, profiles: string[], roste
   /** The first non-blank blockers[].message from the blocked setup read, for the owner's row. */
   const blocker = (id: string): string | null => known(id) ? rows.get(id)?.blocker ?? null : null
 
-  async function check(ids: string[]) {
-    if (!ids.length || live.current !== scope) return 'unknown' as const
+  async function check(ids: string[]): Promise<GuestReadinessCheck> {
+    if (!ids.length || live.current !== scope) return { status: 'unknown', blockers: new Map() }
     const token = Symbol()
     const unique = [...new Set(ids)]
     const current = (id: string) => active.current.get(id) === token
     const mark = (id: string, value: Readiness) => setRows(before => new Map(before).set(id, value))
     const results = await Promise.all(unique.map(async id => {
       active.current.set(id, token)
-      if (!known(id)) return 'unknown' as const
+      if (!known(id)) return { id, value: 'unknown' as const, detail: null }
       mark(id, { status: 'checking', blocker: null })
       let value: Status
       let detail: string | null = null
@@ -69,10 +71,11 @@ export function useGuestReadiness(client: OwnerClient, profiles: string[], roste
         value = 'unknown'
       }
       if (current(id)) mark(id, { status: value, blocker: detail })
-      return value
+      return { id, value, detail }
     }))
-    if (!unique.every(current) || results.includes('unknown')) return 'unknown' as const
-    return results.includes('blocked') ? 'blocked' as const : 'ready' as const
+    const blockers = new Map(results.map(r => [r.id, r.detail]))
+    if (!unique.every(current) || results.some(r => r.value === 'unknown')) return { status: 'unknown', blockers }
+    return { status: results.some(r => r.value === 'blocked') ? 'blocked' : 'ready', blockers }
   }
 
   useLayoutEffect(() => {

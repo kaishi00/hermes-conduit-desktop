@@ -131,8 +131,8 @@ export function useOwnerGuests(client: OwnerClient) {
         if (!bots.length || latest.bots.includes(bot) === on) return latest
         if (on) {
           const result = await readiness.check([bot])
-          if (result === 'unknown') throw new Error(t('Could not check sharing'))
-          if (result !== 'ready') throw new GuestsError('bot_not_ready', readiness.blocker(bot) ?? undefined)
+          if (result.status === 'unknown') throw new Error(t('Could not check sharing'))
+          if (result.status !== 'ready') throw new GuestsError('bot_not_ready', result.blockers.get(bot) ?? undefined)
         }
         try {
           return await client.update(id, { bots })
@@ -396,8 +396,8 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
         }
       }
       const result = await readiness.check(profiles)
-      if (result === 'unknown') setError({ text: t('Could not check sharing'), check: true })
-      if (result !== 'ready') return
+      if (result.status === 'unknown') setError({ text: t('Could not check sharing'), check: true })
+      if (result.status !== 'ready') return
       const typedOwner = ownerName.trim().slice(0, MAX_NAME_LENGTH)
       const invite = await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, profiles,
         asksOwner ? typedOwner : keptOwner, guest?.id)

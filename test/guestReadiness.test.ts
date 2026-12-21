@@ -71,7 +71,7 @@ describe('owner readiness', () => {
     act(() => { pass = hook.result().check(['mei']) })
     act(() => { void hook.result().check(['mei']) })
     pending[1]!(ready('mei'))
-    expect(await pass).toBe('unknown')
+    expect(await pass.then(r => r.status)).toBe('unknown')
     hook.rerender({ client: second, ids: ['mei'] })
     pending[0]!(ready('mei'))
     pending[2]!(ready('mei'))
@@ -326,6 +326,27 @@ describe('owner readiness', () => {
     await render([])
     await click('.guest-owner-row')
     expect(document.querySelector('.guest-readiness-note')?.textContent).toContain('revoke this guest’s access')
+  })
+
+  it('shows the blocker a switch re-check just found, not the last render’s snapshot', async () => {
+    const blocker = 'HERMES_YOLO_MODE is on for this Hermes, so rooms refuse to start.'
+    let readyNow = true
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') return { guest: { ...row, bots: (body as { bots: string[] }).bots } }
+      if (path.endsWith('/guests')) return { guests: [{ ...row, bots: ['default'] }] }
+      if (path.startsWith(SETUP_PATH)) return { ...ready(path === SETUP_PATH ? 'default' : 'mei'), ready: readyNow, blockers: readyNow ? [] : [{ code: 'yolo', message: blocker }] }
+      return ready('default')
+    })
+    await show(target(read), undefined, true)
+    await click('.guest-owner-row')
+    await settle()
+    // The sheet's first read said mei was ready; only the switch's re-check finds the blocker.
+    expect(document.querySelector('p.error-text')).toBeNull()
+    expect(document.querySelectorAll<HTMLInputElement>('input[role=switch]')[1]!.disabled).toBe(false)
+    readyNow = false
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(document.querySelector('p.error-text')?.textContent).toBe(blocker)
   })
 
   it('shows the owner the first safe blocker message when Set up cannot resolve it', async () => {

@@ -11,6 +11,8 @@ import type { GuestBotRow, GuestChatEntry, GuestMessageRow, GuestOwner, GuestRev
 
 /** "Furina is taking a moment…" once a reply has said nothing for this long. */
 export const MOMENT_AFTER_MS = 4000
+/** Page rows use the owner's clock, turns this computer's: a copy this many seconds before a send still matches it. */
+export const PAGE_CLOCK_GRACE_S = 5
 /** A chat others post in is read again this often while it's open. */
 export const SHARED_REFRESH_MS = 30_000
 
@@ -183,11 +185,12 @@ export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: stri
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
  * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
- * sent before the page's newest message is left to the page (main's and the page's clocks are both seconds);
+ * sent by the page's newest message's second is left to the page (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
- * A turn sent before the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
- * chat's refresh can move its own message off the newest page. A turn matches only copies at or after it was
- * sent, so a later turn never takes an older page row and an old "Yes" never hides a new one.
+ * A turn sent by the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
+ * chat's refresh can move its own message off the newest page. A turn matches only copies within `PAGE_CLOCK_GRACE_S`
+ * of when it was sent, so a later turn never takes an older page row and an old "Yes" never hides a new one, while
+ * the owner's clock running a few seconds behind still finds the turn's own row.
  */
 /** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
@@ -210,10 +213,10 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   }
   const onPage = collect(pageUserTexts)
   const retained = collect(retainedUserTexts)
-  /** Takes the earliest copy of `text` at or after the turn was sent. */
+  /** Takes the earliest copy of `text` within the clock grace of when the turn was sent. */
   const take = (copies: Map<string, number[]>, text: string, sentAt: number) => {
     const times = copies.get(text)
-    const index = times?.findIndex((at) => at >= sentAt) ?? -1
+    const index = times?.findIndex((at) => at >= sentAt - PAGE_CLOCK_GRACE_S) ?? -1
     if (!times || index < 0) return false
     times.splice(index, 1)
     return true
@@ -221,7 +224,7 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
   const takeOlder = (text: string, sentAt: number) => take(retained, text, sentAt) || take(onPage, text, sentAt)
   return rows.flatMap((row) => {
-    const older = row.sentAt < pageNewestAt
+    const older = row.sentAt <= pageNewestAt
     // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
     // notice and Retry, and draws its message only while the page doesn't hold it.
     if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text, row.sentAt) : take(onPage, row.text, row.sentAt) }]
