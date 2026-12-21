@@ -1134,25 +1134,16 @@ export function GptLiveCall({
           const phoneRules = teachesPhoneReads(billing, answer.dialect)
           let late: string
           if (rebuild && answer.briefingRest) {
-            // The host already applied a prefix of the briefing we sent, which
-            // may hold memory. Its remainder can't be replayed after
-            // revocation, and resending the rebuilt whole would repeat the
-            // applied rules and persona. When the POST sent the memory-free
-            // rebuild (consent withdrawn before dispatch), its remainder is a
-            // suffix of what we sent and provably memory-free: replay it.
-            // Otherwise only the closing rules after memory are proven
-            // memory-free: send them, less any part the host's remainder
-            // already covers when that is provable.
+            // Prove the remainder against today's memory-free inputs, never
+            // against the old offer. The notifier normally seeds Language
+            // with the prefix and trims the body left for us (_split_to_fit).
+            // Other hosts may leave Language at the end of the remainder.
             const rebuilt = briefed(teachesPhoneReads(billing))
-            if (rebuilt.endsWith(answer.briefingRest)) {
-              late = withVoiceInstructions(answer.briefingRest, answer.voiceInstructions)
-            } else {
-              const closingRules = closing()
-              const rest = Array.from(answer.briefingRest)
-              const rulesChars = Array.from(closingRules)
-              const covered = rest.length <= rulesChars.length && briefedText.endsWith(closingRules) && briefedText.endsWith(answer.briefingRest)
-              late = withVoiceInstructions(covered ? rulesChars.slice(rulesChars.length - rest.length).join('') : closingRules, answer.voiceInstructions)
-            }
+            const languageAt = rebuilt.lastIndexOf('\nLanguage: ')
+            const rest = answer.briefingRest
+            const safe = rebuilt.endsWith(rest) ||
+              (languageAt > 0 && rebuilt.slice(0, languageAt).trimEnd().endsWith(rest))
+            late = withVoiceInstructions(safe ? rest : closing(), answer.voiceInstructions)
           } else if (!rebuild && answer.briefingRest) {
             late = answer.briefingRest
           } else {

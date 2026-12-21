@@ -779,6 +779,24 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     act(() => root.unmount())
   })
 
+  it('does not repeat seeded instructions when the notifier already seeded Language', async () => {
+    owner.set('automatic')
+    let rest = ''
+    briefingRestOf = briefed => {
+      const body = briefed.slice(0, briefed.lastIndexOf('\nLanguage: ')).trim()
+      return rest = body.slice(-24).trim()
+    }
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    const instructions = instructionsSent(dc)
+    expect(rest).not.toBe('')
+    expect(instructions).toContain(rest)
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).not.toContain('Asking first is off for this call')
+    expect(instructions).not.toContain('Language:')
+    act(() => root.unmount())
+  })
+
   it('replays the unapplied memory-free remainder when the POST already sent the rebuilt briefing', async () => {
     owner.set('automatic')
     beforeDispatch = () => { owner.set('off'); owner.set('automatic') }
