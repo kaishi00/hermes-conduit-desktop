@@ -54,6 +54,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const [heard, setHeard] = useState('')
   // A sent turn that never started (Hermes dropped it): after a while, Listen goes on without it.
   const [stalled, setStalled] = useState(false)
+  const speechGeneration = useRef(0)
   const audio = useRef<HTMLAudioElement | null>(null)
   /** Stops this computer's voice while it speaks a reply. */
   const stopComputer = useRef<(() => void) | null>(null)
@@ -116,8 +117,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       ended.current = true
       capture.current = null
       recorder.cancel()
-      audio.current?.pause()
-      stopComputer.current?.()
+      stopSpeech()
     }
   }, [])
 
@@ -216,8 +216,20 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     }
   }
 
+  function stopSpeech() {
+    speechGeneration.current++
+    audio.current?.pause()
+    audio.current = null
+    const stop = stopComputer.current
+    stopComputer.current = null
+    stop?.()
+  }
+
   /** Says `words` with the call's voice (a reply, or why Hermes called), then listens again or waits. */
   function sayLine(words: string) {
+    stopSpeech()
+    const generation = speechGeneration.current
+    const stale = () => ended.current || generation !== speechGeneration.current
     setPhase('speaking')
     const output = speechOutput(profile)
     if (output !== 'hermes') {
@@ -225,13 +237,13 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       stopComputer.current = spoken.stop
       spoken.done
         .catch(e => {
-          if (ended.current) return
+          if (stale()) return
           const error = e instanceof Error ? e.message : String(e)
           setProblem(output === 'server' ? t("Your speech server couldn't read this aloud: {error}", { error }) : t("This computer couldn't read this aloud: {error}", { error }))
         })
         .finally(() => {
           // Interrupted: the interrupt already moved on.
-          if (stopComputer.current !== spoken.stop) return
+          if (stale()) return
           stopComputer.current = null
           next()
         })
@@ -239,17 +251,18 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
     }
     speak(words, profile)
       .then(url => {
-        if (ended.current) return
+        if (stale()) return
         const player = new Audio(url)
         audio.current = player
         player.onended = () => {
+          if (stale()) return
           audio.current = null
           next()
         }
         return player.play()
       })
       .catch(e => {
-        if (ended.current) return
+        if (stale()) return
         setProblem(t("Hermes couldn't read this aloud: {error}", { error: e instanceof Error ? e.message : String(e) }))
         next()
       })
@@ -278,11 +291,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
 
   const interrupt = () => {
     if (phase === 'speaking') {
-      audio.current?.pause()
-      audio.current = null
-      const stop = stopComputer.current
-      stopComputer.current = null
-      stop?.()
+      stopSpeech()
       // Interrupting means you want to talk: listen now, unless muted or holding to talk.
       if (mutedNow.current) setPhase('muted')
       else if (holdToTalk) setPhase('ready')
@@ -319,11 +328,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const press = () => {
     if (muted) return
     if (phase === 'speaking') {
-      audio.current?.pause()
-      audio.current = null
-      const stop = stopComputer.current
-      stopComputer.current = null
-      stop?.()
+      stopSpeech()
     } else if (phase !== 'ready' && phase !== 'failed') return
     holding.current = true
     setProblem(null)
