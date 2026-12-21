@@ -193,6 +193,10 @@ export function createFileStore(): ConnectionStore {
     save: connection => hosts().save(connection),
     clear: () => hosts().clear(),
     list: () => hosts().list!(),
+    lockedUrls: () => {
+      hosts() // lazy initialization
+      return [...encrypted.keys()].filter(url => !visible.has(url))
+    },
     activate: url => hosts().activate!(url),
     remove: url => hosts().remove!(url),
     get: url => hosts().get!(url),
@@ -208,7 +212,7 @@ export function createFileStore(): ConnectionStore {
     },
     clearPendingSignOut: (url, refreshToken) => {
       const list = readPending()
-      if (list) writePending(list.filter(p => !(p.url === url && p.refreshToken === refreshToken)))
+      if (list?.length) writePending(list.filter(p => !(p.url === url && p.refreshToken === refreshToken)))
     }
   }
 }

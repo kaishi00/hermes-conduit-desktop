@@ -90,6 +90,21 @@ it('never downgrades an open host or loses inaccessible records on unrelated edi
   expect(createCloudFileStorage().load()).toEqual(cloud)
 })
 
+it.each([host.url, 'http://one.example'])('refuses an edit onto a locked host at %s before dialing', async url => {
+  const first = createFileStore()
+  first.save(host)
+  first.save(open)
+  mock.backend.mockReturnValue('basic_text')
+  const fetch = vi.fn(async () => new Response(null, { status: 401 }))
+  const createSocket = vi.fn(() => { throw new Error('unexpected socket') })
+  const connection = new Connection({ store: createFileStore(), fetch, createSocket, onStatus: vi.fn(), onEvent: vi.fn() })
+  const result = await connection.editHost(open.url, { url, method: 'open' })
+  expect(result).toEqual({ ok: false, error: expect.stringContaining('keyring') })
+  if (url !== host.url) expect(await connection.signIn({ url, method: 'open' })).toMatchObject({ ok: false })
+  expect(fetch).not.toHaveBeenCalled()
+  expect(createSocket).not.toHaveBeenCalled()
+})
+
 it('honors sign-out after backend loss without discarding another host', () => {
   const store = createFileStore()
   store.save(host)
