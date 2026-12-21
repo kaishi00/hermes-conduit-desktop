@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { GuestInvitePreview, GuestOwner } from '@shared/guestTypes'
-import { joinErrorMessage, privacyNote, resetGuestFailed, resetGuestLabel, resetGuestNote, resetGuestTitle, sharingTitle } from '../../state/guestCopy'
+import { joinErrorMessage, joinTrustNote, privacyNote, resetGuestFailed, resetGuestLabel, resetGuestNote, resetGuestTitle, sharingTitle } from '../../state/guestCopy'
 import { ask } from '../../state/dialogs'
 import { Icon } from '../icons'
 import { GuestBotFaces } from './GuestBotFaces'
@@ -19,7 +19,8 @@ export function GuestJoinCard({ preview }: { preview: GuestInvitePreview }) {
     <div className="guest-invite-card">
       <h2>{sharingTitle(preview.ownerName, preview.bots)}</h2>
       <GuestBotFaces bots={preview.bots} />
-      <p className="hint">{privacyNote(preview.ownerName)}</p>
+      <p className="hint guest-trust">{joinTrustNote()}</p>
+      <p className="hint">{privacyNote()}</p>
     </div>
   )
 }
