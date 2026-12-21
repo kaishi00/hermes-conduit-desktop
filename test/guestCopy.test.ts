@@ -251,4 +251,23 @@ describe('guest copy', () => {
     expect(chatTurns(turns, 'c_1', 'furina', texts(['Yes', 100], ['Newer', 300]), 300)
       .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([false])
   })
+
+  it('an old done turn never takes a much newer turn’s page row for its own copy', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'ok', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    // The old done turn's own message sits on an unloaded older page; the newest page holds only the newer 'ok' at 500.
+    const arriving = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 503, { kind: 'arriving' })],
+    ])
+    expect(chatTurns(arriving, 'c_1', 'furina', texts(['ok', 500]), 500)
+      .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([true])
+    const done = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 501, { kind: 'done', usage: {} })],
+    ])
+    // The newer finished turn is still left to the page instead of being drawn a second time beside its row.
+    expect(chatTurns(done, 'c_1', 'furina', texts(['ok', 500]), 500).map((r) => r.snapshot.turn)).toEqual([])
+  })
 })
