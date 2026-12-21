@@ -67,10 +67,24 @@ export function useOwnerGuests(client: OwnerClient) {
       let nextConfirmed = new Map(active.map((g) => [g.id, g]))
       if (incomplete) {
         // A malformed row must not hide a guest whose revoke/remove controls the owner still needs.
+        // Keep the previous display order for active and retained rows; only new rows go last.
+        const activeById = new Map(active.map((g) => [g.id, g]))
         const decodedIds = new Set(decoded.map((g) => g.id))
-        const retained = shownGuests.current.filter((g) => !decodedIds.has(g.id) && !g.revoked)
-        next = [...active, ...retained]
-        for (const g of retained) nextConfirmed.set(g.id, confirmed.current.get(g.id) ?? g)
+        const placed = new Set<string>()
+        const merged: OwnerGuest[] = []
+        for (const previous of shownGuests.current) {
+          const current = activeById.get(previous.id)
+          if (current) {
+            merged.push(current)
+            placed.add(previous.id)
+          } else if (!decodedIds.has(previous.id) && !previous.revoked) {
+            merged.push(previous)
+            placed.add(previous.id)
+            nextConfirmed.set(previous.id, confirmed.current.get(previous.id) ?? previous)
+          }
+        }
+        for (const g of active) if (!placed.has(g.id)) merged.push(g)
+        next = merged
       }
       updateGuests(() => next)
       confirmed.current = nextConfirmed
@@ -117,6 +131,9 @@ export function useOwnerGuests(client: OwnerClient) {
     try {
       const after = await run
       confirmed.current.set(id, after)
+      // A read started before this success must not put the previous grant, name, limit or device back.
+      loads.current += 1
+      applied.current = loads.current
       if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? after : g)))
     } catch (error) {
       const back = confirmed.current.get(id) ?? before
@@ -137,6 +154,8 @@ export function useOwnerGuests(client: OwnerClient) {
     setWorking((all) => new Set(all).add(id))
     try {
       await run()
+      loads.current += 1
+      applied.current = loads.current
       done()
       again.current.delete(id)
       setStillStopping((all) => ({ ...all, [id]: '' }))
@@ -208,14 +227,16 @@ export function useOwnerGuests(client: OwnerClient) {
       change(id, (g) => ({ ...g, allowed: g.allowed.filter((a) => a.bot !== allowed.bot || a.pattern !== allowed.pattern) }), () => client.clearAllowed(id, allowed)),
     revoke: (id: string, deletePrivateChats: boolean) =>
       ending(id, () => client.revoke(id, deletePrivateChats), () => {
-        loads.current += 1
-        applied.current = loads.current
         updateGuests((all) => all.filter((g) => g.id !== id))
       }),
     /** Try again on a "still stopping" notice. */
     stopAgain: (id: string) => again.current.get(id)?.() ?? Promise.resolve(false),
     removeDevice: (id: string, device: string) =>
-      ending(id, () => client.removeDevice(id, device), () => updateGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))),
+      ending(id, () => client.removeDevice(id, device), () => {
+        updateGuests((all) => all.map((g) => (g.id === id ? { ...g, devices: g.devices.filter((d) => d.id !== device) } : g)))
+        const last = confirmed.current.get(id)
+        if (last) confirmed.current.set(id, { ...last, devices: last.devices.filter((d) => d.id !== device) })
+      }),
   }
 }
 

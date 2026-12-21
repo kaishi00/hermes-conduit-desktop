@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from '../src/renderer/src/state/guests'
+import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp, type OwnerGuest } from '../src/renderer/src/state/guests'
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'g_mei', name: 'Mei', mode: 'shared', bots: ['furina'], cap_per_day: null, commands: false,
@@ -33,6 +33,25 @@ const owner = async () => (await import(/* @vite-ignore */ OWNER_GUESTS)) as {
   useOwnerGuests: (client: unknown) => { guests: { commands: boolean }[]; errors: Record<string, string>; load: () => Promise<void>; setCommands: (id: string, on: boolean) => Promise<void> }
   GuestSheet: unknown
 }
+
+interface OwnerModel {
+  guests: OwnerGuest[]
+  errors: Record<string, string>
+  loadError: string | null
+  load: () => Promise<void>
+  setCommands: (id: string, on: boolean) => Promise<void>
+  setName: (id: string, name: string) => Promise<void>
+  setMode: (id: string, mode: 'shared' | 'private') => Promise<void>
+  setDailyLimit: (id: string, limit: number | null) => Promise<void>
+  setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+  clearAllowed: (id: string, allowed: { bot: string; pattern: string }) => Promise<void>
+  removeDevice: (id: string, device: string) => Promise<boolean>
+  stillStopping: Record<string, string>
+}
+
+const ownerHook = async () =>
+  ((await owner()) as unknown as { useOwnerGuests: (client: unknown) => OwnerModel }).useOwnerGuests
+const ready = { check: async () => ({ status: 'ready' as const, blockers: new Map<string, string | null>() }), status: () => 'ready' as const }
 
 describe('guests client', () => {
   it('an invite shows the plugin’s https link, else its conduit:// one', async () => {
@@ -487,7 +506,7 @@ describe('owner guests', () => {
     expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei', 'g_old', 'g_keep'])
     await hook.result().load()
     await settle()
-    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_new', 'g_mei', 'g_keep'])
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei', 'g_keep', 'g_new'])
     expect(hook.result().loadError).toBe("Couldn't read the guest list. Try again.")
     await hook.result().load()
     await settle()
@@ -616,6 +635,243 @@ describe('owner guests', () => {
     expect(hook.result().errors.g_mei).toContain('no longer on this host')
     expect(hook.result().errors.g_mei).not.toContain('Set up')
     expect(hook.result().guests[0]!.bots).toEqual(['furina', 'zhongli'])
+    hook.unmount()
+  })
+
+  it('a delayed owner list reply cannot restore commands, mode, limits, names or allowed entries', async () => {
+    const useOwnerGuests = await ownerHook()
+    const cases: {
+      name: string
+      before: Record<string, unknown>
+      after: Record<string, unknown>
+      expected: Partial<OwnerGuest>
+      mutate: (model: OwnerModel) => Promise<void>
+      body?: unknown
+    }[] = [
+      { name: 'commands', before: { commands: false }, after: { commands: true }, expected: { commands: true }, mutate: (m) => m.setCommands('g_mei', true), body: { commands: true } },
+      { name: 'mode', before: { mode: 'shared' }, after: { mode: 'private' }, expected: { mode: 'private' }, mutate: (m) => m.setMode('g_mei', 'private'), body: { mode: 'private' } },
+      { name: 'daily limit', before: { cap_per_day: null }, after: { cap_per_day: 25 }, expected: { capPerDay: 25 }, mutate: (m) => m.setDailyLimit('g_mei', 25), body: { cap_per_day: 25 } },
+      { name: 'name', before: { name: 'Mei' }, after: { name: 'Mia' }, expected: { name: 'Mia' }, mutate: (m) => m.setName('g_mei', 'Mia'), body: { name: 'Mia' } },
+      { name: 'allowed', before: { allowed: [{ bot: 'furina', pattern: 'ls *' }] }, after: { allowed: [] }, expected: { allowed: [] }, mutate: (m) => m.clearAllowed('g_mei', { bot: 'furina', pattern: 'ls *' }) },
+    ]
+    for (const midflight of [false, true]) {
+      for (const c of cases) {
+        const delayed = deferred<unknown>()
+        const patch = deferred<unknown>()
+        const started = deferred<void>()
+        let reads = 0
+        const { calls, client } = recorder((method) => {
+          if (method === 'GET') {
+            reads += 1
+            return reads === 1 ? { guests: [row(c.before)] } : delayed.promise
+          }
+          if (midflight) {
+            started.resolve()
+            return patch.promise
+          }
+          return { guest: row(c.after) }
+        })
+        const hook = renderHook(() => useOwnerGuests(client), undefined)
+        await hook.result().load()
+        await settle()
+        let late: Promise<void>
+        if (midflight) {
+          const changing = c.mutate(hook.result())
+          await started.promise
+          late = hook.result().load()
+          await settle()
+          patch.resolve({ guest: row(c.after) })
+          await changing
+        } else {
+          late = hook.result().load()
+          await settle()
+          await c.mutate(hook.result())
+        }
+        await settle()
+        expect(hook.result().guests[0], `${c.name} ${midflight ? 'midflight' : 'before'} mutation`).toMatchObject(c.expected)
+        if (c.body) expect(calls.filter((call) => call.method === 'PATCH').at(-1)?.body).toEqual(c.body)
+        delayed.resolve({ guests: [row(c.before)] })
+        await late
+        await settle()
+        expect(hook.result().guests[0], `${c.name} ${midflight ? 'midflight' : 'before'} after stale list`).toMatchObject(c.expected)
+        expect(hook.result().loadError).toBeNull()
+        hook.unmount()
+      }
+    }
+  })
+
+  for (const revision of ['rev-1', undefined]) {
+    it(`a delayed list reply after bot removal cannot re-grant the bot (${revision ? 'revision host' : 'older host'})`, async () => {
+      const useOwnerGuests = await ownerHook()
+      const delayed = deferred<unknown>()
+      let reads = 0
+      const before = row({ bots: ['laifu', 'kumo', 'mei'], stale_bots: [], ...(revision ? { grant_revision: revision } : {}) })
+      const { calls, client } = recorder((method, _path, body) => {
+        if (method === 'GET') {
+          reads += 1
+          return reads === 1 ? { guests: [before] } : delayed.promise
+        }
+        const patch = body as { bots: string[]; grant_revision?: string }
+        const next = calls.filter((call) => call.method === 'PATCH').length
+        return { guest: row({ bots: patch.bots, stale_bots: [], ...(revision ? { grant_revision: `rev-${next + 1}` } : {}) }) }
+      })
+      const hook = renderHook(() => useOwnerGuests(client), undefined)
+      await hook.result().load()
+      await settle()
+      const late = hook.result().load()
+      await hook.result().setBot('g_mei', 'kumo', false, ready)
+      await settle()
+      expect(hook.result().guests[0]!.bots).toEqual(['laifu', 'mei'])
+      delayed.resolve({ guests: [before] })
+      await late
+      await settle()
+      expect(hook.result().guests[0]!.bots).toEqual(['laifu', 'mei'])
+      expect(hook.result().guests[0]!.grantRevision).toBe(revision ? 'rev-2' : null)
+      await hook.result().setBot('g_mei', 'mei', false, ready)
+      await settle()
+      expect(hook.result().guests[0]!.bots).toEqual(['laifu'])
+      expect(calls.filter((call) => call.method === 'PATCH').map((call) => call.body)).toEqual([
+        { bots: ['laifu', 'mei'], ...(revision ? { grant_revision: revision } : {}) },
+        { bots: ['laifu'], ...(revision ? { grant_revision: 'rev-2' } : {}) },
+      ])
+      hook.unmount()
+    })
+  }
+
+  it('a removed device is not restored by a delayed list reply or a later rollback', async () => {
+    const useOwnerGuests = await ownerHook()
+    const delayed = deferred<unknown>()
+    let reads = 0
+    const before = row({
+      devices: [{ id: 'd1', name: 'Mei’s iPhone', last_seen: 1 }, { id: 'd2', name: 'Mei’s iPad', last_seen: 2 }],
+    })
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        return reads === 1 ? { guests: [before] } : delayed.promise
+      }
+      if (method === 'DELETE') return { ok: true }
+      throw new Error('unavailable: no')
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const late = hook.result().load()
+    expect(await hook.result().removeDevice('g_mei', 'd1')).toBe(true)
+    await settle()
+    expect(hook.result().guests[0]!.devices.map((d) => d.id)).toEqual(['d2'])
+    await hook.result().setName('g_mei', 'Mia')
+    await settle()
+    expect(hook.result().errors.g_mei).toBeTruthy()
+    expect(hook.result().guests[0]!.name).toBe('Mei')
+    delayed.resolve({ guests: [before] })
+    await late
+    await settle()
+    expect(hook.result().guests[0]!.name).toBe('Mei')
+    expect(hook.result().guests[0]!.devices.map((d) => d.id)).toEqual(['d2'])
+    expect(hook.result().loadError).toBeNull()
+    hook.unmount()
+  })
+
+  it('a stale owner list error after a successful change or device removal does not show', async () => {
+    const useOwnerGuests = await ownerHook()
+    for (const kind of ['change', 'device'] as const) {
+      const delayed = deferred<unknown>()
+      let reads = 0
+      const before = row()
+      const { client } = recorder((method) => {
+        if (method === 'GET') {
+          reads += 1
+          return reads === 1 ? { guests: [before] } : delayed.promise
+        }
+        if (method === 'DELETE') return { ok: true }
+        return { guest: row({ commands: true }) }
+      })
+      const hook = renderHook(() => useOwnerGuests(client), undefined)
+      await hook.result().load()
+      await settle()
+      const late = hook.result().load()
+      if (kind === 'change') await hook.result().setCommands('g_mei', true)
+      else expect(await hook.result().removeDevice('g_mei', 'd1')).toBe(true)
+      await settle()
+      delayed.reject(new Error('HTTP 502'))
+      await late
+      await settle()
+      expect(hook.result().loadError).toBeNull()
+      expect(hook.result().guests[0]!.commands).toBe(kind === 'change')
+      expect(hook.result().guests[0]!.devices).toHaveLength(kind === 'change' ? 1 : 0)
+      hook.unmount()
+    }
+  })
+
+  it('a stale list reply after a mutation keeps other guests and later conflict refreshes still apply', async () => {
+    const useOwnerGuests = await ownerHook()
+    const delayed = deferred<unknown>()
+    let reads = 0
+    let patches = 0
+    const first = row({ id: 'g_mei', commands: false })
+    const other = row({ id: 'g_other', name: 'Zhongli', commands: false })
+    const { client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) return { guests: [first, other] }
+        if (reads === 2) return delayed.promise
+        return { guests: [row({ id: 'g_mei', bots: ['furina', 'nahida'], stale_bots: [], grant_revision: 'rev-2' }), other] }
+      }
+      patches += 1
+      if (patches === 1) return { guest: row({ id: 'g_mei', commands: true, grant_revision: 'rev-1' }) }
+      throw new Error('grant_changed: bots changed')
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const late = hook.result().load()
+    await hook.result().setCommands('g_mei', true)
+    await settle()
+    delayed.resolve({ guests: [first, other] })
+    await late
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei', 'g_other'])
+    expect(hook.result().guests[0]!.commands).toBe(true)
+    expect(hook.result().guests[1]!.name).toBe('Zhongli')
+    await hook.result().setBot('g_mei', 'zhongli', true, ready)
+    await settle()
+    expect(reads).toBeGreaterThanOrEqual(3)
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'nahida'])
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    expect(hook.result().errors.g_mei).toContain('changed somewhere else')
+    hook.unmount()
+  })
+
+  it('a partial owner list keeps active and retained rows in previous display order and appends new rows', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; guests: { id: string }[]; loadError: string | null } }
+    let reads = 0
+    const { client } = recorder((method) => {
+      if (method !== 'GET') return {}
+      reads += 1
+      if (reads === 1) return { guests: [row({ id: 'g_a' }), row({ id: 'g_b' }), row({ id: 'g_c' }), row({ id: 'g_d' }), row({ id: 'g_e' })] }
+      if (reads === 2) return { guests: [
+        row({ id: 'g_c' }),
+        row({ id: 'g_new' }),
+        row({ id: 'g_a' }),
+        { id: 'g_b' },
+        row({ id: 'g_e', revoked: true }),
+      ] }
+      return { guests: [row({ id: 'g_a' }), row({ id: 'g_b' }), row({ id: 'g_c' }), row({ id: 'g_d' }), row({ id: 'g_e' }), row({ id: 'g_new' })] }
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_a', 'g_b', 'g_c', 'g_d', 'g_e'])
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_a', 'g_b', 'g_c', 'g_d', 'g_new'])
+    expect(hook.result().loadError).toBe("Couldn't read the guest list. Try again.")
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_a', 'g_b', 'g_c', 'g_d', 'g_e', 'g_new'])
+    expect(hook.result().loadError).toBeNull()
     hook.unmount()
   })
 
