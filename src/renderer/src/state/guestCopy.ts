@@ -276,8 +276,14 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       // answer); while its full reply is drawn, hide that shortened row so
       // the answer shows once and whole.
       if (anchor?.id !== undefined) {
-        const nextReply = history.messages.find(message => message.id > anchor.id! && message.role === 'assistant')
-        if (nextReply?.truncated && nextReply.text.length > 0 && snapshot.text.startsWith(nextReply.text)
+        const anchorId = anchor.id
+        // Only the row directly after the anchored question can be its reply:
+        // another guest's exchange in between means the shortened row is not
+        // ours, and a gap cursor there means the real reply may be unloaded.
+        const at = history.messages.findIndex(message => message.id === anchorId)
+        const nextReply = at >= 0 ? history.messages[at + 1] : undefined
+        if (nextReply?.role === 'assistant' && !history.earlier.has(nextReply.id)
+          && nextReply.truncated && nextReply.text.length > 0 && snapshot.text.startsWith(nextReply.text)
           && (!history.claims.has(nextReply.id) || history.claims.get(nextReply.id) === snapshot.turn)) {
           history.hidden?.add(nextReply.id)
         }

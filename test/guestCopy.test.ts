@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
-import type { GuestTurnRow } from '../src/shared/guestTypes'
+import type { GuestMessageRow, GuestTurnRow } from '../src/shared/guestTypes'
 import {
   authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownUserTexts, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
   resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
@@ -385,8 +385,8 @@ describe('guest copy', () => {
     ])
     const question = { id: 1, role: 'user', text: 'Yes', at: 100, firstSeenAt: 100, author: null, truncated: false }
     const shortened = { id: 2, role: 'assistant', text: 'A long saved', at: 101, firstSeenAt: 100, author: null, truncated: true }
-    const project = (reply: typeof shortened) => {
-      const history = { claims: new Map<number, string>(), messages: [question, reply], earlier: new Set<number>(), readAt: 101, hidden: new Set<number>() }
+    const project = (reply: GuestMessageRow, messages: GuestMessageRow[] = [question, reply], earlier: number[] = []) => {
+      const history = { claims: new Map<number, string>(), messages, earlier: new Set<number>(earlier), readAt: 101, hidden: new Set<number>() }
       const rows = chatTurns(turns, 'c_1', 'furina', [question], 101, null, [], history)
       return { rows, hidden: history.hidden }
     }
@@ -395,6 +395,16 @@ describe('guest copy', () => {
     expect([...cut.hidden]).toEqual([2])
     // A full row with the same head is a different message: nothing is hidden.
     expect(project({ ...shortened, truncated: false }).hidden.size).toBe(0)
+    // Another guest's question in between makes the shortened row theirs, not ours.
+    const other = { ...question, id: 2, text: 'Other', at: 100.5, author: { kind: 'guest' as const, id: 'g_ana', name: 'Ana' } }
+    const theirs = { ...shortened, id: 3, author: other.author }
+    expect(project(theirs, [question, other, theirs]).hidden.size).toBe(0)
+    // A shortened user row after the question is never a reply to hide.
+    expect(project(shortened, [question, { ...other, truncated: true, text: 'A long saved' }]).hidden.size).toBe(0)
+    // A gap cursor on the shortened row means the real reply may be unloaded.
+    expect(project(shortened, [question, shortened], [2]).hidden.size).toBe(0)
+    // A cursor on the question itself only loads rows before it; the reply still follows directly.
+    expect([...project(shortened, [question, shortened], [1]).hidden]).toEqual([2])
   })
 
   it('reconciles a spanning question across another guest’s message once its exact fresh reply is seen', () => {
