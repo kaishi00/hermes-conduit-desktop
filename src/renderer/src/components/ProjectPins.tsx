@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { STATUS_PATH, askAgainMs, askPluginStatus, serves } from '../state/plugin'
@@ -51,6 +51,14 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   const addMenu = useHeaderMenu()
   const rowMenu = useHeaderMenu()
   const [menuItem, setMenuItem] = useState<PinnedItem | null>(null)
+  const board = useMemo(() => ({ folder, profile, connected }), [folder, profile, connected])
+  const requests = useRef<{ board: typeof board; latest: number } | null>(null)
+  useLayoutEffect(() => {
+    const scope = { board, latest: 0 }
+    requests.current = scope
+    setSaving(false)
+    return () => { if (requests.current === scope) requests.current = null }
+  }, [board])
 
   // An ask that couldn't tell (a timeout, a restart) is asked again rather than read as an old plugin.
   useEffect(() => {
@@ -77,15 +85,20 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   }, [connected, profile])
 
   const reload = useCallback(async () => {
+    const scope = requests.current
+    if (scope?.board !== board || !board.connected) return
+    const revision = ++scope.latest
+    const latest = () => requests.current === scope && revision === scope.latest
     try {
-      const listed = parsePins(await gateway.http('GET', listPath(folder, profile)))
+      const listed = parsePins(await gateway.http('GET', listPath(board.folder, board.profile)))
+      if (!latest()) return
       if (!listed) throw new Error(t('The Conduit notifier plugin gave an unexpected answer. Update it on your Hermes host and try again.'))
       setItems(listed)
       setError(null)
     } catch (e) {
-      setError(reason(e))
+      if (latest()) setError(reason(e))
     }
-  }, [folder, profile])
+  }, [board])
 
   useEffect(() => {
     setItems(null)
@@ -94,21 +107,28 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
   }, [connected, served, reload])
 
   const change = async (action: 'add' | 'edit' | 'remove', body: Record<string, unknown>) => {
+    const scope = requests.current
+    if (scope?.board !== board || !board.connected) return false
     setSaving(true)
     try {
       await gateway.http('POST', actionPath(action, profile), { folder, ...body }, 90_000)
-      return true
+      return requests.current === scope
     } catch (e) {
-      void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
+      if (requests.current === scope) void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
       return false
     } finally {
-      setSaving(false)
-      void reload()
+      if (requests.current === scope) {
+        setSaving(false)
+        void reload()
+      }
     }
   }
 
   const pinFiles = async (files: FileList | File[]) => {
+    const scope = requests.current
+    if (scope?.board !== board || !board.connected) return
     for (const file of Array.from(files)) {
+      if (requests.current !== scope) return
       if (file.size > MAX_FILE_BYTES) {
         void tell(t('{name} is larger than the {limit} MB a pinned file can be.', { name: file.name, limit: MAX_FILE_BYTES / (1024 * 1024) }))
         continue
@@ -117,9 +137,10 @@ export function ProjectPins({ folder, profile, connected }: { folder: string; pr
       try {
         data = base64Of(await file.arrayBuffer())
       } catch (e) {
-        void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
+        if (requests.current === scope) void tell(t('Couldn’t update the pinboard: {reason}', { reason: reason(e) }))
         break
       }
+      if (requests.current !== scope) return
       if (!(await change('add', { kind: 'file', name: file.name, data, by: PINNED_BY }))) break
     }
   }

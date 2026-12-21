@@ -7,6 +7,7 @@ const posts: { path: string; body: Record<string, unknown> }[] = []
 let capabilities = ['project-pins']
 let capabilityFailures = 0
 let items: unknown[] = []
+let read: (() => Promise<{ ok: true; items: unknown[] }>) | undefined
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>) => {
@@ -21,7 +22,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
         posts.push({ path, body: body ?? {} })
         return { ok: true }
       }
-      return { ok: true, items }
+      return read ? read() : { ok: true, items }
     },
     rpc: async () => ({})
   },
@@ -33,6 +34,7 @@ beforeEach(() => {
   posts.length = 0
   capabilities = ['project-pins']
   capabilityFailures = 0
+  read = undefined
   items = [
     { id: 'a1b2c3', kind: 'note', title: 'This week', text: 'Shadows only', updated_at: 5 },
     { id: 'd4e5f6', kind: 'link', title: 'Spec', url: 'https://example.com/spec', line: 'the render spec' }
@@ -93,6 +95,40 @@ describe('ProjectPins', () => {
     capabilities = []
     const host = await mount()
     expect(host.querySelector('.project-pins')).toBeNull()
+  })
+
+  it('does not replace a newer file list with a late list from the first upload', async () => {
+    const host = await mount()
+    const old = items
+    const a = { id: 'abc123', kind: 'file', title: 'a.txt' }
+    const b = { id: 'def456', kind: 'file', title: 'b.txt' }
+    let resolveFirst!: (value: { ok: true; items: unknown[] }) => void
+    const first = new Promise<{ ok: true; items: unknown[] }>(resolve => { resolveFirst = resolve })
+    read = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce({ ok: true, items: [...old, a, b] })
+    const input = host.querySelector<HTMLInputElement>('input[type=file]')!
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await settle()
+    expect(posts).toHaveLength(2)
+    expect(host.textContent).toContain('b.txt')
+    await act(async () => resolveFirst({ ok: true, items: [...old, a] }))
+    expect(host.textContent).toContain('b.txt')
+  })
+
+  it('ignores a stale list failure after the latest upload refresh succeeds', async () => {
+    const host = await mount()
+    let failFirst!: (reason: Error) => void
+    const first = new Promise<{ ok: true; items: unknown[] }>((_, reject) => { failFirst = reject })
+    read = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce({ ok: true, items: [...items,
+      { id: 'abc123', kind: 'file', title: 'a.txt' }, { id: 'def456', kind: 'file', title: 'b.txt' }] })
+    const input = host.querySelector<HTMLInputElement>('input[type=file]')!
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await settle()
+    expect(posts).toHaveLength(2)
+    expect(host.textContent).toContain('b.txt')
+    await act(async () => failFirst(new Error('stale list failure')))
+    expect(host.textContent).not.toContain('stale list failure')
   })
 
   it('saves an edited note with the version it was read at', async () => {
