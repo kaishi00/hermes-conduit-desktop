@@ -130,7 +130,11 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Check static AppImage and sandboxed launch
         if: runner.os == 'Linux'
-        run: xvfb-run -a bash scripts/check-appimage.sh
+        run: |
+          # Test the native install on the disposable Ubuntu runner, with its
+          # user-namespace restrictions intact. Never run Conduit as root.
+          sudo apt-get install -y ./release/Conduit-linux-amd64.deb
+          xvfb-run -a bash scripts/check-appimage.sh /opt/Conduit/conduit-desktop
       # Issue 902: the packed universal launcher must carry a Mach-O UUID of its
       # own (scripts/mac-executable-uuid.mjs), never Electron's stock one, and
       # still have a valid signature after the patch.
@@ -155,5 +159,6 @@ jobs:
             release/*.exe
             release/*.dmg
             release/*.AppImage
+            release/*.deb
           if-no-files-found: error
           retention-days: 14

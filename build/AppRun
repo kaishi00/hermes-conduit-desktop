@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# electron-updater runs the replacement once on a silent install at quit.
+if [ -n "${APPIMAGE_EXIT_AFTER_INSTALL:-}" ]; then exit 0; fi
 # The runtime sets APPDIR for both mounted and extract-and-run launches.
 # Also support running AppRun directly from an extracted AppDir.
 APPDIR=${APPDIR:-$(dirname "$(readlink -f "$0")")}

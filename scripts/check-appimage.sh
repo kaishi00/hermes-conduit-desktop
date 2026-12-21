@@ -14,11 +14,20 @@ cmp "$OLDPWD/build/AppRun" squashfs-root/AppRun
 test -x squashfs-root/AppRun
 grep -Fx 'Exec=AppRun %U' squashfs-root/dev.conduit.desktop
 
-# Exercise the normal mount where available, otherwise use the runtime's
-# FUSE-free launch. Neither path should opt out of Chromium sandboxing.
+# Building a deb must not switch the AppImage to the native updater.
+"$image" --appimage-extract resources/package-type
+test ! -e squashfs-root/resources/package-type
+# Exercise mounting (or extraction) and the updater's silent quit path even
+# on Ubuntu runners where only the installed package can create a sandbox.
 args=()
 if [[ ! -c /dev/fuse ]]; then args+=(--appimage-extract-and-run); fi
-setsid "$image" "${args[@]}" --user-data-dir="$work/profile" &
+APPIMAGE_EXIT_AFTER_INSTALL=1 timeout 30 "$image" "${args[@]}"
+if [[ $# == 1 ]]; then
+  grep -Fx "Exec=$1 %U" /usr/share/applications/dev.conduit.desktop
+else
+  set -- "$image" "${args[@]}"
+fi
+setsid "$@" --user-data-dir="$work/profile" &
 app=$!
 cleanup() {
   kill -- "-$app" 2>/dev/null || true

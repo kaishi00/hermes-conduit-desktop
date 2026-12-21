@@ -91,8 +91,17 @@ appx:
 # The default toolset dlopens libfuse.so.2, absent on modern Ubuntu.
 toolsets:
   appimage: '1.0.3'
+deb:
+  maintainer: Hermes Conduit <kaishi00@users.noreply.github.com>
+  # Native installations update via their package manager, never the AppImage feed.
+  publish:
+    provider: github
+    owner: kaishi00
+    repo: hermes-conduit-desktop
+    releaseType: draft
+    publishAutoUpdate: false
 linux:
-  target: [AppImage]
+  target: [AppImage, deb]
   # Override builder's generated AppRun: it otherwise disables the sandbox
   # automatically when its user-namespace probe fails.
   extraFiles:

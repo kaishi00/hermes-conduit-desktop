@@ -177,6 +177,7 @@ jobs:
             release/*.zip
             release/*.exe
             release/*.AppImage
+            release/*.deb
             release/latest*.yml
           if-no-files-found: error
           retention-days: 14

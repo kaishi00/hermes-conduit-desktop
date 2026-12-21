@@ -171,15 +171,20 @@ may block it outright; a signed copy from the Microsoft Store is on its way.
 
 **Linux.** Make the AppImage executable (`chmod +x Conduit-linux-x86_64.AppImage`
 or `chmod +x Conduit-linux-arm64.AppImage`) and run it as your normal user.
-New builds include a static runtime, so Ubuntu 24.04 and later don't need
+AppImages built from this branch include a static runtime, so Ubuntu 24.04 and later don't need
 `libfuse.so.2`. If FUSE mounting is unavailable, run
 `./Conduit-linux-x86_64.AppImage --appimage-extract-and-run` (use the Arm64
 filename on Arm). This uses temporary disk space on each launch.
 
-Extraction only solves mounting errors. If Electron reports a sandbox error,
-your system may restrict unprivileged user namespaces. Ask your administrator
-about a supported sandboxed installation rather than disabling the sandbox
-or relaxing system-wide AppArmor settings.
+Extraction only solves mounting errors. For systems such as **Ubuntu 24.04+**
+that restrict the user namespaces Electron needs, use the native package
+when available in your release: `sudo apt install ./Conduit-linux-amd64.deb`
+(or `./Conduit-linux-arm64.deb` on Arm). Launch Conduit from the app menu
+as your regular user. The package supplies an AppArmor profile specific to
+`/opt/Conduit/conduit-desktop`. Don't disable the sandbox or relax system-wide
+AppArmor settings. Install each newer `.deb` the same way; only AppImages
+self-update on Linux. If you normally extract on launch, you may need to
+repeat the extract-and-run command after an update.
 
 ## Connect to your Hermes
 
@@ -247,7 +252,8 @@ covers Tailscale, Docker and setting up a dashboard by hand.
 
 ## Updates
 
-Conduit updates itself. It checks for a new version when it opens and every
+Except for native Linux packages such as `.deb`, Conduit updates itself.
+It checks for a new version when it opens and every
 few hours, downloads it in the background and installs it the next time you
 quit. To install it right away, choose **Restart to Update** in Settings >
 Updates or in the tray menu. A dot on the Settings button in the left rail
@@ -335,7 +341,7 @@ a screen the demo leaves empty, add its route to `hermes.ts` and its data to
     pnpm package
 
 builds an installer for the platform you're on, in `release/`. CI builds the
-Windows installer, the Mac dmg and the Linux AppImage, unsigned, for every
+Windows installer, the Mac dmg and Linux AppImage and .deb, unsigned, for every
 pull request that changes code or configuration (docs-only PRs skip CI).
 
 The screenshots in `docs/media/` come from a demo Hermes with a scripted
@@ -347,7 +353,7 @@ account.
 A `v*` tag matching `package.json`'s version (`v1.0.0` for `1.0.0`) runs
 `.github/workflows/release.yml`: it builds the Mac dmg and zip (signed with
 the Developer ID and notarized), the Windows installer (unsigned) and the
-Linux AppImages (x64 and Arm64) onto a draft GitHub release, and the Microsoft Store package
+Linux AppImages and .deb packages (x64 and Arm64) onto a draft GitHub release, and the Microsoft Store package
 as a workflow artifact to upload to Partner Center, which signs it.
 Publishing the draft releases it. A manual run of the workflow from main
 with publish checked does the same without a tag (GitHub makes the tag when
