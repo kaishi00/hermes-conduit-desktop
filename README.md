@@ -188,6 +188,15 @@ repeat the extract-and-run command after an update.
 
 ## Connect to your Hermes
 
+**Classic calls for family guests.** In Shared bots choose a bot, click Call,
+then confirm. No dashboard sign-in or provider subscription is required. The
+guest host must support Classic. Use an installed local system voice and an
+offline Vosk speech model (download one when prompted; this is the same
+model used for wake phrases). If no local voice is available, use text chat.
+Only text goes to the shared bot. The person running it can read that text,
+including in Private chats. Mute pauses the microphone, Interrupt skips
+playback, and End call returns to chat. Use Stop to cancel a running turn.
+
 ![Bots in Conduit for desktop](docs/media/bots.webp)
 
 Conduit talks to the web dashboard that comes with

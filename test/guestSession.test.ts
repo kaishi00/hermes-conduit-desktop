@@ -42,6 +42,41 @@ const open = (over: Partial<GuestOpenTurn> = {}): GuestOpenTurn =>
   ({ turn: 't_open', chat: 'c_1', bot: 'furina', text: 'Hi', lastContiguous: -1, sentAt: START - 10, retryOf: null, ...over })
 
 describe('guest session', () => {
+  it('binds Classic to the current roster and sends final text only', async () => {
+    const classic = 'a'.repeat(64)
+    const { session, mailbox } = fixture(o => o.kind === 'guest.bots'
+      ? ok(o, { bots: access().bots, classic }) : ok(o, { chat: 'c_1', turn: o.body.turn }))
+    session.start()
+    try {
+      const marker = await session.classicGrant('furina')
+      expect(marker).toBe(classic)
+      expect(mailbox.sent[0].opened!.body.classic_bot).toBe('furina')
+      await session.send('new', 'furina', 'Dinner?', null, [], null, marker)
+      const spoken = mailbox.sent[1].opened!
+      expect(spoken.kind).toBe('guest.classic')
+      expect(spoken.body).toMatchObject({ classic, bot: 'furina', text: 'Dinner?' })
+      expect(spoken.body).not.toHaveProperty('voice')
+      expect(spoken.body).not.toHaveProperty('files')
+    } finally { session.stop() }
+  })
+
+  it('does not fall back to a dashboard, cached roster or typed send without Classic access', async () => {
+    for (const data of [{ bots: access().bots }, { bots: [], classic: 'b'.repeat(64) }]) {
+      const { session, mailbox } = fixture(o => ok(o, data))
+      session.start()
+      try {
+        await expect(session.classicGrant('furina')).rejects.toMatchObject({ code: 'unavailable' })
+        expect(mailbox.sent.map(row => row.opened!.kind)).toEqual(['guest.bots'])
+      } finally { session.stop() }
+    }
+    const { session, mailbox } = fixture(undefined, [], { sendToken: null })
+    session.start()
+    try {
+      await expect(session.classicGrant('furina')).rejects.toMatchObject({ code: 'revoked' })
+      expect(mailbox.sent).toHaveLength(0)
+    } finally { session.stop() }
+  })
+
   it('requests match answers by req', async () => {
     const { session, mailbox } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [{ id: 'furina', name: 'Furina' }] }) : [])
     session.start()
