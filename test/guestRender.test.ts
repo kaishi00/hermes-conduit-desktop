@@ -21,7 +21,12 @@ describe('guest screens', () => {
     }))
     expect(html).toContain('Eric is sharing 2 bots with you')
     expect(html).toContain('Zhongli')
-    expect(html).toContain('so Eric can read anything you send them')
+    expect(html).toContain('Only join if you trust who runs Hermes.')
+    expect(html).toContain('Guest Access is for family members who trust each other.')
+    expect(html).toContain('Private keeps your chats out of the host&#x27;s chat list in Conduit.')
+    expect(html).toContain('The host administrator can still read messages and files their machine processes.')
+    expect(html).toContain('If the host uses a hosted AI model, its provider may also process what you send.')
+    expect(html).not.toContain('read anything you send them')
   })
 
   it('join is held for an expired invite, a joined owner and no safe storage', async () => {
