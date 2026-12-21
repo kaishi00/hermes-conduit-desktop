@@ -78268,5 +78268,35 @@
     "tr": "Misafir erişimi birbirine güvenen aile üyeleri içindir. Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı {guest} kişisinin gönderdiklerini de işleyebilir.",
     "zh-Hans": "访客访问适用于互相信任的家庭成员。即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 {guest} 发送的内容。",
     "zh-Hant": "訪客存取適用於互相信任的家庭成員。即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 {guest} 傳送的內容。"
+  },
+  "Gallery view": {
+    "de": "Galerieansicht",
+    "es": "Vista de galería",
+    "fr": "Vue galerie",
+    "id": "Tampilan galeri",
+    "it": "Vista galleria",
+    "ja": "ギャラリー表示",
+    "ko": "갤러리 보기",
+    "pl": "Widok galerii",
+    "pt-BR": "Visualização em galeria",
+    "ru": "Галерея",
+    "tr": "Galeri görünümü",
+    "zh-Hans": "画廊视图",
+    "zh-Hant": "圖庫顯示方式"
+  },
+  "List view": {
+    "de": "Listenansicht",
+    "es": "Vista de lista",
+    "fr": "Vue liste",
+    "id": "Tampilan daftar",
+    "it": "Vista elenco",
+    "ja": "リスト表示",
+    "ko": "목록 보기",
+    "pl": "Widok listy",
+    "pt-BR": "Visualização em lista",
+    "ru": "Список",
+    "tr": "Liste görünümü",
+    "zh-Hans": "列表视图",
+    "zh-Hant": "列表顯示方式"
   }
 }
