@@ -9,8 +9,11 @@ import { settle } from './hookHarness'
 
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
-    http: async (_method: string, path: string) => {
+    http: async (method: string, path: string) => {
       if (String(path).includes('/local-live/status')) return { ok: true, front_model: { configured: true, available: true } }
+      if (method === 'POST' && String(path).includes('/gpt-live/session')) {
+        return { ok: true, auth: 'subscription', transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
+      }
       return {}
     },
     httpCancel: () => {},
@@ -29,12 +32,55 @@ type Live = { type: string; id: string; data?: string; code?: number; reason?: s
 let listener: ((event: Live) => void) | null = null
 let sent: string[] = []
 let opens = 0
+interface GptChannel {
+  readyState: string
+  sent: string[]
+  onmessage: ((event: { data: string }) => void) | null
+  send(text: string): void
+  addEventListener(): void
+  close(): void
+  [key: string]: unknown
+}
+const gptChannels: GptChannel[] = []
 
 beforeEach(() => {
   listener = null
   sent = []
   opens = 0
+  gptChannels.length = 0
   localStorage.clear()
+  class FakePeer {
+    iceGatheringState = 'complete'
+    connectionState = 'new'
+    localDescription = { sdp: 'v=0' }
+    onconnectionstatechange: (() => void) | null = null
+    closed = false
+    addTrack() {}
+    createDataChannel() {
+      const channel: GptChannel = {
+        readyState: 'open',
+        sent: [],
+        onmessage: null,
+        addEventListener() {},
+        close() {},
+        send(text: string) {
+          channel.sent.push(text)
+        }
+      }
+      gptChannels.push(channel)
+      return channel
+    }
+    async createOffer() {
+      return { type: 'offer', sdp: 'v=0' }
+    }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    addEventListener() {}
+    close() {
+      this.closed = true
+    }
+  }
+  ;(globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePeer
   const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = {
     getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] })
@@ -73,6 +119,7 @@ beforeEach(() => {
   ;(globalThis as unknown as { AudioContext: unknown }).AudioContext = Context
   ;(window as unknown as { conduit: unknown }).conduit = {
     liveOpen: async () => ({ ok: true, id: `live-${++opens}` }),
+    liveOpenMinted: async () => ({ ok: true, id: `live-${++opens}`, model: 'models/gemini-4-live' }),
     liveClose: () => {},
     liveSend: (_id: string, frame: string) => void sent.push(frame),
     onLive: (heard: (event: Live) => void) => {
@@ -244,6 +291,105 @@ describe('Local Live automatic speech skips display progress notes (#2227)', () 
       expect(JSON.parse(result?.output ?? '{}')).toEqual({ reply: 'Checking the path.', status: 'ok' })
     } finally {
       act(() => call.root.unmount())
+    }
+  })
+})
+
+// desktop#2252 (leftover from #2243's reviews): the other live calls' explicit readback stays wired
+// to the optional readableReply, not to lastReply, when the two differ.
+describe('Explicit readback reads readableReply in GPT-Live, Gemini Live and Grok Live (#2252)', () => {
+  const baseProps = {
+    profile: 'default',
+    chatId: 'c1',
+    items: [],
+    onSay: () => {},
+    running: false,
+    turnsDone: 0,
+    lastReply: 'Old answer.',
+    readableReply: 'Checking the path.',
+    onEnd: () => {},
+    requestChatId: 'c1'
+  }
+
+  const mount = async (file: string, component: string) => {
+    const path = `../src/renderer/src/components/${file}`
+    const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
+    const root = createRoot(document.createElement('div'))
+    act(() => root.render(createElement(mod[component]! as never, baseProps)))
+    for (let i = 0; i < 6; i++) await settle()
+    return root
+  }
+
+  it('Gemini Live: read_last_reply returns readableReply, not lastReply', async () => {
+    const root = await mount('GeminiLiveCall.tsx', 'GeminiLiveCall')
+    try {
+      expect(listener).not.toBeNull()
+      await hear({ type: 'open', id: 'live-1' })
+      await hear(frame({ setupComplete: {} }, 'live-1'))
+      sent = []
+      await hear(frame({ toolCall: { functionCalls: [{ id: 'c1', name: 'read_last_reply', args: {} }] } }, 'live-1'))
+      const tool = frames()
+        .map(each => each.toolResponse as { functionResponses?: { id?: string; name?: string; response?: { status?: string; reply?: string } }[] } | undefined)
+        .flatMap(toolResponse => toolResponse?.functionResponses ?? [])
+        .find(response => response.id === 'c1')
+      expect(tool?.name).toBe('read_last_reply')
+      expect(tool?.response).toMatchObject({ status: 'ok', reply: 'Checking the path.' })
+      expect(JSON.stringify(tool?.response)).not.toContain('Old answer.')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('Grok Live: read_last_reply returns readableReply, not lastReply', async () => {
+    const root = await mount('GrokLiveCall.tsx', 'GrokLiveCall')
+    try {
+      expect(listener).not.toBeNull()
+      await hear({ type: 'open', id: 'live-1' })
+      await hear(frame({ type: 'session.updated' }, 'live-1'))
+      sent = []
+      await hear(frame({ type: 'response.function_call_arguments.done', call_id: 'c1', name: 'read_last_reply', arguments: '{}' }, 'live-1'))
+      const output = frames().find(each => each.type === 'conversation.item.create')?.item as
+        | { call_id?: string; type?: string; output?: string }
+        | undefined
+      expect(output?.type).toBe('function_call_output')
+      expect(output?.call_id).toBe('c1')
+      const result = JSON.parse(output?.output ?? '{}') as { status?: string; reply?: string }
+      expect(result).toEqual({ status: 'ok', reply: 'Checking the path.' })
+      expect(output?.output).not.toContain('Old answer.')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('GPT-Live: the Read back: marker reads readableReply, not lastReply', async () => {
+    const root = await mount('GptLiveCall', 'GptLiveCall')
+    try {
+      const channel = gptChannels[0]
+      expect(channel).toBeDefined()
+      const deliver = (message: Record<string, unknown>) =>
+        act(() => channel!.onmessage?.({ data: JSON.stringify(message) }))
+      deliver({ type: 'session.started' })
+      deliver({ type: 'turn.done', turn: { role: 'user', transcript: 'read it back' } })
+      deliver({
+        type: 'delegation.created',
+        item: { type: 'delegation', target: 'client', id: 'd1', content: [{ type: 'input_text', text: 'Read back:' }] }
+      })
+      for (let i = 0; i < 6; i++) await settle()
+      const messages = channel!.sent
+        .map(text => JSON.parse(text) as Record<string, unknown>)
+        .filter(message => message.delegation_item_id === 'd1' || message.delegation_id === 'd1')
+      const text = messages
+        .map(message =>
+          typeof message.content === 'string'
+            ? message.content
+            : ((message.content as { text?: string }[] | undefined)?.[0]?.text ?? '')
+        )
+        .join('\n')
+      expect(text).toContain('<read_back>\nChecking the path.\n</read_back>')
+      expect(text).toContain('word for word')
+      expect(text).not.toContain('Old answer.')
+    } finally {
+      act(() => root.unmount())
     }
   })
 })
