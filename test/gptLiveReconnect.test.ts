@@ -749,6 +749,19 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     act(() => root.unmount())
   })
 
+  it('replays the unapplied memory-free remainder when the POST already sent the rebuilt briefing', async () => {
+    owner.set('automatic')
+    beforeDispatch = () => { owner.set('off'); owner.set('automatic') }
+    briefingRestOf = briefed => briefed.slice(briefed.indexOf('Answer yourself'))
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).not.toContain('Startup reference')
+    const instructions = instructionsSent(dc)
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).toContain('Answer yourself')
+    expect(instructions).toContain('Language:')
+    act(() => root.unmount())
+  })
+
   it.each([
     { before: 'Before I forget,', after: ' what is my email?' },
     { before: 'Before I forget,', after: '' },
@@ -862,9 +875,14 @@ describe('GPT-Live automatic memory in a mounted call', () => {
       'Mode: ask first',
       'check with me before sending things to Hermes',
       'ask me first',
+      'Can you please ask me first',
+      'Hermes, ask me first',
       'stop checking',
+      'Would you please stop checking',
+      'stop asking me',
       'send directly',
       'read the last reply',
+      'read the message back to me',
       'say that again'
     ]) {
       if (ga) deliver(dc, { type: 'session.input_transcript.delta', delta: words })

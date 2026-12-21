@@ -1137,14 +1137,22 @@ export function GptLiveCall({
             // The host already applied a prefix of the briefing we sent, which
             // may hold memory. Its remainder can't be replayed after
             // revocation, and resending the rebuilt whole would repeat the
-            // applied rules and persona. Only the closing rules after memory
-            // are proven memory-free: send them, less any part the host's
-            // remainder already covers when that is provable.
-            const closingRules = closing()
-            const rest = Array.from(answer.briefingRest)
-            const rulesChars = Array.from(closingRules)
-            const covered = rest.length <= rulesChars.length && briefedText.endsWith(closingRules) && briefedText.endsWith(answer.briefingRest)
-            late = withVoiceInstructions(covered ? rulesChars.slice(rulesChars.length - rest.length).join('') : closingRules, answer.voiceInstructions)
+            // applied rules and persona. When the POST sent the memory-free
+            // rebuild (consent withdrawn before dispatch), its remainder is a
+            // suffix of what we sent and provably memory-free: replay it.
+            // Otherwise only the closing rules after memory are proven
+            // memory-free: send them, less any part the host's remainder
+            // already covers when that is provable.
+            const rebuilt = briefed(teachesPhoneReads(billing))
+            if (rebuilt.endsWith(answer.briefingRest)) {
+              late = withVoiceInstructions(answer.briefingRest, answer.voiceInstructions)
+            } else {
+              const closingRules = closing()
+              const rest = Array.from(answer.briefingRest)
+              const rulesChars = Array.from(closingRules)
+              const covered = rest.length <= rulesChars.length && briefedText.endsWith(closingRules) && briefedText.endsWith(answer.briefingRest)
+              late = withVoiceInstructions(covered ? rulesChars.slice(rulesChars.length - rest.length).join('') : closingRules, answer.voiceInstructions)
+            }
           } else if (!rebuild && answer.briefingRest) {
             late = answer.briefingRest
           } else {

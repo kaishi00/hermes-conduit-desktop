@@ -22,14 +22,14 @@ export interface RecallBody {
 // model's "Mode: ask first" / "Mode: send directly" marker can arrive late or
 // not at all, especially in GA, which carries no delegation text.
 const ASK_FIRST_WORDS =
-  /^(?:(?:please|can you|could you|would you|will you) )?(?:from now on |always )?(?:ask me first|check with me before\b|stop checking|send directly)\b/
+  /^(?:(?:please|hermes|can you|could you|would you|will you) )?(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)/
 
 /** A request to hear a reply again, or whether Hermes answered. Kept close to
  * the verb and its object so an ordinary question like "What did I say that
  * upset him?" or "read my notes and tell me about it" still searches. */
 function readBackRequest(words: string): boolean {
-  // "read back", "read it back", "read the message back to me"
-  if (/\bread\b(?: \w+){0,2} back\b/.test(words)) return true
+  // "read back", "read it back", "read the last message back to me" (anchored so "I read back then" stays a search)
+  if (/^(?:(?:please|hermes|can you|could you|would you|will you) ){0,3}read(?: (?:it|that|this|them|me)| (?:the|my|that|your) (?:last )?(?:message|reply|response|answer))? back\b/.test(words)) return true
   // "read/repeat/replay/play/say the last reply", "read me the message again"
   if (/^(?:(?:please|hermes|can you|could you|would you|will you) ){0,3}(?:read|repeat|replay|play|say)(?: me| us)?(?: \w+){0,3} (?:reply|response|message|answer)\b/.test(words)) return true
   // "say that again", "read it aloud", "repeat that", "play that again"

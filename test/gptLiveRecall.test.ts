@@ -343,10 +343,17 @@ describe('local controls that are not memory questions', () => {
   it.each([
     'check with me before sending things to Hermes',
     'ask me first',
+    'Can you please ask me first',
+    'Hermes, ask me first',
     'stop checking',
+    'stop checking please',
+    'Would you please stop checking',
+    'stop asking me',
     'send directly',
     'read the last reply',
     'Could you read the last reply?',
+    'read the message back to me',
+    'Could you read it back?',
     'say that again',
     'read it back',
     'repeat the message',
@@ -362,6 +369,10 @@ describe('local controls that are not memory questions', () => {
     'What did I say that upset him?',
     'Can you read my notes and tell me about it?',
     'read the file and fix it',
+    // Only bare "stop checking" switches ask-first; an instruction with an object still searches.
+    'stop checking the weather every morning',
+    // "I read back then" is not a read-back request.
+    'What did the article I read back then say?',
     // A mounted GA probe delegated "update the job" as an ordinary request:
     // bare job-change wording is not a local control, so it stays searchable.
     'update the job',
