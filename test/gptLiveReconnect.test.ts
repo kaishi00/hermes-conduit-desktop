@@ -15,11 +15,14 @@ let refuse = false
 let answerNo = false
 let gaEvents = false
 let onOffer: (() => void) | undefined
+let beforeDispatch: (() => void) | undefined
 const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', async original => ({
   ...(await original<typeof import('../src/renderer/src/gateway')>()),
   gateway: {
     http: async (method: string, path: string, body?: Record<string, unknown>, timeout?: number, signal?: AbortSignal, host?: string) => {
+      if (path.includes('/gpt-live/session')) beforeDispatch?.()
+      if (typeof body === 'function') body = (body as () => Record<string, unknown>)()
       if (path.includes('/memory/context')) return { ok: true, available: true, context: 'Startup reference', recall: true, voice_recall_timeout_ms: 1900 }
       if (path.includes('/memory/recall')) return lookup(path, body!, timeout, signal, host)
       if (path.startsWith('/api/sessions/search?')) return { results: [{ session_id: 'gpu', title: 'GPU' }] }
@@ -82,6 +85,7 @@ const channels: Channel[] = []
 beforeEach(() => {
   lookup.mockClear()
   onOffer = undefined
+  beforeDispatch = undefined
   bodies.length = 0
   peers.length = 0
   channels.length = 0
@@ -683,6 +687,19 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   }
   const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
   const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+
+  it.each([false, true])('revocation after IPC but before session dispatch omits memory, not the rules (GA: %s)', async ga => {
+    gaEvents = ga
+    owner.set('automatic')
+    beforeDispatch = () => { owner.set('off'); owner.set('automatic') }
+    const { root, dc } = await start()
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]!.briefing).not.toContain('Startup reference')
+    expect(bodies[0]!.briefing).toContain('Conduit voice app rules')
+    expect(bodies[0]!.briefing).toContain('Language:')
+    expect(dc.sent.join('')).not.toContain('Startup reference')
+    act(() => root.unmount())
+  })
 
   it('keeps GA instructions without memory if consent changes during the session POST', async () => {
     gaEvents = true

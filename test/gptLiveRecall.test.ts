@@ -23,8 +23,11 @@ it('pins capability and transcript IPC to one dashboard and aborts the matching 
     await wait()
     expect(httpOutcome.mock.calls[0]).toEqual(['GET', '/api/plugins/conduit_push/memory/context?profile=my%20profile', undefined, undefined, host, expect.any(String)])
     const ticket = httpOutcome.mock.calls[1]![5]
-    expect(httpOutcome.mock.calls[1]).toEqual(['POST', '/api/plugins/conduit_push/memory/recall?profile=my%20profile', expect.objectContaining({ query: 'query' }), 2250, host, expect.any(String)])
+    expect(httpOutcome.mock.calls[1]).toEqual(['POST', '/api/plugins/conduit_push/memory/recall?profile=my%20profile', expect.any(Function), 2250, host, expect.any(String)])
+    const prepare = httpOutcome.mock.calls[1]![2] as () => unknown
+    expect(prepare()).toMatchObject({ query: 'query' })
     owner.set('off')
+    expect(prepare()).toBeNull()
     expect(httpCancel).toHaveBeenCalledWith(ticket)
     release({ ok: true, result: answer() })
     await wait()
@@ -51,7 +54,7 @@ it.each(['off', 'startup', 'revoked', 'other'] as const)('cannot acquire automat
     memory.recall.input('buffered')
     memory.recall.finish('buffered')
     await wait(4000)
-    expect(httpOutcome.mock.calls.map(([verb]) => verb)).toEqual([])
+    expect(httpOutcome.mock.calls.map(([verb]) => verb)).toEqual(mode === 'startup' ? ['GET'] : [])
   } finally {
     memory.stop()
     vi.unstubAllGlobals()
@@ -87,6 +90,44 @@ it('cannot revive pending startup facts, even across reconnect and re-enable', a
     vi.unstubAllGlobals()
     localStorage.clear()
   }
+})
+
+it.each(['startup', 'automatic'] as const)('keeps startup facts but not automatic authority across a %s round trip', async initial => {
+  const host = 'https://home.example'
+  const owner = gptLiveMemory(host, 'work')
+  owner.set(initial)
+  const httpOutcome = vi.fn(async (..._args: unknown[]) => ({ ok: true, result: { ...context, context: 'Startup facts' } }))
+  vi.stubGlobal('conduit', { httpOutcome, httpCancel: vi.fn() })
+  const memory = new CallMemory(host, 'work', owner.capture(), () => true, () => true)
+  try {
+    await memory.configure(true)
+    owner.set(initial === 'startup' ? 'automatic' : 'startup')
+    expect(memory.snapshot()).toBe('Startup facts')
+    owner.set(initial)
+    memory.disconnect()
+    await memory.configure(false)
+    memory.recall.finish('never search this')
+    await wait(4000)
+    expect(memory.snapshot()).toBe('Startup facts')
+    expect(httpOutcome.mock.calls.map(([verb]) => verb)).toEqual(['GET'])
+    owner.set('off')
+    expect(memory.snapshot()).toBe('')
+  } finally {
+    memory.stop()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  }
+})
+
+it('a startup-only grant cannot revive across an Off round trip before the peer opens', () => {
+  const owner = gptLiveMemory('https://a.example', 'work')
+  owner.set('startup')
+  const grant = owner.capture()!
+  owner.set('off')
+  owner.set('startup')
+  expect(owner.read()).toBe('startup')
+  expect(owner.matches(grant)).toBe(false)
+  localStorage.clear()
 })
 
 it('scopes the opt-in and its invalidations to the call owner, even on a same-value round trip', () => {
@@ -147,6 +188,18 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     recall.finish('Corrected private speech')
     await wait(4000)
     expect(queries()).toEqual([])
+  })
+
+  it.each(['final', 'speech', 'delta'])('skips one local control, not the next corrected %s turn', async kind => {
+    const { recall, queries } = harness()
+    recall.input('old local command')
+    recall.skip()
+    recall.finish('old local command')
+    if (kind === 'speech') recall.speechStarted()
+    if (kind === 'delta') recall.input('uncorrected')
+    recall.finish('fresh corrected question')
+    await wait()
+    expect(queries()).toEqual(['fresh corrected question'])
   })
 
   it('continues across assistant output, replaces a normal partial and skips local controls', async () => {

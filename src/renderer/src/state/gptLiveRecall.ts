@@ -42,8 +42,7 @@ export class GptLiveRecall {
   private revision = 0
   private previous?: number
   private fragments: string | null = ''
-  private fragmentsOnly = false
-  private awaitingFreshInput = false
+  private skipFinal = false
   private speaking = false
   private awaitingTranscript = false
   private quiet?: ReturnType<typeof setTimeout>
@@ -76,8 +75,7 @@ export class GptLiveRecall {
     clearTimeout(this.quiet)
     this.flight?.abort()
     this.fragments = ''
-    this.fragmentsOnly = false
-    this.awaitingFreshInput = false
+    this.skipFinal = false
     this.previous = undefined
     this.revision = 0
     this.timeout = 0
@@ -96,7 +94,7 @@ export class GptLiveRecall {
     if (!this.call) return
     this.invalidate()
     clearTimeout(this.quiet)
-    this.awaitingFreshInput = false
+    this.skipFinal = false
     this.speaking = true
     this.awaitingTranscript = true
   }
@@ -119,23 +117,22 @@ export class GptLiveRecall {
   }
 
   skip() {
+    // A marker can precede its own frameless final, or arrive after it.
+    // Never leave the next standalone final waiting for a missing fragment.
+    const open = this.speaking
     this.finish('', true)
-    // A local delegation can precede its own frameless whole-turn final.
-    this.fragmentsOnly = true
-    this.awaitingFreshInput = true
+    this.skipFinal = open
   }
 
   finish(final: string, skip = false) {
-    // Ignore final corrections for a local control until fresh input.
-    if (this.awaitingFreshInput && !skip) return
-    this.awaitingFreshInput = this.fragmentsOnly
+    skip ||= this.skipFinal
+    this.skipFinal = false
     clearTimeout(this.quiet)
     this.invalidate()
     const previous = this.previous
     this.previous = undefined
-    const text = this.fragmentsOnly || !final.trim() ? this.fragments : final
+    const text = !final.trim() ? this.fragments : final
     this.fragments = ''
-    this.fragmentsOnly = false
     this.speaking = false
     this.awaitingTranscript = false
     if (skip || !this.call || !text || text.length > 4000 || Array.from(text).length > 2000) return
@@ -163,8 +160,12 @@ export class GptLiveRecall {
     })
   }
 
+  isCurrent(body: RecallBody) {
+    return this.call === body.voice_turn.call_id && this.revision === body.voice_turn.revision
+  }
+
   private async request(body: RecallBody) {
-    const { call_id, revision } = body.voice_turn
+    const { revision } = body.voice_turn
     const flight = this.flight = new AbortController()
     const deadline = performance.now() + Math.max(1500, body.timeout_ms + 500)
     const backoff = () => { this.eligible = Math.max(this.eligible, performance.now() + 10000) }
@@ -177,7 +178,7 @@ export class GptLiveRecall {
       const result = await this.lookup(body, Math.max(2000, body.timeout_ms + 250), flight.signal) as Record<string, unknown> | null
       if (performance.now() >= deadline) return expire()
       if (flight.signal.aborted) return
-      if (this.call !== call_id || this.revision !== revision || !this.ready()) return
+      if (!this.isCurrent(body) || !this.ready()) return
       if (result?.ok !== true || typeof result.available !== 'boolean' || typeof result.results !== 'string' || (!result.available && result.results)) return backoff()
       if (!result.results.trim() || encoder.encode(result.results).length > budget) return
       if (this.deliver(prefix + result.results)) this.previous = revision

@@ -1477,7 +1477,7 @@ function Shell({
   // Which view holds the call's chat: a handoff between them isn't a turn ending.
   const callSource = callTarget ? (callTargetSelected ? 'main' : bridgeCall ? 'bridge' : 'empty') : 'none'
   const callSourceRef = useRef(callSource)
-  const callProfile = callTarget?.profile ?? selected.profile
+  const callProfile = callTarget ? callTarget.profile : selected.profile
   const callBotChat = callTarget
     ? callTarget.botChat === true || (!!callTarget.id && !!roster.bots?.some(bot => bot.botChatId === callTarget.id))
     : selected.botChat === true || !!openBotChat
@@ -1489,6 +1489,7 @@ function Shell({
   if (callTarget && !callWorkSame && callOwnWork.snapshot) callWorkRemembered.current = callOwnWork.snapshot
   const callWorkSnapshot = callWorkSame ? work.snapshot : callOwnWork.snapshot ?? callWorkRemembered.current
   const chatCall = useChatCall({
+    startScope: { host: status.url ?? '', profile: selected.profile },
     profile: callProfile,
     chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
     liveId: callTarget ? callData.liveId : chat.liveId,

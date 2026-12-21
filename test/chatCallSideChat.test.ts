@@ -125,6 +125,7 @@ import { emptyTranscript } from '../src/renderer/src/state/transcript'
 
 interface ChatCallState {
   calling: boolean
+  toggle: () => void
   start: (ringId?: string, scheduled?: boolean) => void
   end: () => void
   resume: (callId: string, call: { engine: string | null; turns: { role: 'user' | 'assistant'; text: string }[]; count: number }) => void
@@ -138,7 +139,7 @@ beforeAll(async () => {
 
 const homeSends: string[] = []
 const notices: string[] = []
-function mount(host = '') {
+function mount(host = '', startScope?: { host: string; profile?: string }) {
   const store = new TranscriptStore(emptyTranscript)
   let call: ChatCallState
   let setChat: (id: string) => void = () => undefined
@@ -151,7 +152,7 @@ function mount(host = '') {
     setChat = setChatId
     setRunning = setRun
     call = useChatCall({
-      host, profile: 'work', chatId, liveId: chatId, connected: true, store, running, turnsDone: 0,
+      host, startScope, profile: 'work', chatId, liveId: chatId, connected: true, store, running, turnsDone: 0,
       onStop: () => undefined, onCorrected: () => undefined, tell: (message: string) => notices.push(message)
     })
     return call.view({
@@ -547,6 +548,23 @@ describe("a call hears settled replies, not display progress notes (desktop#2227
     expect(classicDrawn?.lastReply).toBeNull()
     view.unmount()
   })
+})
+
+it.each(['start', 'resume', 'toggle'])('captures the selected owner on %s while the prior call target lingers', async action => {
+  const target = { host: 'https://new.example', profile: 'family' }
+  const newOwner = gptLiveMemory(target.host, target.profile)
+  newOwner.set('automatic')
+  localStorage.setItem('conduit.voiceMode', 'gpt')
+  localStorage.setItem(consentKey('gpt'), 'true')
+  const view = mount('https://previous.example', target)
+  act(() => {
+    if (action === 'resume') view.call().resume('previous', { engine: 'gpt-live', turns: [], count: 0 })
+    else if (action === 'toggle') view.call().toggle()
+    else view.call().start()
+  })
+  await settle()
+  expect(drawn?.memoryGrant).toEqual(newOwner.capture())
+  view.unmount()
 })
 
 it('freezes GPT-Live sharing at start, before a redraw, and samples it anew for manual Resume', async () => {

@@ -208,7 +208,25 @@ const api: ConduitApi = {
     return outcome.result
   },
   rpcOutcome: (method, params, host) => ipcRenderer.invoke(IPC.rpc, method, params, host),
-  httpOutcome: (method, path, body, timeoutMs, host, ticket) => ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket),
+  httpOutcome: async (method, path, body, timeoutMs, host, ticket) => {
+    if (typeof body !== 'function') return ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket)
+    // Keep the renderer callback in this frame, never serialize it or freeze
+    // a memory-bearing body while main waits for a credential or retry.
+    const id = crypto.randomUUID()
+    const stop = listen<{ ticket: string; attempt: string }>(IPC.voiceHttpBody, request => {
+      if (request.ticket !== id) return
+      try {
+        ipcRenderer.send(IPC.voiceHttpBody, request.attempt, body())
+      } catch {
+        ipcRenderer.send(IPC.voiceHttpBody, request.attempt, null)
+      }
+    })
+    try {
+      return await ipcRenderer.invoke(IPC.http, method, path, undefined, timeoutMs, host, ticket, id)
+    } finally {
+      stop()
+    }
+  },
   httpCancel: ticket => ipcRenderer.send(IPC.httpCancel, ticket),
   pluginRelease: () => ipcRenderer.invoke(IPC.pluginRelease),
   liveOpen: (path, query, host) => ipcRenderer.invoke(IPC.liveOpen, path, query, host),

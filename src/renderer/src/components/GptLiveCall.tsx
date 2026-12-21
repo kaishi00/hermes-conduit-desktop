@@ -1097,7 +1097,13 @@ export function GptLiveCall({
       if (seeded.length) body.history = seeded
       if (voice) body.voice = voice
       trace.current?.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
-      const response = await gateway.http('POST', withProfile(SESSION_PATH, profile), body, SESSION_TIMEOUT_MS, undefined, host || undefined)
+      // Credentials and retries can hold the offer in main. Don't give it
+      // private text until the actual send, and rebuild after a withdrawal.
+      const offer = () => {
+        if (over() || pc.current !== peer) return null
+        return sharing.snapshot() ? body : { ...body, briefing: briefed(teachesPhoneReads(billing)) }
+      }
+      const response = await gateway.http('POST', withProfile(SESSION_PATH, profile), includesMemory ? offer : body, SESSION_TIMEOUT_MS, undefined, host || undefined)
       let answer: ReturnType<typeof sessionAnswer>
       try {
         answer = sessionAnswer(response, billing)

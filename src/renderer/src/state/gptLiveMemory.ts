@@ -29,15 +29,21 @@ export function gptLiveMemory(host: string, profile = 'default') {
       return 'off'
     }
   }
-  function read(): Sharing {
-    const value = token()
+  function modeOf(value: string): Sharing {
     if (value.startsWith('automatic:')) return 'automatic'
-    return value === 'startup' ? 'startup' : 'off'
+    return value === 'startup' || value.startsWith('startup:') ? 'startup' : 'off'
   }
+  const read = () => modeOf(token())
+  // The first id lasts while startup sharing stays on. A second, unique
+  // id grants Automatic only until its next downgrade. Legacy startup and
+  // automatic:<uuid> values remain valid without an eager migration.
+  const startupID = (value: string) => value.split(':')[1] ?? 'legacy'
   function set(mode: Sharing) {
-    if (!host || read() === mode) return
+    const before = token()
+    if (!host || modeOf(before) === mode) return
     try {
-      localStorage.setItem(key, mode === 'automatic' ? `automatic:${crypto.randomUUID()}` : mode)
+      const id = modeOf(before) === 'off' ? crypto.randomUUID() : startupID(before)
+      localStorage.setItem(key, mode === 'off' ? mode : mode === 'startup' ? `startup:${id}` : `automatic:${id}:${crypto.randomUUID()}`)
     } catch {
       // Never authorize a lookup from an unpersisted setting.
       if (mode !== 'automatic') {
@@ -62,11 +68,16 @@ export function gptLiveMemory(host: string, profile = 'default') {
   }
   function capture(): MemoryGrant | undefined {
     const value = token()
-    if (value !== 'startup' && !value.startsWith('automatic:')) return undefined
-    return { key, token: value, automatic: value.startsWith('automatic:') }
+    const mode = modeOf(value)
+    if (mode === 'off') return undefined
+    return { key, token: value, automatic: mode === 'automatic' }
   }
   const matches = (grant: MemoryGrant) => grant.key === key && grant.token === token()
-  return { read, set, subscribe, token, capture, matches }
+  const allowsStartup = (grant: MemoryGrant) => {
+    const value = token()
+    return grant.key === key && modeOf(value) !== 'off' && startupID(grant.token) === startupID(value)
+  }
+  return { read, set, subscribe, token, capture, matches, allowsStartup }
 }
 /** One call, including its reconnects. Only the call's owner changes consent;
  * the profile currently being viewed in Settings is not necessarily that one. */
@@ -88,19 +99,25 @@ export class CallMemory {
   ) {
     this.sharing = gptLiveMemory(host, profile)
     this.recall = new GptLiveRecall(
-      (body, timeout, signal) => gateway.http('POST', withProfile(MEMORY_RECALL_PATH, profile), body, timeout, signal, host),
+      (body, timeout, signal) => gateway.http('POST', withProfile(MEMORY_RECALL_PATH, profile), () =>
+        !signal.aborted && this.automatic() && ready() && this.recall.isCurrent(body) ? body : null, timeout, signal, host),
       deliver,
-      () => this.connected && this.current() && ready()
+      () => this.connected && this.automatic() && ready()
     )
     this.unsubscribe = this.sharing.subscribe(() => {
       // Consent only decreases during a call. A change while disconnected
       // must also prevent the next peer from picking up a new permission.
       if (!this.current()) this.stop()
+      else if (!this.automatic()) this.recall.stop()
     })
   }
 
   private current() {
-    return !this.stopped && !!this.grant && this.sharing.matches(this.grant)
+    return !this.stopped && !!this.grant && this.sharing.allowsStartup(this.grant)
+  }
+
+  private automatic() {
+    return !this.stopped && !!this.grant?.automatic && this.sharing.matches(this.grant)
   }
 
   snapshot() {
@@ -111,10 +128,10 @@ export class CallMemory {
     if (!this.current() || !this.grant) return this.stop()
     this.connected = true
     this.read?.abort()
-    if (!initial && !this.grant.automatic) return
+    if (!initial && !this.automatic()) return
     const read = this.read = new AbortController()
     const context = gateway.http('GET', withProfile(MEMORY_PATH, this.profile), undefined, undefined, read.signal, this.host).catch(() => null)
-    if (this.grant.automatic) this.recall.begin(context)
+    if (this.automatic()) this.recall.begin(context)
     if (initial) {
       const response = await context
       if (!read.signal.aborted && this.current()) this.startup = memoryText(response)

@@ -594,7 +594,10 @@ export interface ConduitApi {
    * refused, not sent elsewhere, once another is shown (issue 1312).
    */
   rpcOutcome<T = unknown>(method: string, params?: Record<string, unknown>, host?: string): Promise<RpcOutcome<T>>
-  /** `host` pins the call to that dashboard: refused, not sent elsewhere, once another is shown (issue 1024). `ticket` names the call so `httpCancel` can end it before its own timeout. */
+  /** `host` pins the call to that dashboard: refused, not sent elsewhere, once another is shown (issue 1024).
+   * `ticket` names the call so `httpCancel` can end it before its own timeout. For the pinned GPT-Live
+   * offer and memory recall POSTs only, a function body stays in the renderer. Main requests the current
+   * JSON object after authentication on every send; a null reply cancels that attempt. */
   httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string, ticket?: string): Promise<RpcOutcome<T>>
   /** Ends the call `ticket` named, as if its own timeout had run out: a gap's transcription once the call stops waiting. */
   httpCancel(ticket: string): void
@@ -1084,6 +1087,7 @@ export const IPC = {
   rpc: 'conduit:rpc',
   http: 'conduit:http',
   httpCancel: 'conduit:http-cancel',
+  voiceHttpBody: 'conduit:voice-http-body',
   statusChanged: 'conduit:status-changed',
   event: 'conduit:event',
   windowMinimize: 'conduit:window-minimize',

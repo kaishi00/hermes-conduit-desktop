@@ -1,5 +1,5 @@
 import { gptLiveMemory } from '../state/gptLiveMemory'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useKeptStatus } from '../state/useKeptStatus'
 import { modesWithCurrent, useVoiceModeChoices, voiceModeCheckMessage } from '../state/voiceModeAvailability'
 import { locale, t } from '@shared/i18n'
@@ -127,7 +127,7 @@ export function VoiceModeSettings({
   const status = useKeptStatus<Availability>(mode === 'gpt', withProfile(STATUS_PATH, profile), body => availability(body, billing), { timeout: 12_000, variant: billing })
   const [voice, setVoice] = useState(() => gptLiveVoice(gptLiveBilling()))
   const [limit, setLimit] = useState(apiLimitMinutes)
-  const sharing = gptLiveMemory(host ?? '', profile)
+  const sharing = useMemo(() => gptLiveMemory(host ?? '', profile), [host, profile])
   const memory = useSyncExternalStore(sharing.subscribe, sharing.read)
   const [persona, setPersona] = useState(sendsPersona)
   const [saveCalls, setSaveCalls] = useState(savesCalls)

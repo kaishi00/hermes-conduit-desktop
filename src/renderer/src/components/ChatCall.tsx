@@ -69,6 +69,8 @@ export interface ChatCallOptions {
   context?: ContextWindow | null
   /** The dashboard the chat is on and its session rules, for a long chat's side chat. */
   host: string
+  /** The selection for a new call, while the old target may still own draining work. */
+  startScope?: SideChatScope
   sessionAuthority: boolean
   /** The chat's title, which the side chat's first request names. */
   title?: string
@@ -135,6 +137,10 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // A new peer, UI remount or mode change is not fresh consent. Freeze the
   // setting before the provider prompt and never resample it mid-call.
   const memoryGrant = useRef<MemoryGrant | undefined>(undefined)
+  const captureSharing = () => {
+    const target = options.startScope ?? { host, profile }
+    memoryGrant.current = gptLiveMemory(target.host, target.profile).capture()
+  }
   const workNow = useRef<WorkSnapshot | null | undefined>(options.workSnapshot)
   workNow.current = options.workSnapshot
   // The chat this call is kept with: a short call's chat, a long call's home; none for a scheduled run's own chat.
@@ -346,7 +352,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const start = (ring?: string, fromRun = false, why: CallBrief | null = null) => {
     const mode = voiceMode()
     setCallMode(mode)
-    memoryGrant.current = gptLiveMemory(host, profile).capture()
+    captureSharing()
     callId.current = newCallId()
     endedCall.current = null
     setRingId(ring || null)
@@ -359,7 +365,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!calling) {
       const mode = voiceMode()
       setCallMode(mode)
-      memoryGrant.current = gptLiveMemory(host, profile).capture()
+      captureSharing()
       callId.current = newCallId()
       endedCall.current = null
       decideSideChat(mode)
@@ -372,7 +378,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   const resumeCall = (id: string, call: CallTranscript) => {
     const mode = voiceMode()
     // Manual Resume starts new audio; only the archive row and text seed carry over.
-    memoryGrant.current = gptLiveMemory(host, profile).capture()
+    captureSharing()
     callId.current = id
     endedCall.current = null
     setResume({ callId: id, turns: call.turns, from: call.count })

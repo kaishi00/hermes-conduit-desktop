@@ -1092,6 +1092,27 @@ export class Connection {
     return this.request(method, path, undefined, signal, '*/*', { headers, body })
   }
 
+  /** Never let an auth retry or redirect replay a stale memory-bearing POST.
+   * Only pinned voice endpoints receive a body callback from main. */
+  private async voicePost(saved: SavedConnection, path: string, headers: Record<string, string>, signal: AbortSignal | undefined, prepare: unknown): Promise<Response> {
+    if (typeof prepare !== 'function' || !signal) throw new Error('Invalid voice request.')
+    const send = async (fetchImpl: Fetch, url: string, init: RequestInit) => {
+      if (init.method !== 'POST') return fetchImpl(url, init)
+      const payload = await prepare(signal)
+      signal.throwIfAborted()
+      if (!payload || this.saved !== saved) throw new Error('Voice request no longer available.')
+      return fetchImpl(url, { ...init, body: JSON.stringify(payload) })
+    }
+    const fetchImpl = this.fetchFor(saved)
+    const url = endpoint(saved.url, path)
+    const init: RequestInit = { method: 'POST', headers, signal, redirect: 'manual' }
+    if (saved.method === 'oidc') return send(fetchImpl, url, init)
+    const browser = saved.method === 'browser'
+    const { response, jar } = await fetchKeepingCookies(fetchImpl, url, init, browser ? saved.cookies ?? {} : {}, { stopAtSignIn: true, send })
+    if (browser) this.keepCookies(saved, jar)
+    return response
+  }
+
   /** One dashboard request with this sign-in's credential; a password sign-in whose session ran out signs in again once. */
   private async request(method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept = 'application/json', raw?: RawRequest): Promise<Response> {
     const saved = this.saved
@@ -1109,6 +1130,7 @@ export class Connection {
         this.openToken ??= await readOpenSessionToken(saved.url, this.fetchFor(saved))
         headers[SESSION_TOKEN_HEADER] = this.openToken
       }
+      if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
       return this.fetchFor(saved)(endpoint(saved.url, path), {
         method,
         headers,
@@ -1148,6 +1170,7 @@ export class Connection {
       if (body !== undefined) headers['Content-Type'] = 'application/json'
       if (raw?.body) headers['Content-Type'] = 'application/octet-stream'
       if (this.saved === saved && this.openToken) headers[SESSION_TOKEN_HEADER] = this.openToken
+      if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
       const { response, jar } = await fetchKeepingCookies(
         this.fetchFor(saved),
         endpoint(saved.url, path),

@@ -21,6 +21,7 @@ import {
 } from 'electron'
 import { WAKE_MODEL_PRIVILEGES, registerWake } from './wake'
 import { handleUncaught } from './uncaughtErrors'
+import { voiceBodyAtSend } from './voiceHttp'
 import { EventRouter } from './eventRouting'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
@@ -2330,7 +2331,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.httpCancel, (_event, ticket: unknown) => {
     if (typeof ticket === 'string') httpStops.get(ticket)?.abort()
   })
-  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown, ticket?: unknown): Promise<RpcOutcome> => {
+  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown, ticket?: unknown, voiceTicket?: unknown): Promise<RpcOutcome> => {
     const key = typeof ticket === 'string' && ticket ? ticket : null
     const stop = key ? new AbortController() : null
     if (key && stop) httpStops.set(key, stop)
@@ -2341,6 +2342,12 @@ function registerIpc(): void {
       if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
+      if (voiceTicket !== undefined) {
+        if (typeof voiceTicket !== 'string' || !voiceTicket || typeof host !== 'string' || !host || method !== 'POST' ||
+            !/^\/api\/plugins\/conduit_push\/(?:gpt-live\/session|memory\/recall)(?:\?|$)/.test(path)) throw new Error('Invalid voice request.')
+        body = voiceBodyAtSend(ipcMain, event, voiceTicket, () =>
+          connectionOf(event.sender.id) === through && pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost))
+      }
       return { ok: true, result: await through.http(method, path, body, timeout, stop?.signal) }
     } catch (error) {
       const code = (error as { code?: unknown }).code
