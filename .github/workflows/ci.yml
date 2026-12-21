@@ -128,6 +128,9 @@ jobs:
         run: pnpm package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check static AppImage and sandboxed launch
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash scripts/check-appimage.sh
       # Issue 902: the packed universal launcher must carry a Mach-O UUID of its
       # own (scripts/mac-executable-uuid.mjs), never Electron's stock one, and
       # still have a valid signature after the patch.

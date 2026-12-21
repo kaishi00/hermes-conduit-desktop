@@ -88,8 +88,16 @@ appx:
   # Windows' Startup apps (src/main/loginItem.ts). The file is XML put inside the
   # package's <Extensions>; its Executable is app\<productName>.exe.
   customExtensionsPath: build/appx-extensions.xml
+# The default toolset dlopens libfuse.so.2, absent on modern Ubuntu.
+toolsets:
+  appimage: '1.0.3'
 linux:
   target: [AppImage]
+  # Override builder's generated AppRun: it otherwise disables the sandbox
+  # automatically when its user-namespace probe fails.
+  extraFiles:
+    - from: build/AppRun
+      to: AppRun
   artifactName: Conduit-linux-${arch}.${ext}
   category: Utility
   # Electron takes its Linux app_id (Wayland) and WM_CLASS (X11) from desktopName in

@@ -170,7 +170,16 @@ isn't code-signed yet, so Windows may say "Windows protected your PC": click
 may block it outright; a signed copy from the Microsoft Store is on its way.
 
 **Linux.** Make the AppImage executable (`chmod +x Conduit-linux-x86_64.AppImage`
-or `chmod +x Conduit-linux-arm64.AppImage`) and run it.
+or `chmod +x Conduit-linux-arm64.AppImage`) and run it as your normal user.
+New builds include a static runtime, so Ubuntu 24.04 and later don't need
+`libfuse.so.2`. If FUSE mounting is unavailable, run
+`./Conduit-linux-x86_64.AppImage --appimage-extract-and-run` (use the Arm64
+filename on Arm). This uses temporary disk space on each launch.
+
+Extraction only solves mounting errors. If Electron reports a sandbox error,
+your system may restrict unprivileged user namespaces. Ask your administrator
+about a supported sandboxed installation rather than disabling the sandbox
+or relaxing system-wide AppArmor settings.
 
 ## Connect to your Hermes
 
