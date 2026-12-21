@@ -3,8 +3,8 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const tell = vi.hoisted(() => vi.fn())
-vi.mock('../src/renderer/src/state/dialogs', () => ({ tell }))
+const { tell, ask } = vi.hoisted(() => ({ tell: vi.fn(), ask: vi.fn() }))
+vi.mock('../src/renderer/src/state/dialogs', () => ({ tell, ask }))
 
 const posts: { path: string; body: Record<string, unknown> }[] = []
 let capabilities = ['project-pins']
@@ -37,6 +37,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 let root: Root | null = null
 beforeEach(() => {
   tell.mockClear()
+  ask.mockClear()
   posts.length = 0
   capabilities = ['project-pins']
   capabilityFailures = 0
@@ -196,6 +197,86 @@ describe('ProjectPins', () => {
       act(() => host.querySelector<HTMLButtonElement>('button.secondary')!.click())
     }
     expect(posts).toHaveLength(1)
+  })
+
+  it('shows no Files drop highlight while the plugin is unavailable and still refuses the drop', async () => {
+    const host = await mount()
+    act(() => (host.querySelector('.project-pin') as HTMLButtonElement).click())
+    const path = '../src/renderer/src/components/ProjectPins.tsx'
+    const { ProjectPins } = await import(/* @vite-ignore */ path)
+    // a reconnect marks the plugin unserved while the editor's draft stays on screen
+    act(() => root!.render(createElement(ProjectPins as never, { folder: '/src/game', profile: 'work', connected: false } as never)))
+    await settle()
+    const group = host.querySelector('.project-pins')!
+    expect(group).not.toBeNull()
+    const over = Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), {
+      dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.txt')] }
+    })
+    act(() => void group.dispatchEvent(over))
+    expect(group.className).toBe('project-pins')
+    const drop = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+      dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.txt')] }
+    })
+    act(() => void group.dispatchEvent(drop))
+    expect(drop.defaultPrevented).toBe(true)
+    expect(posts).toHaveLength(0)
+    act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
+  })
+
+  it('keeps a different editor open when an earlier save resolves', async () => {
+    items = [
+      { id: 'a1b2c3', kind: 'note', title: 'This week', text: 'Shadows only', updated_at: 5 },
+      { id: 'b2c3d4', kind: 'note', title: 'Next week', text: 'Lighting notes', updated_at: 6 }
+    ]
+    const host = await mount()
+    act(() => (host.querySelector('.project-pin') as HTMLButtonElement).click())
+    const text = host.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, 'New lighting')
+      text.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    let finish!: () => void
+    pendingPost = new Promise<void>(resolve => { finish = resolve })
+    act(() => host.querySelector<HTMLFormElement>('.project-pin-editor')!.requestSubmit())
+    await settle()
+    // open the other note's editor while the first save is still in flight
+    act(() => (host.querySelectorAll('.project-pin')[1] as HTMLButtonElement).click())
+    await settle()
+    expect((host.querySelector('.project-pin-editor textarea') as HTMLTextAreaElement).value).toBe('Lighting notes')
+    await act(async () => finish())
+    await settle()
+    expect((host.querySelector('.project-pin-editor textarea') as HTMLTextAreaElement).value).toBe('Lighting notes')
+    expect(posts).toHaveLength(1)
+    act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
+  })
+
+  it('resets the draft and pending count when the board moves to another folder', async () => {
+    const host = await mount()
+    const path = '../src/renderer/src/components/ProjectPins.tsx'
+    const { ProjectPins } = await import(/* @vite-ignore */ path)
+    act(() => (host.querySelector('.project-pin') as HTMLButtonElement).click())
+    const text = host.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, 'Draft for the old board')
+      text.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    let finish!: () => void
+    pendingPost = new Promise<void>(resolve => { finish = resolve })
+    act(() => host.querySelector<HTMLFormElement>('.project-pin-editor')!.requestSubmit())
+    await settle()
+    expect(posts).toHaveLength(1)
+    act(() => root!.render(createElement(ProjectPins, { folder: '/src/other', profile: 'work', connected: true })))
+    await settle()
+    await settle()
+    expect(host.querySelector('.project-pin-editor')).toBeNull()
+    act(() => (host.querySelector('.project-pin') as HTMLButtonElement).click())
+    expect((host.querySelector('.project-pin-editor textarea') as HTMLTextAreaElement).value).toBe('Shadows only')
+    expect(host.querySelector<HTMLButtonElement>('.project-pin-editor button[type=submit]')!.disabled).toBe(false)
+    await act(async () => finish())
+    await settle()
+    expect(tell).not.toHaveBeenCalled()
+    expect(posts).toHaveLength(1)
+    act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
   })
 
   it('saves an edited note with the version it was read at', async () => {
