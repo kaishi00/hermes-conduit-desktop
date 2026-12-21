@@ -18,6 +18,7 @@ let terminals: MockTerminal[] = []
 const sent = vi.fn<(id: string, data: string) => void>()
 let liveListeners: Set<(event: {type: 'open' | 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
+  shownHostHttp: () => http,
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
 }))
@@ -90,7 +91,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mount(code = false) {
+async function mount(code = false, hostKey?: string) {
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = (await import(/* @vite-ignore */ path)) as { TerminalDrawer: (props: unknown) => null }
   const panePath = '../src/renderer/src/components/KeptPane.tsx'
@@ -98,7 +99,7 @@ async function mount(code = false) {
   const host = document.createElement('div')
   const root = createRoot(host)
   const render = (code: boolean, folded = false, away = false) => {
-    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
+    const children = createElement(TerminalDrawer as never, { root: '/r', hostKey, profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
     act(() => root.render(createElement(KeptPane, { away, children })))
   }
   render(code)
@@ -752,6 +753,27 @@ describe('Code terminal controls', () => {
     act(() => root.unmount())
   })
 
+  it('keeps disconnected history and restores only a surviving folder shell across relaunch', async () => {
+    const url = 'https://restart.invalid'
+    http.mockResolvedValueOnce(list('first', 'second'))
+    const one = await mount(true, url)
+    act(() => tabs(one.host)[0]!.click())
+    act(() => one.root.unmount())
+    http.mockResolvedValueOnce(list())
+    const empty = await mount(true, url)
+    act(() => empty.host.querySelector<HTMLButtonElement>('.terminal-sessions button')!.click())
+    expect(empty.host.textContent).toContain('Not connected')
+    expect(empty.host.textContent).toContain('first')
+    expect(empty.host.querySelector('.session-title')).toBeNull()
+    act(() => empty.root.unmount())
+    http.mockResolvedValueOnce(list('first', 'second'))
+    const back = await mount(true, url)
+    expect(back.host.querySelector('[aria-selected=true]')!.textContent).toBe('first')
+    expect(http.mock.calls.every(call => call[0] === 'GET')).toBe(true)
+    expect(paste).not.toHaveBeenCalled()
+    act(() => back.root.unmount())
+  })
+
   it('returns focus to the same shell after closing an inactive tab', async () => {
     http.mockResolvedValueOnce(list('one', 'two'))
     const { host, root } = await mount(true)
@@ -762,6 +784,17 @@ describe('Code terminal controls', () => {
     expect(tabs(host)).toHaveLength(1)
     expect(tabs(host)[0]!.textContent).toBe(active)
     expect(focus).toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
+  it('only pastes the named tmux shortcut on demand, without Return', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root } = await mount(true)
+    liveListeners.forEach(listener => listener({ type: 'open', id: 'socket-1' }))
+    key(panes(host)[0]!, 'O', { metaKey: true, shiftKey: true })
+    expect(paste).not.toHaveBeenCalled()
+    act(() => buttons(host, 'Insert').at(-1)!.click())
+    expect(paste.mock.calls).toEqual([['tmux new-session -A -s main']])
     act(() => root.unmount())
   })
 

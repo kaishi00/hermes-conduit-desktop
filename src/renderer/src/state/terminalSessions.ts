@@ -1,3 +1,5 @@
+import { terminalScope } from './terminalPanes'
+
 /** Device-local pointers to Hermes sessions, never terminal contents, titles,
  * credentials, commands or a replacement for the host's authoritative list. */
 export type Sessions = Record<'recent' | 'pinned' | 'closed' | 'hidden', string[]>
@@ -5,12 +7,12 @@ export type SessionAction = 'visit' | 'pin' | 'unpin' | 'close' | 'hide' | 'forg
 const storageKey = 'conduit.codeSessions'
 const fields = ['recent', 'pinned', 'closed', 'hidden'] as const
 
-function clean(input: Partial<Sessions> | null | undefined, allowed?: Set<string>): Sessions {
+function clean(input: Partial<Sessions> | null | undefined): Sessions {
   const result: Sessions = { recent: [], pinned: [], closed: [], hidden: [] }
   for (const field of fields) {
     const values = input?.[field]
     if (Array.isArray(values)) {
-      result[field] = [...new Set(values.filter(id => typeof id === 'string' && id && (!allowed || allowed.has(id))))].slice(0, 64)
+      result[field] = [...new Set(values.filter(id => typeof id === 'string' && id))].slice(0, 64)
     }
   }
   return result
@@ -41,10 +43,24 @@ export function saveSessions(scope: string | null, sessions: Sessions) {
   }
 }
 
-export function reconcileSessions(state: Sessions, ids: string[]): Sessions {
-  const allowed = new Set(ids)
-  if (fields.every(key => state[key].every(id => allowed.has(id)))) return state
-  return clean(state, allowed)
+// An empty list after a restart is not a request to delete local history.
+export function removeSession(state: Sessions, id: string): Sessions {
+  return clean(Object.fromEntries(fields.map(key => [key, state[key].filter(other => other !== id)])))
+}
+
+export function recentFolders(host: string, profile?: string): string[] {
+  try {
+    return Object.keys(saved()).reverse().flatMap(key => {
+      try {
+        const root = JSON.parse(key)[3]
+        return singleLine(root, 4096) && root.startsWith('/') && terminalScope(host, profile, root) === key ? [root] : []
+      } catch { return [] }
+    })
+  } catch { return [] }
+}
+
+export function tmuxCommand(name: string) {
+  return /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name) ? 'tmux new-session -A -s ' + name : null
 }
 
 export function updateSession(state: Sessions, id: string, action: SessionAction): Sessions {

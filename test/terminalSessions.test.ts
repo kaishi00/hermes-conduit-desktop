@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { terminalScope } from '../src/renderer/src/state/terminalPanes'
 import {
-  readSessions, saveSessions, updateSession, reconcileSessions,
+  readSessions, saveSessions, updateSession, removeSession, recentFolders, tmuxCommand,
   readShortcuts, saveShortcuts, singleLine, terminalCommands
 } from '../src/renderer/src/state/terminalSessions'
 
@@ -31,8 +31,14 @@ describe('local Code sessions', () => {
     expect(state.pinned).toEqual([])
     expect(state.recent).toEqual(['b'])
     expect(updateSession(state, 'a', 'visit').hidden).toEqual([])
-    expect(reconcileSessions(state, ['a']).closed).toEqual([])
-    expect(reconcileSessions(state, [])).toEqual(readSessions(null))
+    expect(removeSession(state, 'b').closed).toEqual([])
+    expect(recentFolders('https://fixture.invalid/dashboard', 'work')).toEqual(['/one'])
+    expect(recentFolders('https://fixture.invalid/dashboard', 'dev')).toEqual([])
+    expect(recentFolders('https://other.invalid/dashboard', 'work')).toEqual([])
+  })
+  it('only builds a named tmux command from a plain identifier', () => {
+    expect(tmuxCommand('project-1')).toEqual('tmux new-session -A -s project-1')
+    for (const bad of ['', '-x', 'a b', 'a.b', 'a;b', 'a\n', '$x', 'a'.repeat(65)]) expect(tmuxCommand(bad)).toBeNull()
   })
   it('saves edits and deletes in one workspace and preserves intentional trailing space', () => {
     const command = 'tmux attach -t '

@@ -48314,21 +48314,6 @@
     "zh-Hans": "正在等你回答",
     "zh-Hant": "正在等你回答"
   },
-  "A terminal here is a shell on the Hermes host, in this chat’s folder. It keeps running while Conduit is closed.": {
-    "de": "Ein Terminal hier ist eine Shell auf dem Hermes-Host, im Ordner dieses Chats. Es läuft weiter, während Conduit geschlossen ist.",
-    "es": "Un terminal aquí es una shell en el host de Hermes, en la carpeta de este chat. Sigue funcionando con Conduit cerrado.",
-    "fr": "Un terminal ici est un shell sur l’hôte Hermes, dans le dossier de ce chat. Il continue de tourner quand Conduit est fermé.",
-    "id": "Terminal di sini adalah shell di host Hermes, di folder chat ini. Tetap berjalan saat Conduit ditutup.",
-    "it": "Un terminale qui è una shell sull’host Hermes, nella cartella di questa chat. Continua a funzionare anche con Conduit chiuso.",
-    "ja": "ここのターミナルは Hermes ホスト上のシェルで、このチャットのフォルダで動きます。Conduit を閉じても動き続けます。",
-    "ko": "여기의 터미널은 Hermes 호스트의 셸로, 이 채팅의 폴더에서 실행됩니다. Conduit를 닫아도 계속 실행됩니다.",
-    "pl": "Terminal tutaj to powłoka na hoście Hermes, w folderze tego czatu. Działa dalej, gdy Conduit jest zamknięty.",
-    "pt-BR": "Um terminal aqui é um shell no host do Hermes, na pasta deste chat. Ele continua rodando com o Conduit fechado.",
-    "ru": "Терминал здесь — это оболочка на хосте Hermes, в папке этого чата. Он продолжает работать, пока Conduit закрыт.",
-    "tr": "Buradaki terminal, Hermes sunucusunda bu sohbetin klasöründe çalışan bir kabuktur. Conduit kapalıyken de çalışmaya devam eder.",
-    "zh-Hans": "这里的终端是 Hermes 主机上的 shell，位于此聊天的文件夹中。Conduit 关闭时它仍会继续运行。",
-    "zh-Hant": "這裡的終端機是 Hermes 主機上的 shell，位於此聊天的資料夾中。Conduit 關閉時它仍會繼續執行。"
-  },
   "Code": {
     "de": "Code",
     "es": "Código",
@@ -78403,5 +78388,50 @@
     "tr": "Misafir erişimi birbirine güvenen aile üyeleri içindir. Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı {guest} kişisinin gönderdiklerini de işleyebilir.",
     "zh-Hans": "访客访问适用于互相信任的家庭成员。即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 {guest} 发送的内容。",
     "zh-Hant": "訪客存取適用於互相信任的家庭成員。即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 {guest} 傳送的內容。"
+  },
+  "New Session": {
+    "de": "Neue Sitzung",
+    "es": "Nueva sesión",
+    "fr": "Nouvelle session",
+    "id": "Sesi baru",
+    "it": "Nuova sessione",
+    "ja": "新規セッション",
+    "ko": "새 세션",
+    "pl": "Nowa sesja",
+    "pt-BR": "Nova sessão",
+    "ru": "Новый сеанс",
+    "tr": "Yeni oturum",
+    "zh-Hans": "新建会话",
+    "zh-Hant": "新增工作階段"
+  },
+  "A shell can outlive Conduit. A Hermes restart can end it.": {
+    "de": "Eine Shell kann nach dem Schließen von Conduit weiterlaufen. Ein Hermes-Neustart kann sie beenden.",
+    "es": "Una shell puede seguir activa al cerrar Conduit. Reiniciar Hermes puede cerrarla.",
+    "fr": "Un shell peut rester actif après la fermeture de Conduit. Redémarrer Hermes peut l’arrêter.",
+    "id": "Shell dapat tetap aktif setelah Conduit ditutup. Memulai ulang Hermes dapat menghentikannya.",
+    "it": "Una shell può restare attiva dopo la chiusura di Conduit. Il riavvio di Hermes può terminarla.",
+    "ja": "Conduit を閉じてもシェルは動作を続けられます。Hermes の再起動で終了することがあります。",
+    "ko": "Conduit을 닫아도 셸은 계속 실행될 수 있습니다. Hermes를 다시 시작하면 종료될 수 있습니다.",
+    "pl": "Po zamknięciu Conduit powłoka może nadal działać. Ponowne uruchomienie Hermes może ją zakończyć.",
+    "pt-BR": "Um shell pode continuar ativo ao fechar o Conduit. Reiniciar o Hermes pode encerrá-lo.",
+    "ru": "После закрытия Conduit оболочка может продолжать работу. Перезапуск Hermes может её завершить.",
+    "tr": "Conduit kapansa da kabuk çalışabilir. Hermes yeniden başlatıldığında kapanabilir.",
+    "zh-Hans": "关闭 Conduit 后 shell 可继续运行。重启 Hermes 可能会终止它。",
+    "zh-Hant": "關閉 Conduit 後 shell 可繼續執行。重新啟動 Hermes 可能會終止它。"
+  },
+  "Start or rejoin a named session if tmux is installed on the host.": {
+    "de": "Wenn tmux auf dem Host installiert ist, eine benannte Sitzung starten oder ihr erneut beitreten.",
+    "es": "Si el host tiene tmux, inicia o retoma una sesión con nombre.",
+    "fr": "Si tmux est installé sur l’hôte, démarrez ou rejoignez une session nommée.",
+    "id": "Jika tmux terpasang di host, mulai atau gabung kembali ke sesi bernama.",
+    "it": "Se tmux è installato sull’host, avvia o riprendi una sessione con nome.",
+    "ja": "ホストに tmux があれば、名前付きセッションを開始または再開できます。",
+    "ko": "호스트에 tmux가 설치되어 있으면 이름이 있는 세션을 시작하거나 다시 참여하세요.",
+    "pl": "Jeśli na hoście jest tmux, rozpocznij nazwaną sesję lub wróć do niej.",
+    "pt-BR": "Se o host tiver tmux, inicie ou retome uma sessão nomeada.",
+    "ru": "Если на хосте установлен tmux, начните именованный сеанс или вернитесь к нему.",
+    "tr": "Ana makinede tmux yüklüyse adlandırılmış oturum başlatın veya oturuma yeniden katılın.",
+    "zh-Hans": "如果主机已安装 tmux，可启动或重新加入命名会话。",
+    "zh-Hant": "如果主機已安裝 tmux，可啟動或重新加入具名工作階段。"
   }
 }

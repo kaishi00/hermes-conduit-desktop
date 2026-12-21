@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import {
-  readShortcuts, saveShortcuts, singleLine, terminalCommands, validShortcut,
+  readShortcuts, saveShortcuts, singleLine, tmuxCommand, terminalCommands, validShortcut,
   type Sessions, type SessionAction, type Shortcut
 } from '../state/terminalSessions'
 import type { TerminalRow } from '../state/terminals'
@@ -9,6 +9,8 @@ import { PaneAway } from './KeptPane'
 import { Icon } from './icons'
 
 type Props = {
+  start: () => void
+  available: boolean
   rows: TerminalRow[]
   scope: string | null
   sessions: Sessions
@@ -21,8 +23,10 @@ type Props = {
   focus: () => void
 }
 
-export function TerminalSessions({ rows, scope, sessions, change, resume, refresh, busy, active, connected, focus }: Props) {
+export function TerminalSessions({ start, available: ready, rows, scope, sessions, change, resume, refresh, busy, active, connected, focus }: Props) {
   const [open, setOpen] = useState(false)
+  const [name, setName] = useState('main')
+  const tmux = tmuxCommand(name)
   const [query, setQuery] = useState('')
   const [custom, setCustom] = useState(() => readShortcuts(scope))
   const [draft, setDraft] = useState<(Shortcut & { index: number }) | null>(null)
@@ -35,6 +39,7 @@ export function TerminalSessions({ rows, scope, sessions, change, resume, refres
   const { recent, pinned, hidden } = sessions
   const available = recent.filter(id => ids.includes(id) && !hidden.includes(id))
   const last = available.find(id => !rows.find(row => row.id === id)?.exited)
+  const missing = [...new Set([...pinned, ...recent])].filter(id => !ids.includes(id) && !hidden.includes(id))
   const mac = window.conduit.platform === 'darwin'
   const shortcut = mac ? '⌘⇧T' : 'Ctrl+Alt+T'
   const pickerKey = mac ? '⌘⇧O' : 'Ctrl+Shift+O'
@@ -112,6 +117,9 @@ export function TerminalSessions({ rows, scope, sessions, change, resume, refres
         onClick={() => open ? setOpen(false) : show()}>
         {t('Sessions')} <Icon name={open ? 'chevronUp' : 'chevronDown'} />
       </button>
+      <button className="terminal-action" disabled={!ready || busy} onClick={() => { setOpen(false); start() }}>
+        + {t('New Session')}
+      </button>
       <button className="terminal-action" title={t('Resume last terminal') + ' · ' + shortcut} disabled={!last || busy}
         onClick={() => last && select(last)}>{t('Resume last terminal')}</button>
     </div>
@@ -147,6 +155,14 @@ export function TerminalSessions({ rows, scope, sessions, change, resume, refres
           })}
         </div> : null
       })}
+      {missing.some(matches) && <div>
+        <h4>{t('Not connected')}</h4>
+        <p>{t('A shell can outlive Conduit. A Hermes restart can end it.')}</p>
+        {missing.filter(matches).map(id => <div key={id} className="session-line">
+          <code>{id}</code>
+          <button className="terminal-action" onClick={() => change(id, 'forget')}>{t('Forget shortcut')}</button>
+        </div>)}
+      </div>}
       <div className="session-line">
         <h4>{t('Shortcuts')}</h4>
         <button className="terminal-action" disabled={!!draft || !scope || custom.length >= 32}
@@ -178,6 +194,15 @@ export function TerminalSessions({ rows, scope, sessions, change, resume, refres
         <code>{command}{command.endsWith(' ') ? '‹' + t('Name') + '›' : ''}</code>
         {controls(command)}
       </div>)}
+      {matches('tmux new-session -A -s ' + name) && <>
+        <p>{t('Start or rejoin a named session if tmux is installed on the host.')}</p>
+        <div className="session-line">
+          <code>tmux new-session -A -s</code>
+          <input aria-label={'tmux · ' + t('Name')} maxLength={64} value={name} aria-invalid={!tmux}
+            onChange={e => setName(e.target.value)} />
+          {tmux && controls(tmux)}
+        </div>
+      </>}
     </section>}
   </div>
 }

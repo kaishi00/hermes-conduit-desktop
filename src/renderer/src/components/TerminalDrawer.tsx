@@ -30,7 +30,7 @@ import { PaneAway } from './KeptPane'
 import { joined, layout, leaves, prunePane, readOrder, replacePane, saveOrder, terminalScope, type Pane, type Axis, type Box } from '../state/terminalPanes'
 import { endTerminal, isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
 import { TerminalSessions } from './TerminalSessions'
-import { readSessions, saveSessions, updateSession, reconcileSessions, singleLine, type SessionAction } from '../state/terminalSessions'
+import { readSessions, saveSessions, updateSession, removeSession, singleLine, type SessionAction } from '../state/terminalSessions'
 import { TerminalTabs } from './TerminalTabs'
 import { TerminalDivider } from './TerminalDivider'
 import { TabStrip } from './TabStrip'
@@ -124,11 +124,16 @@ export function TerminalDrawer({
       const list = parseList(await http('GET', listPath(root, profile)))
       if (request !== revision.current) return
       for (const [key, at] of endedKeys.current) if (at < request) endedKeys.current.delete(key)
-      list.terminals = list.terminals.filter(row => row.root === root)
+      const seen = new Set<string>()
+      const ambiguous = new Set<string>()
+      for (const { id } of list.terminals) {
+        if (seen.has(id)) ambiguous.add(id)
+        seen.add(id)
+      }
+      list.terminals = list.terminals.filter(row => row.root === root && !ambiguous.has(row.id))
       setListed(list)
       setReadFailed(null)
-      const ids = list.terminals.map(row => row.id)
-      if (list.available) setSessions(current => reconcileSessions(current, ids))
+      const ids = list.terminals.filter(row => !row.exited).map(row => row.id)
       const { recent, hidden, closed } = saved.current
       const last = recent.find(id => ids.includes(id) && !hidden.includes(id) && !closed.includes(id))
       setActive(current => current ?? last ?? ids.at(-1) ?? null)
@@ -206,7 +211,7 @@ export function TerminalDrawer({
     try {
       const answer = (await http('POST', createPath(profile), { root, cols: 100, rows: 24 })) as { terminal?: unknown }
       const row = parseRow(answer?.terminal)
-      if (!row) throw new Error(t("The terminal didn't start."))
+      if (!row || row.root !== root) throw new Error(t("The terminal didn't start."))
       setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: [...current.terminals, row] } : current))
       // Beside the pane shown when the shell came back, not the one shown at the click.
       const beside = shownRef.current
@@ -263,6 +268,7 @@ export function TerminalDrawer({
     }
     if (!result.ok) return
     endedKeys.current.set(key, revision.current)
+    setSessions(current => removeSession(current, row.id))
     gone(row.id)
     void read()
   }
@@ -271,7 +277,6 @@ export function TerminalDrawer({
       current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.map(r => (r.id === id ? { ...r, exited: true, exitCode: code } : r)) } : current
     )
   const gone = (id: string) => {
-    setSessions(current => reconcileSessions(current, rows.map(row => row.id).filter(other => other !== id)))
     setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: current.terminals.filter(r => r.id !== id) } : current))
   }
 
@@ -348,7 +353,7 @@ export function TerminalDrawer({
     }} onPointerDownCapture={e => {
       if (e.target instanceof Element && e.target.closest('.bench-terminal.focused')) remember()
     }} ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
-      {code && available && <TerminalSessions key={scope} rows={rows} scope={scope} sessions={sessions} change={change}
+      {code && (available || readFailed !== null) && <TerminalSessions available={available} start={() => void start()} key={scope} rows={rows} scope={scope} sessions={sessions} change={change}
         resume={id => void resume(id)} refresh={() => void read()} busy={changing || starting}
         active={shownId} connected={connected} focus={() => shownId && clients.get(shownId)?.focus()} />}
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
@@ -417,7 +422,7 @@ export function TerminalDrawer({
           <div className="bench-note">{listed.reason ?? t('Terminals aren’t available on this Hermes.')}</div>
         ) : !terminals.length ? (
           <div className="bench-empty small">
-            <p className="meta">{t('A terminal here is a shell on the Hermes host, in this chat’s folder. It keeps running while Conduit is closed.')}</p>
+            <p className="meta">{t('A shell can outlive Conduit. A Hermes restart can end it.')}</p>
             <button className="primary" disabled={starting} onClick={() => void start()}>
               {t('New Terminal')}
             </button>

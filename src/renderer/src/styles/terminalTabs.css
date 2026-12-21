@@ -301,3 +301,7 @@
 .session-line code {
   font: 12px var(--mono);
 }
+
+.terminal-sessions > .terminal-tools {
+  flex-wrap: wrap;
+}

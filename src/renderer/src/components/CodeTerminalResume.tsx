@@ -5,7 +5,8 @@ import { shownHostHttp } from '../gateway'
 import { parseList, resumeListPath, TERMINALS_RETRY_MS, type TerminalRow } from '../state/terminals'
 import { TERMINAL_MENU_ACTIONS, terminalMenuChord } from '../state/terminalMenu'
 import { isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
-import { TerminalView } from './TerminalDrawer'
+import { recentFolders, singleLine } from '../state/terminalSessions'
+import { TerminalDrawer, TerminalView } from './TerminalDrawer'
 import { TerminalScrollButtons } from './TerminalScrollButtons'
 import { TerminalSearchForm } from './TerminalSearchForm'
 import { TerminalZoomControls } from './TerminalZoomControls'
@@ -31,6 +32,9 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   onBack: () => void
   backLabel: string
 }) {
+  const [folder, setFolder] = useState<string | null>(null)
+  const [path, setPath] = useState('')
+  const [choosing, setChoosing] = useState(false)
   const [screen, setScreen] = useState<ResumeScreen>({ kind: 'loading' })
   const [clients] = useState(() => new Map<string, Terminal>())
   const [retrying, setRetrying] = useState(false)
@@ -215,6 +219,20 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 
+  if (folder) return <main className="bench code-resume-page" aria-label={t('Code')}>
+    <div className="bench-head">
+      <button className="secondary small" onClick={() => {
+        setFolder(null)
+        setChoosing(false)
+        if (connected) void read()
+      }}>{t('Running terminals')}</button>
+      <span className="meta">{hostLabel} · {profile || 'default'}</span>
+      <strong className="bench-title" title={folder}>{folder}</strong>
+    </div>
+    <TerminalDrawer key={folder} root={folder} hostKey={host} profile={profile} code shells
+      folded={false} onFold={() => {}} steps={[]} at={null} botTurn={0} />
+  </main>
+
   return (
     <main ref={page} className="bench code-resume-page" aria-label={t('Resume terminal')}>
       <div className="bench-head">
@@ -230,7 +248,21 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       {failed ? <p className="bench-note" role="alert">{failed}</p> : null}
       {screen.kind === 'list' ? (
         <div className="code-resume-list">
-          <h2>{t('Resume terminal')}</h2>
+          <h2>{t('Sessions')}</h2>
+          <button className="secondary" disabled={!connected} aria-expanded={choosing}
+            onClick={() => setChoosing(value => !value)}>+ {t('New Session')}</button>
+          {choosing && <form onSubmit={e => {
+            e.preventDefault()
+            if (connected && path.startsWith('/') && singleLine(path, 4096)) setFolder(path)
+          }}>
+            <label>{t('Folder on the Hermes host')}
+              <input autoFocus value={path} placeholder="/" list="code-folders" onChange={e => setPath(e.target.value)} />
+            </label>
+            <datalist id="code-folders">{[...new Set([...visibleRows.map(row => row.root), ...recentFolders(host, profile)])]
+              .map(root => <option key={root} value={root} />)}</datalist>
+            <button className="secondary" disabled={!connected || !path.startsWith('/') || !singleLine(path, 4096)}>{t('Use This Folder')}</button>
+          </form>}
+          <h3>{t('Running terminals')}</h3>
           {visibleRows.length ? <ul>{visibleRows.map(row => (
             <li key={row.id}>
               <button className="secondary" disabled={!connected} onClick={() => { setFailed(null); void read(row) }}>

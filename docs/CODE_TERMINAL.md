@@ -1,9 +1,12 @@
 # Terminals in Code
 
-Open a chat with a folder, then choose **Code** in the sidebar. Check the
-host, profile and folder in the header. Choose **New Terminal** (+) to start
-a shell on that Hermes host in the chat’s folder. If Claude Code is installed
-there, type `claude` to start it.
+Choose **Code** in the sidebar. With a chat folder open, check the host,
+profile and folder in the header, then choose **+ New Session** to start a
+shell. Without a chat folder, **Sessions** shows running shells across
+the selected profile. Choose **+ New Session**, enter an absolute folder
+on that Hermes host or select a recent folder, then **Use This Folder**.
+This opens the folder’s tabs. Choose **+ New Session** there to start a
+shell. If Claude Code is installed there, type `claude` to start it.
 
 - **Arrange shells.** Choose **Split right** or **Split below** to start
   another shell alongside the active one, up to four panes. Drag a divider
@@ -40,6 +43,23 @@ To stop a host process, right-click its tab and confirm **End terminal**.
 In Workbench the existing close control still ends the shell. Reconnecting
 checks the current host list. If the host has lost the shell, start a new
 terminal yourself. Saved shortcuts cannot restore a terminated process.
+
+Code checks the host list on opening a folder and selects the last used
+surviving shell unless you closed or hid it. Missing pinned and recent
+IDs stay under **Sessions → Not connected** until you forget them or
+they age out. **Refresh** checks for returning shells. This device stores
+up to 64 entries per list in 30 folders, without saving terminal output.
+
+## Working across restarts
+
+A Hermes update or restart can end an ordinary shell. Before starting a
+long task, open **Sessions** and enter a name such as `project-1` beside
+`tmux new-session -A -s`. Choose **Insert**, review the command at a clean
+shell prompt and press Return. Run your task inside tmux. After a restart,
+open a new shell on the same host and check `tmux ls`. Repeat the named
+command to rejoin a surviving session. It creates an empty session if the
+name is absent. A host reboot or a stopped tmux server can lose that work.
+`claude --resume` opens saved Claude conversations independently of tmux.
 
 ## Command shortcuts
 
