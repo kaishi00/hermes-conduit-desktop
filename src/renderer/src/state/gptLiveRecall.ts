@@ -22,7 +22,7 @@ export interface RecallBody {
 // model's "Mode: ask first" / "Mode: send directly" marker can arrive late or
 // not at all, especially in GA, which carries no delegation text.
 const ASK_FIRST_WORDS =
-  /^(?:(?:please|hermes|can you|could you|would you|will you) )?(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)/
+  /^(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)/
 
 /** A request to hear a reply again, or whether Hermes answered. Kept close to
  * the verb and its object so an ordinary question like "What did I say that
