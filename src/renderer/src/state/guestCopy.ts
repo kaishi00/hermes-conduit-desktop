@@ -184,8 +184,9 @@ export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: stri
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
  * any window or from before a relaunch (a new chat: this bot's turns not yet named by an accept).
- * A finished turn whose message the page now holds is drawn from the page, once per copy of its words, and one
- * sent by the page's newest message's second is left to the page (main's and the page's clocks are both seconds);
+ * A finished turn whose message the page now holds (or that is older than the page) is left to the page and its
+ * copy consumed, once per copy of its words; one sent in the newest page's second stays drawn until the page
+ * holds a copy (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
  * A turn sent by the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
  * chat's refresh can move its own message off the newest page. A turn matches only copies within `PAGE_CLOCK_GRACE_S`
@@ -228,8 +229,15 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
     // notice and Retry, and draws its message only while the page doesn't hold it.
     if (row.snapshot.state.kind !== 'done') return [{ ...row, wordsOnPage: older ? takeOlder(row.text, row.sentAt) : take(onPage, row.text, row.sentAt) }]
-    // Finished before the page's newest message: the page is its record (in a long chat, past the page's window).
-    if (older) return []
+    // Finished before the page's newest message: the page is its record (in a long chat, past the page's window),
+    // and its copy is consumed so a later send of the same words can't take that row as its own.
+    if (row.sentAt < pageNewestAt) {
+      takeOlder(row.text, row.sentAt)
+      return []
+    }
+    // Finished in the newest page's second: left to the page when it holds a copy (on the page or in the
+    // retained rows); without one yet (a page read raced the send) it stays drawn until the refresh lands.
+    if (row.sentAt === pageNewestAt && (take(onPage, row.text, row.sentAt) || takeOlder(row.text, row.sentAt))) return []
     return take(onPage, row.text, row.sentAt) ? [] : [{ ...row, wordsOnPage: false }]
   })
 }

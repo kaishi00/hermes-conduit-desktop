@@ -234,5 +234,21 @@ describe('guest copy', () => {
     const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
     // Another message at the same second is the newest on the page; this turn's row was pushed into retained rows.
     expect(chatTurns(new Map([['t1', done]]), 'c_1', 'furina', texts(['Newer', 100]), 100, null, texts(['Hi', 100])).map((r) => r.snapshot.turn)).toEqual([])
+    // The page read raced the send and holds no copy yet: the done turn stays drawn until the refresh lands.
+    expect(chatTurns(new Map([['t1', done]]), 'c_1', 'furina', texts(['Newer', 100]), 100).map((r) => [r.snapshot.turn, r.wordsOnPage])).toEqual([['t1', false]])
+  })
+
+  it('a finished turn left to the page cannot lend its copy to a later send of the same words', () => {
+    const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
+      ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
+    const texts = (...copies: [string, number][]) => copies.map(([text, at]) => ({ text, at }))
+    const turns = new Map([
+      ['t_old', row('t_old', 100, { kind: 'done', usage: {} })],
+      ['t_new', row('t_new', 103, { kind: 'arriving' })],
+    ])
+    // A retry-style send 3 s after the old done turn is within the grace window of the old page row at 100,
+    // but that row is already the old turn's copy: the new turn's words stay drawn in its bubble.
+    expect(chatTurns(turns, 'c_1', 'furina', texts(['Yes', 100], ['Newer', 300]), 300)
+      .filter((r) => r.snapshot.turn === 't_new').map((r) => r.wordsOnPage)).toEqual([false])
   })
 })
