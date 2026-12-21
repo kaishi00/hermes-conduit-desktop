@@ -6,12 +6,13 @@ import { beforeAll, expect, it, vi } from 'vitest'
 const render = vi.hoisted(() => vi.fn())
 const here = vi.hoisted(() => vi.fn())
 const output = vi.hoisted(() => ({ current: 'hermes' }))
+const start = vi.hoisted(() => vi.fn(async () => false))
 vi.mock('../src/renderer/src/state/voice', async original => ({ ...await original<object>(), speak: render }))
 vi.mock('../src/renderer/src/state/speechOutput', () => ({ speechOutput: () => output.current }))
 vi.mock('../src/renderer/src/state/speechServerSpeech', async original => ({ ...await original<object>(), speakHere: here }))
 vi.mock('../src/renderer/src/state/useRecorder', () => ({
   useRecorder: () => ({
-    start: async () => false, stop: async () => null, cancel: () => undefined, level: 0,
+    start, stop: async () => null, cancel: () => undefined, level: 0,
     error: null, recording: false, elapsed: 0, onLevel: () => () => undefined
   })
 }))
@@ -67,7 +68,6 @@ it.each(['Interrupt', 'Hold to talk', 'Keep playing', 'Unmount', 'Replace'])('ha
 
 it("keeps a newer line's stop when an older computer-voiced line finishes late", async () => {
   output.current = 'computer'
-  here.mockReset()
   const lines: { stop: ReturnType<typeof vi.fn>; finish: () => void }[] = []
   here.mockImplementation(() => {
     let finish!: () => void
@@ -90,5 +90,49 @@ it("keeps a newer line's stop when an older computer-voiced line finishes late",
   } finally {
     act(() => root.unmount())
     output.current = 'hermes'
+    here.mockReset()
+  }
+})
+
+// Both from phoebsie's bb994691 on #2269: Continuous Conversation (on by default) listens after a line.
+it.each(['computer', 'server'])('does not restart listening when interrupted %s speech finishes', async voice => {
+  output.current = voice
+  start.mockClear()
+  const stop = vi.fn()
+  let finish!: () => void
+  here.mockReturnValue({ stop, done: new Promise<void>(resolve => { finish = resolve }) })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    act(() => root.render(createElement(VoiceCall, props({}))))
+    const interrupt = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Interrupt')
+    await act(async () => interrupt!.click())
+    expect(stop).toHaveBeenCalledOnce()
+    expect(start).toHaveBeenCalledOnce()
+    await act(async () => finish())
+    expect(start).toHaveBeenCalledOnce()
+  } finally {
+    act(() => root.unmount())
+    output.current = 'hermes'
+    here.mockReset()
+  }
+})
+
+it.each(['computer', 'server'])('listens again when %s speech finishes on its own', async voice => {
+  output.current = voice
+  start.mockClear()
+  let finish!: () => void
+  here.mockReturnValue({ stop: vi.fn(), done: new Promise<void>(resolve => { finish = resolve }) })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    act(() => root.render(createElement(VoiceCall, props({}))))
+    expect(start).not.toHaveBeenCalled()
+    await act(async () => finish())
+    expect(start).toHaveBeenCalledOnce()
+  } finally {
+    act(() => root.unmount())
+    output.current = 'hermes'
+    here.mockReset()
   }
 })

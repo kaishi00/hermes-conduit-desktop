@@ -242,7 +242,8 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
           setProblem(output === 'server' ? t("Your speech server couldn't read this aloud: {error}", { error }) : t("This computer couldn't read this aloud: {error}", { error }))
         })
         .finally(() => {
-          // Interrupted: the interrupt already moved on.
+          // Interrupted, held to talk, hung up or replaced by a newer line: whatever stopped it already
+          // moved on, and a newer line's stop stays in stopComputer.
           if (stale()) return
           stopComputer.current = null
           next()
