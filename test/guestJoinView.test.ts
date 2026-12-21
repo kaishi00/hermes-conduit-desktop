@@ -78,6 +78,27 @@ describe('guest join card', () => {
     act(() => root.unmount())
   })
 
+  it('a stale_bot join asks for a repair or fresh invite and keeps Join retryable', async () => {
+    const { GuestJoin } = await import(/* @vite-ignore */ joinPath) as { GuestJoin: never }
+    joinAnswer = async () => ({ ok: false, code: 'stale_bot' })
+    const joined: unknown[] = []
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(GuestJoin, { initialText: 'invite text', onJoined: (owner: unknown) => joined.push(owner) } as never)))
+    await settle()
+    await act(async () => findButton(host, 'Join')!.click())
+    await settle()
+    const alert = host.querySelector('[role="alert"]')?.textContent ?? ''
+    expect(alert).toBe('One of the bots in this invite is no longer available. Ask Eric to remove or replace it, or send a fresh invite.')
+    expect(alert).not.toContain('Set up')
+    expect(alert).not.toContain('Check your connection')
+    expect(findButton(host, 'Reset guest access')).toBeUndefined()
+    expect((findButton(host, 'Join') as HTMLButtonElement).disabled).toBe(false)
+    expect(joined).toEqual([])
+    act(() => root.unmount())
+  })
+
   it('an unreadable saved sign-in offers Reset guest access, confirms first, and clears on confirm', async () => {
     const { GuestJoin } = await import(/* @vite-ignore */ joinPath) as { GuestJoin: never }
     const { DialogHost } = await import(/* @vite-ignore */ dialogsPath) as { DialogHost: never }

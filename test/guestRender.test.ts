@@ -78,7 +78,7 @@ describe('guest screens', () => {
     expect(html).toContain('>Retry<')
   })
 
-  it("a reply from the owner's Hermes is drawn as an outside sender's text: nothing fetched", async () => {
+  it('a reply from the owner\'s Hermes is drawn as an outside sender\'s text: nothing fetched', async () => {
     const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
     const text = 'Here ![a cat](https://example.com/cat.png)'
     const draw = (state: unknown) => renderToStaticMarkup(createElement(GuestTurn as never, {
@@ -90,5 +90,27 @@ describe('guest screens', () => {
       expect(html).not.toContain('<img')
       expect(html).toContain('href="https://example.com/cat.png"')
     }
+  })
+
+  it('a dead bot reply asks for a repair or fresh invite, never setup or network', async () => {
+    const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
+    const html = renderToStaticMarkup(createElement(GuestTurn as never, {
+      row: { chat: 'c', bot: 'f', text: '', sentAt: 0, retryOf: null, gone: false,
+        snapshot: { turn: 't', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'failed', code: 'stale_bot', tools: null } } },
+      bot: { id: 'f', name: 'Furina' }, now: 0, retried: false, onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
+    }))
+    expect(html).toContain('Furina is no longer available. Ask whoever shared it to remove or replace it, or send you a fresh invite.')
+    expect(html).not.toContain('Set up')
+    expect(html).not.toContain('Check your connection')
+  })
+
+  it('an owner with no current bots shows repair or fresh-invite advice, not a gone fallback name', async () => {
+    const { GuestApp } = await load<{ GuestApp: unknown }>('../src/renderer/src/components/guest/GuestApp.tsx')
+    const html = renderToStaticMarkup(createElement(GuestApp as never, {
+      owners: [{ inbox: 'i', ownerName: 'Eric', guestName: 'Mei', guestId: 'g', bots: [], joined: true, features: [], notify: true }],
+      onJoinAnother: () => undefined,
+    }))
+    expect(html).toContain('Ask Eric to remove or replace a bot, or send you a fresh invite.')
+    expect(html).not.toContain('Furina')
   })
 })

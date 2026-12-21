@@ -81,6 +81,19 @@ describe('join as guest', () => {
     expect(mailbox.registered).toEqual([])
   })
 
+  it('a stale_bot refusal removes the saved join and retrying the same invite works after the owner fixes it', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = (o) => [['guest.reply', { req: o.body.req, ok: false, code: 'stale_bot' }]]
+    expect(await code(joinAsGuest(testInvite(), 'Mac', store, mailbox, clock))).toBe('stale_bot')
+    expect(store.access(OWNER.inbox)).toBeNull()
+    mailbox.guestSign = null
+    mailbox.guestSeal = null
+    mailbox.respond = welcomeFor
+    const done = await joinAsGuest(testInvite(), 'Mac', store, mailbox, clock)
+    expect(done.guestId).toBe('g_mei')
+    expect(store.access(OWNER.inbox)!.bots.map((b) => b.name)).toEqual(['Furina', 'Zhongli'])
+  })
+
   it('a gone invite sender reads as used', async () => {
     const { mailbox, store, clock } = fixture()
     mailbox.sendError = () => new GuestMailboxError('unauthorized', 401)

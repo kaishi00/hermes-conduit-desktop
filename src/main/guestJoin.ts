@@ -21,7 +21,7 @@ export const JOIN_ANSWER_WAIT_S = 20
 export const JOIN_TOTAL_WAIT_S = 60
 const MAX_DEVICE_NAME = 80
 
-export type GuestJoinErrorCode = 'expired' | 'used' | 'unknown' | 'already_joined' | 'joining' | 'unavailable' | 'unreachable' | 'timed_out' | 'no_safe_storage' | 'store_unreadable' | 'storage_unavailable'
+export type GuestJoinErrorCode = 'expired' | 'used' | 'unknown' | 'already_joined' | 'joining' | 'unavailable' | 'unreachable' | 'timed_out' | 'no_safe_storage' | 'store_unreadable' | 'storage_unavailable' | 'stale_bot'
 
 export class GuestJoinError extends Error {
   constructor(readonly code: GuestJoinErrorCode) {
@@ -32,7 +32,7 @@ export class GuestJoinError extends Error {
   /** The owner's refusal code (guest_handlers.on_join / finish_join). */
   static fromOwner(code: string): GuestJoinError {
     const known: Record<string, GuestJoinErrorCode> = {
-      invite_expired: 'expired', invite_used: 'used', invite_unknown: 'unknown', already_joined: 'already_joined',
+      invite_expired: 'expired', invite_used: 'used', invite_unknown: 'unknown', already_joined: 'already_joined', stale_bot: 'stale_bot',
     }
     return new GuestJoinError(known[code] ?? 'unavailable')
   }

@@ -41,6 +41,7 @@ export function joinErrorMessage(code: string, owner: string | null): string {
     case 'expired': return t('This invite has expired. Ask {owner} for a new one.', { owner: name })
     case 'used': return t('This invite was already used. Ask {owner} for a new one.', { owner: name })
     case 'unknown': return t("This invite isn't valid anymore. Ask {owner} for a new one.", { owner: name })
+    case 'stale_bot': return t('One of the bots in this invite is no longer available. Ask {owner} to remove or replace it, or send a fresh invite.', { owner: name })
     case 'already_joined': return t("This computer already joined. Open Settings to see who's sharing with you.")
     case 'no_safe_storage': return t("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
     case 'store_unreadable': return t("This computer's saved guest sign-in can't be read. Reset guest access to join again.")
@@ -67,6 +68,8 @@ export function refusal(code: string, bot: string): string | null {
     // The owner's Hermes answered: the bot just has no API server key, not a connection problem.
     case 'api_server_off': case 'api_key_refused':
       return t("{bot} isn't set up for sharing yet. Ask whoever shared it to open Settings > Multiplayer, pick {bot} and click Set up.", { bot })
+    case 'stale_bot':
+      return t('{bot} is no longer available. Ask whoever shared it to remove or replace it, or send you a fresh invite.', { bot })
     default: return null
   }
 }
@@ -88,6 +91,12 @@ export const guestFileSize = (bytes: number) => sizeText(bytes)
 /** A refusal's words, or "Couldn't reach Eric's Hermes…" for the rest. */
 export const requestErrorMessage = (code: string, bot: string, owner: string | null) =>
   refusal(code, bot) ?? t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: ownerLabel(owner) })
+
+/** When an owner has no current bots to show: truthful repair or fresh-invite advice, never setup or network. */
+export const noBotsSharedNote = (owner: string | null) =>
+  t('Ask {owner} to remove or replace a bot, or send you a fresh invite.', { owner: ownerLabel(owner) })
+export const noBotsSharedAnyNote = () =>
+  t('Ask the owner to remove or replace a bot, or send you a fresh invite.')
 
 /** What each tool did in a reply that stopped short. */
 export const toolLines = (tools: readonly LostTool[], bot: string) => tools.map((tool) =>

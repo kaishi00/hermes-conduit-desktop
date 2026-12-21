@@ -27,7 +27,12 @@ export interface OwnerGuest {
   id: string
   name: string
   mode: GuestMode
+  /** Every bot in the grant, including stale ones. */
   bots: string[]
+  /** Confirmed stale IDs, in the host's order. Null: an older plugin did not send stale_bots. */
+  staleBots: string[] | null
+  /** Opaque grant revision. Null: an older plugin did not send grant_revision. */
+  grantRevision: string | null
   capPerDay: number | null
   /** "Can run commands and schedule jobs": off unless the owner turns it on. */
   commands: boolean
@@ -78,9 +83,16 @@ export function parseGuest(value: unknown): OwnerGuest | null {
   const row = obj(value)
   if (typeof row.id !== 'string' || typeof row.name !== 'string' || (row.mode !== 'shared' && row.mode !== 'private')) return null
   const usage = obj(row.usage)
+  const bots = Array.isArray(row.bots) ? row.bots.filter((b): b is string => typeof b === 'string') : []
+  // Absent/malformed stale_bots is an older plugin, not proof of anything; only a valid ordered subset is authoritative.
+  const rawStale = row.stale_bots
+  const staleBots = Array.isArray(rawStale) && rawStale.every((b) => typeof b === 'string' && bots.includes(b))
+    ? [...new Set(rawStale as string[])] : null
+  const rawRevision = row.grant_revision
+  const grantRevision = typeof rawRevision === 'string' && rawRevision.trim() ? rawRevision : null
   return {
     id: row.id, name: row.name, mode: row.mode,
-    bots: Array.isArray(row.bots) ? row.bots.filter((b): b is string => typeof b === 'string') : [],
+    bots, staleBots, grantRevision,
     capPerDay: num(row.cap_per_day),
     commands: row.commands === true,
     devices: (Array.isArray(row.devices) ? row.devices : []).flatMap((d) => {
@@ -99,6 +111,13 @@ export function parseGuest(value: unknown): OwnerGuest | null {
 
 export const lastSeen = (guest: OwnerGuest): number | null =>
   guest.devices.reduce<number | null>((latest, d) => (d.lastSeen !== null && (latest === null || d.lastSeen > latest) ? d.lastSeen : latest), null)
+
+export type GuestBotStatus = 'present' | 'stale' | 'missing'
+/** Stale is authoritative from stale_bots; a roster gap alone is only missing, never deleted. */
+export function guestBotStatus(guest: Pick<OwnerGuest, 'bots' | 'staleBots'>, id: string, rosterIds: readonly string[]): GuestBotStatus {
+  if (guest.staleBots?.includes(id)) return 'stale'
+  return rosterIds.includes(id) ? 'present' : 'missing'
+}
 
 /** A chat this Hermes keeps for a Private guest: left out of the owner's chat list. */
 export const isGuestPrivate = (ids: readonly (string | null | undefined)[], hidden: ReadonlySet<string>) =>
@@ -127,9 +146,10 @@ export function guestsClient(http: GuestsHttp) {
         privateSessions: new Set(Array.isArray(response.private_sessions) ? response.private_sessions.filter((s): s is string => typeof s === 'string') : []),
       }
     },
-    async invite(name: string, mode: GuestMode, bots: string[], owner: string | null, guestId?: string): Promise<GuestInviteMade> {
+    async invite(name: string, mode: GuestMode, bots: string[], owner: string | null, guestId?: string, grantRevision?: string | null): Promise<GuestInviteMade> {
       const body: Json = { name, mode, bots }
       if (guestId) body.guest_id = guestId
+      if (guestId && grantRevision) body.grant_revision = grantRevision
       if (owner) body.owner = owner
       const response = await call('POST', `${GUESTS_PATH}/invites`, body, GUESTS_MAILBOX_TIMEOUT_MS)
       const invite = obj(response.invite)
@@ -152,11 +172,14 @@ export function guestsClient(http: GuestsHttp) {
       }
       return names
     },
-    async update(id: string, change: { name?: string; mode?: GuestMode; bots?: string[]; capPerDay?: number | null; commands?: boolean }): Promise<OwnerGuest> {
+    async update(id: string, change: { name?: string; mode?: GuestMode; bots?: string[]; grantRevision?: string | null; capPerDay?: number | null; commands?: boolean }): Promise<OwnerGuest> {
       const body: Json = {}
       if (change.name !== undefined) body.name = change.name
       if (change.mode !== undefined) body.mode = change.mode
-      if (change.bots !== undefined) body.bots = change.bots
+      if (change.bots !== undefined) {
+        body.bots = change.bots
+        if (change.grantRevision) body.grant_revision = change.grantRevision
+      }
       if (change.capPerDay !== undefined) body.cap_per_day = change.capPerDay
       if (change.commands !== undefined) body.commands = change.commands
       return guestOf(await call('PATCH', `${GUESTS_PATH}/${segment(id)}`, body))
@@ -189,6 +212,8 @@ export function guestsMessage(error: unknown, guest?: string): string {
     case 'unknown_guest': return t("This guest isn't here anymore.")
     case 'unknown_device': return t("This device isn't this guest's anymore.")
     case 'unknown_bot': return t("One of those bots isn't on this Hermes anymore.")
+    case 'grant_changed': return t("This guest's bots changed somewhere else. Reload and check the bots shown now before trying again.")
+    case 'stale_bot': return t("One of this guest's bots is no longer on this host. Remove or replace it, then try again.")
     case 'bot_not_ready': return guestsDetail(error, 'bot_not_ready')
       || t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
     case null: return error instanceof Error ? error.message : String(error)

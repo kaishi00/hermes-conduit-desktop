@@ -20,7 +20,7 @@ const ownerPath = '../src/renderer/src/components/OwnerGuests.tsx'
 const mounted: (() => void)[] = []
 afterEach(() => { for (const close of mounted.splice(0)) close() })
 
-async function show(client: OwnerClient, guest?: typeof row, edit = false) {
+async function show(client: OwnerClient, guest?: typeof row, edit = false, reload?: () => Promise<void>) {
   const { ShareWithGuestSheet, GuestsSection } = await import(/* @vite-ignore */ ownerPath)
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
@@ -28,7 +28,7 @@ async function show(client: OwnerClient, guest?: typeof row, edit = false) {
   const render = async (list = bots) => {
     await act(async () => {
       root.render(createElement(edit ? GuestsSection : ShareWithGuestSheet, {
-        bots: list, bot: bots[1], owner: 'Owner', guest, client, onClose: () => undefined,
+        bots: list, bot: bots[1], owner: 'Owner', guest, client, reload, onClose: () => undefined,
       }))
     })
   }
@@ -204,7 +204,8 @@ describe('owner readiness', () => {
   it('lets the owner replace a missing sole bot without a dead retry action', async () => {
     const render = await show(target((_method, path) => ready(path === SETUP_PATH ? 'default' : 'mei')))
     await render(bots.slice(0, 1))
-    expect(document.body.textContent).toContain('No longer available')
+    expect(document.body.textContent).toContain('Not in this bot list')
+    expect(document.body.textContent).not.toContain('No longer on this host')
     expect(document.querySelector('.guest-readiness button')).toBeNull()
     await click('form .link-row button.danger')
     await click('button[aria-label="Add another bot"]')
@@ -296,7 +297,7 @@ describe('owner readiness', () => {
     expect(document.body.textContent).toContain('Set up')
     meiReady = true
     await click('.guest-readiness button:last-child')
-    expect(note()).toBe('')
+    expect(note()).toContain('Add a ready replacement bot')
     expect(switches()[0]!.disabled).toBe(false)
     await click('input[role=switch]', 0)
     expect(shared).toEqual(['default', 'mei'])
@@ -360,5 +361,201 @@ describe('owner readiness', () => {
     expect(document.body.textContent).toContain(blocker)
     expect(document.body.textContent).not.toContain('a later blocker')
     expect(submit().disabled).toBe(true)
+  })
+
+  it('shows authoritative stale bots distinctly, removes them without setup, and disables device invite until repaired', async () => {
+    let shared = ['default', 'mei']
+    let stale = ['mei']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        stale = stale.filter((id) => shared.includes(id))
+        return { guest: { ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-2' } }
+      }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'mei')
+      return { guests: [{ ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-1' }] }
+    })
+    const client = target(read)
+    const setup = vi.spyOn(client.setup, 'state').mockResolvedValue(ready('default') as never)
+    await show(client, undefined, true)
+    await click('.guest-owner-row')
+    await settle()
+    expect(document.body.textContent).toContain('No longer on this host')
+    expect(document.querySelector('.guest-device-note')?.textContent).toContain('mei')
+    const device = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Invite another device')!
+    expect(device.disabled).toBe(true)
+    expect(setup.mock.calls.map((c) => c[0])).not.toContain('mei')
+    const switches = () => [...document.querySelectorAll<HTMLInputElement>('input[role=switch]')]
+    expect(switches()[1]!.checked).toBe(true)
+    expect(switches()[1]!.disabled).toBe(false)
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(read.mock.calls.at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-1' }])
+    expect(document.body.textContent).not.toContain('No longer on this host')
+    const repaired = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Invite another device')!
+    expect(repaired.disabled).toBe(false)
+  })
+
+  it('treats a hidden live bot as missing from the roster, not stale, and removes it without setup', async () => {
+    let shared = ['default', 'hidden']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        return { guest: { ...row, bots: shared, stale_bots: [], grant_revision: 'rev-2' } }
+      }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'mei')
+      return { guests: [{ ...row, bots: shared, stale_bots: [], grant_revision: 'rev-1' }] }
+    })
+    const client = target(read)
+    const setup = vi.spyOn(client.setup, 'state').mockResolvedValue(ready('default') as never)
+    const render = await show(client, undefined, true)
+    await render([{ id: 'default', name: 'First' }])
+    await click('.guest-owner-row')
+    await settle()
+    expect(document.body.textContent).toContain('Not in this bot list')
+    expect(document.body.textContent).not.toContain('No longer on this host')
+    expect(setup.mock.calls.map((c) => c[0])).not.toContain('hidden')
+    const device = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Invite another device')!
+    expect(device.disabled).toBe(false)
+    expect(document.querySelector('.guest-device-note')).toBeNull()
+    const switches = [...document.querySelectorAll<HTMLInputElement>('input[role=switch]')]
+    expect(switches[1]!.checked).toBe(true)
+    expect(switches[1]!.disabled).toBe(false)
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(read.mock.calls.at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-1' }])
+  })
+
+  it('an older plugin without stale_bots never labels a roster gap stale and sends no revision', async () => {
+    let shared = ['default', 'hidden']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        return { guest: { ...row, bots: shared } }
+      }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'mei')
+      return { guests: [{ ...row, bots: shared }] }
+    })
+    const client = target(read)
+    const render = await show(client, undefined, true)
+    await render([{ id: 'default', name: 'First' }])
+    await click('.guest-owner-row')
+    await settle()
+    expect(document.body.textContent).toContain('Not in this bot list')
+    expect(document.body.textContent).not.toContain('No longer on this host')
+    const device = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Invite another device')!
+    expect(device.disabled).toBe(false)
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(read.mock.calls.at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'] }])
+  })
+
+  it('keeps the last-bot rule for a sole stale bot and requires adding a ready replacement before removing it', async () => {
+    let shared = ['old']
+    let stale = ['old']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        stale = stale.filter((id) => shared.includes(id))
+        return { guest: { ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-2' } }
+      }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'mei')
+      return { guests: [{ ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-1' }] }
+    })
+    const client = target(read)
+    const render = await show(client, undefined, true)
+    await render([{ id: 'default', name: 'First' }])
+    await click('.guest-owner-row')
+    await settle()
+    const note = document.querySelector('.guest-readiness-note')?.textContent ?? ''
+    expect(note).toContain('Add a ready replacement bot')
+    expect(note).toContain('remove this one')
+    expect(note).toContain('revoke this guest’s access')
+    const switches = () => [...document.querySelectorAll<HTMLInputElement>('input[role=switch]')]
+    expect(switches()[0]!.checked).toBe(false)
+    expect(switches()[0]!.disabled).toBe(false)
+    expect(switches()[1]!.checked).toBe(true)
+    expect(switches()[1]!.disabled).toBe(true)
+    await click('input[role=switch]', 0)
+    await settle()
+    expect(read.mock.calls.at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['old', 'default'], grant_revision: 'rev-1' }])
+    expect(switches()[1]!.disabled).toBe(false)
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(read.mock.calls.at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-2' }])
+  })
+
+  it('never maps a same-key stale replacement to the new name or silently keeps it', async () => {
+    let shared = ['mei']
+    let stale = ['mei']
+    const read = vi.fn((method: string, path: string, body?: unknown) => {
+      if (method === 'PATCH') {
+        shared = (body as { bots: string[] }).bots
+        stale = stale.filter((id) => shared.includes(id))
+        return { guest: { ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-2' } }
+      }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'mei')
+      return { guests: [{ ...row, bots: shared, stale_bots: stale, grant_revision: 'rev-1' }] }
+    })
+    const client = target(read)
+    const render = await show(client, undefined, true)
+    await render([{ id: 'default', name: 'First' }, { id: 'mei', name: 'New Mei' }])
+    await act(async () => { document.querySelector<HTMLButtonElement>('.guest-owner-row')!.click() })
+    await settle()
+    const rowText = document.querySelector('.guest-owner-row')?.textContent ?? ''
+    expect(rowText).toContain('mei')
+    expect(rowText).toContain('No longer on this host')
+    expect(rowText).not.toContain('New Mei')
+    const switches = [...document.querySelectorAll<HTMLInputElement>('input[role=switch]')]
+    expect(switches.find((s) => s.closest('label')?.textContent?.includes('mei'))).toBeTruthy()
+    expect(document.body.textContent).not.toContain('New Mei')
+    expect(switches[0]!.disabled).toBe(false)
+    expect(switches[1]!.disabled).toBe(true)
+    await click('input[role=switch]', 0)
+    await settle()
+    expect(read.mock.calls.filter((c) => c[0] === 'PATCH').at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['mei', 'default'], grant_revision: 'rev-1' }])
+    await click('input[role=switch]', 1)
+    await settle()
+    expect(read.mock.calls.filter((c) => c[0] === 'PATCH').at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-2' }])
+  })
+
+  it('device invite checks a hidden live bot missing from the roster and sends the guest revision', async () => {
+    const hidden = { ...row, bots: ['default', 'hidden'], stale_bots: [], grant_revision: 'rev-1' }
+    const read = vi.fn((_method: string, path: string) => {
+      if (path.endsWith('/guests')) return { guests: [hidden] }
+      if (path.startsWith(SETUP_PATH)) return ready(path === SETUP_PATH ? 'default' : 'hidden')
+      return {}
+    })
+    const client = target(read)
+    const invite = vi.spyOn(client, 'invite').mockResolvedValue({ url: 'conduit://guest#abc', id: 'inv1', name: 'Sam', expiresAt: 1 })
+    await show(client, { ...hidden, staleBots: [], grantRevision: 'rev-1' } as unknown as typeof row, false)
+    await settle()
+    expect(submit().disabled).toBe(false)
+    await click('button[type=submit]')
+    expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['default', 'hidden'], 'Owner', 'g_sam', 'rev-1')
+  })
+
+  it('device invite sends the guest revision and reloads on a changed grant without retrying', async () => {
+    let revision = 'rev-2'
+    const read = vi.fn((_method: string, path: string) => {
+      if (path.endsWith('/guests')) return { guests: [{ ...row, stale_bots: [], grant_revision: revision }] }
+      return ready(path === SETUP_PATH ? 'default' : 'mei')
+    })
+    const client = target(read)
+    const invite = vi.spyOn(client, 'invite')
+    const reload = vi.fn(async () => undefined)
+    await show(client, { ...row, bots: ['default', 'mei'], staleBots: [], grantRevision: 'rev-1' } as unknown as typeof row, false, reload)
+    await click('button[type=submit]')
+    expect(invite).not.toHaveBeenCalled()
+    expect(reload).toHaveBeenCalled()
+    expect(document.body.textContent).toContain('changed somewhere else')
+    revision = 'rev-1'
+    await click('button[type=submit]')
+    expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['default', 'mei'], 'Owner', 'g_sam', 'rev-1')
+    invite.mockRejectedValueOnce(new Error('grant_changed: changed'))
+    await click('button[type=submit]')
+    expect(invite).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent).toContain('changed somewhere else')
+    expect(reload.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 })

@@ -63,6 +63,33 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('an empty guest.bots reply clears gone bots without keeping fallback names', async () => {
+    const { session, store } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [] }) : [])
+    session.start()
+    try {
+      expect(await session.refreshBots()).toBe(true)
+      expect(session.access.bots).toEqual([])
+      expect(store.access(session.access.ownerInbox)?.bots).toEqual([])
+      expect(await session.refreshBots()).toBe(false)
+    } finally { session.stop() }
+  })
+
+  it('a transient or malformed guest.bots reply returns unavailable and keeps the saved bots', async () => {
+    const transient = fixture((o) => o.kind === 'guest.bots' ? [['guest.reply', { req: o.body.req, ok: false, code: 'unavailable' }]] : [])
+    transient.session.start()
+    try {
+      await expect(transient.session.refreshBots()).rejects.toMatchObject({ code: 'unavailable' })
+      expect(transient.session.access.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+      expect(transient.store.access(OWNER.inbox)?.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+    } finally { transient.session.stop() }
+    const malformed = fixture((o) => o.kind === 'guest.bots' ? ok(o, { features: ['files'] }) : [])
+    malformed.session.start()
+    try {
+      await expect(malformed.session.refreshBots()).rejects.toMatchObject({ code: 'unavailable' })
+      expect(malformed.session.access.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+    } finally { malformed.session.stop() }
+  })
+
   it('a resent request keeps its req and takes one answer', async () => {
     let asked = 0
     const { session, mailbox } = fixture((o) => (asked++ === 0 ? [] : ok(o, { bots: [] })))

@@ -65,6 +65,40 @@ describe('guests client', () => {
     await expect(client.revoke('../x', false)).rejects.toThrow(GuestsError)
   })
 
+  it('parses stale_bots and grant_revision, keeping missing fields distinct from authoritative stale', async () => {
+    const { client } = recorder(() => ({
+      guests: [
+        row({ bots: ['furina', 'gone'], stale_bots: ['gone'], grant_revision: 'rev-1' }),
+        row({ id: 'g_old', bots: ['furina', 'hidden'] }),
+        row({ id: 'g_empty', bots: ['furina'], stale_bots: [], grant_revision: 'rev-2' }),
+        row({ id: 'g_bad', bots: ['furina'], stale_bots: ['furina', 'other'], grant_revision: '' }),
+      ],
+    }))
+    const list = await client.list()
+    expect(list.guests[0]).toMatchObject({ bots: ['furina', 'gone'], staleBots: ['gone'], grantRevision: 'rev-1' })
+    expect(list.guests[1]).toMatchObject({ bots: ['furina', 'hidden'], staleBots: null, grantRevision: null })
+    expect(list.guests[2]).toMatchObject({ bots: ['furina'], staleBots: [], grantRevision: 'rev-2' })
+    expect(list.guests[3]).toMatchObject({ bots: ['furina'], staleBots: null, grantRevision: null })
+  })
+
+  it('sends grant_revision with bot PATCHes and device invites, and omits it on an old host', async () => {
+    const { calls, client } = recorder((method, path) => {
+      if (path.endsWith('/invites')) return { url: 'conduit://guest#abc', invite: { id: 'inv1', name: 'Mei', expires_at: 1 } }
+      if (method === 'PATCH') return { guest: row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-2' }) }
+      return { guests: [] }
+    })
+    await client.update('g_mei', { bots: ['furina'], grantRevision: 'rev-1' })
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { bots: ['furina'], grant_revision: 'rev-1' } })
+    await client.update('g_mei', { commands: true, grantRevision: 'rev-1' })
+    expect(calls.at(-1)!.body).toEqual({ commands: true })
+    await client.update('g_mei', { bots: ['furina'], grantRevision: null })
+    expect(calls.at(-1)!.body).toEqual({ bots: ['furina'] })
+    await client.invite('Mei', 'shared', ['furina'], 'Eric', 'g_mei', 'rev-1')
+    expect(calls.at(-1)!.body).toEqual({ name: 'Mei', mode: 'shared', bots: ['furina'], guest_id: 'g_mei', grant_revision: 'rev-1', owner: 'Eric' })
+    await client.invite('Mei', 'shared', ['furina'], 'Eric', 'g_mei', null)
+    expect(calls.at(-1)!.body).toEqual({ name: 'Mei', mode: 'shared', bots: ['furina'], guest_id: 'g_mei', owner: 'Eric' })
+  })
+
   it('client maps error codes', async () => {
     const { client } = recorder(() => { throw new Error("run_still_going: The guest's reply is still stopping") })
     const error = await client.revoke('g_mei', false).catch((e) => e)
@@ -73,6 +107,11 @@ describe('guests client', () => {
     expect(guestsMessage(new GuestsError('too_many_invites'))).toBe("You've made too many invites. Wait for one to be used or to expire.")
     expect(guestsMessage(new GuestsError('something_new'))).toBe("Hermes couldn't change this guest. Try again.")
     expect(guestsMessage(new Error('HTTP 502'))).toBe('HTTP 502')
+    expect(guestsMessage(new GuestsError('grant_changed'))).toContain('changed somewhere else')
+    expect(guestsMessage(new GuestsError('grant_changed'))).toContain('Reload')
+    expect(guestsMessage(new GuestsError('stale_bot'))).toContain('no longer on this host')
+    expect(guestsMessage(new GuestsError('stale_bot'))).not.toContain('Set up')
+    expect(guestsMessage(new GuestsError('unknown_bot'))).toContain("isn't on this Hermes")
   })
 
   it("private sessions are read again while the window stays open", async () => {
@@ -208,5 +247,134 @@ describe('owner guests', () => {
     expect(hook.result().guests[0]!.devices).toEqual([])
     expect(hook.result().stillStopping.g_mei).toBeFalsy()
     hook.unmount()
+  })
+
+  it('a grant_changed conflict reloads and does not send a queued stale draft or retry', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { bots: string[] }[]; errors: Record<string, string> } }
+    let patches = 0
+    const { calls, client } = recorder((method, _path, body) => {
+      if (method === 'GET') return { guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-2' })] }
+      if (method === 'PATCH') {
+        patches += 1
+        void body
+        throw new Error('grant_changed: bots changed')
+      }
+      return {}
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const readiness = { check: async () => ({ status: 'ready', blockers: new Map() }), status: () => 'ready' }
+    const first = hook.result().setBot('g_mei', 'mei', true, readiness)
+    const second = hook.result().setBot('g_mei', 'furina', false, readiness)
+    await Promise.all([first, second])
+    await settle()
+    expect(patches).toBe(1)
+    expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(1)
+    expect(hook.result().errors.g_mei).toContain('changed somewhere else')
+    expect(hook.result().guests[0]!.bots).toEqual(['furina'])
+    hook.unmount()
+  })
+
+  it('refuses a bot draft whose confirmed grant moved before send, without setup or PATCH', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { bots: string[]; grantRevision: string | null }[]; errors: Record<string, string> } }
+    let reads = 0
+    const { calls, client } = recorder((method) => {
+      if (method === 'GET') {
+        reads += 1
+        return { guests: [row({ bots: reads === 1 ? ['furina'] : ['furina', 'nahida'], stale_bots: [], grant_revision: reads === 1 ? 'rev-1' : 'rev-2' })] }
+      }
+      throw new Error('a stale draft must not send a PATCH')
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    let release!: (value: unknown) => void
+    const check = vi.fn(() => new Promise((resolve) => { release = resolve }))
+    const readiness = { check, status: () => 'ready' }
+    const draft = hook.result().setBot('g_mei', 'zhongli', true, readiness)
+    await settle()
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    release({ status: 'ready', blockers: new Map() })
+    await draft
+    await settle()
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(calls.filter((c) => c.method === 'PATCH')).toEqual([])
+    expect(hook.result().errors.g_mei).toContain('changed somewhere else')
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'nahida'])
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    hook.unmount()
+  })
+
+  it('a queued bot addition after an earlier successful grant change is refused, not rebased', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { bots: string[]; grantRevision: string | null }[]; errors: Record<string, string> } }
+    let patches = 0
+    let reads = 0
+    const { calls, client } = recorder((method, _path, body) => {
+      if (method === 'GET') {
+        reads += 1
+        return { guests: [row({ bots: reads === 1 ? ['furina'] : ['furina', 'mei'], stale_bots: [], grant_revision: reads === 1 ? 'rev-1' : 'rev-2' })] }
+      }
+      if (method === 'PATCH') {
+        patches += 1
+        expect((body as { grant_revision: string }).grant_revision).toBe('rev-1')
+        return { guest: row({ bots: ['furina', 'mei'], stale_bots: [], grant_revision: 'rev-2' }) }
+      }
+      return {}
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const readiness = { check: async () => ({ status: 'ready', blockers: new Map() }), status: () => 'ready' }
+    const firstSave = hook.result().setBot('g_mei', 'mei', true, readiness)
+    const secondSave = hook.result().setBot('g_mei', 'zhongli', true, readiness)
+    await Promise.all([firstSave, secondSave])
+    await settle()
+    expect(patches).toBe(1)
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1)
+    expect(hook.result().errors.g_mei).toContain('changed somewhere else')
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'mei'])
+    expect(hook.result().guests[0]!.grantRevision).toBe('rev-2')
+    hook.unmount()
+  })
+
+  it('a stale_bot refusal reloads the guest and keeps truthful repair copy', async () => {
+    const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
+      load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>
+      guests: { bots: string[] }[]; errors: Record<string, string> } }
+    const { calls, client } = recorder((method) => {
+      if (method === 'GET') return { guests: [row({ bots: ['furina', 'zhongli'], stale_bots: ['furina'], grant_revision: 'rev-1' })] }
+      throw new Error('stale_bot: furina is gone')
+    })
+    const hook = renderHook(() => mod.useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const readiness = { check: async () => ({ status: 'ready', blockers: new Map() }), status: () => 'ready' }
+    await hook.result().setBot('g_mei', 'furina', false, readiness)
+    await settle()
+    expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(1)
+    expect(hook.result().errors.g_mei).toContain('no longer on this host')
+    expect(hook.result().errors.g_mei).not.toContain('Set up')
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'zhongli'])
+    hook.unmount()
+  })
+
+  it('owner summary shows a same-key stale ID without mapping it to the replacement name', async () => {
+    const mod = await owner() as unknown as { guestSummary: (guest: Record<string, unknown>, bots: { id: string; name: string }[]) => string }
+    const text = mod.guestSummary(
+      { ...row({ bots: ['furina'], stale_bots: ['furina'], grant_revision: 'rev-1' }), staleBots: ['furina'] },
+      [{ id: 'furina', name: 'New Furina' }],
+    )
+    expect(text).toContain('furina')
+    expect(text).toContain('No longer on this host')
+    expect(text).not.toContain('New Furina')
   })
 })

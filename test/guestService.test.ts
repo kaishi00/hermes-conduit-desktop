@@ -101,6 +101,17 @@ describe('guest service', () => {
     expect(await outcome(() => service.bots(OWNER.inbox))).toEqual({ ok: false, code: 'revoked' })
   })
 
+  it('a transient bots refresh failure answers unavailable and keeps the saved bots', async () => {
+    const { service, mailbox } = fixture()
+    await service.join(inviteText())
+    try {
+      mailbox.respond = (o) => o.kind === 'guest.bots'
+        ? [['guest.reply', { req: o.body.req, ok: false, code: 'unavailable' }]] : []
+      expect(await outcome(() => service.bots(OWNER.inbox))).toEqual({ ok: false, code: 'unavailable' })
+      expect(service.owners()[0]!.bots.map((b) => b.name)).toEqual(['Furina', 'Zhongli'])
+    } finally { service.stopAll() }
+  })
+
   it('revoked tells every window once and keeps the notice for a late one', async () => {
     const { service, mailbox, notices } = fixture()
     await service.join(inviteText())

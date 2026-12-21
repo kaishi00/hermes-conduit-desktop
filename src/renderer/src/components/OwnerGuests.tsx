@@ -12,8 +12,8 @@ import { locale, t } from '@shared/i18n'
 import { useGuestReadiness, type OwnerClient } from '../state/guestReadiness'
 import { RoomSetupSection } from './RoomSetupSection'
 import {
-  commandsCaption, DAILY_LIMITS, dailyLimitName, GuestsError, guestsCode, guestsMessage, lastSeen, MAX_GUEST_NAME, modeName, modeText,
-  permissionsNote, usageLine, type GuestInviteMade, type GuestMode, type OwnerGuest,
+  commandsCaption, DAILY_LIMITS, dailyLimitName, guestBotStatus, GuestsError, guestsCode, guestsMessage, lastSeen, MAX_GUEST_NAME, modeName, modeText,
+  permissionsNote, usageLine, type GuestBotStatus, type GuestInviteMade, type GuestMode, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
 import { keepLinkName, MAX_NAME_LENGTH, readLinkName } from '../state/roomLinks'
@@ -24,6 +24,11 @@ import { SwitchRow } from './ModelSheet'
 export interface OwnBot { id: string; name: string }
 
 const seen = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** A queued change invalidated by an earlier conflict: never send it on a rebased draft. */
+class DraftConflict extends GuestsError {
+  constructor() { super('grant_changed') }
+}
 
 /** The guests and what each change does to the list: kept here so the section and a guest's sheet show the same. */
 export function useOwnerGuests(client: OwnerClient) {
@@ -37,6 +42,7 @@ export function useOwnerGuests(client: OwnerClient) {
   // One guest's changes go to the plugin one at a time; the row it last confirmed is what a failure goes back to.
   const sending = useRef(new Map<string, Promise<void>>())
   const generation = useRef(new Map<string, number>())
+  const epochs = useRef(new Map<string, number>())
   const confirmed = useRef(new Map<string, OwnerGuest>())
 
   const load = useCallback(async () => {
@@ -69,8 +75,18 @@ export function useOwnerGuests(client: OwnerClient) {
     setError(id, null)
     const mine = (generation.current.get(id) ?? 0) + 1
     generation.current.set(id, mine)
+    const epoch = epochs.current.get(id) ?? 0
     const previous = sending.current.get(id) ?? Promise.resolve()
-    const run = previous.then(send)
+    const run = previous.then(async () => {
+      if ((epochs.current.get(id) ?? 0) !== epoch) throw new DraftConflict()
+      try {
+        return await send()
+      } catch (error) {
+        const code = guestsCode(error)
+        if (code === 'grant_changed' || code === 'stale_bot') epochs.current.set(id, epoch + 1)
+        throw error
+      }
+    })
     sending.current.set(id, run.then(() => undefined, () => undefined))
     try {
       const after = await run
@@ -79,7 +95,14 @@ export function useOwnerGuests(client: OwnerClient) {
     } catch (error) {
       const back = confirmed.current.get(id) ?? before
       if (generation.current.get(id) === mine) setGuests((all) => all.map((g) => (g.id === id ? back : g)))
-      setError(id, guestsMessage(error, before.name))
+      const code = guestsCode(error)
+      if (code === 'grant_changed') {
+        if (!(error instanceof DraftConflict)) void load()
+        setError(id, guestsMessage(error, before.name))
+      } else if (code === 'stale_bot') {
+        void load()
+        setError(id, guestsMessage(error, before.name))
+      } else setError(id, guestsMessage(error, before.name))
     }
   }
 
@@ -123,19 +146,30 @@ export function useOwnerGuests(client: OwnerClient) {
     // Derive the PATCH from the last confirmed bots *inside* the queue. An
     // earlier failed addition must not ride along on a later removal or edit.
     setBot(id: string, bot: string, on: boolean, readiness: ReturnType<typeof useGuestReadiness>) {
-      const apply = (g: OwnerGuest) => ({ ...g, bots: on ? [...new Set([...g.bots, bot])] : g.bots.filter(b => b !== bot) })
+      // The revision the owner saw when they acted. A newer confirmed grant refuses
+      // this draft instead of rebasing it onto rights the owner hasn't reviewed.
+      const expected = guests.find((g) => g.id === id)?.grantRevision ?? null
+      const apply = (g: OwnerGuest) => {
+        const bots = on ? [...new Set([...g.bots, bot])] : g.bots.filter(b => b !== bot)
+        return { ...g, bots }
+      }
       return change(id, apply, async () => {
         const latest = confirmed.current.get(id)
         if (!latest) throw new GuestsError('unknown_guest')
         const { bots } = apply(latest)
         if (!bots.length || latest.bots.includes(bot) === on) return latest
+        if ((latest.grantRevision ?? null) !== expected) throw new GuestsError('grant_changed')
         if (on) {
+          if (latest.staleBots?.includes(bot)) throw new GuestsError('stale_bot')
           const result = await readiness.check([bot])
           if (result.status === 'unknown') throw new Error(t('Could not check sharing'))
           if (result.status !== 'ready') throw new GuestsError('bot_not_ready', result.blockers.get(bot) ?? undefined)
+          if ((confirmed.current.get(id)?.grantRevision ?? null) !== expected) throw new GuestsError('grant_changed')
         }
         try {
-          return await client.update(id, { bots })
+          const update: { bots: string[]; grantRevision?: string } = { bots }
+          if (expected) update.grantRevision = expected
+          return await client.update(id, update)
         } catch (error) {
           if (on && guestsCode(error) === 'bot_not_ready') void readiness.check([bot])
           throw error
@@ -157,9 +191,17 @@ export function useOwnerGuests(client: OwnerClient) {
 
 export type OwnerGuestsModel = ReturnType<typeof useOwnerGuests>
 
-/** "Furina, Zhongli · Shared". */
-export const guestSummary = (guest: OwnerGuest, bots: readonly OwnBot[]) =>
-  `${guest.bots.map((id) => bots.find((b) => b.id === id)?.name ?? id).join(', ')} · ${modeName(guest.mode)}`
+/** "Furina, Zhongli · Shared"; stale and roster-missing IDs stay visible, never mapped to a same-key replacement. */
+export const guestSummary = (guest: OwnerGuest, bots: readonly OwnBot[]) => {
+  const roster = bots.map((b) => b.id)
+  const names = guest.bots.map((id) => {
+    const status = guestBotStatus(guest, id, roster)
+    if (status === 'stale') return `${id} (${t('No longer on this host')})`
+    if (status === 'missing') return `${id} (${t('Not in this bot list')})`
+    return bots.find((b) => b.id === id)?.name ?? id
+  })
+  return `${names.join(', ')} · ${modeName(guest.mode)}`
+}
 
 export function GuestsSection({ bots, owner, client, model }: { bots: OwnBot[]; owner: string | null; client: OwnerClient; model?: OwnerGuestsModel }) {
   const own = useOwnerGuests(client)
@@ -193,12 +235,15 @@ export function GuestsSection({ bots, owner, client, model }: { bots: OwnBot[]; 
   )
 }
 
-function ReadinessRow({ bot, client, readiness, disabled }: {
-  bot: OwnBot; client: OwnerClient; readiness: ReturnType<typeof useGuestReadiness>; disabled: boolean
+function ReadinessRow({ bot, client, readiness, disabled, state = 'present' }: {
+  bot: OwnBot; client: OwnerClient; readiness: ReturnType<typeof useGuestReadiness>; disabled: boolean; state?: GuestBotStatus
 }) {
   const [open, setOpen] = useState(false)
-  if (!readiness.known(bot.id)) return (
-    <div className="guest-readiness"><span role="status" className="warning-text">{t('No longer available')}</span></div>
+  if (state === 'stale') return (
+    <div className="guest-readiness"><span role="status" className="warning-text">{t('No longer on this host')}</span></div>
+  )
+  if (state === 'missing' || !readiness.known(bot.id)) return (
+    <div className="guest-readiness"><span role="status" className="warning-text">{t('Not in this bot list')}</span></div>
   )
   const status = readiness.status(bot.id)
   const refresh = () => { void readiness.check([bot.id]) }
@@ -236,18 +281,36 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
   const [savingBots, setSavingBots] = useState(false)
   const working = savingBots || model.working.has(id)
   const stopping = model.stillStopping[id]
+  const rosterIds = bots.map((b) => b.id)
   // Keep a missing bot visible so it can still be removed.
   const available = [...bots, ...guest.bots.filter(b => !bots.some(bot => bot.id === b)).map(b => ({ id: b, name: b }))]
-  const readiness = useGuestReadiness(model.client, invitingDevice ? [] : available.map(b => b.id), bots.map(b => b.id))
-  // A guest's sole bot gone from the host: a ready replacement can be switched on first, which
-  // frees the last-bot rule. With none ready, point to setting one up, or to revoke when the
-  // host has no other bot to set up.
-  const soleMissing = guest.bots.length === 1 && !readiness.known(guest.bots[0]!)
+  const checkable = rosterIds.filter((b) => !guest.staleBots?.includes(b))
+  const readiness = useGuestReadiness(model.client, invitingDevice ? [] : available.map(b => b.id), checkable)
+  // A guest's sole bot stale or missing from the roster: a ready replacement can be switched on
+  // first, which frees the last-bot rule. With none ready, point to setting one up, or to
+  // revoking when the host has no other bot. A roster gap alone is never called stale.
+  const soleId = guest.bots.length === 1 ? guest.bots[0]! : null
+  const soleStatus = soleId ? guestBotStatus(guest, soleId, rosterIds) : null
+  const soleProblem = soleStatus === 'stale' || soleStatus === 'missing'
   const replacements = bots.filter((b) => !guest.bots.includes(b.id))
-  const replacementPending = replacements.some((b) => {
+  const replacementsChecked = replacements.every((b) => {
     const status = readiness.status(b.id)
-    return status !== 'blocked'
+    return status === 'ready' || status === 'blocked'
   })
+  const anyReplacementReady = replacements.some((b) => readiness.status(b.id) === 'ready')
+  const soleNote = !soleProblem ? null : !replacements.length
+    ? (soleStatus === 'stale'
+      ? t('This is {name}’s only bot, and it is no longer on this host. Add a bot to this host, or revoke this guest’s access.', { name: guest.name })
+      : t('This is {name}’s only bot, and it isn’t in this bot list. Add a bot to this host, or revoke this guest’s access.', { name: guest.name }))
+    : anyReplacementReady
+      ? (soleStatus === 'stale'
+        ? t('This is {name}’s only bot, and it is no longer on this host. Add a ready replacement bot and switch it on here, then remove this one, or revoke this guest’s access.', { name: guest.name })
+        : t('This is {name}’s only bot, and it isn’t in this bot list. Add a ready replacement bot and switch it on here, then remove this one, or revoke this guest’s access.', { name: guest.name }))
+      : (soleStatus === 'stale'
+        ? t('This is {name}’s only bot, and it is no longer on this host. Set up another bot and switch it on here, then remove this one, or revoke this guest’s access.', { name: guest.name })
+        : t('This is {name}’s only bot, and it isn’t in this bot list. Set up another bot and switch it on here, then remove this one, or revoke this guest’s access.', { name: guest.name }))
+  const repairIds = guest.bots.filter((id) => guestBotStatus(guest, id, rosterIds) === 'stale')
+  const needsRepair = repairIds.length > 0
   if (invitingDevice) return <ShareWithGuestSheet bots={bots} owner={owner} client={model.client} guest={guest} reload={model.load} onClose={() => { setInvitingDevice(false); void model.load() }} />
 
   async function revoke() {
@@ -271,23 +334,23 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
         onChange={(e) => setName(e.target.value)} onBlur={() => void model.setName(id, name)}
         onKeyDown={(e) => { if (e.key === 'Enter') void model.setName(id, name) }} />
       <h3>{t('Bots')}</h3>
-      {available.map((bot) => (
-        <div key={bot.id}>
-          <SwitchRow label={bot.name} checked={guest.bots.includes(bot.id)}
-            disabled={working || (guest.bots.includes(bot.id) ? guest.bots.length === 1 : readiness.status(bot.id) !== 'ready')}
-            onChange={(on) => {
-              setSavingBots(true)
-              void model.setBot(id, bot.id, on, readiness).finally(() => setSavingBots(false))
-            }} />
-          <ReadinessRow bot={bot} client={model.client} readiness={readiness} disabled={working} />
-        </div>
-      ))}
-      {soleMissing && !replacementPending ? (
-        <p className="meta guest-readiness-note">
-          {replacements.length
-            ? t('This is {name}’s only bot, and it is no longer on this host. Set up another bot and switch it on here, then switch this one off.', { name: guest.name })
-            : t('This is {name}’s only bot, and it is no longer on this host. Add a bot to this host, or revoke this guest’s access.', { name: guest.name })}
-        </p>
+      {available.map((bot) => {
+        const state = guestBotStatus(guest, bot.id, rosterIds)
+        const granted = guest.bots.includes(bot.id)
+        return (
+          <div key={bot.id}>
+            <SwitchRow label={state === 'present' ? bot.name : bot.id} checked={granted}
+              disabled={working || (granted ? guest.bots.length === 1 : state !== 'present' || readiness.status(bot.id) !== 'ready')}
+              onChange={(on) => {
+                setSavingBots(true)
+                void model.setBot(id, bot.id, on, readiness).finally(() => setSavingBots(false))
+              }} />
+            <ReadinessRow bot={bot} client={model.client} readiness={readiness} disabled={working} state={state} />
+          </div>
+        )
+      })}
+      {soleNote && replacementsChecked ? (
+        <p className="meta guest-readiness-note">{soleNote}</p>
       ) : null}
       <h3>{t('Chats')}</h3>
       <div className="segmented" role="group" aria-label={t('Chats')}>
@@ -333,8 +396,11 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
         </div>
       ))}
       <div className="link-actions">
-        <button type="button" className="secondary" disabled={working} onClick={() => setInvitingDevice(true)}>{t('Invite another device')}</button>
+        <button type="button" className="secondary" disabled={working || needsRepair} onClick={() => setInvitingDevice(true)}>{t('Invite another device')}</button>
       </div>
+      {needsRepair ? (
+        <p className="meta guest-device-note">{t('Remove or replace {bots} in the guest editor before inviting another device.', { bots: repairIds.join(', ') })}</p>
+      ) : null}
       <div className="guest-owner-group destructive">
         <SwitchRow label={t("Also delete {name}'s private chats", { name: guest.name })} checked={deleteChats} onChange={setDeleteChats} />
         <div className="link-actions">
@@ -362,10 +428,19 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
   const [draftMode, setMode] = useState<GuestMode>('shared')
   const mode = guest?.mode ?? draftMode
   const [selected, setShared] = useState<OwnBot[]>(() => bot ? [bot] : bots.slice(0, 1))
-  const shared = guest ? guest.bots.map(id => bots.find(b => b.id === id) ?? { id, name: id }) : selected
+  const rosterIds = bots.map((b) => b.id)
+  const shared = guest ? guest.bots.map((id) => {
+    const found = bots.find((b) => b.id === id)
+    return { id, name: found && guestBotStatus(guest, id, rosterIds) === 'present' ? found.name : id }
+  }) : selected
+  const repairIds = guest ? guest.bots.filter((id) => guestBotStatus(guest, id, rosterIds) === 'stale') : []
+  const needsRepair = repairIds.length > 0
   const [made, setMade] = useState<GuestInviteMade | null>(null)
   const profiles = shared.map(b => b.id)
-  const readiness = useGuestReadiness(client, made ? [] : profiles, bots.map(b => b.id))
+  // A device invite checks every current grant, including hidden live bots the
+  // owner's roster doesn't list; a new invite still only checks roster bots.
+  const checkable = guest ? profiles.filter((id) => !guest.staleBots?.includes(id)) : rosterIds
+  const readiness = useGuestReadiness(client, made ? [] : profiles, checkable)
   const [qr, setQr] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   // The submit-time recheck's "Could not check sharing" clears when a later check succeeds;
@@ -383,13 +458,15 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
   const addable = bots.filter((b) => !shared.some((s) => s.id === b.id))
 
   async function make() {
-    if (!trimmed || !readiness.ready || working || (asksOwner && !ownerName.trim())) return
+    if (!trimmed || !readiness.ready || working || needsRepair || (asksOwner && !ownerName.trim())) return
     setWorking(true)
     setError(null)
     try {
       if (guest) {
         const current = (await client.list()).guests.find(g => g.id === guest.id && !g.revoked)
-        if (!current || current.name !== name || current.mode !== mode || JSON.stringify(current.bots) !== JSON.stringify(profiles)) {
+        if (!current || current.name !== name || current.mode !== mode || JSON.stringify(current.bots) !== JSON.stringify(profiles)
+          || JSON.stringify(current.staleBots ?? null) !== JSON.stringify(guest.staleBots ?? null)
+          || (current.grantRevision ?? null) !== (guest.grantRevision ?? null)) {
           await reload?.()
           setError({ text: t('The switches changed somewhere else. They show what’s set now; try again.') })
           return
@@ -399,13 +476,16 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
       if (result.status === 'unknown') setError({ text: t('Could not check sharing'), check: true })
       if (result.status !== 'ready') return
       const typedOwner = ownerName.trim().slice(0, MAX_NAME_LENGTH)
-      const invite = await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, profiles,
-        asksOwner ? typedOwner : keptOwner, guest?.id)
+      const invite = guest?.grantRevision
+        ? await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, profiles, asksOwner ? typedOwner : keptOwner, guest.id, guest.grantRevision)
+        : await client.invite(trimmed.slice(0, MAX_GUEST_NAME), mode, profiles, asksOwner ? typedOwner : keptOwner, guest?.id)
       if (asksOwner) keepLinkName(typedOwner)
       setMade(invite)
     } catch (e) {
+      const code = guestsCode(e)
       setError({ text: guestsMessage(e) })
-      if (guestsCode(e) === 'bot_not_ready') void readiness.check(profiles)
+      if (code === 'bot_not_ready') void readiness.check(profiles)
+      if (code === 'grant_changed' || code === 'stale_bot') await reload?.()
     } finally {
       setWorking(false)
     }
@@ -460,17 +540,23 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
           <p className="meta">{modeText(mode, guestName, botName)}</p>
           <p className="meta">{permissionsNote(guestName, botName)}</p>
           <h3>{t('Bots')}</h3>
-          {shared.map((each) => (
-            <div key={each.id}>
-              <div className="link-row">
-                <div className="link-row-text"><strong>{each.name}</strong></div>
-                {!guest && (shared.length > 1 || !readiness.known(each.id)) ? (
-                  <button type="button" className="link danger" disabled={working} onClick={() => setShared((all) => all.filter((b) => b.id !== each.id))}>{t('Remove')}</button>
-                ) : null}
+          {shared.map((each) => {
+            const state = guest ? guestBotStatus(guest, each.id, rosterIds) : (readiness.known(each.id) ? 'present' : 'missing')
+            return (
+              <div key={each.id}>
+                <div className="link-row">
+                  <div className="link-row-text"><strong>{state === 'present' ? each.name : each.id}</strong></div>
+                  {!guest && (shared.length > 1 || state === 'missing') ? (
+                    <button type="button" className="link danger" disabled={working} onClick={() => setShared((all) => all.filter((b) => b.id !== each.id))}>{t('Remove')}</button>
+                  ) : null}
+                </div>
+                <ReadinessRow bot={each} client={client} readiness={readiness} disabled={working} state={state} />
               </div>
-              <ReadinessRow bot={each} client={client} readiness={readiness} disabled={working} />
-            </div>
-          ))}
+            )
+          })}
+          {needsRepair ? (
+            <p className="meta guest-device-note">{t('Remove or replace {bots} in the guest editor before inviting another device.', { bots: repairIds.join(', ') })}</p>
+          ) : null}
           {addable.length && !guest ? (
             <Select className="input-ask-field" value="" disabled={working} aria-label={t('Add another bot')}
               onChange={(picked) => { const add = addable.find((b) => b.id === picked); if (add) setShared((all) => [...all, add]) }}>
@@ -480,7 +566,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
           ) : null}
           {error ? <p className="error-text">{error.text}</p> : null}
           <div className="link-actions">
-            <button type="submit" className="primary" disabled={working || !trimmed || !readiness.ready || (asksOwner && !ownerName.trim())}>
+            <button type="submit" className="primary" disabled={working || !trimmed || !readiness.ready || needsRepair || (asksOwner && !ownerName.trim())}>
               {working ? t('Working…') : t('Show invite code')}
             </button>
           </div>

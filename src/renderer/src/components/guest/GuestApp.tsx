@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ThemeChoice } from '@shared/ipc'
 import type { GuestBotRow, GuestChatEntry, GuestOwner } from '@shared/guestTypes'
-import { leaveNote, leaveQuestion, leaveTitle, notifyCaption, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
+import { leaveNote, leaveQuestion, leaveTitle, noBotsSharedAnyNote, noBotsSharedNote, notifyCaption, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
 import { ask } from '../../state/dialogs'
 import { useValue } from '../../plugins/sdk'
 import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
@@ -83,7 +83,9 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
             onChat={(chat) => setOpen((now) => (now?.kind === 'chat' ? { ...now, chat } : now))}
             onClosed={() => setOpen(null)} />
         ) : (
-          <div className="guest-empty"><p className="hint">{owners.some((o) => o.joined) ? t('Pick a bot to chat with.') : t('Finishing your join…')}</p></div>
+          <div className="guest-empty"><p className="hint">{owners.some((o) => o.joined && o.bots.length)
+            ? t('Pick a bot to chat with.')
+            : owners.some((o) => o.joined) ? noBotsSharedAnyNote() : t('Finishing your join…')}</p></div>
         )}
       </main>
     </div>
@@ -148,7 +150,7 @@ function GuestOwnerGroup({ owner, open, onOpen }: {
           ))}
           {failed ? <p className="hint">{failed}</p> : null}
         </>
-      ) : null}
+      ) : <p className="hint">{noBotsSharedNote(owner.ownerName)}</p>}
     </div>
   )
 }
@@ -190,11 +192,11 @@ export function GuestSettings({ owners, insideFullApp, onConnectOwn, onJoinAnoth
           <div key={owner.inbox} className="guest-settings-owner">
             <div>
               <div>{ownerLabel(owner.ownerName)}</div>
-              <div className="hint">{owner.bots.map((b) => b.name).join(', ')}</div>
+              <div className="hint">{owner.bots.length ? owner.bots.map((b) => b.name).join(', ') : noBotsSharedNote(owner.ownerName)}</div>
             </div>
             <button className="secondary danger" type="button" onClick={() => void leave(owner)}>{leaveTitle(owner.ownerName)}</button>
             <p className="hint">{leaveNote(owner.ownerName)}</p>
-            {owner.joined && owner.features?.includes('push') ? (
+            {owner.joined && owner.bots.length && owner.features?.includes('push') ? (
               <label className="guest-settings-notify">
                 <input type="checkbox" checked={owner.notify !== false} onChange={(event) => void window.conduit.guest.setNotify(owner.inbox, event.target.checked)} />
                 <span>

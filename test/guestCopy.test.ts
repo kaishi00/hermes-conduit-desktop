@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { GuestTurnSnapshot, GuestTurnState } from '../src/shared/guestTranscript'
 import type { GuestTurnRow } from '../src/shared/guestTypes'
 import {
-  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, offersAlways, ownUserTexts, ownerLabel, replyView, requestErrorMessage, resetGuestFailed,
-  resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
+  authorName, chatTurns, guestRoute, joinErrorMessage, MOMENT_AFTER_MS, noBotsSharedAnyNote, noBotsSharedNote, offersAlways, ownUserTexts, ownerLabel, refusal, replyView,
+  requestErrorMessage, resetGuestFailed, resetGuestLabel, resetGuestNote, resetGuestTitle, retryToolLines, revokedTitle, sharingTitle, startedBy,
 } from '../src/renderer/src/state/guestCopy'
 
 const snap = (state: GuestTurnState, text = '', tools: GuestTurnSnapshot['tools'] = []): GuestTurnSnapshot =>
@@ -39,6 +39,19 @@ describe('guest copy', () => {
 
   it('no safe storage shows its message', () => {
     expect(joinErrorMessage('no_safe_storage', 'Eric')).toBe("This computer can't keep your guest sign-in safe, so guest access isn't available here.")
+  })
+
+  it('a stale bot asks the owner to repair it or send a fresh invite, not setup or network', () => {
+    expect(joinErrorMessage('stale_bot', 'Eric'))
+      .toBe('One of the bots in this invite is no longer available. Ask Eric to remove or replace it, or send a fresh invite.')
+    expect(joinErrorMessage('stale_bot', 'Eric')).not.toContain('Set up')
+    expect(joinErrorMessage('stale_bot', 'Eric')).not.toContain('Check your connection')
+    expect(refusal('stale_bot', 'Furina'))
+      .toBe('Furina is no longer available. Ask whoever shared it to remove or replace it, or send you a fresh invite.')
+    expect(requestErrorMessage('stale_bot', 'Furina', 'Eric'))
+      .toBe('Furina is no longer available. Ask whoever shared it to remove or replace it, or send you a fresh invite.')
+    expect(noBotsSharedNote('Eric')).toBe('Ask Eric to remove or replace a bot, or send you a fresh invite.')
+    expect(noBotsSharedAnyNote()).toBe('Ask the owner to remove or replace a bot, or send you a fresh invite.')
   })
 
   it('unreadable storage, a failed save and a join on its way each say so', () => {

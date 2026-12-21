@@ -270,7 +270,10 @@ export class GuestSession {
 
   private async botsReply(): Promise<{ bots: GuestBot[]; features: string[] }> {
     const data = await this.request('guest.bots', {})
-    return { bots: botsOf(data.bots) ?? [], features: featuresOf(data.features) }
+    // A malformed/partial answer must not read as "all bots gone"; keep what was known.
+    const bots = botsOf(data.bots)
+    if (!bots) throw new GuestRequestError('unavailable')
+    return { bots, features: featuresOf(data.features) }
   }
 
   /** Asks the owner which bots they share now (and what their plugin takes) and keeps the answer, so a
