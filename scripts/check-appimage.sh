@@ -30,7 +30,13 @@ fi
 setsid "$@" --user-data-dir="$work/profile" &
 app=$!
 cleanup() {
-  kill -- "-$app" 2>/dev/null || true
+  # Let Electron shut down its GPU and zygotes before removing any stragglers.
+  kill "$app" 2>/dev/null || true
+  for _ in {1..50}; do
+    kill -0 "$app" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -KILL -- "-$app" 2>/dev/null || true
   wait "$app" || true
   rm -rf "$work"
 }
@@ -39,6 +45,7 @@ for _ in {1..60}; do
   kill -0 "$app"
   renderer=$(pgrep -o -s "$app" -f 'conduit-desktop --type=renderer ' || true)
   if [[ -n $renderer ]] &&
+    xwininfo -name Conduit 2>/dev/null | grep -F 'Map State: IsViewable' &&
     grep -E '^NoNewPrivs:[[:space:]]+1$' "/proc/$renderer/status" &&
     grep -E '^Seccomp:[[:space:]]+2$' "/proc/$renderer/status"; then
     exit 0
