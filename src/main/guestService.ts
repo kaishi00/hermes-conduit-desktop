@@ -222,10 +222,7 @@ export class GuestService {
 
   async page(owner: string, chat: string, before?: number): Promise<GuestPage> {
     const session = this.session(owner)
-    const page = await session.page(chat, before)
-    // The newest page holds a finished turn's words now; main keeps only live and unfinished turns.
-    if (before === undefined) session.pruneClosed(chat, page)
-    return page
+    return session.page(chat, before)
   }
 
   /**

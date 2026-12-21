@@ -30,7 +30,9 @@ export class GuestRequestError extends Error {
 export type GuestStartedBy = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatRow { id: string; title: string; updatedAt: number; startedBy: GuestStartedBy; mine: boolean }
 export type GuestAuthor = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
+interface Observation { firstSeenAt: number; returnedAt: number; retired?: boolean }
 export interface GuestMessage {
+  firstSeenAt?: number; returnedAt?: number
   id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean
   files: GuestFileRow[]; cards: GuestCardsRow | null; missingPictures: number
 }
@@ -61,6 +63,10 @@ export class GuestSession {
   readonly chatOfTurn = new Map<string, string>()
   /** What each turn sent, kept after it closes so a window opened later still draws it. */
   private readonly sentTurns = new Map<string, Omit<GuestTurnMeta, 'gone'>>()
+  // A second window must not treat a previously seen answer as new evidence.
+  // Bound observations separately from transcript contents; store no message text.
+  private readonly observations = new Map<string, Observation>()
+  private readonly finished = new Set<string>()
   revoked = false
 
   private readonly now: () => number
@@ -290,6 +296,7 @@ export class GuestSession {
   }
 
   async page(chat: string, before?: number): Promise<GuestPage> {
+    const askedAt = this.now()
     const data = await this.request('guest.page', before === undefined ? { chat } : { chat, before })
     const messages = (Array.isArray(data.messages) ? data.messages : []).flatMap((row: unknown) => {
       const r = row as Json
@@ -304,7 +311,20 @@ export class GuestSession {
       return [{ id: r.id, role: r.role, text: typeof r.text === 'string' ? r.text : '', at: seconds(r.at), author, truncated: r.truncated === true,
         files: fileRows(r.files), cards: cardsRow(r.cards), missingPictures: missing }]
     })
-    return { messages, more: data.more === true }
+    const returnedAt = this.now()
+    const cursor = before === undefined ? undefined : this.observations.get(`${chat}:${before}`)
+    for (const row of messages) {
+      const key = `${chat}:${row.id}`
+      const prior = this.observations.get(key)
+      const timing = prior ?? { firstSeenAt: cursor?.firstSeenAt ?? askedAt, returnedAt: cursor?.returnedAt ?? returnedAt }
+      this.observations.delete(key)
+      this.observations.set(key, timing)
+      Object.assign(row, { firstSeenAt: timing.firstSeenAt, returnedAt: timing.returnedAt })
+    }
+    while (this.observations.size > 1000) this.observations.delete(this.observations.keys().next().value!)
+    const page = { messages, more: data.more === true }
+    if (before === undefined) this.pruneClosed(chat, page)
+    return page
   }
 
   /**
@@ -567,21 +587,27 @@ export class GuestSession {
    * only the question. Never prune by a later timestamp or another guest's
    * words alone. Each assistant row can retire at most one kept answer. */
   pruneClosed(chat: string, page: GuestPage): void {
-    const replies = new Set<number>()
-    const questions = new Set<number>()
+    const observation = (id: number) => this.observations.get(`${chat}:${id}`)
+    const used = new Set(page.messages.filter(row => observation(row.id)?.retired).map(row => row.id))
     for (const [turn, sent] of this.sentTurns) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
       const transcript = this.transcripts.get(turn)
       if (transcript?.state.kind !== 'done' || this.access.openTurns.some(open => open.turn === turn)) continue
-      const question = page.messages.filter(row => row.role === 'user' && !questions.has(row.id) && row.text === sent.text
+      const question = page.messages.filter(row => row.role === 'user' && !used.has(row.id) && row.text === sent.text
+        && (row.returnedAt ?? Infinity) >= sent.sentAt
         && Math.abs(row.at - sent.sentAt) <= PAGE_CLOCK_GRACE_S && (row.author === null || (row.author.kind === 'guest'
           && this.access.guestId !== null && row.author.id === this.access.guestId)))
         .sort((a, b) => Math.abs(a.at - sent.sentAt) - Math.abs(b.at - sent.sentAt))[0]
       if (!question) continue
-      const reply = guestReplyAfter(page.messages, question.id, transcript.text, replies)
+      const spanning = (question.firstSeenAt ?? Infinity) < sent.sentAt
+      if (spanning && !transcript.text) continue
+      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined)
       if (reply === undefined) continue
-      questions.add(question.id)
-      replies.add(reply)
+      for (const id of [question.id, reply]) {
+        used.add(id)
+        const known = observation(id)
+        if (known) known.retired = true
+      }
       this.drop(turn)
     }
   }
@@ -589,6 +615,12 @@ export class GuestSession {
   private closed(turn: string) {
     if (!this.access.openTurns.some((o) => o.turn === turn)) return
     this.access.openTurns = this.access.openTurns.filter((o) => o.turn !== turn)
+    // Bound recovery of answers that never reached the loaded window, as
+    // on iOS. Failed/lost turns with Retry are never eviction candidates.
+    if (this.transcripts.get(turn)?.state.kind === 'done') {
+      this.finished.add(turn)
+      if (this.finished.size > 100) this.drop(this.finished.values().next().value!)
+    }
     this.persist()
   }
 
@@ -600,6 +632,7 @@ export class GuestSession {
 
   /** Drops a turn's state without a gone event (a refused turn already told the windows its refusal). */
   private drop(turn: string) {
+    this.finished.delete(turn)
     this.transcripts.delete(turn)
     this.sentTurns.delete(turn)
     this.chatOfTurn.delete(turn)

@@ -202,7 +202,7 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
-  it('reconsiders a straddled row on a later read, but not for a send after its arrival', async () => {
+  it.each(['distinct row', 'exact reply'])('requires evidence after a read spans a send: %s', async evidence => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
     const row = { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
     const answer = { ok: true as const, value: { messages: [row], more: false } }
@@ -210,21 +210,32 @@ describe('guest chat', () => {
     const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue(answer)
       .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
     const timer = vi.spyOn(globalThis, 'setInterval')
-    const { host, unmount } = await mount('c_span', undefined, true)
+    const chat = `c_span_${evidence}`
+    const { host, unmount } = await mount(chat, undefined, true)
     try {
       const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
-      const send = (turn: string, sentAt: number) => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_span', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false,
-        snapshot: { turn, text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } } }))
+      const send = (done = false) => turnListeners.forEach(l => l({ owner: 'i_eric', chat, bot: 'furina', text: 'Yes', sentAt: 103.2, retryOf: null, gone: false,
+        snapshot: { turn: chat, text: done ? 'Saved reply' : '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0,
+          state: done ? { kind: 'done', usage: {} } : { kind: 'arriving' } } }))
       clock.mockReturnValue(103_500)
-      await act(async () => send('t_span', 103.2))
+      await act(async () => send())
       await act(async () => finish(answer))
       expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
       clock.mockReturnValue(104_000)
       await act(async () => tick())
-      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
-      await act(async () => send('t_later', 104))
-      await act(async () => tick())
+      // The owner may be two seconds ahead: a reread of the same id is not proof.
       expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      if (evidence === 'distinct row') {
+        page.mockResolvedValueOnce({ ok: true, value: { messages: [row, { ...row, id: 2, at: 105 }], more: false } })
+        await act(async () => tick())
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      } else {
+        page.mockResolvedValueOnce({ ok: true, value: { messages: [row, { ...row, role: 'assistant', text: 'Saved reply', id: 2, at: 104 }], more: false } })
+        await act(async () => send(true))
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+        expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+      }
+      expect(page).toHaveBeenCalledTimes(3)
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 

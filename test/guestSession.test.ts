@@ -332,6 +332,34 @@ describe('guest session', () => {
     } finally { failed.session.stop() }
   })
 
+  it('a fresh window cannot claim a pre-send exchange again or spend the same answer twice', async () => {
+    const messages = [
+      { id: 1, role: 'user', text: 'Hi', at: START + 2 },
+      { id: 2, role: 'assistant', text: 'Hello', at: START + 2 },
+    ]
+    const { session, clock } = fixture(o => o.kind === 'guest.page' ? ok(o, { messages, more: false })
+      : o.kind === 'guest.send' ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }),
+        ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]] : [])
+    session.start()
+    try {
+      await session.page('c_1')
+      clock.advance(3)
+      for (let i = 0; i < 2; i++) {
+        const sent = await session.send('c_1', 'furina', 'Hi')
+        await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      }
+      expect((await session.page('c_1')).messages[0].firstSeenAt).toBe(START)
+      expect(session.turnRows()).toHaveLength(2)
+      messages.push({ ...messages[0], id: 3 }, { ...messages[1], id: 4 })
+      await session.page('c_1')
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+      messages.push({ ...messages[0], id: 5 }, { ...messages[1], id: 6 })
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(0)
+    } finally { session.stop() }
+  })
+
   it('slash text is refused locally', async () => {
     const { session, mailbox } = fixture()
     await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })

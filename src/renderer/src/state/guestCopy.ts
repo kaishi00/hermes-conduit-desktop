@@ -172,12 +172,12 @@ export const resetGuestNote = () =>
 export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
 /** Times are local except `at`, supplied by the owner. A read can span a send;
- * only a subsequent newest read can confirm such a copy. */
+ * rereading the same row is not evidence that it belongs to that send. */
 export interface GuestUserText {
   id?: number; text: string; at: number; firstSeenAt?: number; returnedAt?: number
 }
 
-export const ownUserTexts = (messages: readonly (GuestMessageRow & { firstSeenAt?: number; returnedAt?: number })[], guestId: string | null): GuestUserText[] =>
+export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: string | null): GuestUserText[] =>
   messages.flatMap(({ role, author, id, text, at, firstSeenAt, returnedAt }) => role === 'user' && (author == null
     || (author.kind === 'guest' && guestId !== null && author.id === guestId))
     ? [{ id, text, at, firstSeenAt, returnedAt }] : [])
@@ -213,14 +213,8 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     if (next !== undefined) nextSend.set(row, next)
     nextByText.set(row.text, row.sentAt)
   }
-  const eligible = (copy: GuestUserText, sent: number) => {
-    if (Math.abs(copy.at - sent) > PAGE_CLOCK_GRACE_S) return false
-    if (copy.firstSeenAt === undefined || copy.firstSeenAt >= sent) return true
-    // A known old row is never borrowed. A read spanning this send can be
-    // reconsidered on a later read, within the owner's timestamp precision.
-    return history !== undefined && history.readAt >= sent && (copy.returnedAt ?? 0) >= sent
-      && Math.floor(copy.at) >= Math.floor(sent)
-  }
+  const eligible = (copy: GuestUserText, sent: number) => Math.abs(copy.at - sent) <= PAGE_CLOCK_GRACE_S
+    && (copy.firstSeenAt === undefined || copy.firstSeenAt >= sent)
   const usedReplies = new Set<number>()
   const previous = new Map<string, number>()
   return rows.flatMap((row) => {
@@ -233,7 +227,9 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     const owner = (copy: GuestUserText) => copy.id === undefined ? undefined : history?.claims.get(copy.id)
     const established = group.find(copy => owner(copy) === snapshot.turn)
     const later = (copy: GuestUserText) => next !== undefined && eligible(copy, next)
-    const reserved = (copy: GuestUserText) => later(copy) && copy.firstSeenAt !== undefined
+    const reserved = (copy: GuestUserText) => later(copy) && copy.firstSeenAt !== undefined && eligible(copy, sentAt)
+    const spansSend = (copy: GuestUserText) => Math.abs(copy.at - sentAt) <= PAGE_CLOCK_GRACE_S
+      && (copy.firstSeenAt ?? Infinity) < sentAt && (copy.returnedAt ?? 0) >= sentAt
     const available = group.filter(copy => !owner(copy) && eligible(copy, sentAt))
     // Leave a sole fresh copy to the later identical send, including retained
     // rows with a trailing owner clock. Prefer exclusive rows, then proximity.
@@ -246,7 +242,14 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     const ownAnswer = best?.id !== undefined && best.at <= sentAt && history && snapshot.text
       && guestReplyAfter(history.messages, best.id, snapshot.text, usedReplies, history.earlier) !== undefined
     const yieldCopy = superseded && best && reserved(best) && candidates.length === 1 && !ownAnswer
-    const match = established ?? (yieldCopy ? undefined : best)
+    // A first read spanning the send might contain an older identical row,
+    // even with a matching timestamp. Only a fresh, uninterrupted copy of
+    // this turn's completed answer can disambiguate that original row.
+    const confirmed = !best && !established && done && history && history.readAt >= sentAt && snapshot.text
+      ? group.find(copy => !owner(copy) && copy.id !== undefined && spansSend(copy)
+        && guestReplyAfter(history.messages, copy.id, snapshot.text, usedReplies, history.earlier, sentAt) !== undefined)
+      : undefined
+    const match = established ?? confirmed ?? (yieldCopy ? undefined : best)
     if (match) {
       group.splice(group.indexOf(match), 1)
       if (history && match.id !== undefined) history.claims.set(match.id, snapshot.turn)
@@ -264,8 +267,8 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
           return []
         }
       }
-      // Once the turn is outside the loaded window, leave it to paged history.
-      if (!wordsOnPage && sentAt + PAGE_CLOCK_GRACE_S < pageNewestAt) return []
+      // A later unrelated row doesn't resolve a read spanning this send.
+      if (!wordsOnPage && !group.some(spansSend) && sentAt + PAGE_CLOCK_GRACE_S < pageNewestAt) return []
       return [{ ...row, wordsOnPage }]
     }
     return wordsOnPage || sentAt < pageNewestAt ? [] : [{ ...row, wordsOnPage: false }]

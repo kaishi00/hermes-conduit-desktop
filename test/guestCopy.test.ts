@@ -338,6 +338,21 @@ describe('guest copy', () => {
     expect(claims.get(3)).toBe('new')
   })
 
+  it.each(['Old answer', 'New answer'])('does not revive an off-page finished repeat or spend the new answer: %s', oldText => {
+    const turns = new Map([
+      ['old', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }, oldText), turn: 'old' } }],
+      ['new', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 300, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }, 'New answer'), turn: 'new' } }],
+    ])
+    const own = { id: 5, role: 'user', text: 'Yes', at: 300, firstSeenAt: 301, author: null, truncated: false }
+    const reply = { ...own, id: 6, role: 'assistant', text: 'New answer' }
+    const history = { claims: new Map<number, string>(), messages: [own, reply], earlier: new Set<number>(), readAt: 301 }
+    expect(chatTurns(turns, 'c_1', 'furina', [own], 300, null, [], history)).toEqual([])
+    expect(history.claims.get(5)).toBe('new')
+    expect(chatTurns(turns, 'c_1', 'furina', [own], 300, null, [], history)).toEqual([])
+  })
+
   it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {
     const turns = new Map([
       ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,

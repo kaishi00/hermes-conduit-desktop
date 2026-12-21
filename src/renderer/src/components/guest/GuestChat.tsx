@@ -43,7 +43,8 @@ function mergePage(previous: History, page: GuestPageRows, askedAt: number, retu
   const incoming = page.messages.filter(row => before === undefined || row.id < before)
     .map(row => {
       const known = seen.get(row.id) ?? cursor
-      return { ...row, firstSeenAt: known?.firstSeenAt ?? askedAt, returnedAt: known?.returnedAt ?? returnedAt }
+      return { ...row, firstSeenAt: Math.min(known?.firstSeenAt ?? askedAt, row.firstSeenAt ?? askedAt),
+        returnedAt: Math.min(known?.returnedAt ?? returnedAt, row.returnedAt ?? returnedAt) }
     })
   const first = incoming[0]?.id
   if (page.more && first === undefined) return previous

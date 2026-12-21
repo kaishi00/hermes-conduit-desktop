@@ -20,13 +20,15 @@ export const PAGE_CLOCK_GRACE_S = 5
 
 /** A reply can cross another user's message in a shared chat. A known text
  * must agree; an empty answer (e.g. a card) needs uninterrupted ordering. */
-export function guestReplyAfter(messages: readonly { id: number; role: string; text: string }[],
-  after: number, text: string, used: ReadonlySet<number>, gaps?: ReadonlySet<number>): number | undefined {
+export function guestReplyAfter(messages: readonly { id: number; role: string; text: string; firstSeenAt?: number }[],
+  after: number, text: string, used: ReadonlySet<number>, gaps?: ReadonlySet<number>, requireFreshSince?: number): number | undefined {
   let interleaved = false
   for (const message of messages) {
     if (message.id <= after) continue
     if (message.role === 'user' || gaps?.has(message.id)) interleaved = true
+    if (requireFreshSince !== undefined && interleaved) return undefined
     if (message.role !== 'assistant') continue
+    if (requireFreshSince !== undefined && (message.firstSeenAt ?? -Infinity) < requireFreshSince) return undefined
     if (!used.has(message.id) && (text ? message.text === text : !interleaved && !message.text)) return message.id
     interleaved = true
   }
