@@ -107,6 +107,32 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore() }
   })
 
+  it('does not lend a row already on screen to a later identical send within clock grace', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const old = { id: 1, role: 'user', text: 'Yes', at: 100, author: null, truncated: false }
+    const page = vi.spyOn(window.conduit.guest, 'page')
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old], more: false } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old], more: false } })
+      .mockResolvedValueOnce({ ok: true, value: { messages: [old, { ...old, id: 2 }], more: false } })
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const { host, unmount } = await mount('c_clock_repeat', undefined, true)
+    try {
+      const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+      clock.mockReturnValue(103_000)
+      const snapshot = { turn: 't_clock_repeat', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'arriving' } }
+      await act(async () => turnListeners.forEach(l => l({ owner: 'i_eric', chat: 'c_clock_repeat', bot: 'furina', text: 'Yes', sentAt: 103, retryOf: null, gone: false, snapshot })))
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      // Re-reading the old row cannot make it the new send. A distinct row with
+      // the same owner timestamp can match, even if the owner's clock lags.
+      for (const count of [2, 3]) {
+        await act(async () => { tick() })
+        await settle()
+        expect(page).toHaveBeenCalledTimes(count)
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
+      }
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
   it('does not hide a new turn whose words match retained history', async () => {
     const row = { id: 2, role: 'user', text: 'Recent', at: 2, author: null, truncated: false }
     const page = vi.spyOn(window.conduit.guest, 'page')

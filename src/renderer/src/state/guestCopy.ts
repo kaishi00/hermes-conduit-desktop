@@ -173,13 +173,13 @@ export const resetGuestNote = () =>
 export const resetGuestFailed = () => t("Couldn't reset guest access. Try again.")
 
 /** A user message the page (or the rows kept from earlier pages) holds, with its time. */
-export interface GuestUserText { text: string; at: number }
+export interface GuestUserText { text: string; at: number; firstSeenAt?: number }
 
 /** The page rows this computer wrote: its own guest id, or a legacy row with no author. */
-export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: string | null): GuestUserText[] =>
+export const ownUserTexts = (messages: readonly (GuestMessageRow & { firstSeenAt?: number })[], guestId: string | null): GuestUserText[] =>
   messages.flatMap((message) => message.role === 'user' && (message.author == null
     || (message.author.kind === 'guest' && guestId !== null && message.author.id === guestId))
-    ? [{ text: message.text, at: message.at }] : [])
+    ? [{ text: message.text, at: message.at, firstSeenAt: message.firstSeenAt }] : [])
 
 /**
  * The turns a chat draws below its page, oldest first: every turn this computer sent to it, from
@@ -188,10 +188,10 @@ export const ownUserTexts = (messages: readonly GuestMessageRow[], guestId: stri
  * copy consumed, once per copy of its words; one sent in the newest page's second stays drawn until the page
  * holds a copy (main's and the page's clocks are both seconds);
  * a running, failed or lost one stays, with its notice and Retry, and its message isn't drawn twice.
- * A turn sent by the newest page also matches the rows kept from earlier pages (`retainedUserTexts`): a busy
- * chat's refresh can move its own message off the newest page. A turn matches only copies within `PAGE_CLOCK_GRACE_S`
- * on either side of when it was sent, so a later turn never takes an older page row and an old "Yes" never hides
- * a newer send, while the owner's clock running a few seconds behind or ahead still finds the turn's own row.
+ * A turn sent no later than the newest page also matches retained rows: a busy chat's refresh can move its
+ * own message off the newest page. Allow `PAGE_CLOCK_GRACE_S` either way on the owner's clock, but never
+ * match a row already seen locally before this send. On a cold load, identical words first seen together
+ * have no such ordering evidence; their timestamps and copy counts are the best available match.
  */
 /** A turn the chat draws; `wordsOnPage`: the page already shows its message, so only the reply is drawn. */
 export type ChatTurnRow = GuestTurnRow & { wordsOnPage: boolean }
@@ -203,21 +203,22 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       : (row.chat === 'new' && row.bot === bot && !refusedTurn(row.snapshot.state)) || (newTurn !== null && row.snapshot.turn === newTurn)))
     .sort((a, b) => a.sentAt - b.sentAt)
   const collect = (copies: readonly GuestUserText[]) => {
-    const byText = new Map<string, number[]>()
+    const byText = new Map<string, GuestUserText[]>()
     for (const copy of copies) {
       const times = byText.get(copy.text)
-      if (times) times.push(copy.at)
-      else byText.set(copy.text, [copy.at])
+      if (times) times.push(copy)
+      else byText.set(copy.text, [copy])
     }
-    for (const times of byText.values()) times.sort((a, b) => a - b)
+    for (const times of byText.values()) times.sort((a, b) => a.at - b.at)
     return byText
   }
   const onPage = collect(pageUserTexts)
   const retained = collect(retainedUserTexts)
   /** Takes the earliest copy of `text` within the clock grace on either side of when the turn was sent. */
-  const take = (copies: Map<string, number[]>, text: string, sentAt: number, latest = sentAt + PAGE_CLOCK_GRACE_S) => {
+  const take = (copies: Map<string, GuestUserText[]>, text: string, sentAt: number, latest = sentAt + PAGE_CLOCK_GRACE_S) => {
     const times = copies.get(text)
-    const index = times?.findIndex((at) => at >= sentAt - PAGE_CLOCK_GRACE_S && at <= latest) ?? -1
+    const index = times?.findIndex(({ at, firstSeenAt }) => (firstSeenAt === undefined || sentAt <= firstSeenAt)
+      && at >= sentAt - PAGE_CLOCK_GRACE_S && at <= latest) ?? -1
     if (!times || index < 0) return false
     times.splice(index, 1)
     return true

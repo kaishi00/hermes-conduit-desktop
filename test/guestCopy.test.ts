@@ -271,6 +271,18 @@ describe('guest copy', () => {
     expect(chatTurns(done, 'c_1', 'furina', texts(['ok', 500]), 500).map((r) => r.snapshot.turn)).toEqual([])
   })
 
+  it('does not lend a finished turn’s already visible row when the owner clock is ahead', () => {
+    const turns = new Map([
+      ['first', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 100, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'done', usage: {} }), turn: 'first' } }],
+      ['next', { chat: 'c_1', bot: 'furina', text: 'Yes', sentAt: 104, retryOf: null, gone: false,
+        snapshot: { ...snap({ kind: 'arriving' }), turn: 'next' } }],
+    ])
+    const seen = [{ text: 'Yes', at: 102, firstSeenAt: 101 }]
+    expect(chatTurns(turns, 'c_1', 'furina', seen, 102).map(r => r.wordsOnPage)).toEqual([false])
+    expect(chatTurns(turns, 'c_1', 'furina', [], 110, null, seen).map(r => r.wordsOnPage)).toEqual([false])
+  })
+
   it('a dropped old done turn does not consume a later turn’s page row within the grace window', () => {
     const row = (turn: string, sentAt: number, state: GuestTurnRow['snapshot']['state']): GuestTurnRow =>
       ({ chat: 'c_1', bot: 'furina', text: 'Yes', sentAt, retryOf: null, gone: false, snapshot: { ...snap(state), turn } })
