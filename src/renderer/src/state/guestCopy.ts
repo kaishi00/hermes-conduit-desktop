@@ -215,15 +215,18 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
   const onPage = collect(pageUserTexts)
   const retained = collect(retainedUserTexts)
   /** Takes the earliest copy of `text` within the clock grace on either side of when the turn was sent. */
-  const take = (copies: Map<string, number[]>, text: string, sentAt: number) => {
+  const take = (copies: Map<string, number[]>, text: string, sentAt: number, latest = sentAt + PAGE_CLOCK_GRACE_S) => {
     const times = copies.get(text)
-    const index = times?.findIndex((at) => at >= sentAt - PAGE_CLOCK_GRACE_S && at <= sentAt + PAGE_CLOCK_GRACE_S) ?? -1
+    const index = times?.findIndex((at) => at >= sentAt - PAGE_CLOCK_GRACE_S && at <= latest) ?? -1
     if (!times || index < 0) return false
     times.splice(index, 1)
     return true
   }
   // An older turn's message is most likely in the retained rows; only if it isn't there does it match the page.
   const takeOlder = (text: string, sentAt: number) => take(retained, text, sentAt) || take(onPage, text, sentAt)
+  // A done turn left to the page consumes only a copy at or before its own send: a copy after its send can be a
+  // later same-text turn's row, which still owns it within the grace window.
+  const takeOlderDone = (text: string, sentAt: number) => take(retained, text, sentAt, sentAt) || take(onPage, text, sentAt, sentAt)
   return rows.flatMap((row) => {
     const older = row.sentAt <= pageNewestAt
     // Only a reply that finished is left to the page: a running, failed or lost one keeps its reply,
@@ -232,7 +235,7 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
     // Finished before the page's newest message: the page is its record (in a long chat, past the page's window),
     // and its copy is consumed so a later send of the same words can't take that row as its own.
     if (row.sentAt < pageNewestAt) {
-      takeOlder(row.text, row.sentAt)
+      takeOlderDone(row.text, row.sentAt)
       return []
     }
     // Finished in the newest page's second: left to the page when it holds a copy (on the page or in the
