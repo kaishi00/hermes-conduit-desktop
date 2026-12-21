@@ -630,6 +630,36 @@ describe('a GPT-Live delegation’s late words (desktop issue 2040)', () => {
     expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['Check the Boston weather'])
   })
 
+  it('joins a GA tail to a reconnect-inserted last user turn and corrects across that boundary', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    gaEvents = true
+    localStorage.setItem('conduit.dictation.vocabulary', JSON.stringify({ corrections: [{ heard: 'next exit soon', written: 'next exit early' }] }))
+    const asked: string[] = []
+    try {
+      const { root } = await startCall(text => asked.push(text))
+      deliver(channels[0]!, { type: 'session.started' })
+      // The call drops: what was said meanwhile comes back as the saved call's last user turn.
+      fail(peers[0]!)
+      await nextSession()
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      // GA: the delegation carries no text, closes that turn, and a late tail joins and corrects it.
+      deliver(channels[1]!, { type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } })
+      for (let i = 0; i < 6; i++) await settle()
+      deliver(channels[1]!, delta(' soon'))
+      deliver(channels[1]!, spoken('I’ll check.'))
+      for (let i = 0; i < 6; i++) await settle()
+      act(() => root.unmount())
+      expect(savedTurns.filter(turn => turn.role === 'user').map(turn => turn.text)).toEqual(['take the next exit early'])
+      // One saved corrected turn: the tail was not dispatched and recall consent stayed off.
+      expect(asked.join('\n')).not.toContain('soon')
+      expect(lookup.mock.calls).toEqual([])
+      expect(gptLiveMemory('', 'default').read()).toBe('off')
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
   it('keeps a GA tail its own turn when the delegation closed no user turn', async () => {
     gaEvents = true
     const { root } = await startCall()

@@ -480,6 +480,31 @@ describe('dictation vocabulary per-entry edits (issue 4877)', () => {
     expect(host.words).toEqual(['Remote', 'Local'])
   })
 
+  it('drops a hosted word that Settings removes on a legacy host with an unreadable local baseline', async () => {
+    const host = new FakeHermes(undefined, false, ['Remote', 'Other'])
+    await syncVocabulary('removed', host.http as never)
+    localStorage.setItem('conduit.dictation.vocabularyBase@removed', '{bad')
+    await saveVocabulary({ words: ['Remote'], corrections: [] }, 'removed', host.http as never)
+    expect(host.words).toEqual(['Remote'])
+    expect(readVocabulary('removed').words).toEqual(['Remote'])
+  })
+
+  it('learns a correction on a legacy host with an unreadable baseline without replaying stale local entries over remote edits', async () => {
+    const host = new FakeHermes(undefined, false, ['Conduit', 'Keep'], [pair('here', 'Hear'), pair('milan', 'Milim')])
+    await syncVocabulary('learning', host.http as never)
+    // Another device deleted Keep, rewrote Milan and added Phone while this computer's baseline is unreadable.
+    host.words = ['Conduit', 'Phone']
+    host.corrections = [pair('here', 'Hear'), pair('milan', 'Milan K')]
+    localStorage.setItem('conduit.dictation.vocabularyBase@learning', '{bad')
+    await learnCorrection(pair('new', 'New'), 'learning', host.http as never)
+    expect(host.words).toEqual(['Conduit', 'Phone'])
+    expect(host.corrections).toEqual([pair('here', 'Hear'), pair('milan', 'Milan K'), pair('new', 'New')])
+    expect(readVocabulary('learning')).toEqual({
+      words: ['Conduit', 'Phone'],
+      corrections: [pair('here', 'Hear'), pair('milan', 'Milan K'), pair('new', 'New')]
+    })
+  })
+
   it('keeps all corrections accepted in one legacy Remember action', async () => {
     const host = new FakeHermes(undefined, false, [])
     await syncVocabulary('multi', host.http as never)
