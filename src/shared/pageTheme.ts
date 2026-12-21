@@ -130,7 +130,7 @@ const P_CLOSE = new Set(
 const BUTTON_SCOPE = new Set('applet button caption html marquee object table td th'.split(' '))
 /** HTML "special" elements that stop a list item or term start's walk up the stack, minus address, div and p. */
 const SPECIAL_STOP = new Set(
-  'applet area article aside base basefont bgsound blockquote body br button caption center col colgroup dd details dir dl dt embed fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html iframe img input keygen li link listing main marquee menu meta nav noembed noframes noscript object ol plaintext pre script section select source style summary table tbody td template textarea tfoot th thead title tr track ul wbr xmp'.split(' ')
+  'applet area article aside base basefont bgsound blockquote body br button caption center col colgroup dd details dir dl dt embed fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html iframe img input keygen li link listing main marquee menu meta nav noembed noframes noscript object ol param plaintext pre script search section select source style summary table tbody td template textarea tfoot th thead title tr track ul wbr xmp'.split(' ')
 )
 const SPACE = /[\t\n\f\r ]/
 
@@ -336,7 +336,9 @@ export function scanTags(html: string): { head: number | null; html: number | nu
         const frame = templates.pop()
         if (frame) {
           while (openHTML.length > frame.openHTMLLength) dropLastHTML()
-          pop(frame.depth)
+          // closure of a foreign ancestor while the template was open can leave the stack shallower than the
+          // frame's entry depth; restoring must never extend `nesting` past its current length
+          pop(Math.min(frame.depth, nesting.length))
         }
       }
     }

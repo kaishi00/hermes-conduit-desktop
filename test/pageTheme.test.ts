@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { pageColor, pagePrelude, themedPageUrl, withPrelude, type PageTheme } from '../src/shared/pageTheme'
+import { pageColor, pagePrelude, scanTags, themedPageUrl, withPrelude, type PageTheme } from '../src/shared/pageTheme'
 
 let serve: ((request: { url: string }) => Response) | null = null
 vi.mock('electron', () => ({ protocol: { handle: (_scheme: string, handler: typeof serve) => (serve = handler) } }))
@@ -189,6 +189,10 @@ describe('the look a drawn page is told, after the phone', () => {
       '<span><template></span></template><svg></span><script>var s = "<head></body>";</script>',
       // a block start implicitly closes an open <p>, so the CDATA after the closed div is text and its <head> fake
       '<svg><foreignObject><p><div></div><![CDATA[y > </foreignObject></svg><head>]]></foreignObject></svg>',
+      // a foreign ancestor closed while the template is open leaves the stack shallower than the frame's entry
+      // depth; the later </template> must not extend the nesting stack into holes the next tag scan crashes on
+      '<svg><foreignObject><template></svg></template>',
+      '<svg><foreignObject><template></foreignObject></template>',
       // a list item and a term close their predecessor and an open <p> the same way
       '<svg><foreignObject><p><li></li><![CDATA[y > </foreignObject></svg><head>]]></li></foreignObject></svg>',
       '<svg><foreignObject><p><dt></dt><div></div><![CDATA[y > </foreignObject></svg><head>]]></dt></foreignObject></svg>',
@@ -198,6 +202,14 @@ describe('the look a drawn page is told, after the phone', () => {
     ]) {
       expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
     }
+  })
+
+  it('stops the implied list walk at a special <search>, so its <dd> stays open like the parser’s (issue #2256)', () => {
+    const sample = '<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>'
+    const html = `<!doctype html>${sample}<html><head></head><body>x</body></html>`
+    // the first <dd> survives <search> as the parser's special category says, so the CDATA is a bogus comment
+    // (its <head> is a real tag the scanner finds) instead of text that would hide the document's own head
+    expect(scanTags(html).head).toBe(html.indexOf('<head>') + 6)
   })
 
   it('is added when the page is served with a look, and the address without one serves it as it was', async () => {
