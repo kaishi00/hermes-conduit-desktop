@@ -202,6 +202,9 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     const rows = [...host.querySelectorAll('.app-tool-row')]
     const text = rows[0].querySelector('.cap-row-text') as HTMLElement
     expect(text.getAttribute('tabindex')).toBe('0')
+    // A tab stop is a named group (the repo's reachProps shape), not an unnamed generic.
+    expect(text.getAttribute('role')).toBe('group')
+    expect(text.getAttribute('aria-label')).toBe('Create a new issue in a GitHub repository')
     text.focus()
     expect(document.activeElement).toBe(text)
     // The switch stays a separate control: focusing the text does not toggle the tool.
@@ -211,6 +214,10 @@ describe("an app's tool list with 150+ tools (content-visibility laziness)", () 
     expect(focus).toMatch(/white-space:\s*normal/)
     expect(focus).toMatch(/overflow:\s*visible/)
     expect(focus).toMatch(/text-overflow:\s*clip/)
+    // The focus ring is the app's accent ring, not the browser default.
+    const ring = /\.app-tool-row \.cap-row-text:focus-visible\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(ring).toMatch(/outline:\s*2px solid var\(--accent\)/)
+    expect(ring).toMatch(/outline-offset:\s*2px/)
   })
 
   it('leaves window listeners real: a listener added during this file still hears a window event', async () => {

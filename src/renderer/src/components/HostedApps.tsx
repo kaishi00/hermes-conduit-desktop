@@ -510,7 +510,7 @@ export function HostedAppPage({ apps, slug, onBack }: { apps: HostedApps; slug: 
             const on = !off.has(tool.slug) && !locked.has(tool.slug)
             return (
               <div key={tool.slug} className={`cap-row app-tool-row${on ? '' : ' off'}`}>
-                <div className="cap-row-text" tabIndex={0}>
+                <div className="cap-row-text" tabIndex={0} role="group" aria-label={tool.name}>
                   <span className="cap-tool-head">
                     <strong title={tool.name}>{tool.name}</strong>
                     {facet ? <span className={`cap-badge ${facet.tone}`}>{facet.text}</span> : null}
