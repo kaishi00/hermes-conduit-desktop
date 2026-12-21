@@ -223,6 +223,26 @@ describe('ProjectPins', () => {
     act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
   })
 
+  it('highlights a Files drag while the plugin serves and leaves text drops to the editor', async () => {
+    const host = await mount()
+    const group = host.querySelector('.project-pins')!
+    const over = Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), {
+      dataTransfer: { types: ['Files'], files: [] }
+    })
+    act(() => void group.dispatchEvent(over))
+    expect(group.className).toBe('project-pins dropping')
+    const leave = Object.assign(new Event('dragleave', { bubbles: true, cancelable: true }), { relatedTarget: null })
+    act(() => void group.dispatchEvent(leave))
+    expect(group.className).toBe('project-pins')
+    // a dragged text snippet (e.g. into the pin editor's fields) is not the board's drop
+    const text = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+      dataTransfer: { types: ['text/plain'], files: [] }
+    })
+    act(() => void group.dispatchEvent(text))
+    expect(text.defaultPrevented).toBe(false)
+    expect(posts).toHaveLength(0)
+  })
+
   it('keeps a different editor open when an earlier save resolves', async () => {
     items = [
       { id: 'a1b2c3', kind: 'note', title: 'This week', text: 'Shadows only', updated_at: 5 },
