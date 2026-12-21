@@ -309,8 +309,11 @@ export function TerminalDrawer({
   const shownRef = useRef(shownId)
   shownRef.current = shownId
   // Count actual interaction with the default pane, never automatic fallback focus.
-  const remember = () => {
-    if (code && shownId && sessions.recent[0] !== shownId) change(shownId, 'visit')
+  const remember = (visit = true) => {
+    if (!code || !shownId) return
+    // Even an already-recent pane takes precedence over a pending resume.
+    if (visit && sessions.recent[0] !== shownId) change(shownId, 'visit')
+    else selection.current++
   }
   const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
   const panes = group ? leaves(group) : shownId ? [shownId] : []
@@ -341,7 +344,7 @@ export function TerminalDrawer({
 
   return (
     <section onKeyDownCapture={e => {
-      if (e.target instanceof Element && e.target.closest('.bench-terminal') && !e.metaKey && !e.ctrlKey && !e.altKey) remember()
+      if (e.target instanceof Element && e.target.closest('.bench-terminal')) remember(!e.metaKey && !e.ctrlKey && !e.altKey)
     }} onPointerDownCapture={e => {
       if (e.target instanceof Element && e.target.closest('.bench-terminal.focused')) remember()
     }} ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
@@ -354,6 +357,7 @@ export function TerminalDrawer({
         local={(id, action) => {
           change(id, action)
           if (all.length === 1) drawer.current?.querySelector<HTMLButtonElement>('.terminal-sessions button')?.focus()
+          else if (shownId && id !== shownId) clients.get(shownId)?.focus()
         }}
         pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}

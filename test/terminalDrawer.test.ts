@@ -731,6 +731,40 @@ describe('Code terminal controls', () => {
     }
   )
 
+  it.each(['keydown', 'pointerdown'])('cancels a pending resume on %s in the already recent pane', async kind => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const { host, root } = await mount(true)
+    const selected = () => host.querySelector('[aria-selected=true]')?.textContent
+    const active = selected()
+    const other = active === 'one' ? 'two' : 'one'
+    const shell = panes(host)[0]!
+    key(shell, 'a')
+    act(() => host.querySelector<HTMLButtonElement>('.terminal-sessions button')!.click())
+    const read = deferred<ReturnType<typeof list>>()
+    http.mockReturnValueOnce(read.promise)
+    act(() => host.querySelector<HTMLButtonElement>(`.session-title[title="${other}"]`)!.click())
+    expect(http).toHaveBeenCalledTimes(2)
+    if (kind === 'keydown') key(shell, 'b')
+    else act(() => { shell.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    await act(async () => { read.resolve(list('one', 'two')) })
+    await settle()
+    expect(selected()).toBe(active)
+    act(() => root.unmount())
+  })
+
+  it('returns focus to the same shell after closing an inactive tab', async () => {
+    http.mockResolvedValueOnce(list('one', 'two'))
+    const { host, root } = await mount(true)
+    const active = host.querySelector('[aria-selected=true]')!.textContent
+    const close = host.querySelector<HTMLButtonElement>('[aria-selected=false] ~ .ws-tab-close')!
+    focus.mockClear()
+    act(() => { close.focus(); close.click() })
+    expect(tabs(host)).toHaveLength(1)
+    expect(tabs(host)[0]!.textContent).toBe(active)
+    expect(focus).toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
   it('inserts via paste only while the original socket is open', async () => {
     http.mockResolvedValueOnce(list('one'))
     const { host, root } = await mount(true)
