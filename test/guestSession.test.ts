@@ -360,6 +360,55 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('inherits the earlier cursor interval and bounds observation history without reusing a retired answer', async () => {
+    let messages = [{ id: 10, role: 'user', text: 'Hi', at: START }, { id: 11, role: 'assistant', text: 'Hello', at: START }]
+    const exchange = messages
+    const { session, clock } = fixture(o => o.kind === 'guest.page' ? ok(o, { messages, more: true })
+      : o.kind === 'guest.send' ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }),
+        ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }]] : [])
+    session.start()
+    try {
+      for (let i = 0; i < 2; i++) {
+        const sent = await session.send('c_1', 'furina', 'Hi')
+        await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      }
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+      clock.advance(1)
+      messages = [{ ...exchange[0], id: 9 }]
+      expect((await session.page('c_1', 10)).messages[0]).toMatchObject({ firstSeenAt: START, returnedAt: START })
+      for (let offset = 0; offset < 1000; offset += 50) {
+        messages = Array.from({ length: 50 }, (_, i) => ({ ...exchange[0], id: offset + i }))
+        await session.page('c_busy')
+      }
+      clock.advance(1)
+      messages = [{ ...exchange[0], id: 999 }]
+      expect((await session.page('c_busy')).messages[0].firstSeenAt).toBe(START + 1)
+      messages = [{ ...exchange[0], id: 9 }]
+      expect((await session.page('c_1')).messages[0].firstSeenAt).toBe(START + 2)
+      messages = exchange
+      await session.page('c_1')
+      expect(session.turnRows()).toHaveLength(1)
+    } finally { session.stop() }
+  })
+
+  it('keeps the newest 100 completed turns without evicting open or failed turns', () => {
+    const opens = Array.from({ length: 103 }, (_, i) => open({ turn: `t_${i}` }))
+    const { session, mailbox } = fixture(() => [], opens)
+    try {
+      session.handle(mailbox.sealedForGuest('guest.failed', { turn: 't_0', n: 0, code: 'turn_failed' }, 'dev_owner', 1))
+      for (let i = 1; i <= 101; i++) {
+        session.handle(mailbox.sealedForGuest('guest.done', { turn: `t_${i}`, n: 0, part: 0, parts: 1, text: 'Hello', usage: {} }, 'dev_owner', i + 1))
+        if (i === 100) expect(session.snapshot('t_1')?.state.kind).toBe('done')
+      }
+      expect(session.turnRows().filter(row => row.snapshot.state.kind === 'done')).toHaveLength(100)
+      expect(session.snapshot('t_1')).toBeNull()
+      expect(session.snapshot('t_101')?.state.kind).toBe('done')
+      expect(session.snapshot('t_0')?.state.kind).toBe('failed')
+      expect(session.snapshot('t_102')?.state.kind).toBe('arriving')
+    } finally { session.stop() }
+  })
+
   it('slash text is refused locally', async () => {
     const { session, mailbox } = fixture()
     await expect(session.send('c_1', 'furina', '/model gpt')).rejects.toMatchObject({ code: 'slash_refused' })

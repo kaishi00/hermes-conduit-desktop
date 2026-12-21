@@ -187,7 +187,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const { rows, claims } = useMemo(() => {
     const claims = new Map<number, string>()
     for (const message of messages) {
-      const claimant = historyState.claims.get(message.id)
+      const claimant = historyState.claims.get(message.id) ?? message.retiredBy
       if (claimant) claims.set(message.id, claimant)
     }
     const rows = chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts,

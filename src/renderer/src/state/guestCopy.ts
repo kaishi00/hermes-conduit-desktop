@@ -240,14 +240,14 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       || Math.abs(a.at - sentAt) - Math.abs(b.at - sentAt))
     const best = candidates[0]
     const ownAnswer = best?.id !== undefined && best.at <= sentAt && history && snapshot.text
-      && guestReplyAfter(history.messages, best.id, snapshot.text, usedReplies, history.earlier) !== undefined
+      && guestReplyAfter(history.messages, best.id, snapshot.text, usedReplies, history.earlier, undefined, snapshot.turn) !== undefined
     const yieldCopy = superseded && best && reserved(best) && candidates.length === 1 && !ownAnswer
     // A first read spanning the send might contain an older identical row,
     // even with a matching timestamp. Only a fresh, uninterrupted copy of
     // this turn's completed answer can disambiguate that original row.
     const confirmed = !best && !established && done && history && history.readAt >= sentAt && snapshot.text
       ? group.find(copy => !owner(copy) && copy.id !== undefined && spansSend(copy)
-        && guestReplyAfter(history.messages, copy.id, snapshot.text, usedReplies, history.earlier, sentAt) !== undefined)
+        && guestReplyAfter(history.messages, copy.id, snapshot.text, usedReplies, history.earlier, sentAt, snapshot.turn) !== undefined)
       : undefined
     const match = established ?? confirmed ?? (yieldCopy ? undefined : best)
     if (match) {
@@ -261,7 +261,7 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       // An unclaimed superseding row is evidence only for that same answer.
       const anchor = match ?? group.find(copy => reserved(copy) && !owner(copy) && copy.at > sentAt)
       if (anchor?.id !== undefined) {
-        const reply = guestReplyAfter(history.messages, anchor.id, snapshot.text, usedReplies, history.earlier)
+        const reply = guestReplyAfter(history.messages, anchor.id, snapshot.text, usedReplies, history.earlier, undefined, snapshot.turn)
         if (reply !== undefined) {
           usedReplies.add(reply)
           return []

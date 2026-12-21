@@ -202,7 +202,7 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
-  it.each(['distinct row', 'exact reply'])('requires evidence after a read spans a send: %s', async evidence => {
+  it.each(['distinct row', 'exact reply', 'complete exchange'])('requires evidence after a read spans a send: %s', async evidence => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
     const row = { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
     const answer = { ok: true as const, value: { messages: [row], more: false } }
@@ -219,6 +219,18 @@ describe('guest chat', () => {
           state: done ? { kind: 'done', usage: {} } : { kind: 'arriving' } } }))
       clock.mockReturnValue(103_500)
       await act(async () => send())
+      if (evidence === 'complete exchange') {
+        answer.value.messages.push({ ...row, role: 'assistant', text: 'Saved reply', id: 2, at: 104 })
+        await act(async () => send(true))
+        clock.mockReturnValue(104_000)
+        await act(async () => finish(answer))
+        // The close queued a fresh read. An exact answer first received with
+        // this question is affirmative evidence, not just a timestamp match.
+        expect(page).toHaveBeenCalledTimes(2)
+        expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+        expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+        return
+      }
       await act(async () => finish(answer))
       expect(host.textContent?.match(/Yes/g)).toHaveLength(2)
       clock.mockReturnValue(104_000)

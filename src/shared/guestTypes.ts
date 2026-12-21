@@ -27,6 +27,8 @@ export type GuestAuthorRow = { kind: 'owner' } | { kind: 'guest'; id: string | n
 export interface GuestMessageRow {
   /** Local seconds from the first read of this ID, never supplied by the owner. */
   firstSeenAt?: number; returnedAt?: number
+  /** Local turn whose completed exchange already consumed this row. */
+  retiredBy?: string
   id: number; role: string; text: string; at: number; author: GuestAuthorRow | null; truncated: boolean
   /** Stage 3 owners: the message's files and cards. */
   files?: GuestFileRow[]; cards?: GuestCardsRow | null

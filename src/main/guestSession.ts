@@ -30,9 +30,9 @@ export class GuestRequestError extends Error {
 export type GuestStartedBy = { kind: 'owner' } | { kind: 'guest'; id: string; name: string }
 export interface GuestChatRow { id: string; title: string; updatedAt: number; startedBy: GuestStartedBy; mine: boolean }
 export type GuestAuthor = { kind: 'owner' } | { kind: 'guest'; id: string | null; name: string }
-interface Observation { firstSeenAt: number; returnedAt: number; retired?: boolean }
+interface Observation { firstSeenAt: number; returnedAt: number }
 export interface GuestMessage {
-  firstSeenAt?: number; returnedAt?: number
+  firstSeenAt?: number; returnedAt?: number; retiredBy?: string
   id: number; role: string; text: string; at: number; author: GuestAuthor | null; truncated: boolean
   files: GuestFileRow[]; cards: GuestCardsRow | null; missingPictures: number
 }
@@ -66,6 +66,9 @@ export class GuestSession {
   // A second window must not treat a previously seen answer as new evidence.
   // Bound observations separately from transcript contents; store no message text.
   private readonly observations = new Map<string, Observation>()
+  // Independent of observation churn: browsing older pages must not let a
+  // second identical send spend the same question and answer IDs again.
+  private readonly retiredBy = new Map<string, string>()
   private readonly finished = new Set<string>()
   revoked = false
 
@@ -312,6 +315,8 @@ export class GuestSession {
         files: fileRows(r.files), cards: cardsRow(r.cards), missingPictures: missing }]
     })
     const returnedAt = this.now()
+    // Rows before this cursor already existed when its page was read.
+    // A later pagination click cannot make them evidence for a new send.
     const cursor = before === undefined ? undefined : this.observations.get(`${chat}:${before}`)
     for (const row of messages) {
       const key = `${chat}:${row.id}`
@@ -322,8 +327,12 @@ export class GuestSession {
       Object.assign(row, { firstSeenAt: timing.firstSeenAt, returnedAt: timing.returnedAt })
     }
     while (this.observations.size > 1000) this.observations.delete(this.observations.keys().next().value!)
-    const page = { messages, more: data.more === true }
-    if (before === undefined) this.pruneClosed(chat, page)
+    const page: GuestPage = { messages, more: data.more === true }
+    if (before === undefined) this.pruneClosed(chat, page, askedAt)
+    for (const row of page.messages) {
+      const turn = this.retiredBy.get(`${chat}:${row.id}`)
+      if (turn) row.retiredBy = turn
+    }
     return page
   }
 
@@ -586,9 +595,8 @@ export class GuestSession {
   /** A new window still needs the completed answer while history contains
    * only the question. Never prune by a later timestamp or another guest's
    * words alone. Each assistant row can retire at most one kept answer. */
-  pruneClosed(chat: string, page: GuestPage): void {
-    const observation = (id: number) => this.observations.get(`${chat}:${id}`)
-    const used = new Set(page.messages.filter(row => observation(row.id)?.retired).map(row => row.id))
+  pruneClosed(chat: string, page: GuestPage, askedAt = this.now()): void {
+    const used = new Set(page.messages.filter(row => this.retiredBy.has(`${chat}:${row.id}`)).map(row => row.id))
     for (const [turn, sent] of this.sentTurns) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue
       const transcript = this.transcripts.get(turn)
@@ -597,17 +605,20 @@ export class GuestSession {
         && (row.returnedAt ?? Infinity) >= sent.sentAt
         && Math.abs(row.at - sent.sentAt) <= PAGE_CLOCK_GRACE_S && (row.author === null || (row.author.kind === 'guest'
           && this.access.guestId !== null && row.author.id === this.access.guestId)))
-        .sort((a, b) => Math.abs(a.at - sent.sentAt) - Math.abs(b.at - sent.sentAt))[0]
+        // A distinct post-send row takes precedence over a closer, ambiguous
+        // row from an earlier read, just as in the renderer.
+        .sort((a, b) => Number((a.firstSeenAt ?? Infinity) < sent.sentAt) - Number((b.firstSeenAt ?? Infinity) < sent.sentAt)
+          || Math.abs(a.at - sent.sentAt) - Math.abs(b.at - sent.sentAt))[0]
       if (!question) continue
       const spanning = (question.firstSeenAt ?? Infinity) < sent.sentAt
-      if (spanning && !transcript.text) continue
+      if (spanning && (!transcript.text || askedAt < sent.sentAt)) continue
       const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined)
       if (reply === undefined) continue
       for (const id of [question.id, reply]) {
         used.add(id)
-        const known = observation(id)
-        if (known) known.retired = true
+        this.retiredBy.set(`${chat}:${id}`, turn)
       }
+      while (this.retiredBy.size > 1000) this.retiredBy.delete(this.retiredBy.keys().next().value!)
       this.drop(turn)
     }
   }
