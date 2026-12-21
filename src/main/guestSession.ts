@@ -272,7 +272,10 @@ export class GuestSession {
     const data = await this.request('guest.bots', {})
     // A malformed/partial answer must not read as "all bots gone"; keep what was known.
     const bots = botsOf(data.bots)
-    if (!bots) throw new GuestRequestError('unavailable')
+    if (!Array.isArray(data.bots) || !bots || bots.length !== data.bots.length
+      || bots.some(bot => !bot.id.trim() || !bot.name.trim()) || new Set(bots.map(bot => bot.id)).size !== bots.length) {
+      throw new GuestRequestError('unavailable')
+    }
     return { bots, features: featuresOf(data.features) }
   }
 

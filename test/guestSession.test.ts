@@ -90,6 +90,21 @@ describe('guest session', () => {
     } finally { malformed.session.stop() }
   })
 
+  it('rejects the entire roster if any row is invalid or repeated, without changing stored bots or features', async () => {
+    const valid = { id: 'mei', name: 'Mei' }
+    for (const bots of [[{}], [valid, {}], [valid, valid], [{ id: '', name: 'Mei' }], [{ id: 'mei', name: '  ' }]]) {
+      const { session, store } = fixture(o => o.kind === 'guest.bots' ? ok(o, { bots, features: ['files'] }) : [])
+      session.start()
+      try {
+        const before = structuredClone(store.access(OWNER.inbox))
+        await expect(session.refreshBots()).rejects.toMatchObject({ code: 'unavailable' })
+        expect(session.access.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+        expect(store.access(OWNER.inbox)?.bots).toEqual(before?.bots)
+        expect(store.access(OWNER.inbox)?.features).toEqual(before?.features)
+      } finally { session.stop() }
+    }
+  })
+
   it('a resent request keeps its req and takes one answer', async () => {
     let asked = 0
     const { session, mailbox } = fixture((o) => (asked++ === 0 ? [] : ok(o, { bots: [] })))
