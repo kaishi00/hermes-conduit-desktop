@@ -31,8 +31,12 @@ export function sharingTitle(owner: string | null, bots: readonly GuestBotRow[])
   return t('{owner} is sharing {bots} with you', { owner: ownerLabel(owner), bots: shared })
 }
 
-export const privacyNote = (owner: string | null) =>
-  t("These bots run on {owner}'s computer, so {owner} can read anything you send them, even in a private chat.", { owner: ownerLabel(owner) })
+/** Before accepting an invite: only join if the person running Hermes is trusted. */
+export const joinTrustNote = () => t('Only join if you trust who runs Hermes.')
+
+/** Who can read what a guest sends, before accepting an invite. */
+export const privacyNote = () =>
+  t("Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.")
 
 /** A join that didn't go through, in the person's words. */
 export function joinErrorMessage(code: string, owner: string | null): string {

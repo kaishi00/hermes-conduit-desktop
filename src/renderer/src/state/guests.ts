@@ -227,14 +227,22 @@ export const modeName = (mode: GuestMode) => (mode === 'shared' ? t('Shared') : 
 export const dailyLimitName = (limit: number | null) => (limit === null ? t('Off') : t('{count} turns', { count: limit }))
 export const usageLine = (guest: OwnerGuest) => t('{count} turns this month', { count: guest.turnsThisMonth })
 
-export function modeText(mode: GuestMode, guest: string, bot: string): string {
+export function modeText(mode: GuestMode, guest: string, bot: string, multiple = false): string {
   return mode === 'shared'
-    ? t('One {bot} for both of you. {guest} sees all your chats with {bot}, including every past one, and you see theirs.', { bot, guest })
+    ? multiple
+      ? t('{guest} can see all your chats with these bots, including past ones. You can see theirs too.', { guest })
+      : t('One {bot} for both of you. {guest} sees all your chats with {bot}, including every past one, and you see theirs.', { bot, guest })
     : t("{guest} starts fresh with their own chats. Your chats with {bot} stay yours, and you don't see theirs in Conduit.", { bot, guest })
 }
 
-export const permissionsNote = (guest: string, bot: string) =>
-  t("{guest} can do what {bot}'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it.", { guest, bot })
+export const permissionsNote = (guest: string, bot: string, multiple = false) =>
+  multiple
+    ? t("{guest} can do what these bots' permissions allow, on your Hermes and your keys.", { guest })
+    : t("{guest} can do what {bot}'s permissions allow, on your Hermes and your keys.", { guest, bot })
+
+/** Before the invite code: the family trust, who can read the chats, and conditional model-provider processing. */
+export const shareRiskNote = (guest: string) =>
+  t("Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.", { guest })
 
 const NONE: ReadonlySet<string> = new Set()
 

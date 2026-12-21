@@ -13,7 +13,7 @@ import { useGuestReadiness, type OwnerClient } from '../state/guestReadiness'
 import { RoomSetupSection } from './RoomSetupSection'
 import {
   commandsCaption, DAILY_LIMITS, dailyLimitName, guestBotStatus, GuestsError, guestsCode, guestsMessage, lastSeen, MAX_GUEST_NAME, modeName, modeText,
-  permissionsNote, usageLine, type GuestBotStatus, type GuestInviteMade, type GuestMode, type OwnerGuest,
+  permissionsNote, shareRiskNote, usageLine, type GuestBotStatus, type GuestInviteMade, type GuestMode, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
 import { keepLinkName, MAX_NAME_LENGTH, readLinkName } from '../state/roomLinks'
@@ -311,6 +311,13 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
         : t('This is {name}’s only bot, and it isn’t in this bot list. Set up another bot and switch it on here, then remove this one, or revoke this guest’s access.', { name: guest.name }))
   const repairIds = guest.bots.filter((id) => guestBotStatus(guest, id, rosterIds) === 'stale')
   const needsRepair = repairIds.length > 0
+  const chatBot = guest.bots.length === 1
+    ? (() => {
+        const id = guest.bots[0]!
+        const status = guestBotStatus(guest, id, rosterIds)
+        return status === 'present' ? (available.find((b) => b.id === id)?.name ?? id) : id
+      })()
+    : t('these bots')
   if (invitingDevice) return <ShareWithGuestSheet bots={bots} owner={owner} client={model.client} guest={guest} reload={model.load} onClose={() => { setInvitingDevice(false); void model.load() }} />
 
   async function revoke() {
@@ -359,6 +366,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
         ))}
       </div>
       <p className="meta">{t("Applies to {name}'s new chats.", { name: guest.name })}</p>
+      <p className="meta">{modeText(guest.mode, guest.name, chatBot, guest.bots.length > 1)}</p>
       <h3>{t('Daily limit')}</h3>
       <div className="segmented wraps" role="group" aria-label={t('Daily limit')}>
         {DAILY_LIMITS.map((limit) => (
@@ -537,8 +545,9 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
               <button key={each} type="button" aria-pressed={mode === each} disabled={working || !!guest} onClick={() => setMode(each)}>{modeName(each)}</button>
             ))}
           </div>
-          <p className="meta">{modeText(mode, guestName, botName)}</p>
-          <p className="meta">{permissionsNote(guestName, botName)}</p>
+          <p className="meta">{modeText(mode, guestName, botName, shared.length > 1)}</p>
+          <p className="meta">{permissionsNote(guestName, botName, shared.length > 1)}</p>
+          <p className="meta">{shareRiskNote(guestName)}</p>
           <h3>{t('Bots')}</h3>
           {shared.map((each) => {
             const state = guest ? guestBotStatus(guest, each.id, rosterIds) : (readiness.known(each.id) ? 'present' : 'missing')

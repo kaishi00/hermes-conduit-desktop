@@ -18,6 +18,8 @@
   text-align: center;
 }
 .guest-invite-card h2 { margin: 0; font-size: 17px; }
+.guest-invite-card .hint { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.guest-invite-card .guest-trust { color: var(--text); font-weight: 600; }
 
 .guest-faces { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .guest-face {
