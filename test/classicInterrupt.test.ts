@@ -4,10 +4,16 @@ import { createRoot } from 'react-dom/client'
 import { beforeAll, expect, it, vi } from 'vitest'
 
 const render = vi.hoisted(() => vi.fn())
+const here = vi.hoisted(() => vi.fn())
+const output = vi.hoisted(() => ({ current: 'hermes' }))
 vi.mock('../src/renderer/src/state/voice', async original => ({ ...await original<object>(), speak: render }))
-vi.mock('../src/renderer/src/state/speechOutput', () => ({ speechOutput: () => 'hermes' }))
+vi.mock('../src/renderer/src/state/speechOutput', () => ({ speechOutput: () => output.current }))
+vi.mock('../src/renderer/src/state/speechServerSpeech', async original => ({ ...await original<object>(), speakHere: here }))
 vi.mock('../src/renderer/src/state/useRecorder', () => ({
-  useRecorder: () => ({ start: async () => false, stop: async () => null, cancel: () => undefined, level: 0 })
+  useRecorder: () => ({
+    start: async () => false, stop: async () => null, cancel: () => undefined, level: 0,
+    error: null, recording: false, elapsed: 0, onLevel: () => () => undefined
+  })
 }))
 
 let VoiceCall: (props: Record<string, unknown>) => null
@@ -56,5 +62,33 @@ it.each(['Interrupt', 'Hold to talk', 'Keep playing', 'Unmount', 'Replace'])('ha
     act(() => root.unmount())
     localStorage.removeItem('conduit.voice.pushToTalk')
     vi.unstubAllGlobals()
+  }
+})
+
+it("keeps a newer line's stop when an older computer-voiced line finishes late", async () => {
+  output.current = 'computer'
+  here.mockReset()
+  const lines: { stop: ReturnType<typeof vi.fn>; finish: () => void }[] = []
+  here.mockImplementation(() => {
+    let finish!: () => void
+    const done = new Promise<void>(resolve => { finish = resolve })
+    const line = { stop: vi.fn(), finish }
+    lines.push(line)
+    return { stop: line.stop, done }
+  })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    // StrictMode runs the opening line twice: the first is replaced by the second.
+    act(() => root.render(createElement(StrictMode, null, createElement(VoiceCall, props({})))))
+    expect(lines).toHaveLength(2)
+    expect(lines[0].stop).toHaveBeenCalled()
+    await act(async () => lines[0].finish())
+    const interrupt = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Interrupt')
+    await act(async () => interrupt!.click())
+    expect(lines[1].stop).toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    output.current = 'hermes'
   }
 })
