@@ -16,6 +16,7 @@ let answerNo = false
 let gaEvents = false
 let onOffer: (() => void) | undefined
 let beforeDispatch: (() => void) | undefined
+let briefingRestOf: ((briefing: string) => string) | undefined
 const chatReads: string[] = []
 vi.mock('../src/renderer/src/gateway', async original => ({
   ...(await original<typeof import('../src/renderer/src/gateway')>()),
@@ -32,7 +33,8 @@ vi.mock('../src/renderer/src/gateway', async original => ({
         onOffer?.()
         if (refuse) throw new Error('No network.')
         if (answerNo) return { ok: false, detail: 'GPT-Live is off on this host.' }
-        return { ok: true, auth: 'subscription', ...(gaEvents ? { events: 'ga' } : {}), transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true }
+        const rest = briefingRestOf && typeof body?.briefing === 'string' ? briefingRestOf(body.briefing) : undefined
+        return { ok: true, auth: 'subscription', ...(gaEvents ? { events: 'ga' } : {}), transport: { type: 'webrtc', sdp: 'v=0 answer' }, briefing_applied: true, ...(rest ? { briefing_rest: rest } : {}) }
       }
       return {}
     }
@@ -86,6 +88,7 @@ beforeEach(() => {
   lookup.mockClear()
   onOffer = undefined
   beforeDispatch = undefined
+  briefingRestOf = undefined
   bodies.length = 0
   peers.length = 0
   channels.length = 0
@@ -687,6 +690,12 @@ describe('GPT-Live automatic memory in a mounted call', () => {
   }
   const input = (dc: Channel, text: string) => deliver(dc, { type: 'input_transcript.added', item: { text } })
   const final = (dc: Channel, transcript: string) => deliver(dc, { type: 'turn.done', turn: { role: 'user', transcript } })
+  const instructionsSent = (dc: Channel) => dc.sent.map(row => JSON.parse(row)).flatMap(row => {
+    if (row.type === 'session.instructions.append') return [String(row.content)]
+    if (row.type !== 'session.context.append') return []
+    const parts = (row.content as { text?: string }[]).map(part => part.text ?? '')
+    return parts.length && parts[0]!.startsWith('[Background instructions only.') ? parts : []
+  }).join('')
 
   it.each([false, true])('revocation after IPC but before session dispatch omits memory, not the rules (GA: %s)', async ga => {
     gaEvents = ga
@@ -710,6 +719,32 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     const instructions = dc.sent.map(row => JSON.parse(row)).filter(row => row.type === 'session.instructions.append').map(row => row.content).join('')
     expect(instructions).not.toContain('Startup reference')
     expect(instructions).toContain('Conduit voice app rules')
+    expect(instructions).toContain('Language:')
+    act(() => root.unmount())
+  })
+
+  it('sends only the closing rules when a server-seeded briefing is rebuilt after memory revocation', async () => {
+    owner.set('automatic')
+    briefingRestOf = briefed => briefed.slice(briefed.indexOf('<hermes_memory>'))
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    expect(bodies[0]!.briefing).toContain('Startup reference')
+    const instructions = instructionsSent(dc)
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).not.toContain('Conduit voice app rules')
+    expect(instructions).toContain('Asking first is off for this call')
+    expect(instructions).toContain('Language:')
+    act(() => root.unmount())
+  })
+
+  it('sends only the unapplied closing suffix of a partially seeded briefing after revocation', async () => {
+    owner.set('automatic')
+    briefingRestOf = briefed => briefed.slice(briefed.lastIndexOf('\nLanguage: '))
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    const instructions = instructionsSent(dc)
+    expect(instructions).not.toContain('Startup reference')
+    expect(instructions).not.toContain('Asking first is off for this call')
     expect(instructions).toContain('Language:')
     act(() => root.unmount())
   })
@@ -816,12 +851,43 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     gaEvents = ga
     owner.set('automatic')
     const { root, dc } = await start()
-    for (const words of ['Job 2: hold that', 'hold that', 'never mind', 'Read chat: 2', 'Find chat: GPU', 'Call me:', 'call me when it is done', 'Mode: ask first']) {
+    for (const words of [
+      'Job 2: hold that',
+      'hold that',
+      'never mind',
+      'Read chat: 2',
+      'Find chat: GPU',
+      'Call me:',
+      'call me when it is done',
+      'Mode: ask first',
+      'check with me before sending things to Hermes',
+      'ask me first',
+      'stop checking',
+      'send directly',
+      'read the last reply',
+      'say that again'
+    ]) {
       if (ga) deliver(dc, { type: 'session.input_transcript.delta', delta: words })
       else final(dc, words)
       await advance(3500)
       expect(queries()).toEqual([])
     }
+    act(() => root.unmount())
+  })
+
+  it('keeps a read-back local when assistant speech splits its words, and searches an ordinary question', async () => {
+    gaEvents = true
+    owner.set('automatic')
+    const { root, dc } = await start()
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'read the' })
+    await advance(1000)
+    deliver(dc, { type: 'session.output_transcript.delta', delta: 'One moment.' })
+    deliver(dc, { type: 'session.input_transcript.delta', delta: ' last reply' })
+    await advance(3500)
+    expect(queries()).toEqual([])
+    deliver(dc, { type: 'session.input_transcript.delta', delta: 'What did I say that upset him?' })
+    await advance(4000)
+    expect(queries()).toEqual(['What did I say that upset him?'])
     act(() => root.unmount())
   })
 

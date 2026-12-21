@@ -19,6 +19,9 @@ export type Sharing = 'off' | 'startup' | 'automatic'
 
 export function gptLiveMemory(host: string, profile = 'default') {
   const key = `${legacy}:${JSON.stringify([host, profile || 'default'])}`
+  // Without a dashboard host nothing can be pinned, so the setting fails
+  // closed: it reads Off, refuses to turn on, and never captures a grant.
+  // Transcripts and startup facts are never sent unpinned.
   // An opt-out and back in from a different window must invalidate a pending
   // result even before this window processes its queued storage events.
   function token(): string {

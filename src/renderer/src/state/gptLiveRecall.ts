@@ -18,6 +18,28 @@ export interface RecallBody {
   voice_turn: { call_id: string; turn_id: string; revision: number; previous_revision?: number }
 }
 
+// Natural speech for the ask-first switch (DELEGATED_ASK_FIRST_RULE): the
+// model's "Mode: ask first" / "Mode: send directly" marker can arrive late or
+// not at all, especially in GA, which carries no delegation text.
+const ASK_FIRST_WORDS =
+  /^(?:(?:please|can you|could you|would you|will you) )?(?:from now on |always )?(?:ask me first|check with me before\b|stop checking|send directly)\b/
+
+/** A request to hear a reply again, or whether Hermes answered. Kept close to
+ * the verb and its object so an ordinary question like "What did I say that
+ * upset him?" or "read my notes and tell me about it" still searches. */
+function readBackRequest(words: string): boolean {
+  // "read back", "read it back", "read the message back to me"
+  if (/\bread\b(?: \w+){0,2} back\b/.test(words)) return true
+  // "read/repeat/replay/play/say the last reply", "read me the message again"
+  if (/^(?:(?:please|hermes|can you|could you|would you|will you) ){0,3}(?:read|repeat|replay|play|say)(?: me| us)?(?: \w+){0,3} (?:reply|response|message|answer)\b/.test(words)) return true
+  // "say that again", "read it aloud", "repeat that", "play that again"
+  if (/^(?:(?:please|hermes|can you|could you|would you|will you) ){0,3}(?:read|repeat|replay|play) (?:it|that|this|them)(?: (?:again|back|aloud|out loud|to me|for me|once more|word for word))*(?: please)?$/.test(words)) return true
+  if (/^(?:(?:please|hermes|can you|could you|would you|will you) ){0,3}say (?:it|that|this)(?: (?:again|back|aloud|out loud|to me|for me|once more))+(?: please)?$/.test(words)) return true
+  // "what did Hermes say", "what has Hermes replied", "did Hermes reply"
+  if (/\bwhat (?:did|does|has) (?:hermes|you) (?:say|said|reply|replied|answer|answered)\b/.test(words)) return true
+  return /\b(?:did|does|has) (?:hermes|you) (?:reply|replied|say|said|answer|answered)\b/.test(words)
+}
+
 // A local control isn't a memory question.
 export function localControl(text: string): boolean {
   if (isReadBack(text) || isEndCall(text) || isApprove(text) || isDeny(text) || answerWords(text) !== null ||
@@ -25,12 +47,15 @@ export function localControl(text: string): boolean {
       findChatMarker(text) !== null || callMeMarker(text)) return true
   // GA has no delegation text; frameless finals can beat their marker too.
   // No job target here: recognize bare changes but never authorize a redirect.
+  // Bare "update/change the job" and "update/change it" are left out on
+  // purpose: a mounted GA probe delegated "update the job" as an ordinary
+  // request, so filtering it would drop the lookup of an intentional request.
   if (directedJobChange(text, '', false)) return true
   const words = text.toLowerCase().replace(/[\p{P}\s]+/gu, ' ').trim()
   return /^(?:(?:please|can you|could you) )?(?:(?:find|read|open|search) (?:a |the |my |for )?(?:chats?|conversations?)\b|(?:add to |change |update |stop |pause |cancel )?job \d+\b|call me(?:$| (?:when|once|after|about|back)\b))/.test(words) ||
     isClassicEndCommand(text) || /^(?:job status|(?:check |cancel (?:all )?|stop )?background jobs|background job status|后台任务状态|取消后台任务)$/.test(words) ||
     /\b(?:hang up|(?:end|close) (?:the |this )?(?:call|conversation)|goodbye|bye)(?: please)?$/.test(words) ||
-    /\b(?:read back|(?:read|repeat|replay|say|play)\b.*\b(?:reply|response|message|answer|again|it|that)|what (?:did|has) (?:hermes|you) (?:said|say|reply)|did hermes reply)\b/.test(words) ||
+    ASK_FIRST_WORDS.test(words) || readBackRequest(words) ||
     /(?:读|念|重复).*(?:回复|回答|消息)|挂断|结束通话/.test(words)
 }
 

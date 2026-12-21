@@ -32,6 +32,7 @@ import {
   WAITING_FOR_CHAT,
   appendMessages,
   briefing,
+  briefingClosing,
   closeMessage,
   decode,
   gptLiveBilling,
@@ -921,7 +922,7 @@ export function GptLiveCall({
     // The reconnect attempt under way.
     let attempting = 0
     // Read once per call: a reconnect's session gets the same briefing.
-    let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; phone: PhoneReads } | null = null
+    let setup: { seeded: { role: 'user' | 'assistant'; text: string }[]; briefed: (rules: boolean) => string; closing: () => string; phone: PhoneReads } | null = null
 
     // Closes the session's peer and channel, keeping the microphone for the next one.
     const closePeer = () => {
@@ -1084,9 +1085,11 @@ export function GptLiveCall({
         // transcript), so a marker could never match there and the model would be taught a read it can't make.
         const briefed = (rules: boolean) =>
           briefing(language(), persona, sharing.snapshot(), asked, undefined, undefined, phone.context, rules ? gptLivePhoneRules(phone.tools) + gptLiveBrowserBlock(browser) : '')
-        setup = { seeded, briefed, phone }
+        // After the persona, phone context and memory: safe without memory.
+        const closing = () => briefingClosing(language(), asked)
+        setup = { seeded, briefed, closing, phone }
       } else void sharing.configure(false)
-      const { briefed, phone } = setup
+      const { briefed, closing, phone } = setup
       const briefedText = briefed(teachesPhoneReads(billing))
       const includesMemory = !!sharing.snapshot()
       phoneRef.current = phone
@@ -1126,14 +1129,27 @@ export function GptLiveCall({
       if (!answer.briefingApplied || answer.briefingRest) {
         const sendBriefing = () => {
           if (pc.current !== peer || over()) return
-          // The offer or the channel opening can outlive consent. Even a
-          // server-supplied remainder might contain memory: rebuild from
-          // allowed inputs rather than losing the call's rules and language.
+          // The offer or the channel opening can outlive consent.
           const rebuild = includesMemory && !sharing.snapshot()
           const phoneRules = teachesPhoneReads(billing, answer.dialect)
-          const late = !rebuild && answer.briefingRest
-            ? answer.briefingRest
-            : withVoiceInstructions(!rebuild && phoneRules ? briefedText : briefed(phoneRules), answer.voiceInstructions)
+          let late: string
+          if (rebuild && answer.briefingRest) {
+            // The host already applied a prefix of the briefing we sent, which
+            // may hold memory. Its remainder can't be replayed after
+            // revocation, and resending the rebuilt whole would repeat the
+            // applied rules and persona. Only the closing rules after memory
+            // are proven memory-free: send them, less any part the host's
+            // remainder already covers when that is provable.
+            const closingRules = closing()
+            const rest = Array.from(answer.briefingRest)
+            const rulesChars = Array.from(closingRules)
+            const covered = rest.length <= rulesChars.length && briefedText.endsWith(closingRules) && briefedText.endsWith(answer.briefingRest)
+            late = withVoiceInstructions(covered ? rulesChars.slice(rulesChars.length - rest.length).join('') : closingRules, answer.voiceInstructions)
+          } else if (!rebuild && answer.briefingRest) {
+            late = answer.briefingRest
+          } else {
+            late = withVoiceInstructions(!rebuild && phoneRules ? briefedText : briefed(phoneRules), answer.voiceInstructions)
+          }
           append(late, 'instructions', null)
         }
         if (dc.readyState === 'open') sendBriefing()

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APPEND_MAX_BYTES, appendMessages, TurnAssembler } from '../src/renderer/src/state/gptLive'
-import { GptLiveRecall, type RecallBody } from '../src/renderer/src/state/gptLiveRecall'
+import { GptLiveRecall, localControl, type RecallBody } from '../src/renderer/src/state/gptLiveRecall'
 
 import { CallMemory, gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 
@@ -336,5 +336,86 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     ready.mockReturnValue(false)
     await wait()
     expect(lookup).not.toHaveBeenCalled()
+  })
+})
+
+describe('local controls that are not memory questions', () => {
+  it.each([
+    'check with me before sending things to Hermes',
+    'ask me first',
+    'stop checking',
+    'send directly',
+    'read the last reply',
+    'Could you read the last reply?',
+    'say that again',
+    'read it back',
+    'repeat the message',
+    'what did Hermes say',
+    'did Hermes reply',
+    'Job 2: update the job',
+    'change it to Friday'
+  ])('keeps %s local', text => {
+    expect(localControl(text)).toBe(true)
+  })
+
+  it.each([
+    'What did I say that upset him?',
+    'Can you read my notes and tell me about it?',
+    'read the file and fix it',
+    // A mounted GA probe delegated "update the job" as an ordinary request:
+    // bare job-change wording is not a local control, so it stays searchable.
+    'update the job',
+    'change the job',
+    'update it',
+    'change it'
+  ])('still searches %s', text => {
+    expect(localControl(text)).toBe(false)
+  })
+
+  it('searches a fresh utterance after an empty GA speech start', async () => {
+    const { recall, queries } = harness()
+    recall.speechStarted() // noise: no delta and no completion followed
+    recall.speechStarted()
+    recall.input('New question', true)
+    await wait(TurnAssembler.USER_QUIET_MS + 300)
+    expect(queries()).toEqual(['New question'])
+  })
+
+  it('keeps a repeated provider start and a delayed delta in the same question', async () => {
+    const { recall, queries } = harness()
+    recall.speechStarted()
+    recall.input('First half', true)
+    recall.speechStarted() // a repeated start is not a new boundary
+    recall.input(' second half', true)
+    await wait(TurnAssembler.USER_QUIET_MS + 300)
+    expect(queries()).toEqual(['First half second half'])
+  })
+})
+
+describe('no dashboard host fails closed', () => {
+  it('reads Off, refuses to turn on and never sends memory without a host pin', async () => {
+    const key = `conduit.gptLiveMemory:${JSON.stringify(['', 'work'])}`
+    localStorage.setItem(key, 'automatic:stored:grant')
+    const owner = gptLiveMemory('', 'work')
+    expect(owner.read()).toBe('off')
+    expect(owner.token()).toBe('off')
+    expect(owner.capture()).toBeUndefined()
+    owner.set('automatic')
+    expect(localStorage.getItem(key)).toBe('automatic:stored:grant')
+    const httpOutcome = vi.fn(async (..._args: unknown[]) => ({ ok: true, result: context }))
+    vi.stubGlobal('conduit', { httpOutcome, httpCancel: vi.fn() })
+    const memory = new CallMemory('', 'work', owner.capture(), () => true, () => true)
+    try {
+      await memory.configure(true)
+      memory.recall.input('no host')
+      memory.recall.finish('no host')
+      await wait(4000)
+      expect(httpOutcome).not.toHaveBeenCalled()
+      expect(memory.snapshot()).toBe('')
+    } finally {
+      memory.stop()
+      vi.unstubAllGlobals()
+      localStorage.clear()
+    }
   })
 })
