@@ -47,6 +47,15 @@ describe('several quotes', () => {
     expect(givenBackSource('the', replies)).toBeNull()
   })
 
+  it('finds rendered passages across report blocks without discarding literal marks', () => {
+    const report = { key: 'report', text: 'First\n\n# **Second**\n- Third\n> Fourth', passageOnly: true }
+    const text = 'First\n\nSecond\nThird\nFourth'
+    expect(givenBackSource(text, [report])).toEqual({ source: 'report', passage: true })
+    expect(givenBackSource('First\n# Second', [report])?.source).toBe('report')
+    // The envelope carries words only: a whole reply still wins over an ambiguous passage.
+    expect(givenBackSource('Second', [{ key: 'reply', text: 'Second' }, report])).toEqual({ source: 'reply', passage: false })
+  })
+
   it('finds a short given-back quote by a whole line, and marks that line', () => {
     const replies = [
       { key: 'r1', text: 'Pick one:\nYes' },

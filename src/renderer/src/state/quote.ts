@@ -388,7 +388,9 @@ export function holdsPassage(reply: string, passage: string): boolean {
   if ([...wanted].length < MIN_PASSAGE) {
     return reply.split(/\r?\n/).some(line => fold(drawnLine(line)) === wanted)
   }
-  return fold(reply).includes(wanted)
+  // A selection across blocks loses heading, list and quote marks. Try the literal form first (e.g. code).
+  if (fold(reply).includes(wanted)) return true
+  return reply.includes('\n') && fold(reply.split(/\r?\n/).map(drawnLine).join('\n')).includes(wanted)
 }
 
 /**
