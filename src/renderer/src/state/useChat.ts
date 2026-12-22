@@ -2268,10 +2268,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         noteChatSession(stored, sid)
         // Another device may have started a turn on the refreshed runtime.
         // Include its prefix now and read back the whole exchange on completion.
+        followedLive.current = resumed.running === true
         if (resumed.running === true) {
           gapPending.current = true
-          followedLive.current = true
-          dispatch({ type: 'reset', state: withInflight(transcriptRef.current, resumed) })
+          // Even a turn with no delta yet owns its final row, never an earlier reply.
+          const drawn = transcriptRef.current
+          const joined = { ...drawn, running: true, turnFrom: drawn.items.length }
+          dispatch({ type: 'reset', state: withInflight(joined, resumed) })
         }
         setChat(c => ({ ...c, liveId: resumed.session_id }))
         // A reset can hide the old row. Never substitute matching text or a moving newest reply.

@@ -157,6 +157,30 @@ describe('tapbacks after a reset or compression', () => {
     }
   })
 
+  it('does not give an earlier live reply the row of a turn joined before its first delta', async () => {
+    resumes.a = { messages: [
+      { role: 'assistant', content: 'saved', row_id: 2 },
+      { role: 'user', content: 'one more' },
+      { role: 'assistant', content: 'previous live reply' }
+    ] }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => method === 'session.resume'
+      ? Promise.resolve({ ok: true, result: { session_id: 'fresh', stored_session_id: 'a', running: true } })
+      : base(method, params)
+    failures.push(missing)
+    await act(async () => hook.result().react('row-2', '👍'))
+    emit({ type: 'message.complete', session_id: 'fresh', payload: {
+      text: 'new answer', persisted_turn: { final_assistant_row_id: 9 }
+    } })
+    const replies = hook.result().transcript.items.filter(i => i.kind === 'assistant')
+    expect(replies.map(i => [i.text, i.rowId])).toEqual([
+      ['saved', 2], ['previous live reply', undefined], ['new answer', 9]
+    ])
+  })
+
   it('refreshes without replaying a moving newest target', async () => {
     resumes.a = { messages: [{ role: 'assistant', content: 'live' }] }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
