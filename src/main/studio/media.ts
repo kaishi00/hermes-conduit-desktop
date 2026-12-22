@@ -16,7 +16,7 @@ import { availableParallelism } from 'node:os'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
-import { STRIP_H, STRIP_W, type Param } from '../../shared/studio'
+import { STRIP_H, STRIP_W, type EncoderPreference, type Param, type VideoEncoder, type VideoEncoding } from '../../shared/studio'
 
 /** Frames per GOP: the smallest piece a Cut copies untouched. */
 export const GOP = 15
@@ -27,8 +27,21 @@ export function rateArg(fps: number): string {
   return Number.isInteger(fps) ? String(fps) : Math.abs(fps - (ntsc * 1000) / 1001) < 1e-6 ? `${ntsc * 1000}/1001` : fps.toFixed(6)
 }
 
-/** How every Studio render and Cut piece is encoded, at the Cut's frame rate. */
-export function encodeArgs(fps: number): string[] {
+/** The hardware encoder Studio uses when the computer can encode with it (NVIDIA NVENC). */
+export const HARDWARE_ENCODER = 'h264_nvenc' as const
+
+/**
+ * How every Studio render and Cut piece is encoded, at the Cut's frame rate: fixed GOP and no B-frames, so a Cut is
+ * whole GOPs copied byte for byte. x264 and NVENC keep that shape with their own options: x264 gets its CRF and
+ * keyframe controls, NVENC its constant-quality VBR and forced IDR keyframes, never the x264 flags it would reject.
+ */
+export function encodeArgs(fps: number, encoder: VideoEncoder = 'libx264'): string[] {
+  if (encoder === HARDWARE_ENCODER)
+    return [
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+      '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '20', '-b:v', '0', '-pix_fmt', 'yuv420p',
+      '-r', rateArg(fps), '-g', String(GOP), '-bf', '0', '-no-scenecut', '1', '-forced-idr', '1'
+    ]
   return [
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
@@ -39,6 +52,63 @@ export function encodeArgs(fps: number): string[] {
 export interface Tools {
   ffmpeg: string
   ffprobe: string
+  /** The encoder this computer encodes with now (resolved when FFmpeg is found), and the reason for a CPU fallback. */
+  video?: VideoEncoding
+}
+
+/** The encoder these tools encode with now; CPU until a hardware encoder was proven to work. */
+export function videoEncoder(tools: Tools): VideoEncoder {
+  return tools.video?.encoder ?? 'libx264'
+}
+
+/** A one-line reason from an FFmpeg failure, short enough for Studio's status line. */
+function shortReason(e: unknown): string {
+  const raw = String((e as Error)?.message ?? e).replace(/^FFmpeg stopped \(\d+\):\s*/, '')
+  const line = raw.split('\n').map(x => x.trim()).find(Boolean) ?? 'FFmpeg failed'
+  return line.length > 180 ? line.slice(0, 177) + '…' : line
+}
+
+const probes = new Map<string, { ok: boolean; reason: string | null }>()
+
+/**
+ * Whether this computer can really encode with NVENC: FFmpeg listing an encoder says nothing about the driver and
+ * card, so a tiny actual encode decides it. Cached per FFmpeg binary for this process; a failure is remembered as
+ * the fallback reason.
+ */
+export async function probeHardwareEncoder(tools: Tools): Promise<{ ok: boolean; reason: string | null }> {
+  const cached = probes.get(tools.ffmpeg)
+  if (cached) return cached
+  let res: { ok: boolean; reason: string | null }
+  try {
+    await ffSlot(() =>
+      ffNow(tools, ['-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-frames:v', '3', ...encodeArgs(30, HARDWARE_ENCODER), '-an', '-f', 'null', '-'])
+    )
+    res = { ok: true, reason: null }
+  } catch (e) {
+    res = { ok: false, reason: shortReason(e) }
+  }
+  probes.set(tools.ffmpeg, res)
+  return res
+}
+
+/**
+ * The encoder Studio encodes with for `preference`: CPU when asked; Auto and GPU use NVENC only after the probe
+ * proves it encodes, and otherwise fall back to x264 with the reason shown in Studio.
+ */
+export async function resolveVideoEncoding(tools: Tools, preference: EncoderPreference): Promise<VideoEncoding> {
+  if (preference === 'cpu') return { preference, encoder: 'libx264', reason: null }
+  const probe = await probeHardwareEncoder(tools)
+  if (probe.ok) return { preference, encoder: HARDWARE_ENCODER, reason: null }
+  return { preference, encoder: 'libx264', reason: probe.reason ?? 'NVENC is not available' }
+}
+
+/** Switches these tools to x264 after a hardware encode failed, so the rest of the session uses CPU and Studio shows why. */
+export function fallBackToCpu(tools: Tools, why: unknown): void {
+  const cur = tools.video ?? { preference: 'auto' as const, encoder: 'libx264' as const, reason: null }
+  if (cur.encoder === 'libx264') return
+  const reason = shortReason(why)
+  tools.video = { preference: cur.preference, encoder: 'libx264', reason }
+  probes.set(tools.ffmpeg, { ok: false, reason })
 }
 
 /**
@@ -70,6 +140,22 @@ export async function ffSlot<T>(run: () => Promise<T>): Promise<T> {
 /** Runs FFmpeg; `input` writes its stdin (frames), and the promise settles when FFmpeg exits. */
 export function ff(tools: Tools, args: string[], input?: (stdin: Writable) => void | Promise<void>): Promise<void> {
   return ffSlot(() => ffNow(tools, args, input))
+}
+
+/**
+ * Runs an encode whose arguments depend on the encoder: if the hardware encoder fails, Studio switches to CPU
+ * (fallBackToCpu, so the status line says why) and runs the same work again with x264.
+ */
+async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[]): Promise<void> {
+  const enc = videoEncoder(tools)
+  try {
+    await ff(tools, build(enc))
+  } catch (e) {
+    if (enc === 'libx264') throw e
+    // only a CPU run that works proves the hardware encoder was what failed; a second failure is the real error
+    await ff(tools, build('libx264'))
+    fallBackToCpu(tools, e)
+  }
 }
 
 function ffNow(tools: Tools, args: string[], input?: (stdin: Writable) => void | Promise<void>): Promise<void> {
@@ -146,7 +232,7 @@ export function encoder(tools: Tools, out: string, size: { w: number; h: number 
   let stdin: Writable | null = null
   let ready!: () => void
   const started = new Promise<void>(r => (ready = r))
-  const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', out], s => {
+  const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps, videoEncoder(tools)), '-an', '-movflags', '+faststart', out], s => {
     stdin = s
     // FFmpeg gone mid-render: `done` says why, a write to it never throws
     s.on('error', () => {})
@@ -197,7 +283,7 @@ export async function conform(tools: Tools, src: string, out: string, size: { w:
   const p = previewSize(size, full)
   const tmp = out + '.part.mp4'
   try {
-    await ff(tools, ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', tmp])
+    await ffVideo(tools, enc => ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps, enc), '-an', '-movflags', '+faststart', tmp])
     renameSync(tmp, out)
   } catch (e) {
     rmSync(tmp, { force: true })
@@ -242,7 +328,7 @@ async function reencode(tools: Tools, dir: string, src: string, a: number, b: nu
   const out = join(dir, `${basename(src, '.mp4')}_${a}_${b}.mp4`)
   if (existsSync(out)) return out
   const g0 = Math.floor(a / GOP) * GOP
-  await ff(tools, ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps), '-an', out + '.tmp.mp4'])
+  await ffVideo(tools, enc => ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps, enc), '-an', out + '.tmp.mp4'])
   renameSync(out + '.tmp.mp4', out)
   return out
 }
@@ -265,7 +351,7 @@ async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: 
   if (existsSync(out)) return out
   const ax = await reencode(tools, dir, sx, bx - n, bx, fps)
   const ay = await reencode(tools, dir, sy, cy, cy + n, fps)
-  await ff(tools, ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps), '-an', out + '.tmp.mp4'])
+  await ffVideo(tools, enc => ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps, enc), '-an', out + '.tmp.mp4'])
   renameSync(out + '.tmp.mp4', out)
   return out
 }
@@ -561,18 +647,23 @@ export type ProxyKind = 'video' | 'image' | 'audio'
 export const PROXY_EXT: Record<ProxyKind, string> = { video: '.mp4', image: '.jpg', audio: '.m4a' }
 export const PROXY_MIME: Record<ProxyKind, string> = { video: 'video/mp4', image: 'image/jpeg', audio: 'audio/mp4' }
 
-/** The FFmpeg arguments for a small copy: clips 960 wide (CRF 28, AAC 96k, playable while it loads), stills a 1600-wide JPEG, sounds AAC 96k. */
-export function proxyArgs(kind: ProxyKind, src: string, out: string): string[] {
+/** The FFmpeg arguments for a small copy: clips 960 wide (quality 28, AAC 96k, playable while it loads), stills a 1600-wide JPEG, sounds AAC 96k. */
+export function proxyArgs(kind: ProxyKind, src: string, out: string, encoder: VideoEncoder = 'libx264'): string[] {
   if (kind === 'image') return ['-i', src, '-vf', "scale='min(1600,iw)':-2", '-frames:v', '1', '-q:v', '3', out]
   if (kind === 'audio') return ['-i', src, '-vn', '-c:a', 'aac', '-b:a', '96k', out]
-  return ['-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='min(960,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]
+  const video =
+    encoder === HARDWARE_ENCODER
+      ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '28', '-b:v', '0', '-pix_fmt', 'yuv420p']
+      : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p']
+  return ['-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='min(960,iw)':-2", ...video, '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]
 }
 
 /** A small copy of a file for the phone (never the master), written beside and then moved in so a reader never sees half of it. */
 export async function proxyOf(tools: Tools, src: string, out: string, kind: ProxyKind): Promise<string> {
   const tmp = `${out}.${process.pid}.${Date.now()}${PROXY_EXT[kind]}`
   try {
-    await ff(tools, proxyArgs(kind, src, tmp))
+    if (kind === 'video') await ffVideo(tools, enc => proxyArgs(kind, src, tmp, enc))
+    else await ff(tools, proxyArgs(kind, src, tmp))
     renameSync(tmp, out)
   } finally {
     rmSync(tmp, { force: true })

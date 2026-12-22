@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, readSync, renameSync, rmSync, writeSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
 import { framesAt, STILL, type Blend, type Ease, type Param, type PlanScene } from '../../shared/studio'
-import { encodeArgs, ffSlot, GOP, previewSize, probeFrames, rateArg, type Tools } from './media'
+import { encodeArgs, ffSlot, GOP, previewSize, probeFrames, rateArg, videoEncoder, type Tools } from './media'
 
 // ---- values
 
@@ -396,7 +396,7 @@ export class FrameReader {
 function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number) {
   const p = spawn(
     tools.ffmpeg,
-    ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size.w}x${size.h}`, '-framerate', rateArg(fps), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', ...encodeArgs(fps), '-an', '-movflags', '+faststart', out],
+    ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size.w}x${size.h}`, '-framerate', rateArg(fps), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', ...encodeArgs(fps, videoEncoder(tools)), '-an', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true }
   )
   let err = ''

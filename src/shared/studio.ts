@@ -783,6 +783,20 @@ export interface ExportState {
 /** The `error` of an export the person stopped: no failure, so the Cut bar says nothing of it. */
 export const EXPORT_STOPPED = 'Stopped'
 
+/** Studio's video encoder: NVIDIA NVENC when this computer can encode with it, x264 otherwise. */
+export type VideoEncoder = 'libx264' | 'h264_nvenc'
+
+/** What the person picked in Settings › Conduit Studio for Studio's video encoding. */
+export type EncoderPreference = 'auto' | 'gpu' | 'cpu'
+
+/** The encoder Studio encodes with now, and why it isn't the one asked for when it fell back. */
+export interface VideoEncoding {
+  preference: EncoderPreference
+  encoder: VideoEncoder
+  /** Why the fallback happened (hardware unavailable or failed), null when the encoder is the one asked for. */
+  reason: string | null
+}
+
 export interface StudioView {
   id: string
   title: string
@@ -823,6 +837,8 @@ export interface StudioView {
   files: string
   /** FFmpeg missing, or what else stops renders. */
   problem: string | null
+  /** The video encoder Studio encodes with now (GPU or CPU), and the fallback reason when it is not what was asked. */
+  encoding?: VideoEncoding
   /** The render commands the plan names, each with the person's answer. */
   commands: CommandAsk[]
   /** A film whose home is the person's Hermes host (studio/hostFilms.ts): the dashboard it is read from, and its name. */

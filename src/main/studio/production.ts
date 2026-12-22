@@ -97,7 +97,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2309,8 +2309,16 @@ export class Production extends EventEmitter {
     } catch (e) {
       if (this.sceneUrl(id) !== url) this.enqueue(id)
       else if (this.s.scenes[id].hash === hash) {
-        sc.error = String((e as Error).message || e).slice(0, 300)
-        this.log(`${id} v${sc.version} did not render: ${sc.error}`)
+        const why = String((e as Error).message || e)
+        if (tools.video?.encoder === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
+          // the hardware encoder failed mid-render: switch to CPU once and render the same version again
+          fallBackToCpu(tools, e)
+          this.log(`${id} v${sc.version}: hardware encoding failed, retrying with CPU (${tools.video?.reason})`)
+          this.enqueue(id)
+        } else {
+          sc.error = why.slice(0, 300)
+          this.log(`${id} v${sc.version} did not render: ${sc.error}`)
+        }
       }
     }
     this.job = null
@@ -2630,6 +2638,7 @@ export class Production extends EventEmitter {
     this.exportStop = false
     const stopped = () => this.exportStop || this.closed
     const fromPreview: string[] = []
+    let retryCpu = false
     this.push()
     try {
       // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
@@ -2688,6 +2697,12 @@ export class Production extends EventEmitter {
       const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
       if (!this.exportStop) this.log(`Export failed: ${why}`)
+      // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
+      if (!stopped() && tools.video?.encoder === 'h264_nvenc' && /FFmpeg/.test(why)) {
+        fallBackToCpu(tools, e)
+        this.log(`Export retrying with CPU encoding (${tools.video?.reason})`)
+        retryCpu = true
+      }
     } finally {
       // whichever way it ended, it isn't stopping any more
       delete state.stopping
@@ -2695,7 +2710,7 @@ export class Production extends EventEmitter {
       rmSync(dir, { recursive: true, force: true })
       this.push()
     }
-    return state
+    return retryCpu ? this.exportCut(kind, dest, key) : state
   }
 
   private exportBusy(): boolean {
@@ -4677,6 +4692,7 @@ export class Production extends EventEmitter {
 
   view(files: string, problem: string | null): StudioView {
     const version = this.planVersion()
+    const encoding = this.deps.tools()?.video
     return {
       id: this.s.id,
       title: this.s.title,
@@ -4717,6 +4733,7 @@ export class Production extends EventEmitter {
       exporting: this.exporting ? { ...this.exporting } : null,
       files,
       problem,
+      ...(encoding ? { encoding } : {}),
       commands: this.commandAsks()
     }
   }

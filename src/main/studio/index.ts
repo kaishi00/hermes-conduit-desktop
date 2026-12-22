@@ -13,13 +13,13 @@ import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, cutCopyName, filmChatTitle, type ProductionCard, type ProductionEntry, type StudioView } from '../../shared/studio'
-import { resolvedLanguage } from '../settings'
+import { NEED_FILE, cutCopyName, filmChatTitle, type EncoderPreference, type ProductionCard, type ProductionEntry, type StudioView, type VideoEncoding } from '../../shared/studio'
+import { chooseStudioEncoder, resolvedLanguage, studioEncoderChoice } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
 import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from './mirror'
-import { toolVersion, type Tools } from './media'
+import { resolveVideoEncoding, toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
@@ -109,6 +109,8 @@ export async function findTools(): Promise<void> {
     const ffprobe = ffmpeg.replace(/ffmpeg(\.exe)?$/i, m => m.replace(/ffmpeg/i, 'ffprobe'))
     if ((await toolVersion(ffmpeg)) && (await toolVersion(ffprobe))) {
       tools = { ffmpeg, ffprobe }
+      // NVENC only after a tiny actual encode proves it works; otherwise x264 with the reason Studio shows
+      tools.video = await resolveVideoEncoding(tools, studioEncoderChoice())
       toolsProblem = null
       for (const p of productions.values()) p.start()
       return
@@ -121,6 +123,20 @@ export async function findTools(): Promise<void> {
       : process.platform === 'darwin'
         ? 'Studio needs FFmpeg to render. Install it (brew install ffmpeg), then reopen Studio.'
         : 'Studio needs FFmpeg to render. Install it with your package manager, then reopen Studio.'
+}
+
+/** The encoder Studio encodes with now, and the fallback reason when it isn't the one asked for. */
+export function studioEncoding(): VideoEncoding {
+  const preference = studioEncoderChoice()
+  return tools?.video ? { ...tools.video, preference } : { preference, encoder: 'libx264', reason: null }
+}
+
+/** Saves Settings' Auto / GPU / CPU choice and resolves the encoder again at once when FFmpeg is already found. */
+export async function setStudioEncoder(preference: unknown): Promise<VideoEncoding> {
+  const valid: EncoderPreference = preference === 'gpu' || preference === 'cpu' ? preference : 'auto'
+  chooseStudioEncoder(valid)
+  if (tools) tools.video = await resolveVideoEncoding(tools, valid)
+  return studioEncoding()
 }
 
 // ---- productions
