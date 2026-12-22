@@ -69,12 +69,15 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
   const src = cutFileUrl(v, c)
   useEffect(() => {
     const el = video.current
-    if (!el || !src || el.dataset.src === src) return
+    if (!el || !src) return
     const keep = goTo.current ?? Math.round(el.currentTime * fps)
     const playOn = !el.paused
     goTo.current = null
-    el.dataset.src = src
-    el.src = src
+    // StrictMode replays setup after cleanup. Reattach the listener without reloading the video.
+    if (el.dataset.src !== src) {
+      el.dataset.src = src
+      el.src = src
+    }
     const loaded = () => {
       if (el.dataset.src !== src || (el.currentSrc && el.currentSrc !== src)) return
       el.removeEventListener('loadedmetadata', loaded)

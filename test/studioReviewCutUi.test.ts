@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { settle } from './hookHarness'
@@ -26,7 +26,7 @@ const ready = (el = video()) => {
   act(() => el.dispatchEvent(new Event('loadedmetadata')))
 }
 const tick = () => act(async () => void await new Promise(resolve => setTimeout(resolve, 70)))
-const draw = async (n: Anchor = note, passes: StudioView['passes'] = [saved]) => {
+const draw = async (n: Anchor = note, passes: StudioView['passes'] = [saved], strict = false) => {
   v = {
     id: 'fixture', title: 'Timestamp notes', folder: '/fixture', files: 'http://127.0.0.1:1/p/fixture/file?k=x',
     sceneUrl: '', page: '', stageScene: null, scenes: {}, plan: { scenes: [{ id: 'shot' }] },
@@ -37,7 +37,7 @@ const draw = async (n: Anchor = note, passes: StudioView['passes'] = [saved]) =>
   } as StudioView
   const path = '../src/renderer/src/studio/Studio'
   const { StudioApp } = await import(/* @vite-ignore */ path)
-  act(() => root.render(createElement(StudioApp)))
+  act(() => root.render(strict ? createElement(StrictMode, null, createElement(StudioApp)) : createElement(StudioApp)))
   await tick()
   click(tab('Your changes'))
   await settle()
@@ -137,4 +137,12 @@ it('keeps the pre-existing selector jump for notes without an identity key', asy
   expect(video().src).toContain('replacement.mp4')
   ready()
   expect(video().currentTime).toBeCloseTo(45 / 24 + 0.001)
+})
+it('fits the initial film to its actual dimensions after StrictMode replays mount effects', async () => {
+  await draw(note, [saved], true)
+  const el = video()
+  Object.defineProperties(el, { videoWidth: { value: 720 }, videoHeight: { value: 1280 } })
+  ready(el)
+  const box = div.querySelector<HTMLElement>('.film-box')!
+  expect(parseFloat(box.style.width) / parseFloat(box.style.height)).toBeCloseTo(720 / 1280)
 })

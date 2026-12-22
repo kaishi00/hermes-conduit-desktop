@@ -117,12 +117,14 @@ export function Cut({
   useEffect(() => {
     const el = a.current
     if (!el || !src) return
-    if (el.dataset.src === src) return
     const keep = goTo.current
     goTo.current = null
     const keepT = el.currentTime
-    el.dataset.src = src
-    el.src = src
+    // StrictMode replays setup after cleanup. Reattach the listener without reloading the video.
+    if (el.dataset.src !== src) {
+      el.dataset.src = src
+      el.src = src
+    }
     const loaded = () => {
       if (el.dataset.src !== src || (el.currentSrc && el.currentSrc !== src)) return
       el.removeEventListener('loadedmetadata', loaded)
