@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { newChatProfiles } from '../src/renderer/src/state/profileGroups'
+import { mixedBotKey } from '../src/renderer/src/state/botOrder'
 
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: async () => ({ ok: true }) },
@@ -106,9 +107,9 @@ describe('New Chat under All (issue 394)', () => {
   it('offers every combined dashboard’s profiles, and starts the chat on the one picked', async () => {
     const ownBots = [bot('default', true), bot('work')]
     const tiles = [
-      { key: 'own\u001fdefault', host: 'https://own', bot: ownBots[0], own: true },
-      { key: 'own\u001fwork', host: 'https://own', bot: ownBots[1], own: true },
-      { key: 'far\u001fresearch', host: 'https://far', bot: bot('research'), own: false }
+      { key: mixedBotKey('https://own', 'default'), host: 'https://own', bot: ownBots[0], own: true },
+      { key: mixedBotKey('https://own', 'work'), host: 'https://own', bot: ownBots[1], own: true },
+      { key: mixedBotKey('https://far', 'research'), host: 'https://far', bot: bot('research'), own: false }
     ]
     const far = { letter: 'F', color: '#123456', name: 'Far' }
     const tileBadge = (tile: { host: string }) => (tile.host === 'https://far' ? far : null)
@@ -126,9 +127,9 @@ describe('New Chat under All (issue 394)', () => {
   it('starts a chat in another dashboard’s profile picked in the column', async () => {
     const ownBots = [bot('default', true), bot('work')]
     const tiles = [
-      { key: 'own\u001fdefault', host: 'https://own', bot: ownBots[0], own: true },
-      { key: 'own\u001fwork', host: 'https://own', bot: ownBots[1], own: true },
-      { key: 'far\u001fresearch', host: 'https://far', bot: bot('research'), own: false }
+      { key: mixedBotKey('https://own', 'default'), host: 'https://own', bot: ownBots[0], own: true },
+      { key: mixedBotKey('https://own', 'work'), host: 'https://own', bot: ownBots[1], own: true },
+      { key: mixedBotKey('https://far', 'research'), host: 'https://far', bot: bot('research'), own: false }
     ]
     const onNewChat = vi.fn()
     const { host, root } = await renderList({
@@ -148,9 +149,9 @@ describe('New Chat under All (issue 394)', () => {
     localStorage.setItem('conduit.allProfiles.leftOut', JSON.stringify(['default']))
     const ownBots = [bot('default', true), bot('work')]
     const tiles = [
-      { key: 'own\u001fdefault', host: 'https://own', bot: ownBots[0], own: true },
-      { key: 'own\u001fwork', host: 'https://own', bot: ownBots[1], own: true },
-      { key: 'far\u001fdefault', host: 'https://far', bot: bot('default', true), own: false }
+      { key: mixedBotKey('https://own', 'default'), host: 'https://own', bot: ownBots[0], own: true },
+      { key: mixedBotKey('https://own', 'work'), host: 'https://own', bot: ownBots[1], own: true },
+      { key: mixedBotKey('https://far', 'default'), host: 'https://far', bot: bot('default', true), own: false }
     ]
     const onNewChat = vi.fn()
     const { host, root } = await renderList({ bots: ownBots, profileTiles: tiles, profile: null, onNewChat })

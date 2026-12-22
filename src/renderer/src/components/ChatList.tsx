@@ -1041,10 +1041,9 @@ export function ChatList({
           aria-expanded={newChatIn.length > 1 ? !!newChatMenu.open : undefined}
           onClick={e => {
             if (otherProfile) return onNewChat(otherProfile.name, otherProfile.host)
-            if (newChatIn.length < 2) {
-              const only = newChatIn[0]
-              return only ? (only.own ? onNewChat(only.bot.name) : onNewChat(only.bot.name, only.host)) : onNewChat(undefined)
-            }
+            // With fewer than two offered, the one is this dashboard's (a far tile only comes with its own dashboard's,
+            // since canGroup needs two tiles and Show in All never leaves this dashboard with none).
+            if (newChatIn.length < 2) return onNewChat(newChatIn[0]?.bot.name)
             // The window's click closes the menu; this one opens it, so it closes a row's menu itself.
             e.stopPropagation()
             setMenu(null)
