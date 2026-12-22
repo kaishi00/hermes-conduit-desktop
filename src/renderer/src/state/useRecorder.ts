@@ -93,7 +93,7 @@ export function useRecorder() {
     })
   }, [])
 
-  const start = useCallback(async (options?: { live?: LiveOptions; onCapped?: (recording: Recording) => void }): Promise<boolean> => {
+  const start = useCallback(async (options?: { live?: LiveOptions; onCapped?: (recording: Recording) => void; onInterrupted?: () => void }): Promise<boolean> => {
     if (parts.current) return true
     setError(null)
     setElapsed(0)
@@ -171,10 +171,14 @@ export function useRecorder() {
       current.frame = requestAnimationFrame(meter)
     }
     current.frame = requestAnimationFrame(meter)
+    let capped = false
     current.timer = window.setInterval(() => {
       const seconds = (performance.now() - started) / 1000
       setElapsed(seconds)
-      if (seconds >= MAX_RECORDING_S && recorder.state === 'recording') recorder.stop()
+      if (seconds >= MAX_RECORDING_S && recorder.state === 'recording') {
+        capped = true
+        recorder.stop()
+      }
     }, 250)
     recorder.ondataavailable = event => {
       if (event.data.size) chunks.push(event.data)
@@ -187,6 +191,13 @@ export function useRecorder() {
       release()
       const done = stopping.current
       stopping.current = null
+      // Explicit-hold clients can discard a take if its recorder ended on its
+      // own, without finishing a partial live transcript (or delivering a clip).
+      if (!done && !capped && options?.onInterrupted) {
+        current.live?.cancel()
+        options.onInterrupted()
+        return
+      }
       const result: Recording | null = chunks.length ? { blob: new Blob(chunks, { type }), mime: type.split(';')[0]!, duration } : null
       const live = current.live
       // Nobody waits for a recording the length cap stopped on its own: it goes to onCapped (when one

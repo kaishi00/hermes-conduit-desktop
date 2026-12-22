@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { canRunTalkPreview } from '../state/talkPreview'
-import { createTalkCapture } from '../state/talkCapture'
-import { useRecorder } from '../state/useRecorder'
-import { blobToBase64, heardWords, transcribe } from '../state/voice'
-
-/** Freefall-inspired hold/release, built on Conduit's own dictation and driver.
- * Speech is a draft only: even a perfect transcript is never an approval. */
-export function TalkControlSetting({ host }: { host: string }) {
-  const { start, stop, cancel } = useRecorder()
+/** Local offline hold/release. Speech is a draft only, never an approval. */
+export function TalkControlSetting() {
   const [phase, setPhase] = useState<'idle' | 'opening' | 'listening' | 'transcribing'>('idle')
   const [command, setCommand] = useState('')
   const [app, setApp] = useState('')
@@ -16,52 +10,88 @@ export function TalkControlSetting({ host }: { host: string }) {
   const [result, setResult] = useState('')
   const [preview, setPreview] = useState<{ command: string; app: string } | null>(null)
   const active = useRef<symbol | null>(null)
-  const [capture] = useState(() => createTalkCapture({
-    // The hold streams to Hermes as it's said (stephenlthorn, desktop#2065); the recording goes up when its words don't come.
-    start: () => start({ live: { host } }),
-    stop, cancel,
-    async transcribe(clip, signal) {
-      return heardWords(clip.live, async () => {
-        const data = await blobToBase64(clip.blob)
-        if (signal.aborted) return ''
-        return transcribe(data, clip.mime, undefined, signal)
-      })
-    },
-    onPhase: setPhase,
-    onWords(words) {
-      setCommand(words.slice(0, 2100))
-      if (!words) setResult(t("Hermes didn't hear any words."))
-    },
-    onError() { setResult(t('Voice command unavailable. Check microphone access and Hermes dictation.')) }
-  }))
+  const [keepModel, setKeepModel] = useState(false)
+  const [scope] = useState(() => crypto.randomUUID())
+  const modelMayBeReady = useRef(false)
+  function clearWarm() {
+    if (!modelMayBeReady.current) return
+    modelMayBeReady.current = false
+    window.conduit.wake.localTalk(scope, 'clear-warm', scope)
+  }
+  const take = useRef<{ id: string; owner: number | string; phase: 'opening' | 'listening' | 'transcribing' } | null>(null)
+  function cancelTake() {
+    const held = take.current
+    if (!held) return false
+    take.current = null
+    window.conduit.wake.localTalk(held.id, 'cancel')
+    setPhase('idle')
+    return true
+  }
   useEffect(() => {
-    function cancelCapture() { capture.cancel() }
+    function cancelCapture() { cancelTake(); clearWarm() }
     function cancelAll() {
       active.current = null
       setBusy(false)
       setPreview(null)
       cancelCapture()
     }
+    const offSpeech = window.conduit.wake.onLocalTalk(event => {
+      const held = take.current
+      if (!held || held.id !== event.id) return
+      if (event.kind === 'listening' && held.phase === 'opening') {
+        held.phase = 'listening'
+        setPhase('listening')
+      } else if (event.kind === 'words' && held.phase === 'transcribing') {
+        take.current = null
+        setPhase('idle')
+        const words = event.text.trim()
+        if (words) setCommand(words.slice(0, 2100))
+        else setResult(t('No words heard. Hold to talk again.'))
+      } else if (event.kind === 'ended') {
+        take.current = null
+        setPhase('idle')
+        setResult(event.reason === 'missing' ? t('Install a speech model in Wake phrase to use Talk offline.')
+          : event.reason === 'busy' ? t('The local microphone is busy. Try again.')
+          : t('Local speech stopped. Check the microphone and your installed speech model, then try again.'))
+      }
+    })
     window.addEventListener('blur', cancelCapture)
     const unsubscribe = window.conduit.pcControl.onStopped(cancelAll)
     return () => {
       active.current = null
       window.removeEventListener('blur', cancelCapture)
       unsubscribe()
+      offSpeech()
       cancelCapture()
     }
-  }, [capture])
+  }, [])
 
-  function begin() {
-    if (!host || busy || phase !== 'idle') return
+  function begin(owner: number | string) {
+    if (busy || active.current || take.current) return
+    const id = crypto.randomUUID()
+    take.current = { id, owner, phase: 'opening' }
+    setPhase('opening')
     setResult('')
     setPreview(null)
     setCommand('')
-    void capture.press()
+    modelMayBeReady.current = keepModel
+    window.conduit.wake.localTalk(id, 'hold', scope, keepModel)
+  }
+  function release(owner: number | string) {
+    const held = take.current
+    if (!held || held.owner !== owner || held.phase === 'transcribing') return
+    if (held.phase === 'opening') { cancelTake(); return }
+    held.phase = 'transcribing'
+    setPhase('transcribing')
+    window.conduit.wake.localTalk(held.id, 'release')
+  }
+  function lose(owner?: number) {
+    const held = take.current
+    if (held && held.phase !== 'transcribing' && (owner === undefined || held.owner === owner)) cancelTake()
   }
   async function invoke(mode: 'dry-run' | 'live') {
     const input = { command: command.trim(), app: app.trim() }
-    if (!input.command || !input.app || active.current || phase !== 'idle') return
+    if (!input.command || !input.app || active.current || take.current || phase !== 'idle') return
     if (mode === 'live' && (preview?.command !== input.command || preview?.app !== input.app)) return
     const ticket = Symbol()
     active.current = ticket
@@ -74,11 +104,11 @@ export function TalkControlSetting({ host }: { host: string }) {
       if (response.route === 'hermes') {
         setResult(t('Not an instant command. Paste it into Hermes chat to continue.'))
       } else {
-        setResult(typeof response.message === 'string' ? response.message : t('Voice command unavailable. Check microphone access and Hermes dictation.'))
+        setResult(typeof response.message === 'string' ? response.message : t('Couldn’t run that command.'))
         if (mode === 'dry-run' && canRunTalkPreview(response)) setPreview(input)
       }
     } catch {
-      if (active.current === ticket) setResult(t('Voice command unavailable. Check microphone access and Hermes dictation.'))
+      if (active.current === ticket) setResult(t('Couldn’t run that command.'))
     } finally {
       if (active.current === ticket) { active.current = null; setBusy(false) }
     }
@@ -87,37 +117,54 @@ export function TalkControlSetting({ host }: { host: string }) {
     <>
       <dt data-setting="browser.pcTalk">{t('Talk, it clicks')}</dt>
       <dd>
-        <p className="meta">{t('Hold to record. Audio goes to Hermes dictation. Review the words and preview before running.')}</p>
+        <p className="meta">{t('Hold to talk offline. Audio stays on this device. Review the text before running.')}</p>
         <label>
           {t('Target app')}
           <input type="text" maxLength={120} value={app} disabled={busy} placeholder="Safari"
-            onChange={event => { setApp(event.target.value); setPreview(null) }} />
+            onChange={event => {
+              const target = event.target.value
+              setApp(target)
+              if (app.trim() === target.trim()) return
+              // Local takes still belong to the target chosen before pressing Hold.
+              const interrupted = cancelTake()
+              clearWarm()
+              setPreview(null)
+              setResult(interrupted ? t('Target changed. Hold to talk again.') : '')
+            }} />
         </label>
         <button className="secondary" type="button" aria-pressed={phase === 'opening' || phase === 'listening'}
-          aria-disabled={!host || busy || phase === 'transcribing'}
+          aria-disabled={busy || phase === 'transcribing'}
           onPointerDown={event => {
             if (event.button !== 0 || !event.isPrimary) return
-            event.currentTarget.setPointerCapture(event.pointerId)
-            begin()
+            try { event.currentTarget.setPointerCapture(event.pointerId) } catch { return }
+            begin(event.pointerId)
           }}
-          onPointerUp={() => void capture.release()}
-          onPointerCancel={capture.cancel}
-          onLostPointerCapture={capture.cancelHold}
+          onPointerUp={event => release(event.pointerId)}
+          onPointerCancel={event => lose(event.pointerId)}
+          onLostPointerCapture={event => lose(event.pointerId)}
           onKeyDown={event => {
-            if (event.key === 'Escape') { event.preventDefault(); capture.cancel(); return }
+            if (event.key === 'Escape') { event.preventDefault(); cancelTake(); return }
             if (event.key !== ' ' && event.key !== 'Enter') return
             event.preventDefault()
-            if (!event.repeat) begin()
+            if (!event.repeat) begin(event.key)
           }}
           onKeyUp={event => {
             if (event.key !== ' ' && event.key !== 'Enter') return
             event.preventDefault()
-            void capture.release()
+            release(event.key)
           }}
-          onBlur={capture.cancelHold}>
-          {phase === 'opening' || phase === 'listening' ? t('Release to transcribe') : phase === 'transcribing' ? t('Transcribing') : t('Hold to talk')}
+          onBlur={() => lose()}>
+          {phase === 'opening' ? t('Opening local speech…') : phase === 'listening' ? t('Release to transcribe') : phase === 'transcribing' ? t('Transcribing') : t('Hold to talk')}
         </button>
-        {phase !== 'idle' && <button className="secondary" type="button" onClick={capture.cancel}>{t('Cancel')}</button>}
+        <label className="meta">
+          <input type="checkbox" checked={keepModel} disabled={phase !== 'idle'} onChange={event => {
+            const on = event.target.checked
+            setKeepModel(on)
+            if (!on) clearWarm()
+          }} />
+          {t('Keep the local model ready for up to 45 seconds (microphone off)')}
+        </label>
+        {phase !== 'idle' && <button className="secondary" type="button" onClick={cancelTake}>{t('Cancel')}</button>}
         <p className="meta">{t('On macOS, try “click Play” with the exact app and button names. Conduit outlines the button and asks before clicking.')}</p>
         <label>
           {t('Command')}

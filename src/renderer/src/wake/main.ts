@@ -8,11 +8,13 @@ import { wakeModelFolder } from '../../../shared/wakeModel'
 import { matchWakePhrase } from '../../../shared/wakePhrase'
 import { pruneWakeModelCopies } from '../state/wakeModelCopies'
 
-type Report = { kind: 'words'; text: string } | { kind: 'heard'; index: number } | { kind: 'listening' } | { kind: 'failed'; error: string }
+type Report = { kind: 'words'; text: string; clean?: boolean } | { kind: 'heard'; index: number } | { kind: 'listening' } | { kind: 'failed'; error: string }
 declare global {
   interface Window {
     wakeHost: {
       modelUrl(): Promise<string>
+      onRelease(listener: () => void): () => void
+      onNextHold(listener: () => void): () => void
       onPhrases(listener: (phrases: string[]) => void): () => void
       report(report: Report): void
     }
@@ -27,13 +29,123 @@ window.wakeHost.onPhrases(next => {
   phrases = next
 })
 
+type LocalModel = Awaited<ReturnType<typeof createModel>>
+
+/** Each explicit hold owns a fresh microphone, AudioContext and recognizer.
+ * Only the immutable model may stay when the caller accepts a clean stop. */
+async function localHold(model: LocalModel): Promise<string> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+  let context: AudioContext | undefined
+  try {
+    const ctx = new AudioContext()
+    context = ctx
+    const recognizer = new model.KaldiRecognizer(ctx.sampleRate)
+    const source = ctx.createMediaStreamSource(stream)
+    const processor = ctx.createScriptProcessor(4096, 1, 1)
+    const silent = ctx.createGain()
+    silent.gain.value = 0
+    return await new Promise<string>((resolve, reject) => {
+      let pending = 0
+      let state: 'holding' | 'draining' | 'final' | 'done' = 'holding'
+      let words = ''
+      let close: Promise<void> | undefined
+      let offRelease = () => {}
+      const track = stream.getAudioTracks()[0]
+      function stopAudio(): Promise<void> {
+        if (close) return close
+        track?.removeEventListener('ended', interrupted)
+        stream.getTracks().forEach(t => t.stop())
+        processor.onaudioprocess = null
+        source.disconnect()
+        processor.disconnect()
+        silent.disconnect()
+        close = ctx.close()
+        return close
+      }
+      function fail(error: unknown) {
+        if (state === 'done') return
+        state = 'done'
+        words = ''
+        offRelease()
+        recognizer.remove()
+        void stopAudio().then(() => reject(error), () => reject(error))
+      }
+      function interrupted() { if (state === 'holding') fail(new Error('audio interrupted')) }
+      // vosk-browser queues one reply per input buffer. Drain these before
+      // asking for its untagged final reply, which would otherwise be ambiguous.
+      function flush() {
+        if (state !== 'draining' || pending) return
+        state = 'final'
+        try { recognizer.retrieveFinalResult() } catch (e) { fail(e) }
+      }
+      function ack() {
+        if (pending > 0) pending--
+        flush()
+      }
+      recognizer.on('partialresult', ack)
+      recognizer.on('result', message => {
+        if (state === 'done') return
+        const text = (message as { result: { text: string } }).result.text.trim()
+        if (text) words = (words ? words + ' ' + text : text).slice(0, 2100)
+        if (state !== 'final') { ack(); return }
+        state = 'done'
+        const finalWords = words
+        words = ''
+        offRelease()
+        recognizer.remove()
+        void stopAudio().then(() => resolve(finalWords), reject)
+      })
+      recognizer.on('error', fail)
+      processor.onaudioprocess = event => {
+        if (state !== 'holding') return
+        try { recognizer.acceptWaveform(event.inputBuffer); pending++ } catch (e) { fail(e) }
+      }
+      track?.addEventListener('ended', interrupted)
+      offRelease = window.wakeHost.onRelease(() => {
+        if (state !== 'holding') return
+        state = 'draining'
+        void stopAudio().catch(fail)
+        flush()
+      })
+      source.connect(processor)
+      processor.connect(silent)
+      silent.connect(ctx.destination)
+      window.wakeHost.report({ kind: 'listening' })
+    })
+  } catch (e) {
+    stream.getTracks().forEach(t => t.stop())
+    if (context && context.state !== 'closed') await context.close().catch(() => undefined)
+    throw e
+  }
+}
+
+function installHold(model: LocalModel) {
+  let active = false
+  async function held() {
+    if (active) return
+    active = true
+    try {
+      const text = await localHold(model)
+      active = false
+      window.wakeHost.report({ kind: 'words', text, clean: true })
+    } catch {
+      active = false
+      window.wakeHost.report({ kind: 'failed', error: '' })
+    }
+  }
+  window.wakeHost.onNextHold(() => void held())
+  void held()
+}
+
 async function start() {
   // One address per download (issue 1462): the engine unpacks the model into a folder named after it, once, and
   // reads every folder it finds into memory, so any other folder goes first.
   const classic = location.hash === '#classic'
+  const hold = location.hash === '#hold'
   const url = await window.wakeHost.modelUrl()
   await pruneWakeModelCopies(wakeModelFolder(url)).catch(() => undefined)
   const model = await createModel(url, -1)
+  if (hold) return installHold(model)
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
   const context = new AudioContext()
   const recognizer = new model.KaldiRecognizer(context.sampleRate)

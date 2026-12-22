@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRecorder, MAX_RECORDING_S } from '../src/renderer/src/state/useRecorder'
+import { createTalkCapture } from '../src/renderer/src/state/talkCapture'
 
 const { liveMock, availableMock } = vi.hoisted(() => ({ liveMock: vi.fn(), availableMock: vi.fn(() => true) }))
 vi.mock('../src/renderer/src/state/liveDictation', () => ({ LIVE_SAMPLE_RATE: 16000, liveDictation: liveMock, liveDictationAvailable: availableMock }))
@@ -178,5 +179,48 @@ it('hands a recording the length cap stopped to onCapped instead of dropping it'
     expect(hook.recording).toBe(false)
   } finally {
     vi.useRealTimers()
+  }
+})
+
+it.each([false, true])('makes the legacy capture adapter retry a recorder interruption immediately (buffered audio: %s)', async buffered => {
+  const stream = { push: vi.fn(), end: vi.fn(async () => 'scroll down'), cancel: vi.fn(), heardSeconds: 99 }
+  liveMock.mockReturnValue(stream)
+  const phases = vi.fn()
+  const errors = vi.fn()
+  const draft = vi.fn()
+  const transcribe = vi.fn(async () => 'scroll down')
+  const capture: ReturnType<typeof createTalkCapture> = createTalkCapture({
+    start: () => hook.start({ live: { host: 'https://fixture.invalid' }, onInterrupted: () => capture.interruptHold() }),
+    stop: () => hook.stop(),
+    cancel: () => hook.cancel(),
+    transcribe,
+    onPhase: phases,
+    onWords: draft,
+    onError: errors
+  })
+  try {
+    await act(async () => { await capture.press() })
+    expect(phases).toHaveBeenLastCalledWith('listening')
+    const interrupted = recorders[0]
+    if (buffered) interrupted.ondataavailable!({ data: new Blob(['synthetic bytes']) })
+    interrupted.state = 'inactive'
+    const lateStop = interrupted.onstop!
+    act(lateStop)
+    expect(phases).toHaveBeenLastCalledWith('idle')
+    expect(errors).toHaveBeenCalledOnce()
+    expect(tracks[0].stop).toHaveBeenCalledOnce()
+    expect(contexts[0].close).toHaveBeenCalledOnce()
+    expect(stream.cancel).toHaveBeenCalledOnce()
+    expect(stream.end).not.toHaveBeenCalled()
+    expect(draft).not.toHaveBeenCalled()
+    expect(transcribe).not.toHaveBeenCalled()
+    await act(async () => { await capture.release(); await capture.press() })
+    expect(recorders).toHaveLength(2)
+    expect(phases).toHaveBeenLastCalledWith('listening')
+    act(lateStop)
+    expect(tracks[1].stop).not.toHaveBeenCalled()
+    expect(phases).toHaveBeenLastCalledWith('listening')
+  } finally {
+    act(() => capture.cancel())
   }
 })

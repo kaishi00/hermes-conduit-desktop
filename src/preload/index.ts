@@ -1,3 +1,4 @@
+import { pendingInbox } from './listenPending'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
@@ -19,6 +20,7 @@ import {
   type RpcOutcome
 } from '../shared/ipc'
 import type { PetOut, PetOutAction } from '../shared/petWindows'
+import type { GuestRevokedNotice } from '../shared/guestTypes'
 import type { DraftChange } from '../shared/composerDrafts'
 import { BACKUP_UNREADABLE, cleanBackup, markNonEmptyStorage, restoreStorage } from '../shared/storageBackup'
 
@@ -64,6 +66,19 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
   }
 }
 
+// The pending channels keep their state across subscriptions: a link taken for a host whose Shell unmounted
+// meanwhile is held for that host's next Shell and never handed to the stale one (listenPending.ts).
+const pendingInvites = pendingInbox<string>(() => ipcRenderer.invoke(IPC.guestTakeInvite))
+const pendingRevoked = pendingInbox<GuestRevokedNotice>(() => ipcRenderer.invoke(IPC.guestTakeRevoked))
+const pendingLinks = pendingInbox<string>(() => ipcRenderer.invoke(IPC.takeLinkUrl))
+// A held link whose host is gone (removed, or saved at another address) can never mount again: drop it when the
+// host list changes, instead of keeping it until the window closes.
+listen<ConnectionStatus>(IPC.statusChanged, status => {
+  if (!status.hosts) return
+  const urls = new Set(status.hosts.map(h => h.url))
+  pendingLinks.prune(scope => urls.has(scope))
+})
+
 class RpcError extends Error {
   constructor(
     message: string,
@@ -96,6 +111,8 @@ const api: ConduitApi = {
   setAskHostAtLaunch: on => ipcRenderer.invoke(IPC.setAskHost, on),
   studioOn: () => ipcRenderer.invoke(IPC.studioOn),
   setStudioOn: on => ipcRenderer.invoke(IPC.setStudioOn, on),
+  studioEncoder: () => ipcRenderer.invoke(IPC.studioEncoder),
+  setStudioEncoder: preference => ipcRenderer.invoke(IPC.setStudioEncoder, preference),
   workbenchOn: () => ipcRenderer.invoke(IPC.workbenchOn),
   setWorkbenchOn: on => ipcRenderer.invoke(IPC.setWorkbenchOn, on),
   onWorkbenchChanged: listener => listen<boolean>(IPC.workbenchChanged, listener),
@@ -105,6 +122,8 @@ const api: ConduitApi = {
   setGraphics: on => ipcRenderer.invoke(IPC.setGraphics, on),
   restartApp: () => ipcRenderer.send(IPC.restartApp),
   wake: {
+    localTalk: (id, action, scope, keepModel) => ipcRenderer.send(IPC.localTalk, id, action, scope, keepModel),
+    onLocalTalk: listener => listen(IPC.localTalkEvent, listener),
     guestListen: (id, action) => ipcRenderer.send(IPC.guestListen, id, action),
     onGuestHeard: listener => listen(IPC.guestHeard, listener),
     models: () => ipcRenderer.invoke(IPC.wakeModels),
@@ -266,12 +285,10 @@ const api: ConduitApi = {
     answer: (owner, turn, prompt, choice) => ipcRenderer.invoke(IPC.guestAnswer, owner, turn, prompt, choice),
     sync: (owner, turn, after) => ipcRenderer.invoke(IPC.guestSync, owner, turn, after),
     leave: owner => ipcRenderer.invoke(IPC.guestLeave, owner),
-    takeInvite: () => ipcRenderer.invoke(IPC.guestTakeInvite),
-    takeRevoked: () => ipcRenderer.invoke(IPC.guestTakeRevoked),
     onTurn: listener => listen(IPC.guestTurn, listener),
-    onRevoked: listener => listen(IPC.guestRevoked, listener),
+    onRevoked: listener => pendingRevoked(wake => listen(IPC.guestRevoked, wake), listener),
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
-    onInvite: listener => listen<string>(IPC.guestInvite, listener),
+    onInvite: listener => pendingInvites(wake => listen(IPC.guestInvite, wake), listener),
     onSendProgress: listener => listen(IPC.guestSendProgress, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
@@ -378,8 +395,7 @@ const api: ConduitApi = {
   studioBeside: (host, profile) => ipcRenderer.invoke(IPC.studioBeside, host, profile),
   studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
   onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
-  takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
-  onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
+  onLinkUrl: (host, listener) => pendingLinks(wake => listen(IPC.linkUrl, wake), listener, host),
   callNotice: {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),

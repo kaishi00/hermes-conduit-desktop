@@ -5,9 +5,9 @@
  * to stop; the listener reports which one it heard. Nothing is recorded or
  * kept, and the window (with the microphone) closes whenever it stops.
  */
-import { app, BrowserWindow, ipcMain, net, protocol, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, net, powerMonitor, protocol, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { IPC, type WakeListenerState, type WakeModelChoice, type WakeModelsState } from '../shared/ipc'
+import { IPC, type LocalTalkEvent, type WakeListenerState, type WakeModelChoice, type WakeModelsState } from '../shared/ipc'
 import { WAKE_MODEL_SCHEME, wakeModelFolder, wakeModelKeyOf, wakeModelUrl } from '../shared/wakeModel'
 import { WakeModels } from './wakeModels'
 import { listeningPhrases, wakeOwner, type WakeWant } from './wakeWants'
@@ -18,7 +18,7 @@ export const WAKE_MODEL_PRIVILEGES: Electron.CustomScheme = {
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
 }
 
-type Report = { kind: 'words'; text: string } | { kind: 'heard'; index: number } | { kind: 'listening' } | { kind: 'failed'; error: string }
+type Report = { kind: 'words'; text: string; clean?: boolean } | { kind: 'heard'; index: number } | { kind: 'listening' } | { kind: 'failed'; error: string }
 
 export function registerWake(): { isListener: (window: BrowserWindow) => boolean } {
   const models = new WakeModels(join(app.getPath('userData'), 'wake-model'), url => net.fetch(url, { cache: 'no-store' }))
@@ -28,8 +28,10 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
   let activeDownload: { controller: AbortController; page: WebContents; callId: unknown } | null = null
   let listener: BrowserWindow | null = null
   // The isolated Vosk window belongs to exactly one requesting page during a
-  // Classic call. Keep wake phrases suspended through playback and mute.
-  let caller: { page: WebContents; id: string; cleanup: () => void } | null = null
+  // Classic call or explicit Talk hold. Keep wake phrases suspended while that owner exists.
+  type Caller = { page: WebContents; id: string; cleanup: () => void; hold?: 'opening' | 'listening' | 'draining' | 'idle'; timer?: ReturnType<typeof setTimeout>; scope?: string; modelKey?: string; keepModel?: boolean; idleUntil?: number }
+  let caller: Caller | null = null
+  type TalkEnd = Extract<LocalTalkEvent, { kind: 'ended' }>['reason']
   /** What each window asked to wake to, in the order they asked (issue #1480). */
   const wants = new Map<number, WakeWant<WebContents>>()
   const watched = new Set<number>()
@@ -74,6 +76,7 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
 
   ipcMain.handle(IPC.wakeDownload, async (event, lang: unknown, callId?: unknown) => {
     const choice = choices?.find(c => c.lang === lang)
+    if (caller?.hold === 'idle') releaseCaller(false, 'interrupted', false)
     if (downloading || caller) return 'busy'
     if (!choice) return 'failed'
     const abort = new AbortController()
@@ -127,6 +130,8 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
   const listen = () => {
     const asking = listeningPhrases([...wants.values()])
     phrases = asking.length ? asking : null
+    // Background wake (if already enabled separately) preempts an idle model.
+    if (phrases && caller?.hold === 'idle') { releaseCaller(false); return }
     if (caller) return
     if (!phrases) return stopListener()
     if (listener && !listener.isDestroyed()) listener.webContents.send(IPC.wakePhrases, phrases)
@@ -181,6 +186,23 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     if (caller) {
       const { page, id } = caller
       if (page.isDestroyed()) return releaseCaller(false)
+      if (caller.hold) {
+        if (BrowserWindow.getFocusedWindow()?.webContents !== page) return releaseCaller(true)
+        if (report.kind === 'listening' && caller.hold === 'opening') {
+          caller.hold = 'listening'
+          tellTalk(page, { id, kind: 'listening' })
+        } else if (report.kind === 'words' && caller.hold === 'draining' && typeof report.text === 'string' && report.text.length <= 2100) {
+          if (report.clean === true && caller.keepModel && caller.scope && caller.modelKey && !phrases) {
+            const owner = caller
+            owner.hold = 'idle'
+            owner.idleUntil = Date.now() + 45_000
+            clearTimeout(owner.timer)
+            owner.timer = setTimeout(() => { if (caller === owner && owner.hold === 'idle') releaseCaller(false) }, 45_000)
+          } else releaseCaller(false)
+          tellTalk(page, { id, kind: 'words', text: report.text })
+        } else if (report.kind === 'failed') releaseCaller(true)
+        return
+      }
       if (report.kind === 'listening') page.send(IPC.guestHeard, { id, ready: true })
       else if (report.kind === 'words' && typeof report.text === 'string' && report.text.length <= 32000) {
         stopListener(false)
@@ -201,19 +223,102 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     }
   })
 
-  function releaseCaller(failed: boolean) {
+  function tellTalk(page: WebContents, event: LocalTalkEvent) {
+    if (!page.isDestroyed()) page.send(IPC.localTalkEvent, event)
+  }
+
+  function releaseCaller(failed: boolean, reason: TalkEnd = 'interrupted', restoreWake = true) {
     if (!caller) return
-    const { page, id, cleanup } = caller
+    const { page, id, cleanup, hold, timer } = caller
     caller = null
+    clearTimeout(timer)
     cleanup()
     stopListener(false)
-    if (failed && !page.isDestroyed()) page.send(IPC.guestHeard, { id })
-    if (phrases) void startListener()
+    if (failed && hold !== 'idle' && !page.isDestroyed()) {
+      if (hold) tellTalk(page, { id, kind: 'ended', reason })
+      else page.send(IPC.guestHeard, { id })
+    }
+    if (restoreWake && phrases) void startListener()
   }
+
+  function ownCaller(page: WebContents, id: string, hold?: Caller['hold']): Caller {
+    const gone = () => releaseCaller(false)
+    const owner = {
+      page, id, hold, cleanup: () => {
+        page.off('destroyed', gone)
+        page.off('render-process-gone', gone)
+        page.off('did-start-loading', gone)
+      }
+    }
+    page.once('destroyed', gone)
+    page.once('render-process-gone', gone)
+    page.once('did-start-loading', gone)
+    caller = owner
+    return owner
+  }
+
+  ipcMain.on(IPC.localTalk, ({ sender: page, senderFrame }, id: unknown, action: unknown, scope: unknown, keep: unknown) => {
+    if (typeof id !== 'string' || !id || id.length > 100 || page.isDestroyed() || fromListener(page) || (senderFrame && senderFrame !== page.mainFrame)) return
+    if (action === 'clear-warm') {
+      if (caller?.hold === 'idle' && caller.page === page && caller.scope === scope) releaseCaller(false)
+      return
+    }
+    if (action === 'hold') {
+      if (BrowserWindow.getFocusedWindow()?.webContents !== page) {
+        tellTalk(page, { id, kind: 'ended', reason: 'busy' })
+        return
+      }
+      const validScope = typeof scope === 'string' && !!scope && scope.length <= 100 ? scope : undefined
+      const retain = keep === true && !!validScope
+      let reuse: BrowserWindow | undefined
+      if (caller?.hold === 'idle') {
+        if (caller.page === page && caller.id === id) return
+        if (retain && caller.page === page && caller.scope === validScope && Date.now() < (caller.idleUntil ?? 0) && listener && !listener.isDestroyed()) reuse = listener
+        else releaseCaller(false, 'interrupted', false)
+      } else if (caller?.hold && caller.page === page && caller.id === id) return
+      if ((caller && !reuse) || downloading) {
+        tellTalk(page, { id, kind: 'ended', reason: 'busy' })
+        return
+      }
+      const owner = reuse && caller ? caller : ownCaller(page, id, 'opening')
+      owner.id = id
+      owner.scope = validScope
+      owner.hold = 'opening'
+      owner.keepModel = retain
+      owner.idleUntil = undefined
+      clearTimeout(owner.timer)
+      if (!reuse) stopListener(false)
+      owner.timer = setTimeout(() => { if (caller === owner && owner.id === id) releaseCaller(true) }, 20_000)
+      void models.copyKey().then(key => {
+        if (caller !== owner || owner.id !== id) return
+        if (!key) return releaseCaller(true, 'missing')
+        if (BrowserWindow.getFocusedWindow()?.webContents !== page) return releaseCaller(true)
+        if (reuse && listener === reuse && key === owner.modelKey) {
+          reuse.webContents.send(IPC.wakeNextHold)
+          return
+        }
+        stopListener(false)
+        owner.modelKey = key
+        openListener('hold')
+      }, () => { if (caller === owner && owner.id === id) releaseCaller(true) })
+      return
+    }
+    const owner = caller
+    if (!owner?.hold || owner.page !== page || owner.id !== id) return
+    if (BrowserWindow.getFocusedWindow()?.webContents !== page) return releaseCaller(true)
+    if (owner.hold === 'idle') return
+    if (action === 'cancel' || (action === 'release' && owner.hold === 'opening')) return releaseCaller(false)
+    if (action !== 'release' || owner.hold !== 'listening' || !listener || listener.isDestroyed()) return
+    owner.hold = 'draining'
+    clearTimeout(owner.timer)
+    owner.timer = setTimeout(() => { if (caller === owner) releaseCaller(true) }, 4_000)
+    listener.webContents.send(IPC.wakeRelease)
+  })
 
   ipcMain.on(IPC.guestListen, ({ sender: page }, id: string, action: string) => {
     if (typeof id !== 'string' || !id || id.length > 100 || page.isDestroyed() || fromListener(page)) return
-    if (caller && (caller.page !== page || caller.id !== id)) {
+    if (caller?.hold === 'idle' && action === 'listen') releaseCaller(false, 'interrupted', false)
+    if (caller && (caller.hold || caller.page !== page || caller.id !== id)) {
       if (action === 'listen') page.send(IPC.guestHeard, { id })
       return
     }
@@ -226,28 +331,21 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     if (downloading) return page.send(IPC.guestHeard, { id })
     if (!caller) {
       stopListener()
-      const gone = () => releaseCaller(false)
-      page.once('destroyed', gone)
-      page.once('render-process-gone', gone)
-      page.once('did-start-loading', gone)
-      caller = { page, id, cleanup: () => {
-        page.off('destroyed', gone)
-        page.off('render-process-gone', gone)
-        page.off('did-start-loading', gone)
-      } }
+      ownCaller(page, id)
     }
     stopListener(false)
-    openListener(true)
+    openListener('classic')
   })
 
   async function startListener() {
     if (caller || listener || !phrases || downloading) return
     if (!(await models.installed())) return listenerState({ state: 'off' })
     if (caller || listener || !phrases || downloading) return
-    openListener(false)
+    openListener('wake')
   }
 
-  function openListener(classic: boolean) {
+  function openListener(mode: 'wake' | 'classic' | 'hold') {
+    const exclusive = mode !== 'wake'
     const window = new BrowserWindow({
       show: false,
       width: 200,
@@ -261,26 +359,26 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
       }
     })
     listener = window
-    if (!classic) listenerState({ state: 'starting' })
+    if (!exclusive) listenerState({ state: 'starting' })
     window.on('closed', () => {
       if (listener !== window) return
       listener = null
-      if (classic) releaseCaller(true)
+      if (exclusive) releaseCaller(true)
     })
     window.webContents.on('render-process-gone', () => {
       if (listener !== window) return
-      if (classic) return releaseCaller(true)
+      if (exclusive) return releaseCaller(true)
       listenerState({ state: 'failed', error: 'The listener stopped.' })
       stopListener(false)
     })
     window.webContents.once('did-finish-load', () => {
-      if (!classic && phrases && !window.isDestroyed()) window.webContents.send(IPC.wakePhrases, phrases)
+      if (!exclusive && phrases && !window.isDestroyed()) window.webContents.send(IPC.wakePhrases, phrases)
     })
-    const hash = classic ? 'classic' : ''
+    const hash = exclusive ? mode : ''
     const load = process.env.ELECTRON_RENDERER_URL
       ? window.loadURL(`${process.env.ELECTRON_RENDERER_URL}/wake.html#${hash}`)
       : window.loadFile(join(__dirname, '../renderer/wake.html'), { hash })
-    void load.catch(() => { if (classic && listener === window) releaseCaller(true) })
+    void load.catch(() => { if (exclusive && listener === window) releaseCaller(true) })
   }
 
   function stopListener(announce = true) {
@@ -290,6 +388,12 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     if (announce) listenerState({ state: 'off' })
   }
 
+  const interruptTalk = () => { if (caller?.hold) releaseCaller(true) }
+  powerMonitor.on('suspend', interruptTalk)
+  powerMonitor.on('lock-screen', interruptTalk)
+  app.on('browser-window-blur', (_event, window) => {
+    if (caller?.hold && caller.page === window.webContents) releaseCaller(true)
+  })
   app.on('before-quit', () => stopListener(false))
   return { isListener: window => window === listener }
 }

@@ -43,7 +43,7 @@ export interface TalkMemory {
 }
 
 export interface TalkDeps {
-  executor: { run(session: string, request: PcAction): Promise<PcResult> } & Partial<Pick<Executor, 'findTalkButton' | 'pressTalkButton'>>
+  executor: { run(session: string, request: PcAction): Promise<PcResult> } & Partial<Pick<Executor, 'findTalkButton' | 'verifyTalkWindow' | 'pressTalkButton'>>
   session: string
   /** The app to act in ('' for the front window). */
   app: string
@@ -132,7 +132,7 @@ async function runNamedButton(label: string | null, deps: TalkDeps): Promise<Tal
   const result = (ok: boolean, message: string): TalkRun => ({ route: 'instant', mode, app, steps, ok, message })
   const stopped = () => result(false, t('Stopped.'))
   if (!label) return result(false, t('Say click followed by one exact button name. Sensitive buttons must be clicked manually.'))
-  if (!executor.findTalkButton || !executor.pressTalkButton || (deps.platform ?? process.platform) !== 'darwin') {
+  if (!executor.findTalkButton || !executor.verifyTalkWindow || !executor.pressTalkButton || (deps.platform ?? process.platform) !== 'darwin') {
     return result(false, t('Named button clicks are available on macOS.'))
   }
   if (!current()) return stopped()
@@ -158,9 +158,13 @@ async function runNamedButton(label: string | null, deps: TalkDeps): Promise<Tal
   if (!approved) return result(false, t('Not confirmed. Nothing clicked.'))
   const fresh = await executor.findTalkButton(session, app, label)
   if (!current()) return stopped()
-  if (!fresh || !sameTalkButton(target, fresh)) {
-    return result(false, t('The outlined button or its window changed. Preview again; nothing clicked.'))
-  }
+  const changed = () => result(false, t('The outlined button or its window changed. Preview again; nothing clicked.'))
+  if (!fresh || !sameTalkButton(target, fresh)) return changed()
+  // The AX driver was asked about a specific id. A newer top window can appear
+  // while that read is in flight without changing the old window's snapshot.
+  const sameTop = await executor.verifyTalkWindow(session, fresh)
+  if (!current()) return stopped()
+  if (!sameTop) return changed()
   step.ran = true
   step.result = await executor.pressTalkButton(session, fresh)
   return step.result.ok

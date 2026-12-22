@@ -14,12 +14,23 @@ class Driver implements DriverClient {
   snapshots = 0
   refused = false
   missingTitle = false
+  windowsRead = 0
+  promoteDuringSecondSnapshot = false
+  newTopVisible = false
+  onWindowRead?: (count: number) => void
   calls: { name: string; args: Record<string, unknown> }[] = []
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     this.calls.push({ name, args })
-    if (name === 'list_windows') return { structuredContent: { windows: [{ ...this.window, z_index: this.position }] } }
+    if (name === 'list_windows') {
+      this.windowsRead++
+      this.onWindowRead?.(this.windowsRead)
+      const windows = [{ ...this.window, z_index: this.position }]
+      if (this.newTopVisible) windows.push({ ...this.window, window_id: 73, title: 'New front window', z_index: 201 })
+      return { structuredContent: { windows } }
+    }
     if (name === 'get_window_state') {
       const snapshot = 's' + String(++this.snapshots).padStart(8, '0')
+      if (this.promoteDuringSecondSnapshot && this.snapshots === 2) this.newTopVisible = true
       return { structuredContent: {
         pid: this.window.pid, window_id: this.window.window_id, app_name: this.window.app_name,
         ...(this.missingTitle ? {} : { window_title: this.window.title }), snapshot_id: snapshot, truncated: this.truncated,
@@ -60,6 +71,7 @@ describe('local named buttons from Talk', () => {
     const run = await runTalk('Please click “play preview”', deps(driver, 'live', { confirm, confirmations: false }))
     expect(confirm).toHaveBeenCalledOnce()
     expect(confirm.mock.calls[0]).toEqual([expect.objectContaining({ verdict: 'confirm' }), 'Fixture app', box])
+    expect(driver.calls.map(c => c.name)).toEqual(['list_windows', 'get_window_state', 'list_windows', 'get_window_state', 'list_windows', 'click'])
     expect(driver.inputs()).toEqual([{ name: 'click', args: {
       element_token: 's00000002:19', button: 'left', action: 'press', delivery_mode: 'background', post_action_wait: 'none', session: 'fixture-talk-named'
     } }])
@@ -117,6 +129,27 @@ describe('local named buttons from Talk', () => {
       expect((await runTalk(input, deps(driver, 'live', { app }))).ok).toBe(false)
     }
     expect(driver.calls.some(c => c.name === 'get_window_state' || c.name === 'get_desktop_state')).toBe(false)
+  })
+
+  it('does not post the verified token if this same app gains a newer top window during the post-approval AX read', async () => {
+    const driver = new Driver()
+    driver.promoteDuringSecondSnapshot = true
+    const confirm = vi.fn(async () => true)
+    const run = await runTalk(input, deps(driver, 'live', { confirm }))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(driver.snapshots).toBe(2)
+    expect(driver.newTopVisible).toBe(true)
+    expect(driver.inputs()).toEqual([])
+    expect(run).toMatchObject({ ok: false, steps: [{ ran: false }], message: expect.stringContaining('changed') })
+  })
+
+  it('checks Stop after the final window revalidation and before dispatching any token', async () => {
+    const driver = new Driver()
+    let current = true
+    driver.onWindowRead = count => { if (count === 3) current = false }
+    const run = await runTalk(input, deps(driver, 'live', { confirm: async () => true, stillCurrent: () => current }))
+    expect(driver.inputs()).toEqual([])
+    expect(run).toMatchObject({ ok: false, message: 'Stopped.', steps: [{ ran: false }] })
   })
 
   it('cannot approve without confirmation or run after Stop; reports driver refusals without retry', async () => {

@@ -4,7 +4,7 @@
  * connection to Hermes, to sign in and to make gateway calls for it.
  */
 import type { Language } from './i18n'
-import type { StudioView } from './studio'
+import type { EncoderPreference, StudioView, VideoEncoding } from './studio'
 import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
@@ -354,6 +354,10 @@ export interface ConduitApi {
   /** Conduit Studio's opt-in (Settings › Browser & this computer): off, its window, server and FFmpeg search don't start. */
   studioOn(): Promise<boolean>
   setStudioOn(on: boolean): Promise<boolean>
+  /** Studio's video encoder now (GPU NVENC or CPU), and the reason when it fell back to CPU. */
+  studioEncoder(): Promise<VideoEncoding>
+  /** Settings › Conduit Studio: Auto (GPU when it can encode), GPU (NVENC) or CPU. */
+  setStudioEncoder(preference: EncoderPreference): Promise<VideoEncoding>
   /** The coding Workbench's opt-in (Settings › Browser & this computer): off, the Workbench and the rail's Code are gone. */
   workbenchOn(): Promise<boolean>
   setWorkbenchOn(on: boolean): Promise<boolean>
@@ -371,6 +375,8 @@ export interface ConduitApi {
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
+    localTalk(id: string, action: LocalTalkAction, scope?: string, keepModel?: boolean): void
+    onLocalTalk(listener: (event: LocalTalkEvent) => void): () => void
     guestListen(id: string, action: 'listen' | 'mute' | 'end'): void
     onGuestHeard(listener: (event: { id: string; text?: string; ready?: boolean }) => void): () => void
     models(): Promise<WakeModelsState>
@@ -781,10 +787,9 @@ export interface ConduitApi {
   studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }>
   /** A production changed (renders, agents, notes): the tab reads it again. */
   onStudioBesideChanged(listener: (id: string) => void): () => void
-  /** A Link invite opened from another app before the window could take it, taken once. */
-  takeLinkUrl(): Promise<string | null>
-  /** A Link invite opened from another app while Conduit runs. */
-  onLinkUrl(listener: (url: string) => void): () => void
+  /** Pending and incoming Link invites and new chats, taken only by the main window. `host` is the dashboard the
+   * subscription belongs to: a link taken for one host is not handed to another host's Shell (listenPending.ts). */
+  onLinkUrl(host: string, listener: (url: string) => void): () => void
   /** A ringing call as a system notification with Answer and Decline on it (issue 1391; main/callNotice.ts). */
   callNotice: {
     show(notice: CallNotice): void
@@ -914,6 +919,11 @@ export interface ChatWindowRequest {
   reopened?: boolean
 }
 
+export type LocalTalkAction = 'hold' | 'release' | 'cancel' | 'clear-warm'
+export type LocalTalkEvent = { id: string } & (
+  { kind: 'listening' } | { kind: 'words'; text: string } | { kind: 'ended'; reason: 'missing' | 'busy' | 'interrupted' }
+)
+
 export const IPC = {
   menu: 'conduit:menu',
   dockedCallStart: 'conduit:docked-call-start',
@@ -1030,6 +1040,10 @@ export const IPC = {
   guestTurns: 'conduit:guest-turns',
   guestClassicGrant: 'conduit:guest-classic-grant',
   guestClassicSend: 'conduit:guest-classic-send',
+  localTalk: 'conduit:local-talk',
+  localTalkEvent: 'conduit:local-talk-event',
+  wakeRelease: 'conduit:wake-release',
+  wakeNextHold: 'conduit:wake-next-hold',
   guestListen: 'conduit:guest-listen',
   guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',
@@ -1120,6 +1134,8 @@ export const IPC = {
   setAskHost: 'conduit:set-ask-host',
   studioOn: 'conduit:studio-on',
   setStudioOn: 'conduit:set-studio-on',
+  studioEncoder: 'conduit:studio-encoder',
+  setStudioEncoder: 'conduit:set-studio-encoder',
   workbenchOn: 'conduit:workbench-on',
   setWorkbenchOn: 'conduit:set-workbench-on',
   workbenchChanged: 'conduit:workbench-changed',

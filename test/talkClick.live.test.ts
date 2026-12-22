@@ -116,6 +116,7 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
         }
         return target
       },
+      verifyTalkWindow: (session: string, button: import('../src/main/pcExecutor').TalkButton) => executor.verifyTalkWindow(session, button),
       async pressTalkButton(session: string, button: import('../src/main/pcExecutor').TalkButton) {
         if (button.pid !== fixturePid || !button.title.startsWith('Talk fixture') || button.label !== 'Find') {
           throw new Error('Refusing a named-button press outside this disposable fixture.')

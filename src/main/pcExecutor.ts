@@ -517,12 +517,8 @@ export class Executor {
     return { ...capture, message: [result.message, capture.message].filter(Boolean).join(' ') }
   }
 
-  /**
-   * Talk's macOS-only narrow lane. Select the top visible window of an exactly named
-   * app, never fuzzy/whole-screen capture. Use a separate native snapshot session
-   * so this preview doesn't invalidate a bot's current snapshot.
-   */
-  async findTalkButton(session: string, app: string, label: string): Promise<TalkButton | null> {
+  /** Talk's one exactly named, top visible window; never pick an ambiguous ordering. */
+  private async topTalkWindow(session: string, app: string): Promise<Record<string, unknown> | null> {
     if (this.platform !== 'darwin' || !app.trim() || /^screen$/i.test(app.trim())) return null
     const result = await this.client.callTool('list_windows', { app: app.trim(), on_screen_only: true, session })
     if (result.isError || !Array.isArray(result.structuredContent?.windows)) return null
@@ -533,8 +529,17 @@ export class Executor {
     )
     if (!windows.length || windows.some(w => num(w.z_index) === null)) return null
     windows.sort((a, b) => num(b.z_index)! - num(a.z_index)!)
-    const window = windows[0]!
-    if (windows[1]?.z_index === window.z_index) return null
+    const top = windows[0]!
+    return windows[1]?.z_index === top.z_index ? null : top
+  }
+
+  /**
+   * Talk's macOS-only narrow lane. Use a separate native snapshot session so this
+   * AX read cannot invalidate a bot's current snapshot.
+   */
+  async findTalkButton(session: string, app: string, label: string): Promise<TalkButton | null> {
+    const window = await this.topTalkWindow(session, app)
+    if (!window) return null
     const pid = num(window.pid), windowId = num(window.window_id), bounds = boxOf(window.bounds)
     const title = str(window.title)
     if (pid === null || windowId === null || !bounds || !title || RISKY.test(title)) return null
@@ -566,6 +571,15 @@ export class Executor {
       box.x + box.width > bounds.x + bounds.width || box.y + box.height > bounds.y + bounds.height
     ) return null
     return { token, pid, windowId, app: str(window.app_name), title, label: found, bounds, box }
+  }
+
+  /** An AX read is tied to a window id, not to the front order. Verify that independently at dispatch. */
+  async verifyTalkWindow(session: string, button: TalkButton): Promise<boolean> {
+    const top = await this.topTalkWindow(session, button.app)
+    if (!top) return false
+    const bounds = boxOf(top.bounds)
+    return !!bounds && str(top.app_name) === button.app && str(top.title) === button.title &&
+      num(top.pid) === button.pid && num(top.window_id) === button.windowId && sameBox(bounds, button.bounds)
   }
 
   /** No coordinate fallback; a refused or stale native token ends this request. */

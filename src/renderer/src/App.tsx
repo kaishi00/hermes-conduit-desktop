@@ -367,7 +367,7 @@ import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
-import { OPEN_GUEST_APP_EVENT, useGuestInviteLinks, useGuestOwners, useGuestRevoked } from './state/guestApp'
+import { OPEN_GUEST_APP_EVENT, useGuestOwners } from './state/guestApp'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
@@ -427,12 +427,17 @@ export function App() {
   const [guestJoin, setGuestJoin] = useState<string | null>(null)
   const [guestOver, setGuestOver] = useState(false)
   const [wantsOwnLogin, setWantsOwnLogin] = useState(false)
-  useGuestInviteLinks(text => {
-    if (!DASHBOARD_WINDOW) setGuestJoin(text)
-  })
-  useGuestRevoked(notice => {
-    if (!DASHBOARD_WINDOW) void tell(revokedTitle(notice))
-  })
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    const guest = window.conduit?.guest
+    if (!guest) return
+    const stopInvites = guest.onInvite(text => setGuestJoin(text))
+    const stopNotices = guest.onRevoked(notice => void tell(revokedTitle(notice)))
+    return () => {
+      stopInvites()
+      stopNotices()
+    }
+  }, [])
   // A guest reply finished, or asks, in a chat not on screen: a notification whose click opens that chat.
   useGuestNotifications(!DASHBOARD_WINDOW, (owner, bot, chat) => {
     setGuestOver(true)
@@ -1010,8 +1015,8 @@ function Shell({
   // A Link invite opened from another app opens in Settings > Multiplayer, as on the phone.
   const [linkRequest, setLinkRequest] = useState<{ url: string; at: number } | null>(null)
   useEffect(() => {
-    const open = (url: string | null) => {
-      if (!url) return
+    if (DASHBOARD_WINDOW) return
+    const open = (url: string) => {
       // A new chat link opens a chat; one refused (an odd profile) opens nothing, never the invite page.
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
@@ -1021,9 +1026,8 @@ function Shell({
       setLinkRequest({ url, at: Date.now() })
       setSection('settings')
     }
-    void window.conduit.takeLinkUrl().then(open).catch(() => undefined)
-    return window.conduit.onLinkUrl(open)
-  }, [openNewChatLink])
+    return window.conduit.onLinkUrl(status.url ?? '', open)
+  }, [openNewChatLink, status.url])
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
     // The Mac menu consumes these keys before the renderer sees keydown.
@@ -3888,6 +3892,30 @@ function Shell({
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
   const statusUrl = status.url ?? ''
+  const openOtherNewChat = useCallback(
+    (host: string, profile: string, title?: string) => {
+      // A second click while that fresh one is shown keeps it, and what's typed in it.
+      const shown = dockedRef.current
+      if (shown?.fresh && !shown.botChat && shown.host === host && sameProfileAs(shown.profile, profile)) {
+        setSection('chats')
+        return
+      }
+      openDocked({ host, id: `new-${Date.now()}`, fresh: true, profile, title: title ?? profile, author: title ?? profile })
+    },
+    [openDocked]
+  )
+  /** New Chat: here in this dashboard's profile, or in place on another combined dashboard's kept connection. */
+  const startNewChat = useCallback(
+    (profile?: string, host?: string) => {
+      if (host && host !== statusUrl) {
+        const other = otherBots.find(o => o.host === host && sameProfileAs(o.bot.name, profile))
+        openOtherNewChat(host, profile ?? 'default', other?.bot.title)
+        return
+      }
+      newChat(profile)
+    },
+    [statusUrl, otherBots, openOtherNewChat, newChat]
+  )
   // A shown/kept handoff invalidates the share sheet's pinned transport.
   useEffect(() => { setGuestShare(null) }, [statusUrl])
   // Hide both local and far-host shares before the close effect on a dashboard switch.
@@ -4931,7 +4959,7 @@ function Shell({
                   onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
                   canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
-                  onNewChat={newChat}
+                  onNewChat={startNewChat}
                   bots={roster.bots}
                   profile={chatProfile}
                   onProfile={pickProfile}

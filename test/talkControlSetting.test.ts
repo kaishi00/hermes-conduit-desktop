@@ -2,46 +2,46 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
-const state = vi.hoisted(() => ({ liveNext: undefined as Promise<string | null> | undefined }))
-const mocks = vi.hoisted(() => ({
-  start: vi.fn(async () => true),
-  stop: vi.fn(async () => ({ blob: new Blob(['test']), mime: 'audio/webm', duration: 1, live: state.liveNext })),
-  cancel: vi.fn(),
-  transcribe: vi.fn(async () => 'scroll down')
-}))
-vi.mock('../src/renderer/src/state/useRecorder', () => ({ useRecorder: () => mocks }))
-// The real heardWords, its upload and live corrections' vocabulary stubbed.
-vi.mock('../src/renderer/src/state/voice', async original => {
-  const real = await original<typeof import('../src/renderer/src/state/voice')>()
-  return { ...real, blobToBase64: () => 'test', transcribe: mocks.transcribe }
-})
-vi.mock('../src/renderer/src/state/dictationVocabulary', () => ({
-  vocabularyReady: async () => undefined,
-  applyCorrections: (text: string) => text
-}))
+import type { LocalTalkEvent, PcControlState } from '../src/shared/ipc'
+import { Executor, type DriverClient } from '../src/main/pcExecutor'
+import { runTalk } from '../src/main/talkClick'
 
 let host: HTMLElement
 let root: Root
+let report: (event: LocalTalkEvent) => void
+let stopped: () => void
+let mountPanel: (address?: string) => Promise<void>
+const speech = vi.fn<(id: string, action: string, scope?: string, keep?: boolean) => void>()
 const talk = vi.fn()
 const getButton = (label: string) => [...host.querySelectorAll('button')].find(button => button.textContent === label)!
-const key = (kind: string) => new KeyboardEvent(kind, { key: ' ', bubbles: true, cancelable: true })
+const key = (kind: string, name = ' ') => new KeyboardEvent(kind, { key: name, bubbles: true, cancelable: true })
+const sendKey = (b: HTMLButtonElement, kind: string, name?: string) => act(() => void b.dispatchEvent(key(kind, name)))
+const draft = () => host.querySelector('textarea')!.value
+const app = (name: string) => act(() => {
+  const input = host.querySelector<HTMLInputElement>('input[placeholder=Safari]')!
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  state.liveNext = undefined
-  mocks.transcribe.mockClear()
+  speech.mockClear()
   talk.mockReset()
   talk.mockImplementation(async ({ mode }) => ({
     ok: true, route: 'instant', mode, steps: [{ verdict: 'allow', action: { action: 'scroll' } }], message: 'Scroll down'
   }))
-  ;(window as unknown as { conduit: unknown }).conduit = { pcControl: { talk, onStopped: () => () => undefined } }
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    wake: { localTalk: speech, onLocalTalk: (listener: typeof report) => { report = listener; return () => { if (report === listener) report = () => {} } } },
+    pcControl: { talk, onStopped: (listener: () => void) => { stopped = listener; return () => { if (stopped === listener) stopped = () => {} } } }
+  }
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  const path = '../src/renderer/src/components/TalkControlSetting'
-  const { TalkControlSetting } = await import(/* @vite-ignore */ path)
-  await act(async () => root.render(createElement('dl', null, createElement(TalkControlSetting, { host: 'https://fixture.invalid' }))))
+  const path = '../src/renderer/src/components/PcControlSetting'
+  const { PcControlSetting } = await import(/* @vite-ignore */ path)
+  const state: PcControlState = { id: 'fixture', on: true, driver: 'ready', platform: 'mac', active: null, progress: 0, name: '', shownName: 'Fixture', bots: [], stopKeys: '', stops: 0 }
+  mountPanel = (address = 'https://first.invalid') => act(async () => root.render(createElement(PcControlSetting, { state, bots: [], host: address })))
+  await mountPanel()
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -49,20 +49,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('turns a keyboard hold into an editable draft and runs only after preview and explicit Run', async () => {
-  const input = host.querySelector('input')!
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-  await act(async () => {
-    setter.call(input, 'Safari')
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+it('returns a held take only to the draft; Preview and an explicit Run remain separate actions', async () => {
+  app('Safari')
+  expect(speech).not.toHaveBeenCalled()
   const mic = getButton('Hold to talk')
-  await act(async () => { mic.dispatchEvent(key('keydown')) })
-  expect(mic.textContent).toBe('Release to transcribe')
-  // The hold streams to this Hermes as it's said (desktop#2065).
-  expect(mocks.start).toHaveBeenCalledWith({ live: { host: 'https://fixture.invalid' } })
-  await act(async () => { mic.dispatchEvent(key('keyup')) })
-  expect(host.querySelector('textarea')!.value).toBe('scroll down')
+  sendKey(mic, 'keydown')
+  const id = speech.mock.calls[0][0]
+  expect(mic.textContent).toBe('Opening local speech…')
+  act(() => report({ id, kind: 'words', text: 'earlier endpoint' }))
+  expect(draft()).toBe('')
+  act(() => report({ id, kind: 'listening' }))
+  sendKey(mic, 'keyup', 'Enter')
+  expect(speech.mock.calls.map(c => c.slice(0,2))).toEqual([[id, 'hold']])
+  sendKey(mic, 'keyup')
+  expect(speech.mock.calls.map(c => c.slice(0,2))).toEqual([[id, 'hold'], [id, 'release']])
+  act(() => report({ id, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('scroll down')
   expect(talk).not.toHaveBeenCalled()
   expect(getButton('Run').disabled).toBe(true)
   await act(async () => { getButton('Preview').click() })
@@ -71,49 +73,195 @@ it('turns a keyboard hold into an editable draft and runs only after preview and
   expect(talk.mock.calls[1]).toEqual([{ text: 'scroll down', app: 'Safari', mode: 'live' }])
 })
 
-it('fills the draft from the words Hermes heard live, with no upload', async () => {
-  state.liveNext = Promise.resolve('open Safari')
+it('handles missing local capability without fallback, cancels early release, and rejects stale takes after retargeting', () => {
+  app('Safari')
   const mic = getButton('Hold to talk')
-  await act(async () => { mic.dispatchEvent(key('keydown')) })
-  await act(async () => { mic.dispatchEvent(key('keyup')) })
-  expect(host.querySelector('textarea')!.value).toBe('open Safari')
-  expect(mocks.transcribe).not.toHaveBeenCalled()
+  sendKey(mic, 'keydown')
+  const first = speech.mock.calls.at(-1)![0]
+  act(() => report({ id: first, kind: 'ended', reason: 'missing' }))
+  expect(host.textContent).toContain('Install a speech model in Wake phrase')
+  expect(talk).not.toHaveBeenCalled()
+  sendKey(mic, 'keydown')
+  const second = speech.mock.calls.at(-1)![0]
+  sendKey(mic, 'keyup')
+  expect(speech.mock.calls.at(-1)).toEqual([second, 'cancel'])
+  sendKey(mic, 'keydown')
+  const third = speech.mock.calls.at(-1)![0]
+  act(() => report({ id: third, kind: 'listening' }))
+  sendKey(mic, 'keyup')
+  app('Finder')
+  expect(host.querySelector('[role=status]')?.textContent).toBe('Target changed. Hold to talk again.')
+  expect(speech.mock.calls.at(-1)).toEqual([third, 'cancel'])
+  act(() => report({ id: third, kind: 'words', text: 'click this old control' }))
+  expect(draft()).toBe('')
+  expect(talk).not.toHaveBeenCalled()
 })
 
-it('uploads the recording when the live words did not come', async () => {
-  state.liveNext = Promise.resolve(null)
+
+it('keeps the model only after an explicit opt-in and clears it if the person turns it off', () => {
+  const toggle = host.querySelector<HTMLInputElement>('input[type=checkbox]:not([role=switch])')!
+  expect(toggle.checked).toBe(false)
   const mic = getButton('Hold to talk')
-  await act(async () => { mic.dispatchEvent(key('keydown')) })
-  await act(async () => { mic.dispatchEvent(key('keyup')) })
-  expect(mocks.transcribe).toHaveBeenCalledOnce()
-  expect(host.querySelector('textarea')!.value).toBe('scroll down')
+  act(() => toggle.click())
+  sendKey(mic, 'keydown')
+  const [id,action,scope,keep] = speech.mock.calls.at(-1)!
+  expect([action,keep]).toEqual(['hold',true])
+  act(() => report({id,kind:'listening'}))
+  sendKey(mic, 'keyup')
+  act(() => report({id,kind:'words',text:'click play preview'}))
+  expect(talk).not.toHaveBeenCalled()
+  act(() => toggle.click())
+  expect(speech.mock.calls.at(-1)).toEqual([scope,'clear-warm',scope])
 })
 
-it('enables Run after a named-control preview, but not after an unsupported pointer preview', async () => {
-  const input = host.querySelector('input')!
-  const command = host.querySelector('textarea')!
-  const type = (el: HTMLInputElement | HTMLTextAreaElement, text: string) => {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!
-    setter.call(el, text)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-  await act(async () => {
-    type(input, 'Fixture app')
-    type(command, 'click Play')
-  })
-  talk.mockResolvedValueOnce({
-    route: 'instant', mode: 'dry-run', ok: true, message: 'Dry run', steps: [{ verdict: 'confirm', action: { action: 'talk_named_button' } }]
-  })
+
+function releaseTake() {
+  const mic = getButton('Hold to talk')
+  sendKey(mic, 'keydown')
+  const id = speech.mock.calls.at(-1)![0]
+  act(() => report({ id, kind: 'listening' }))
+  sendKey(mic, 'keyup')
+  return id
+}
+
+it('drops a pending local take and its warm scope on host switch and ignores the old result on the replacement panel', async () => {
+  app('Fixture app')
+  const toggle = host.querySelector<HTMLInputElement>('input[type=checkbox]:not([role=switch])')!
+  act(() => toggle.click())
+  const id = releaseTake()
+  const scope = speech.mock.calls.find(c => c[0] === id && c[1] === 'hold')![2]!
+  const previousReceiver = report
+  await mountPanel('https://second.invalid')
+  expect(speech.mock.calls.slice(-2)).toEqual([[id,'cancel'],[scope,'clear-warm',scope]])
+  app('Replacement app')
+  const next = releaseTake()
+  act(() => previousReceiver({ id, kind: 'words', text: 'click old button' }))
+  act(() => report({ id, kind: 'words', text: 'click old button' }))
+  expect(draft()).toBe('')
   expect(getButton('Run').disabled).toBe(true)
-  await act(async () => { getButton('Preview').click() })
-  expect(getButton('Run').disabled).toBe(false)
-  await act(async () => { getButton('Run').click() })
-  expect(talk.mock.calls[1]).toEqual([{ text: 'click Play', app: 'Fixture app', mode: 'live' }])
+  act(() => report({ id: next, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('scroll down')
+  expect(talk).not.toHaveBeenCalled()
+})
 
-  await act(async () => { type(command, 'click here') })
+it('invalidates the active take on Stop, ignores late results and clears any ready model', () => {
+  app('Fixture app')
+  const toggle = host.querySelector<HTMLInputElement>('input[type=checkbox]:not([role=switch])')!
+  act(() => toggle.click())
+  const id = releaseTake()
+  const scope = speech.mock.calls.find(c => c[0] === id && c[1] === 'hold')![2]!
+  act(() => stopped())
+  expect(speech.mock.calls.slice(-2)).toEqual([[id,'cancel'],[scope,'clear-warm',scope]])
+  act(() => report({ id, kind: 'words', text: 'click old button' }))
+  expect(draft()).toBe('')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).not.toHaveBeenCalled()
+})
+
+it('keeps a take if only surrounding whitespace changed in the same target', async () => {
+  app('Fixture app')
+  const id = releaseTake()
+  app(' Fixture app ')
+  expect(getButton('Transcribing')).toBeTruthy()
+  act(() => report({ id, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('scroll down')
+  expect(talk).not.toHaveBeenCalled()
+  await act(async () => getButton('Preview').click())
+  expect(talk.mock.calls).toEqual([[{ text: 'scroll down', app: 'Fixture app', mode: 'dry-run' }]])
+})
+
+it('does not enable Run for an arbitrary pointer result', async () => {
+  app('Fixture app')
+  const id = releaseTake()
+  act(() => report({ id, kind: 'words', text: 'click here' }))
   talk.mockResolvedValueOnce({
     route: 'instant', mode: 'dry-run', ok: true, message: 'Dry run', steps: [{ verdict: 'allow', action: { action: 'click' } }]
   })
-  await act(async () => { getButton('Preview').click() })
+  await act(async () => getButton('Preview').click())
   expect(getButton('Run').disabled).toBe(true)
 })
+
+it('a local worker interruption returns to Hold and never uses a late result from its interrupted take', () => {
+  app('Fixture app')
+  const mic = getButton('Hold to talk')
+  sendKey(mic, 'keydown')
+  const interrupted = speech.mock.calls.at(-1)![0]
+  act(() => report({ id: interrupted, kind: 'listening' }))
+  act(() => report({ id: interrupted, kind: 'ended', reason: 'interrupted' }))
+  expect(getButton('Hold to talk')).toBeTruthy()
+  expect(host.querySelector('[role=status]')?.textContent).toContain('Local speech stopped')
+  expect(draft()).toBe('')
+  const next = releaseTake()
+  act(() => report({ id: interrupted, kind: 'words', text: 'click wrong button' }))
+  expect(draft()).toBe('')
+  act(() => report({ id: next, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('scroll down')
+  expect(talk).not.toHaveBeenCalled()
+})
+
+// The mounted Talk entry goes through the real runner and executor, not a
+// renderer-shaped result. The microphone, IPC authorization, and driver are inert.
+it.each(['approve', 'decline', 'new front window', 'late Stop'] as const)(
+  'uses the exact approved synthetic token from held speech (%s)',
+  async outcome => {
+    const target = { app_name: 'Fixture app', title: 'Player', pid: 43, window_id: 72, is_on_screen: true, z_index: 200, bounds: { x: 100, y: 100, width: 600, height: 400 } }
+    const frame = { x: 140, y: 160, width: 120, height: 32 }
+    let snapshots = 0
+    let current = true
+    const posted: Record<string, unknown>[] = []
+    const driver: DriverClient = {
+      async callTool(name, args) {
+        if (name === 'list_windows') {
+          if (snapshots === 3 && outcome === 'late Stop') current = false
+          return { structuredContent: { windows: [
+            target,
+            ...(snapshots === 3 && outcome === 'new front window' ? [{ ...target, title: 'New player', window_id: 73, z_index: 201 }] : [])
+          ] } }
+        }
+        if (name === 'get_window_state') {
+          expect(args).toMatchObject({ include_screenshot: false, pid: 43, window_id: 72 })
+          const snapshot = 's' + String(++snapshots).padStart(8, '0')
+          const index = snapshots === 3 ? 19 : 7
+          return { structuredContent: {
+            pid: target.pid, window_id: target.window_id, app_name: target.app_name, window_title: target.title,
+            snapshot_id: snapshot, truncated: false, elements: [
+              { element_index: index, element_token: snapshot + ':' + index, role: 'AXButton', title: 'Play preview', label: 'Play preview', enabled: true, actions: ['AXPress'], frame }
+            ]
+          } }
+        }
+        if (name === 'click') {
+          posted.push(args)
+          return { structuredContent: { effect: 'unverifiable' } }
+        }
+        throw new Error('Unexpected mock driver tool: ' + name)
+      }
+    }
+    const executor = new Executor(driver, 'darwin')
+    const confirm = vi.fn(async () => {
+      expect(posted).toEqual([])
+      return outcome !== 'decline'
+    })
+    talk.mockImplementation(({ text, app, mode }) => runTalk(text, {
+      executor, session: 'combined-review', platform: 'darwin', app, mode, confirm, stillCurrent: () => current
+    }))
+    app(target.app_name)
+    const id = releaseTake()
+    const words = process.env.CONDUIT_SYNTHETIC_TALK_WORDS ?? 'click play preview'
+    expect(words).toBe('click play preview')
+    act(() => report({ id, kind: 'words', text: words }))
+    expect(draft()).toBe(words)
+    expect(talk).not.toHaveBeenCalled()
+    await act(async () => getButton('Preview').click())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(posted).toEqual([])
+    expect(getButton('Run').disabled).toBe(false)
+    await act(async () => getButton('Run').click())
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ verdict: 'confirm' }), target.app_name, frame)
+    expect(posted).toEqual(outcome === 'approve' ? [
+      { element_token: 's00000003:19', button: 'left', action: 'press', delivery_mode: 'background', post_action_wait: 'none', session: 'combined-review-named' }
+    ] : [])
+    expect(host.querySelector('[role=status]')?.textContent).toMatch(
+      outcome === 'approve' ? /requested/i : outcome === 'decline' ? /not confirmed/i : outcome === 'new front window' ? /changed/i : /stopped/i
+    )
+  }
+)
