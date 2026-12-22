@@ -292,7 +292,7 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
         shown = p.view('', null).cuts.working
       }
       expect(shown?.mix?.clips).toHaveLength(1)
-      // a source that can no longer be hashed before rendering (audioIdentity returns null) is a read failure, not changed audio
+      // a source that is really gone before rendering (audioIdentity returns null) is a missing source, not changed audio
       const internal = p as unknown as { audioIdentity: () => Promise<null> }
       internal.audioIdentity = async () => null
       const dest = join(folder, 'unreadable-source.mp4')
