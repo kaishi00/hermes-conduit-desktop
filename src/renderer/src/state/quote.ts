@@ -363,7 +363,8 @@ function foldDrawn(text: string): string {
  */
 export function wholeLineShowing(reply: string, passage: string): number | undefined {
   const wanted = foldDrawn(passage)
-  if (!wanted || [...wanted].length >= MIN_PASSAGE || !foldDrawn(reply).includes(wanted)) return undefined
+  if (!wanted || [...wanted].length >= MIN_PASSAGE) return undefined
+  if (!mayHaveTags.test(reply) && !foldDrawn(reply).includes(wanted)) return undefined
   const lines = shortQuoteLines(reply)
   const index = lines.findIndex(line => foldDrawn(line) === wanted)
   if (index < 0) return undefined
@@ -391,8 +392,13 @@ function parsedWords(reply: string): string {
   return blockWords(tree)
 }
 
+// Paired text tags can split even the first word of a selection: <b>Ye</b>s is drawn as Yes.
+const mayHaveTags = /<[a-z]/i
+
 function shortQuoteLines(reply: string): string[] {
-  if (/```|~~~|[|<]|^(?: {4}|\t)/m.test(reply)) return parsedWords(reply).split(/\r?\n/)
+  if (mayHaveTags.test(reply) || /```|~~~|^(?: {4}|\t)|\|[ \t]*:?-|-[ \t]*:?\|/m.test(reply)) {
+    return parsedWords(reply).split(/\r?\n/)
+  }
   return reply.split(/\r?\n/).map(drawnLine)
 }
 
@@ -418,7 +424,7 @@ function passageMatch(reply: string, passage: string): { at?: number } | null {
   const literal = foldDrawn(reply)
   if (literal.includes(wanted)) return {}
   // Skip parsing unrelated rows on a long transcript. A block boundary doesn't change the first word.
-  if (!reply.includes('\n') || !literal.includes(wanted.split(' ', 1)[0]!)) return null
+  if (!mayHaveTags.test(reply) && (!reply.includes('\n') || !literal.includes(wanted.split(' ', 1)[0]!))) return null
   return foldDrawn(parsedWords(reply)).includes(wanted) ? {} : null
 }
 

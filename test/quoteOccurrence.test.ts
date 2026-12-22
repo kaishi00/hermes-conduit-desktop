@@ -67,6 +67,13 @@ describe('several quotes', () => {
     expect(givenBackSource('Before\n# setup\nA\tB\n1\t2', [{ key: 'new', text, passageOnly: true }])?.source).toBe('new')
   })
 
+  it('does not skip the newest matching row when a text tag splits a word', () => {
+    const rows = [{ key: 'old', text: 'Earlier:\nYes' }, { key: 'report', text: 'Pick:\n<b>Ye</b>s\n<i>Rep</i>ort ready' }]
+    expect(givenBackSource('Yes', rows)?.source).toBe('report')
+    expect(givenBackSource('Report ready', rows)?.source).toBe('report')
+    expect(givenBackSource('Report ready', [{ key: 'one', text: '<b>Rep</b>ort ready' }])?.source).toBe('one')
+  })
+
   it('reads table-only cells and keeps unknown tags literal when finding a passage', () => {
     const table = [{ key: 'table', text: '| A | B |\n|---|---|\n| Yes | No |', passageOnly: true }]
     expect(givenBackSource('Yes', table)).toEqual({ source: 'table', passage: true, at: 0 })
