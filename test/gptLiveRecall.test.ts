@@ -385,6 +385,11 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
 describe('local controls that are not memory questions', () => {
   it.each([
     'check with me before sending things to Hermes',
+    'Check with me before you send anything',
+    'Check with me before forwarding anything to Hermes',
+    'Stop asking me before sending to Hermes',
+    'Check with me before sharing my medical notes with Hermes',
+    'Send directly to Hermes',
     'ask me first',
     'Can you please ask me first',
     'Hermes, ask me first',
@@ -394,6 +399,11 @@ describe('local controls that are not memory questions', () => {
     'Would you please stop checking',
     'Hermes, would you please stop checking',
     'stop asking me',
+    'stop asking me before sending things to Hermes',
+    'Please stop checking with me before you send things to Hermes',
+    'Hey Hermes, ask me first',
+    'Okay, so stop asking me',
+    'Well, send directly please',
     'send directly',
     'read the last reply',
     'Could you read the last reply?',
@@ -416,6 +426,10 @@ describe('local controls that are not memory questions', () => {
     'read the file and fix it',
     // Only bare "stop checking" switches ask-first; an instruction with an object still searches.
     'stop checking the weather every morning',
+    'So, what did I say that upset him?',
+    'stop asking me before breakfast',
+    'So, send directly to my doctor: what medications am I allergic to?',
+    'Well, check with me before my appointment: what medications am I allergic to?',
     // "I read back then" is not a read-back request.
     'What did the article I read back then say?',
     // A mounted GA probe delegated "update the job" as an ordinary request:
