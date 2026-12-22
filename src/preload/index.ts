@@ -1,4 +1,4 @@
-import { listenPending } from './listenPending'
+import { pendingInbox } from './listenPending'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
@@ -20,6 +20,7 @@ import {
   type RpcOutcome
 } from '../shared/ipc'
 import type { PetOut, PetOutAction } from '../shared/petWindows'
+import type { GuestRevokedNotice } from '../shared/guestTypes'
 import type { DraftChange } from '../shared/composerDrafts'
 import { BACKUP_UNREADABLE, cleanBackup, markNonEmptyStorage, restoreStorage } from '../shared/storageBackup'
 
@@ -64,6 +65,12 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
     subscribers.delete(subscriber)
   }
 }
+
+// The pending channels keep their state across subscriptions: a link taken for a host whose Shell unmounted
+// meanwhile is held for that host's next Shell and never handed to the stale one (listenPending.ts).
+const pendingInvites = pendingInbox<string>(() => ipcRenderer.invoke(IPC.guestTakeInvite))
+const pendingRevoked = pendingInbox<GuestRevokedNotice>(() => ipcRenderer.invoke(IPC.guestTakeRevoked))
+const pendingLinks = pendingInbox<string>(() => ipcRenderer.invoke(IPC.takeLinkUrl))
 
 class RpcError extends Error {
   constructor(
@@ -268,9 +275,9 @@ const api: ConduitApi = {
     sync: (owner, turn, after) => ipcRenderer.invoke(IPC.guestSync, owner, turn, after),
     leave: owner => ipcRenderer.invoke(IPC.guestLeave, owner),
     onTurn: listener => listen(IPC.guestTurn, listener),
-    onRevoked: listener => listenPending(wake => listen(IPC.guestRevoked, wake), () => ipcRenderer.invoke(IPC.guestTakeRevoked), listener),
+    onRevoked: listener => pendingRevoked(wake => listen(IPC.guestRevoked, wake), listener),
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
-    onInvite: listener => listenPending(wake => listen(IPC.guestInvite, wake), () => ipcRenderer.invoke(IPC.guestTakeInvite), listener),
+    onInvite: listener => pendingInvites(wake => listen(IPC.guestInvite, wake), listener),
     onSendProgress: listener => listen(IPC.guestSendProgress, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
@@ -377,7 +384,7 @@ const api: ConduitApi = {
   studioBeside: (host, profile) => ipcRenderer.invoke(IPC.studioBeside, host, profile),
   studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
   onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
-  onLinkUrl: listener => listenPending(wake => listen(IPC.linkUrl, wake), () => ipcRenderer.invoke(IPC.takeLinkUrl), listener),
+  onLinkUrl: (host, listener) => pendingLinks(wake => listen(IPC.linkUrl, wake), listener, host),
   callNotice: {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),

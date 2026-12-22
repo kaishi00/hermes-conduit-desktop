@@ -1,14 +1,61 @@
-/** Subscribe before taking the backlog. Both mount and wake-ups use the same atomic drain,
- * so a missed wake-up during startup or two overlapping takes can't lose or duplicate an item. */
+/**
+ * One pending channel: subscribe before taking the backlog. Both mount and wake-ups use the same atomic drain,
+ * so a missed wake-up during startup or two overlapping takes can't lose or duplicate an item.
+ *
+ * A take that answers after its subscription ended (its Shell unmounted meanwhile) is held for the next
+ * subscription of the same scope and never handed to the stale receiver; a subscription of another scope
+ * (another host) does not get those items. `scope` names the dashboard a subscription belongs to.
+ */
+export function pendingInbox<T>(take: () => Promise<T[]>) {
+  // items a take already removed from main while their subscription was gone, by scope, for its next subscription
+  const held = new Map<string, T[]>()
+  let live: { scope: string; receive: (item: T) => void } | null = null
+  const deliver = (receive: (item: T) => void, items: T[]) => {
+    for (const item of items) {
+      try {
+        receive(item)
+      } catch (e) {
+        console.error(e)
+      }
+    }
+  }
+  return (subscribe: (wake: () => void) => () => void, receive: (item: T) => void, scope = ''): (() => void) => {
+    const me = { scope, receive }
+    live = me
+    const back = held.get(scope)
+    if (back?.length) {
+      held.delete(scope)
+      deliver(receive, back)
+    }
+    const drain = () => {
+      void take().then(
+        items => {
+          if (!items.length) return
+          if (live?.scope === scope) deliver(live.receive, items)
+          else {
+            const q = held.get(scope)
+            if (q) q.push(...items)
+            else held.set(scope, [...items])
+          }
+        },
+        e => console.warn('Could not take pending items', e)
+      )
+    }
+    const unsubscribe = subscribe(drain)
+    drain()
+    return () => {
+      unsubscribe()
+      if (live === me) live = null
+    }
+  }
+}
+
+/** A one-subscription pending channel (a channel whose state is kept across mounts uses `pendingInbox`). */
 export function listenPending<T>(
   subscribe: (wake: () => void) => () => void,
   take: () => Promise<T[]>,
-  receive: (item: T) => void
+  receive: (item: T) => void,
+  scope = ''
 ): () => void {
-  const drain = () => {
-    void take().then(items => items.forEach(item => receive(item))).catch(() => undefined)
-  }
-  const unsubscribe = subscribe(drain)
-  drain()
-  return unsubscribe
+  return pendingInbox(take)(subscribe, receive, scope)
 }
