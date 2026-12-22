@@ -257,6 +257,25 @@ describe('a guest Classic call downloads the speech model', () => {
     { type: 'small', obsolete: 'false', lang: 'fr', name: 'vosk-model-small-fr-0.22', size: 100, lang_text: 'French' }
   ]
 
+  it('a busy guest closing cannot cancel the active download, even in the same window', async () => {
+    const h = await harness()
+    const zip = storedZip({ 'model/am/final.mdl': 'acoustic' })
+    env.state.fetch = async () => new Response(JSON.stringify(list))
+    await h.models()
+    for (const owner of [undefined, 'first', 'closing']) {
+      let release!: (response: Response) => void
+      env.state.fetch = () => new Promise(resolve => { release = resolve })
+      const sender = h.mainWindow.webContents
+      const start = env.handles.get(h.IPC.wakeDownload)!
+      const pending = start({ sender }, 'en', owner)
+      const busy = start({ sender }, 'en', 'second')
+      for (const cancel of env.events.get(h.IPC.wakeCancel) ?? []) cancel({ sender }, owner === 'closing' ? owner : 'second')
+      release(new Response(new Uint8Array(zip)))
+      await expect(busy).resolves.toBe('busy')
+      await expect(pending).resolves.toBe(owner === 'closing' ? 'failed' : 'installed')
+    }
+  })
+
   it('refuses an unknown language and a download while a call owns the microphone', async () => {
     const h = await harness()
     env.state.fetch = async () => new Response(JSON.stringify(list))

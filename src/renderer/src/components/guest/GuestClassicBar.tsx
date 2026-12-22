@@ -61,6 +61,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const end = useCallback(() => {
     if (!live.current) return
     live.current = false
+    if (downloading.current) wake.cancelDownload(id)
     silence()
     wake.guestListen(id, 'end')
   }, [id, silence, wake])
@@ -76,10 +77,9 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     document.addEventListener('visibilitychange', hide)
     return () => {
       document.removeEventListener('visibilitychange', hide)
-      if (downloading.current) wake.cancelDownload()
       end()
     }
-  }, [end, fail, wake])
+  }, [end, fail])
 
   const verify = useCallback(async () => {
     const outcome = await guest.classicGrant(owner, bot)
@@ -110,7 +110,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
       downloading.current = true
       let result: Awaited<ReturnType<typeof wake.download>>
       try {
-        result = await wake.download(lang)
+        result = await wake.download(lang, id)
       } finally {
         downloading.current = false
       }
@@ -223,7 +223,6 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     {phase === 'speaking' && <button className="secondary" type="button" onClick={() => { silence(); void listen().catch(fail) }}>{t('Interrupt')}</button>}
     {phase === 'waiting' && turn && <button className="secondary" type="button" onClick={() => void stop()}>{t('Stop')}</button>}
     <button className="secondary danger" type="button" onClick={() => {
-      if (phase === 'downloading') wake.cancelDownload()
       end(); close()
     }}>{['ready', 'checking', 'download', 'downloading', 'busy'].includes(phase) ? t('Cancel') : t('End call')}</button>
   </div>

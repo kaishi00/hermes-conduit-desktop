@@ -128,7 +128,7 @@ describe('guest Classic', () => {
       expect(f.download).not.toHaveBeenCalled()
       expect(f.host.textContent).toContain('Download the speech model')
       await f.click('Download')
-      expect(f.download).toHaveBeenCalledExactlyOnceWith('en')
+      expect(f.download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
       expect(f.mic).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'listen')
     } finally { await f.unmount() }
   })
@@ -155,7 +155,7 @@ describe('guest Classic', () => {
     const f = await mount(true, true, { modelCopy, download })
     try {
       await f.click('Download')
-      expect(download).toHaveBeenCalledExactlyOnceWith('en')
+      expect(download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
       expect(f.host.textContent).toContain('Call stopped.')
       expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
     } finally { await f.unmount() }
@@ -165,14 +165,14 @@ describe('guest Classic', () => {
     const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
     modelCopy.mockResolvedValueOnce(null)
     let finish!: (value: 'installed') => void
-    const download = vi.fn(() => new Promise<'installed'>(resolve => { finish = resolve }))
+    const download = vi.fn((_lang: string, _callId: string) => new Promise<'installed'>(resolve => { finish = resolve }))
     const f = await mount(true, true, { modelCopy, download })
     try {
       await f.click('Download')
-      expect(download).toHaveBeenCalledExactlyOnceWith('en')
+      expect(download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
       expect(f.host.textContent).toContain('Downloading speech model…')
       await f.click('Cancel')
-      expect(f.cancelDownload).toHaveBeenCalledTimes(1)
+      expect(f.cancelDownload).toHaveBeenCalledExactlyOnceWith(download.mock.calls[0]?.at(1))
       expect(f.close).toHaveBeenCalledTimes(1)
       expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
       await act(async () => finish('installed'))
@@ -185,12 +185,12 @@ describe('guest Classic', () => {
     const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
     modelCopy.mockResolvedValueOnce(null)
     let finish!: (value: 'installed') => void
-    const download = vi.fn(() => new Promise<'installed'>(resolve => { finish = resolve }))
+    const download = vi.fn((_lang: string, _callId: string) => new Promise<'installed'>(resolve => { finish = resolve }))
     const f = await mount(true, true, { modelCopy, download })
     await f.click('Download')
     expect(f.host.textContent).toContain('Downloading speech model…')
     await f.unmount()
-    expect(f.cancelDownload).toHaveBeenCalledTimes(1)
+    expect(f.cancelDownload).toHaveBeenCalledExactlyOnceWith(download.mock.calls[0]?.at(1))
     expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
     await act(async () => finish('installed'))
     await settle()
