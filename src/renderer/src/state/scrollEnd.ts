@@ -17,9 +17,9 @@ export function keepEndInView(el: HTMLElement, following: () => boolean): () => 
     const nextWidth = el.clientWidth
     const nextContent = el.scrollHeight
     if (height === nextHeight && width === nextWidth && content === nextContent) return
-    // A real upward scroll can arrive in the same frame as growth. Reflow alone
-    // leaves the reader at (or below) the old end, not above both ends.
-    const movedUp = nextContent - nextHeight > content - height && !atEnd({ scrollHeight: content, clientHeight: height, scrollTop: el.scrollTop })
+    // Growth can leave the reader at the old end, shrinkage can clamp them to
+    // the new one. Above both is a real upward scroll even during a resize.
+    const movedUp = Math.min(content - height, nextContent - nextHeight) - el.scrollTop >= NEAR_END
     height = nextHeight
     width = nextWidth
     content = nextContent

@@ -102,6 +102,19 @@ describe('a chat at its end stays there when the message box takes more room (de
     expect(s.scrollTop).toBe(800)
   })
 
+  it.each([[1000, 700], [800, 500], [1000, 500]])('respects an upward scroll during reflow to %i rows px and %i viewport px', (content, height) => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const s = fakeScroller(1000, 500)
+    keepEndInView(s, () => true)
+    s.clientWidth += 200
+    s.clientHeight = height
+    s.scrollHeight = content
+    s.scrollTop = 100
+    s.dispatchEvent(new Event('scroll'))
+    resized()
+    expect(s.scrollTop).toBe(100)
+  })
+
   it('leaves a selection inside the transcript alone', () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver)
     const s = fakeScroller(1000, 500)
