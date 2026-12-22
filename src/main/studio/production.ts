@@ -85,6 +85,7 @@ import {
   type StudioView,
   type Track,
   type ProductionGlance,
+  type VideoEncoder,
   filmChatTitle,
   roomTalk,
   shownState,
@@ -97,7 +98,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2298,7 +2299,8 @@ export class Production extends EventEmitter {
             this.log(`${id}: changed while Studio made it, starting again`)
             this.enqueue(id)
           } else {
-            sc.renders.push({ hash, version: sc.version, file: out, frames, fps, at: this.now(), ...(made ? { base, baseFrames } : {}) })
+            // the render this replaces is the same content in another encoder: one file, one record
+            sc.renders = [...sc.renders.filter(r => r.hash !== hash), { hash, version: sc.version, file: out, frames, fps, at: this.now(), encoder: videoEncoder(tools), ...(made ? { base, baseFrames } : {}) }]
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
@@ -2310,7 +2312,9 @@ export class Production extends EventEmitter {
       if (this.sceneUrl(id) !== url) this.enqueue(id)
       else if (this.s.scenes[id].hash === hash) {
         const why = String((e as Error).message || e)
-        if (tools.video?.encoder === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
+        // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
+        const used = (e as { encoder?: VideoEncoder }).encoder ?? videoEncoder(tools)
+        if (used === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
           // the hardware encoder failed mid-render: switch to CPU once and render the same version again
           fallBackToCpu(tools, e)
           this.log(`${id} v${sc.version}: hardware encoding failed, retrying with CPU (${tools.video?.reason})`)
@@ -2443,8 +2447,8 @@ export class Production extends EventEmitter {
 
   // ---- the three Cuts
 
-  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string })[]; missing: string[]; otherRate: string[] } {
-    const out: (CutItem & { file: string })[] = []
+  private items(kind: 'working' | 'approved'): { out: (CutItem & { file: string; encoded?: VideoEncoder })[]; missing: string[]; otherRate: string[] } {
+    const out: (CutItem & { file: string; encoded?: VideoEncoder })[] = []
     const missing: string[] = []
     // scenes whose only renders were made at another rate: a Cut at this rate waits for them
     const otherRate: string[] = []
@@ -2469,7 +2473,7 @@ export class Production extends EventEmitter {
       const b = whole ? r.frames : Math.max(a + 1, Math.min(r.frames, p.out ? framesAt(p.out, fps) : r.frames))
       const behind = kind === 'working' && sc.hash !== r.hash
       const x = out.length && p.xfadeIn ? framesAt(p.xfadeIn, fps) : 0
-      out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error })
+      out.push({ id: p.id, hash: r.hash, version: r.version, file: r.file, in: a, out: b, xfadeIn: x, behind, broken: behind && !!sc.error, encoded: r.encoder ?? 'libx264' })
     }
     return { out, missing, otherRate }
   }
@@ -2553,7 +2557,7 @@ export class Production extends EventEmitter {
       mix,
       ...(audio ? { audio: audio.identity } : {}),
       starts: a.starts,
-      items: out.map(({ file: _f, ...i }) => i),
+      items: out.map(({ file: _f, encoded: _e, ...i }) => i),
       missing,
       at: prev?.key === a.key ? prev.at : this.now()
     }
@@ -2625,6 +2629,8 @@ export class Production extends EventEmitter {
     const refused = this.exportRefusal(kind, key)
     if (refused) return failed(refused)
     const tools = this.deps.tools()!
+    // one encoder for the whole export: a shot made with another one can't be copied next to it
+    const enc = videoEncoder(tools)
     // Keep the exact selected cut; a new Working/Approved Cut cannot take over during the destination picker.
     const cut = this.exportSelection(kind, key)!
     const fps = cut.fps ?? STUDIO_FPS
@@ -2661,7 +2667,7 @@ export class Production extends EventEmitter {
         if (status === 'unstable') throw unstable()
         if (status === 'changed') throw changed()
       }
-      const full: typeof out = []
+      const full: (CutItem & { file: string; encoded?: VideoEncoder; render: Render })[] = []
       for (let i = 0; i < out.length; i++) {
         if (stopped()) throw new Error('stopped')
         const item = out[i]
@@ -2679,10 +2685,13 @@ export class Production extends EventEmitter {
           fromPreview.push(item.id)
         }
         step(1)
-        full.push({ ...item, file })
+        full.push({ ...item, file, encoded: enc })
       }
       // a Stop during the last shot's conform: never assembled for nothing
       if (stopped()) throw new Error('stopped')
+      // a hardware encoder that failed while the shots were made switches the session to CPU: the export goes again
+      // with it, so every shot of it is in one encoder
+      if (videoEncoder(tools) !== enc) throw encoderChanged()
       state.progress = 0.96
       this.push()
       await checkSources()
@@ -2698,9 +2707,15 @@ export class Production extends EventEmitter {
       Object.assign(state, { error: why })
       if (!this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
-      if (!stopped() && tools.video?.encoder === 'h264_nvenc' && /FFmpeg/.test(why)) {
+      // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
+      const used = (e as { encoder?: VideoEncoder }).encoder ?? videoEncoder(tools)
+      if (!stopped() && used === 'h264_nvenc' && /FFmpeg/.test(why)) {
         fallBackToCpu(tools, e)
         this.log(`Export retrying with CPU encoding (${tools.video?.reason})`)
+        retryCpu = true
+      } else if (!stopped() && (e as { code?: string }).code === 'encoder_changed') {
+        // the encoder changed while the export ran: it goes again, with the new one
+        this.log('Export retrying with the new encoder')
         retryCpu = true
       }
     } finally {

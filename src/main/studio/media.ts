@@ -97,9 +97,16 @@ export async function probeHardwareEncoder(tools: Tools): Promise<{ ok: boolean;
  */
 export async function resolveVideoEncoding(tools: Tools, preference: EncoderPreference): Promise<VideoEncoding> {
   if (preference === 'cpu') return { preference, encoder: 'libx264', reason: null }
+  // an explicit GPU choice probes again: a driver that failed once may work now, and the choice should not stay stuck
+  if (preference === 'gpu') probes.delete(tools.ffmpeg)
   const probe = await probeHardwareEncoder(tools)
   if (probe.ok) return { preference, encoder: HARDWARE_ENCODER, reason: null }
   return { preference, encoder: 'libx264', reason: probe.reason ?? 'NVENC is not available' }
+}
+
+/** The encoder changed while a run was under way: what it made would mix two encoders, so it is not kept. */
+export function encoderChanged(): Error {
+  return Object.assign(new Error('The video encoder changed while this ran'), { code: 'encoder_changed' })
 }
 
 /** Switches these tools to x264 after a hardware encode failed, so the rest of the session uses CPU and Studio shows why. */
@@ -145,15 +152,21 @@ export function ff(tools: Tools, args: string[], input?: (stdin: Writable) => vo
 /**
  * Runs an encode whose arguments depend on the encoder: if the hardware encoder fails, Studio switches to CPU
  * (fallBackToCpu, so the status line says why) and runs the same work again with x264.
+ *
+ * `enc` pins the encoder for a run that must not change under it (a Cut's pieces, one encoder for the whole Cut).
+ * The error says which encoder actually failed, so a caller doesn't blame the hardware one for a CPU run.
  */
-async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[]): Promise<void> {
-  const enc = videoEncoder(tools)
+async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[], enc = videoEncoder(tools)): Promise<void> {
   try {
     await ff(tools, build(enc))
   } catch (e) {
-    if (enc === 'libx264') throw e
+    if (enc === 'libx264') throw Object.assign(e as Error, { encoder: 'libx264' })
     // only a CPU run that works proves the hardware encoder was what failed; a second failure is the real error
-    await ff(tools, build('libx264'))
+    try {
+      await ff(tools, build('libx264'))
+    } catch (cpuError) {
+      throw Object.assign(cpuError as Error, { encoder: 'libx264' })
+    }
     fallBackToCpu(tools, e)
   }
 }
@@ -310,8 +323,8 @@ export async function clipFrames(tools: Tools, src: string, times: number[], o: 
 
 // ---- assembly
 
-async function gops(tools: Tools, dir: string, src: string): Promise<string> {
-  const d = join(dir, basename(src, '.mp4') + '.gops')
+async function gops(tools: Tools, dir: string, src: string, enc: VideoEncoder): Promise<string> {
+  const d = join(dir, basename(src, '.mp4') + '.' + enc + '.gops')
   if (existsSync(join(d, 'done'))) return d
   mkdirSync(d, { recursive: true })
   // only keyframes up to the clip's length: a Windows command line stops at 32k characters
@@ -324,36 +337,52 @@ async function gops(tools: Tools, dir: string, src: string): Promise<string> {
 }
 
 /** Frames [a, b) of src, exactly, re-encoded. */
-async function reencode(tools: Tools, dir: string, src: string, a: number, b: number, fps: number): Promise<string> {
-  const out = join(dir, `${basename(src, '.mp4')}_${a}_${b}.mp4`)
+async function reencode(tools: Tools, dir: string, src: string, a: number, b: number, fps: number, enc: VideoEncoder): Promise<string> {
+  // the piece's name says the encoder that made it: another encoder's piece is another file
+  const name = (e: VideoEncoder) => `${basename(src, '.mp4')}_${e}_${a}_${b}.mp4`
+  const out = join(dir, name(enc))
   if (existsSync(out)) return out
   const g0 = Math.floor(a / GOP) * GOP
-  await ffVideo(tools, enc => ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps, enc), '-an', out + '.tmp.mp4'])
-  renameSync(out + '.tmp.mp4', out)
-  return out
+  let used = enc
+  await ffVideo(tools, e => {
+    used = e
+    return ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')]
+  }, enc)
+  const final = join(dir, name(used))
+  renameSync(final + '.tmp.mp4', final)
+  return final
 }
 
-async function pieces(tools: Tools, dir: string, src: string, a: number, b: number, fps: number): Promise<string[]> {
+async function pieces(tools: Tools, dir: string, src: string, a: number, b: number, fps: number, enc: VideoEncoder, encoded?: VideoEncoder): Promise<string[]> {
   if (b <= a) return []
+  // A shot made with another encoder can't be copied into this Cut: its GOPs and this Cut's edges would differ.
+  // The whole span is encoded again with the Cut's encoder instead.
+  if (encoded && encoded !== enc) return [await reencode(tools, dir, src, a, b, fps, enc)]
   const k0 = Math.ceil(a / GOP) * GOP
   const k1 = Math.floor(b / GOP) * GOP
-  if (k0 >= k1) return [await reencode(tools, dir, src, a, b, fps)]
-  const d = await gops(tools, dir, src)
+  if (k0 >= k1) return [await reencode(tools, dir, src, a, b, fps, enc)]
+  const d = await gops(tools, dir, src, enc)
   const out: string[] = []
-  if (a < k0) out.push(await reencode(tools, dir, src, a, k0, fps))
+  if (a < k0) out.push(await reencode(tools, dir, src, a, k0, fps, enc))
   for (let i = k0 / GOP; i < k1 / GOP; i++) out.push(join(d, String(i).padStart(5, '0') + '.mp4'))
-  if (k1 < b) out.push(await reencode(tools, dir, src, k1, b, fps))
+  if (k1 < b) out.push(await reencode(tools, dir, src, k1, b, fps, enc))
   return out
 }
 
-async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: string, cy: number, n: number, fps: number): Promise<string> {
-  const out = join(dir, `x_${basename(sx, '.mp4')}_${bx}_${basename(sy, '.mp4')}_${cy}_${n}.mp4`)
+async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: string, cy: number, n: number, fps: number, enc: VideoEncoder): Promise<string> {
+  const name = (e: VideoEncoder) => `x_${basename(sx, '.mp4')}_${bx}_${basename(sy, '.mp4')}_${cy}_${n}_${e}.mp4`
+  const out = join(dir, name(enc))
   if (existsSync(out)) return out
-  const ax = await reencode(tools, dir, sx, bx - n, bx, fps)
-  const ay = await reencode(tools, dir, sy, cy, cy + n, fps)
-  await ffVideo(tools, enc => ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps, enc), '-an', out + '.tmp.mp4'])
-  renameSync(out + '.tmp.mp4', out)
-  return out
+  const ax = await reencode(tools, dir, sx, bx - n, bx, fps, enc)
+  const ay = await reencode(tools, dir, sy, cy, cy + n, fps, enc)
+  let used = enc
+  await ffVideo(tools, e => {
+    used = e
+    return ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')]
+  }, enc)
+  const final = join(dir, name(used))
+  renameSync(final + '.tmp.mp4', final)
+  return final
 }
 
 export interface AssemblyItem {
@@ -363,6 +392,8 @@ export interface AssemblyItem {
   out: number
   /** Frames this item crossfades over the one before it. */
   xfadeIn?: number
+  /** The encoder its file was made with; absent means the Cut's own (a file Studio made in this run). */
+  encoded?: VideoEncoder
 }
 
 /** Where each item starts in the Cut, and how long the Cut is, in frames. */
@@ -401,7 +432,7 @@ export interface Mix {
 const mixed = (m: Mix | undefined): boolean => !!m && (!!m.musicGain || !!m.musicFadeIn || !!m.musicFadeOut || !!m.clips?.length)
 
 /** What a Cut is made of; the music by its file's size and time too, so a new mix at the same path is a new Cut. */
-export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: string): string {
+export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: string, encoder: VideoEncoder = 'libx264'): string {
   return createHash('sha1')
     .update(
       JSON.stringify([
@@ -412,6 +443,8 @@ export function cutKey(items: AssemblyItem[], music: string | null, musicIn = 0,
         ...(audio ? [audio] : []),
         ...(music && musicIn > 0 ? [musicIn] : []),
         ...(fps !== 30 ? [rateArg(fps)] : []),
+        // A Cut is one encoder's work: the same shots with another encoder are another Cut.
+        { encoder },
         // a Cut without sounds or levels keeps the key it had before they could be set; the mix renderer's version
         // gives a cut made by an earlier renderer (millisecond-rounded delays) a new key so it is assembled again
         ...(mixed(mix) ? [{ render: 'adelay-samples-1' }, { ...mix, clips: mix!.clips?.map(c => ({ ...c, file: c.file, stamp: musicStamp(c.file) })) }] : [])
@@ -513,7 +546,9 @@ export interface Assembly {
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
 export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }): Promise<Assembly> {
-  const key = cutKey(items, music, musicIn, fps, mix, audio?.identity)
+  // one encoder for the whole Cut: a piece of another one can't be copied next to it
+  const enc = videoEncoder(tools)
+  const key = cutKey(items, music, musicIn, fps, mix, audio?.identity, enc)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
   if (existsSync(out)) return { file: out, frames, starts, key, reused: true, parts: 0, reencoded: 0 }
@@ -524,9 +559,12 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
     const s = items[i]
     const nIn = s.xfadeIn || 0
     const nOut = items[i + 1]?.xfadeIn || 0
-    if (nIn) parts.push(await crossfade(tools, partsDir, items[i - 1].file, items[i - 1].out, s.file, s.in, nIn, fps))
-    parts.push(...(await pieces(tools, partsDir, s.file, s.in + nIn, s.out - nOut, fps)))
+    if (nIn) parts.push(await crossfade(tools, partsDir, items[i - 1].file, items[i - 1].out, s.file, s.in, nIn, fps, enc))
+    parts.push(...(await pieces(tools, partsDir, s.file, s.in + nIn, s.out - nOut, fps, enc, s.encoded)))
   }
+  // a hardware encoder that failed while the pieces were made switches the session to CPU: this Cut would mix the
+  // two encoders, so it is not kept. The next build makes it again, with one encoder.
+  if (videoEncoder(tools) !== enc) throw encoderChanged()
   const list = out + '.txt'
   writeFileSync(list, parts.map(p => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'\n`).join(''))
   const sound = !!music || !!mix?.clips?.length

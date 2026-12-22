@@ -260,6 +260,8 @@ export interface Render {
   frames: number
   /** The frame rate it was made at (STUDIO_FPS when none): a Cut at another rate doesn't use it. */
   fps?: number
+  /** The encoder it was made with (libx264 when it records none: every render before NVENC was x264). */
+  encoder?: VideoEncoder
   at: number
   /** For a scene Studio makes from its picture: that picture's version, and its frames. */
   base?: string

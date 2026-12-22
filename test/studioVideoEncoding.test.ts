@@ -1,12 +1,13 @@
 // Studio's video encoder: NVENC when a real encode proves it works, x264 otherwise, with the
 // same fixed GOP and no B-frames either way, and a CPU fallback when a hardware encode fails.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   GOP,
+  assemble,
   conform,
   encodeArgs,
   fallBackToCpu,
@@ -68,8 +69,24 @@ describe('resolveVideoEncoding', () => {
     const ok = script('ffmpeg-ok.sh', `echo x >> "${count}"\nexit 0`)
     const tools: Tools = { ffmpeg: ok, ffprobe: 'ffprobe' }
     expect(await resolveVideoEncoding(tools, 'auto')).toEqual({ preference: 'auto', encoder: 'h264_nvenc', reason: null })
-    expect(await resolveVideoEncoding(tools, 'gpu')).toEqual({ preference: 'gpu', encoder: 'h264_nvenc', reason: null })
+    expect(await resolveVideoEncoding(tools, 'auto')).toEqual({ preference: 'auto', encoder: 'h264_nvenc', reason: null })
     expect(readFileSync(count, 'utf8').trim().split('\n')).toHaveLength(1)
+  })
+
+  it('probes again when GPU is chosen explicitly, so a driver that failed once can work again', async () => {
+    const count = join(dir, 'probe-count-gpu')
+    const file = join(dir, 'ffmpeg-gpu.sh')
+    const write = (works: boolean) => {
+      writeFileSync(file, `#!/bin/sh\necho x >> "${count}"\n${works ? 'exit 0' : 'echo "no NVENC" >&2\nexit 1'}\n`)
+      chmodSync(file, 0o755)
+    }
+    write(false)
+    const tools: Tools = { ffmpeg: file, ffprobe: 'ffprobe' }
+    expect((await resolveVideoEncoding(tools, 'auto')).encoder).toBe('libx264')
+    write(true)
+    // the explicit choice probes again and finds the GPU working
+    expect((await resolveVideoEncoding(tools, 'gpu')).encoder).toBe('h264_nvenc')
+    expect((await resolveVideoEncoding(tools, 'auto')).encoder).toBe('h264_nvenc')
   })
 
   it('falls back to CPU with the FFmpeg reason when NVENC cannot encode', async () => {
@@ -129,4 +146,20 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('runtime fallback', () => {
     await expect(conform(tools, join(dir, 'missing.mp4'), join(dir, 'never.mp4'), { w: 64, h: 36 }, 30)).rejects.toThrow('no such file')
     expect(tools.video).toEqual({ preference: 'auto', encoder: 'h264_nvenc', reason: null })
   })
+
+  it('keeps no Cut whose pieces were made with two encoders', async () => {
+    const wrapper = script('ffmpeg-cut-wrapper.sh', 'case " $* " in *" h264_nvenc "*) echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"')
+    const src = join(dir, 'cut-src.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x36:r=30', '-frames:v', '60', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', src])
+    const tools: Tools = {
+      ffmpeg: wrapper,
+      ffprobe: 'ffprobe',
+      video: { preference: 'auto', encoder: 'h264_nvenc', reason: null }
+    }
+    // the shot was made with the CPU encoder, the Cut is made with the hardware one that fails here
+    const items = [{ file: src, in: 0, out: 45, encoded: 'libx264' as const }]
+    const cuts = join(dir, 'cuts-encoder-changed')
+    await expect(assemble(tools, join(dir, 'parts-encoder-changed'), cuts, items, null)).rejects.toThrow('The video encoder changed')
+    expect(readdirSync(cuts).filter(f => f.startsWith('cut-'))).toHaveLength(0)
+  }, 60_000)
 })
