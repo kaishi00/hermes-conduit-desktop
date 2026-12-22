@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { applyEvent, type AssistantItem } from '../src/renderer/src/state/transcript'
+import { applyEvent, fromHistory, type AssistantItem } from '../src/renderer/src/state/transcript'
 import { TranscriptStore } from '../src/renderer/src/state/transcriptStore'
 import { followedUpKeys, setFollowUpEnabled, setRepliesEnabled } from '../src/renderer/src/state/predictive'
 import { forgetCapabilityAnswers, useFollowUps, usePredictions } from '../src/renderer/src/state/usePredictions'
@@ -73,6 +73,17 @@ it.each(['silent', 'no start', 'error', 'interrupted'])('does not tag an old or 
     else emit('message.complete', outcome === 'error' ? { status: 'error' } : { text: '[SILENT]' })
     await settle()
     expect(hook.result().size).toBe(0)
+    if (outcome === 'no start') {
+      // Reopening history can give the same live answer a persisted key.
+      const items = fromHistory([
+        { role: 'assistant', row_id: 5, content: answer.text },
+        { role: 'system', row_id: 6, content: '💾 Self-improvement review: Memory ➕ tea' }
+      ])
+      expect(items.map(i => i.kind)).toEqual(['assistant', 'review'])
+      act(() => store.set({ items, running: false }))
+      await settle()
+      expect(hook.result().size).toBe(0)
+    }
     act(() => store.set({ ...store.get(), items: [...store.get().items, { kind: 'user', key: 'u', text: 'Next' }] }))
     emit('message.start')
     emit('message.complete', { text: 'Next answer' })
