@@ -119,7 +119,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
     setFrame(a)
     setJoin(null)
     setRng(b > a ? { a, b, track } : null)
-    if (b > a) setComposing(false)
+    setComposing(false)
   })
 
   // a jump from Your changes, the Board or the Cut: the frame (and range) on the film shown now

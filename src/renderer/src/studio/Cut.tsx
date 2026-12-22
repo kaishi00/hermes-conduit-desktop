@@ -162,6 +162,15 @@ export function Cut({
     if (a.current && a.current.paused !== vb.paused) (a.current.paused ? vb.pause() : void vb.play().catch(() => {}))
   }
 
+  useEffect(() => {
+    if (!focus) return
+    // A jump changes the target. Never offer an action on the new range
+    // that would still send a change against a previously picked source.
+    setSrcPick(null)
+    setComposing(false)
+    setRng(null)
+  }, [focus])
+
   useReviewSeek(a, focus?.cut === pick ? focus.review : undefined, c?.key, src, total, fps, (a, b, track) => {
     setFrame(a)
     setRng(b > a ? { a, b, track } : null)
@@ -468,7 +477,7 @@ export function Cut({
             c={c}
             at={here?.i ?? null}
             onSeek={f => (a.current?.pause(), seekTo(f))}
-            onUse={p => (setRng(null), setSrcPick(p), compose('change', t('Use this in shot {n}', { n: (c?.items.findIndex(x => x.id === p.scene) ?? -1) + 1 })))}
+            onUse={p => (focus?.review?.complete(), setRng(null), setSrcPick(p), compose('change', t('Use this in shot {n}', { n: (c?.items.findIndex(x => x.id === p.scene) ?? -1) + 1 })))}
             onSource={() => onDetail(true)}
           />
         )}
