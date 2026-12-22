@@ -56,6 +56,17 @@ describe('several quotes', () => {
     expect(givenBackSource('Second', [{ key: 'reply', text: 'Second' }, report])).toEqual({ source: 'reply', passage: false })
   })
 
+  it('keeps code comments literal and searches rendered table cells and fenced bodies', () => {
+    const reply = { key: 'old', text: 'Run:\ngit status\nls -l' }
+    for (const text of ['```sh\ngit status\n# ls -l\n```', '    git status\n    # ls -l']) {
+      const report = { key: 'new', text, passageOnly: true }
+      expect(givenBackSource('git status\nls -l', [reply, report])?.source).toBe('old')
+    }
+    expect(givenBackSource('Yes', [{ key: 'code', text: '```sh\n# Yes\n```' }])).toBeNull()
+    const text = 'Before\n\n```sh\n# setup\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |'
+    expect(givenBackSource('Before\n# setup\nA\tB\n1\t2', [{ key: 'new', text, passageOnly: true }])?.source).toBe('new')
+  })
+
   it('finds a short given-back quote by a whole line, and marks that line', () => {
     const replies = [
       { key: 'r1', text: 'Pick one:\nYes' },

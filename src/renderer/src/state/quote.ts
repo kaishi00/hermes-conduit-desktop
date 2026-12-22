@@ -15,6 +15,7 @@
  * mention anyone.
  */
 import { splitReply, withoutBoardLines, withoutDrawnCards } from './media'
+import { replyMarkdown, type MarkdownNode } from './replyMarkdown'
 
 /** Protocol text, not translated: Hermes and its model read it, and every Conduit parses it. */
 export const REPLY_MARKER = '[Replying to your earlier message]'
@@ -363,16 +364,30 @@ function foldDrawn(text: string): string {
 export function wholeLineShowing(reply: string, passage: string): number | undefined {
   const wanted = foldDrawn(passage)
   if (!wanted || [...wanted].length >= MIN_PASSAGE) return undefined
-  const lines = reply.split(/\r?\n/)
-  const index = lines.findIndex(line => foldDrawn(drawnLine(line)) === wanted)
+  const lines = shortQuoteLines(reply)
+  const index = lines.findIndex(line => foldDrawn(line) === wanted)
   if (index < 0) return undefined
   const bare = (text: string) => text.replace(/\s+/g, '')
-  const before = bare(lines.slice(0, index).map(line => foldDrawn(drawnLine(line))).join(''))
+  const before = bare(lines.slice(0, index).map(foldDrawn).join(''))
   const target = bare(wanted)
   const through = before + target
   let count = 0
   for (let i = through.indexOf(target); i >= 0 && i < before.length; i = through.indexOf(target, i + 1)) count++
   return count
+}
+
+/** Use the transcript parser, not a prefix regexp: # inside a code block is part of the code. */
+function blockWords(node: MarkdownNode): string {
+  if (node.type === 'html' || node.type === 'definition') return ''
+  if (node.type === 'break') return '\n'
+  if (!node.children) return node.value ?? ''
+  const inline = ['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'tableCell'].includes(node.type)
+  return node.children.map(blockWords).join(inline ? '' : '\n')
+}
+
+function shortQuoteLines(reply: string): string[] {
+  if (/```|~~~|^(?: {4}|\t)/m.test(reply)) return blockWords(replyMarkdown(reply)).split(/\r?\n/)
+  return reply.split(/\r?\n/).map(drawnLine)
 }
 
 /** Shorter passages are too common to find their reply by. */
@@ -386,11 +401,14 @@ export function holdsPassage(reply: string, passage: string): boolean {
   // A word or two is in too many replies to say which one it came from, unless it's a whole line of one, read
   // as it's drawn (drawnLine: without its quote marks, heading, list mark or checkbox) (`Yes`, `No`; hermes-conduit#4660).
   if ([...wanted].length < MIN_PASSAGE) {
-    return reply.split(/\r?\n/).some(line => fold(drawnLine(line)) === wanted)
+    return shortQuoteLines(reply).some(line => fold(line) === wanted)
   }
   // A selection across blocks loses heading, list and quote marks. Try the literal form first (e.g. code).
-  if (fold(reply).includes(wanted)) return true
-  return reply.includes('\n') && fold(reply.split(/\r?\n/).map(drawnLine).join('\n')).includes(wanted)
+  const literal = fold(reply)
+  if (literal.includes(wanted)) return true
+  // Skip parsing unrelated rows on a long transcript. A block boundary doesn't change the first word.
+  if (!reply.includes('\n') || !literal.includes(wanted.split(' ', 1)[0]!)) return false
+  return fold(blockWords(replyMarkdown(reply))).includes(wanted)
 }
 
 /**
