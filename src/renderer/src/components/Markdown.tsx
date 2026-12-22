@@ -50,12 +50,27 @@ function FileType({ path }: { path: string }) {
   ) : null
 }
 
+/** Drops sentence punctuation and unbalanced closing parentheses a code span carries after its address. */
+function trimTrailingPunctuation(text: string): string {
+  let out = text.replace(/[.,;:!?]+$/, '')
+  while (out.endsWith(')')) {
+    const open = (out.match(/\(/g) ?? []).length
+    const close = (out.match(/\)/g) ?? []).length
+    if (close <= open) break
+    out = out.slice(0, -1).replace(/[.,;:!?]+$/, '')
+  }
+  return out
+}
+
 /** A web address in inline code (`http://…`, `https://…`): what a click opens like any other link. */
 export function codeWebAddress(code: string): string | null {
   const text = code.trim()
   if (!/^https?:\/\/\S+$/i.test(text)) return null
+  // A sentence's closing punctuation inside the code (`http://localhost:3000.`) is not the address.
+  const address = trimTrailingPunctuation(text)
+  if (!address) return null
   try {
-    return new URL(text).hostname ? text : null
+    return new URL(address).hostname ? address : null
   } catch {
     return null
   }

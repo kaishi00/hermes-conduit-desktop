@@ -32,6 +32,22 @@ describe('a web address in inline code', () => {
     }
   })
 
+  it('leaves a sentence period inside code out of the link’s address', () => {
+    const html = draw('See `http://localhost:3000.` now')
+    expect(html).toContain('<a class="code-link" href="http://localhost:3000" target="_blank" rel="noreferrer"><code>http://localhost:3000.</code></a>')
+  })
+
+  it('drops an unbalanced closing parenthesis but keeps a balanced one', () => {
+    expect(draw('(see `https://example.com/a)`)')).toContain('href="https://example.com/a"')
+    expect(draw('See `https://example.com/a_(b)` now')).toContain('href="https://example.com/a_(b)"')
+  })
+
+  it('keeps code whose address is only punctuation as code', () => {
+    const html = draw('Run `http://.` now')
+    expect(html).toContain('<code>http://.</code>')
+    expect(html).not.toContain('<a ')
+  })
+
   it('keeps a web address in a fenced code block as code', () => {
     const html = draw('```\nhttp://localhost:3000\n```')
     expect(html).not.toContain('<a ')
