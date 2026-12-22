@@ -469,6 +469,43 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 45_000)
 
+  it('reports a source that is locked before the first read as unstable, not as a missing file', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      await cutWithMusic(p)
+      // the file is there (its stat reads fine), it just can't be read: a locked file, not a missing one
+      chmodSync(song, 0o000)
+      try {
+        const internal = p as unknown as { audioIdentity: (m: string | null, i: number, mix: object, fps: number) => Promise<unknown> }
+        expect(await internal.audioIdentity(song, 0, {}, 24)).toBe('unstable')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
+  it('offers a retry when the sound source is locked before the export starts, keeping the destination', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const dest = join(folder, 'locked-before-export.mp4')
+      writeFileSync(dest, 'keep me')
+      chmodSync(song, 0o000) // a writer's lock on the source, before the export reads it
+      try {
+        const result = await p.exportCut('working', dest, shown.key)
+        expect(result.error).toContain('Try again')
+        expect(result.error).not.toContain('no longer available')
+        expect(readFileSync(dest, 'utf8')).toBe('keep me')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
   it('refuses a legacy Cut with no saved mix before the dialog and on export, writing nothing', async () => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)
