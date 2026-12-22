@@ -50,12 +50,34 @@ function FileType({ path }: { path: string }) {
   ) : null
 }
 
-/** Inline code: a link when it names a file and there's a Folder to open it in; a file's name carries its type. */
+/** A web address in inline code (`http://…`, `https://…`): what a click opens like any other link. */
+export function codeWebAddress(code: string): string | null {
+  const text = code.trim()
+  if (!/^https?:\/\/\S+$/i.test(text)) return null
+  try {
+    return new URL(text).hostname ? text : null
+  } catch {
+    return null
+  }
+}
+
+/** Inline code: a link when it names a file and there's a Folder to open it in, or a web address; a file's name carries its type. */
 function Code({ className, children }: { className?: string; children?: ReactNode }) {
   const links = useContext(FileLinks)
+  // Set inside a link (ReplyLink, ChatLink): a code span there stays code, never a second link inside the first.
+  const inLink = useContext(InLink)
   const text = typeof children === 'string' ? children : Array.isArray(children) && children.every(c => typeof c === 'string') ? children.join('') : null
   // A block's code ends with its newline, and carries its language.
-  const path = text && !className && !text.includes('\n') && looksLikePath(text) ? text : null
+  const inline = !!text && !className && !text.includes('\n')
+  const path = inline && looksLikePath(text) ? text : null
+  const web = inline && !path && inLink === false ? codeWebAddress(text) : null
+  if (web) {
+    return (
+      <a className="code-link" href={web} target="_blank" rel="noreferrer">
+        <code>{children}</code>
+      </a>
+    )
+  }
   if (links && path) {
     return (
       <code
@@ -464,7 +486,7 @@ const components: Components = {
 const sentPlugins: Options['remarkPlugins'] = [...replySyntaxPlugins, remarkHtmlTags]
 const sentLink = (href: string, children: ReactNode) => (
   <a href={href} target="_blank" rel="noreferrer">
-    {children}
+    <InLink.Provider value="picture">{children}</InLink.Provider>
   </a>
 )
 const sentComponents: Components = {
