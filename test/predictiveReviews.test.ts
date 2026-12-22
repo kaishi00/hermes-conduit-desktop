@@ -12,6 +12,8 @@ vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http, rpc } }))
 vi.mock('../src/renderer/src/state/plugin', () => ({ askPluginStatus: async () => ({ state: 'ready' }), serves: () => true }))
 
 afterEach(() => {
+  http.mockReset()
+  rpc.mockReset()
   forgetCapabilityAnswers()
   vi.restoreAllMocks()
   vi.useRealTimers()
@@ -47,6 +49,35 @@ it('keeps guesses and the original follow-up deadline, tagging only the new iden
     expect([...followedUpKeys(store.get().items, hook.result().tags)]).toEqual(['b'])
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     expect(rpc).toHaveBeenCalledTimes(1)
+    expect(http).toHaveBeenCalledTimes(2)
+  } finally {
+    hook.unmount()
+  }
+})
+
+it.each(['silent', 'no start', 'error', 'interrupted'])('does not tag an old or unrelated answer after a %s follow-up', async outcome => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  setFollowUpEnabled(true)
+  http.mockResolvedValueOnce({ take_turn: true, nudge: 'More' })
+  const answer: AssistantItem = { kind: 'assistant', key: 'a', text: 'Ready?', streaming: false }
+  const store = new TranscriptStore({ items: [answer], running: false })
+  const emit = (type: string, payload?: unknown) => act(() => store.set(applyEvent(store.get(), { type, payload })))
+  const hook = renderHook(() => useFollowUps(store, 'chat', undefined, true), null)
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(rpc).toHaveBeenCalledTimes(1)
+    emit('review.summary', { text: 'Memory updated' })
+    if (outcome !== 'no start') emit('message.start')
+    if (outcome === 'interrupted') emit('message.interrupted')
+    else emit('message.complete', outcome === 'error' ? { status: 'error' } : { text: '[SILENT]' })
+    await settle()
+    expect(hook.result().size).toBe(0)
+    act(() => store.set({ ...store.get(), items: [...store.get().items, { kind: 'user', key: 'u', text: 'Next' }] }))
+    emit('message.start')
+    emit('message.complete', { text: 'Next answer' })
+    await settle()
+    expect(hook.result().size).toBe(0)
   } finally {
     hook.unmount()
   }

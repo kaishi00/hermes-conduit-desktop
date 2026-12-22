@@ -207,7 +207,8 @@ export function useFollowUps(store: TranscriptStore, sessionId: string | undefin
   const anchor = reply && sessionId ? `${sessionId}|${reply.key}|${followUpId(users, reply.text)}` : null
   const clock = useRef({ anchor: null as string | null, checks: 0, nextAt: 0, stopped: false, idleSince: Date.now(), replyAt: Date.now(), idle: false })
   const spent = useRef(new Set<string>())
-  const pendingTag = useRef<string | null>(null)
+  const pendingTag = useRef<{ userKey: string | null; anchor: string } | null>(null)
+  const running = useTranscriptValue(store, state => state.running)
   const live = useRef({ anchor, draftEmpty, onScreen, enabled, sessionId, profile, userKey })
   live.current = { anchor, draftEmpty, onScreen, enabled, sessionId, profile, userKey }
 
@@ -219,12 +220,18 @@ export function useFollowUps(store: TranscriptStore, sessionId: string | undefin
 
   // A new settled reply starts the clock over; the one after a hidden turn wears the tag.
   const c = clock.current
-  if (anchor !== c.anchor) {
-    if (reply && pendingTag.current === sessionId) {
+  // A silent or stopped turn can settle back on the very answer we asked
+  // about. Never tag that answer, or carry the tag into another user turn.
+  const pending = pendingTag.current
+  if (pending && pending.userKey !== userKey) pendingTag.current = null
+  else if (pending && !running && (anchor !== c.anchor || !reply)) {
+    pendingTag.current = null
+    if (reply && anchor !== pending.anchor) {
       const id = followUpId(users, reply.text)
-      pendingTag.current = null
       queueMicrotask(() => setTagged(current => new Set(current).add(id)))
     }
+  }
+  if (anchor !== c.anchor) {
     clock.current = { anchor, checks: 0, nextAt: 0, stopped: false, idleSince: Date.now(), replyAt: Date.now(), idle: false }
   }
 
@@ -282,7 +289,7 @@ export function useFollowUps(store: TranscriptStore, sessionId: string | undefin
         if (after.userKey) spent.current.add(after.userKey)
         const params: Record<string, unknown> = { session_id: after.sessionId, text: answer.nudge, display_kind: 'hidden' }
         if (after.profile) params.profile = after.profile
-        pendingTag.current = after.sessionId
+        pendingTag.current = { userKey: after.userKey, anchor: asked }
         try {
           await gateway.rpc('prompt.submit', params)
         } catch (e) {
