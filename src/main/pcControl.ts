@@ -537,15 +537,20 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
       session: TALK_SESSION,
       app,
       mode,
-      confirm: async (step, target) => {
+      confirm: async (step, target, box) => {
         if (!current()) return false
-        const answer = await dialog.showMessageBox(window, {
-          type: 'warning', title: t('Talk, it clicks'), message: step.description,
-          detail: [target, step.reason].filter(Boolean).join('\n'),
-          buttons: [t('Cancel'), t('Run')], defaultId: 0, cancelId: 0,
-          noLink: true, signal: command.signal
-        })
-        return answer.response === 1 && current()
+        const clear = box ? outlineWhileAsking(box) : undefined
+        try {
+          const answer = await dialog.showMessageBox(window, {
+            type: 'warning', title: t('Talk, it clicks'), message: step.description,
+            detail: [target, step.reason].filter(Boolean).join('\n'),
+            buttons: [t('Cancel'), t('Run')], defaultId: 0, cancelId: 0,
+            noLink: true, signal: command.signal
+          })
+          return answer.response === 1 && current()
+        } finally {
+          clear?.()
+        }
       },
       stillCurrent: current,
       memory: talkMemory

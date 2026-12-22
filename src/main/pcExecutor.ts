@@ -16,6 +16,7 @@
  * outline and the ask are pcPoint.ts's; the frames here are in the driver's
  * screen coordinates, which pcPoint maps to Electron's.
  */
+import { RISKY } from '../shared/talkClick'
 import type { ToolResult } from './pcDriver'
 
 export interface DriverClient {
@@ -47,6 +48,28 @@ export interface PcResult {
   delivery?: string
   escalation?: { target: string; reason: string }
   hint?: string
+}
+
+/** The current native target. Never send its token to the renderer. */
+export interface TalkButton {
+  token: string
+  pid: number
+  windowId: number
+  app: string
+  title: string
+  label: string
+  bounds: Box
+  box: Box
+}
+
+function sameBox(a: Box, b: Box): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}
+
+export function sameTalkButton(a: TalkButton, b: TalkButton): boolean {
+  // The token, including its row number, belongs to this latest snapshot only.
+  return a.pid === b.pid && a.windowId === b.windowId && a.app === b.app && a.title === b.title &&
+    a.label === b.label && sameBox(a.bounds, b.bounds) && sameBox(a.box, b.box)
 }
 
 /** How type and key reach the window: without raising it, or brought forward. */
@@ -492,6 +515,68 @@ export class Executor {
     const target = this.targets.get(session)
     const capture = await this.capture(session, 'som', app || target?.app || '')
     return { ...capture, message: [result.message, capture.message].filter(Boolean).join(' ') }
+  }
+
+  /**
+   * Talk's macOS-only narrow lane. Select the top visible window of an exactly named
+   * app, never fuzzy/whole-screen capture. Use a separate native snapshot session
+   * so this preview doesn't invalidate a bot's current snapshot.
+   */
+  async findTalkButton(session: string, app: string, label: string): Promise<TalkButton | null> {
+    if (this.platform !== 'darwin' || !app.trim() || /^screen$/i.test(app.trim())) return null
+    const result = await this.client.callTool('list_windows', { app: app.trim(), on_screen_only: true, session })
+    if (result.isError || !Array.isArray(result.structuredContent?.windows)) return null
+    const windows = (result.structuredContent.windows as Record<string, unknown>[]).filter(w =>
+      w && w.is_on_screen === true && w.minimized !== true && w.on_current_space !== false &&
+      str(w.app_name).toLowerCase() === app.trim().toLowerCase() &&
+      !OWN_TITLES.includes(str(w.title))
+    )
+    if (!windows.length || windows.some(w => num(w.z_index) === null)) return null
+    windows.sort((a, b) => num(b.z_index)! - num(a.z_index)!)
+    const window = windows[0]!
+    if (windows[1]?.z_index === window.z_index) return null
+    const pid = num(window.pid), windowId = num(window.window_id), bounds = boxOf(window.bounds)
+    const title = str(window.title)
+    if (pid === null || windowId === null || !bounds || !title || RISKY.test(title)) return null
+    const captured = await this.client.callTool('get_window_state', {
+      pid, window_id: windowId, include_screenshot: false, tree_format: 'elements', session
+    })
+    const tree = captured.structuredContent ?? {}
+    const snapshot = str(tree.snapshot_id)
+    if (captured.isError || captured.content?.some(part => part.type === 'image') ||
+      tree.truncated === true || tree.degraded_reason || tree.on_current_space === false || tree.off_space_staleness ||
+      tree.pid !== pid || tree.window_id !== windowId || tree.window_title !== title || tree.app_name !== window.app_name ||
+      !/^s[0-9a-f]{8}$/.test(snapshot) || !Array.isArray(tree.elements)) return null
+    // Title/description are actual accessible names, unlike the driver's generic label fallback
+    // to a value or identifier. Count all same-name buttons, even the disabled entries.
+    const normalize = (s: string) => s.normalize('NFC').trim().replace(/ +/g, ' ').toLowerCase()
+    const name = (row: Record<string, unknown>) => str(row.title) || str(row.description)
+    const matches = (tree.elements as Record<string, unknown>[]).filter(row =>
+      row && row.role === 'AXButton' && normalize(name(row)) === normalize(label)
+    )
+    if (matches.length !== 1) return null
+    const row = matches[0]!
+    const box = boxOf(row.frame), index = num(row.element_index)
+    const token = str(row.element_token), found = name(row)
+    if (index === null || !Number.isSafeInteger(index) || index < 0 || token !== snapshot + ':' + index ||
+      row.enabled !== true || !Array.isArray(row.actions) || !row.actions.includes('AXPress') ||
+      row.subrole || RISKY.test(found) || RISKY.test(str(row.help)) ||
+      !box || box.width < 2 || box.height < 2 ||
+      box.x < bounds.x || box.y < bounds.y ||
+      box.x + box.width > bounds.x + bounds.width || box.y + box.height > bounds.y + bounds.height
+    ) return null
+    return { token, pid, windowId, app: str(window.app_name), title, label: found, bounds, box }
+  }
+
+  /** No coordinate fallback; a refused or stale native token ends this request. */
+  async pressTalkButton(session: string, button: TalkButton): Promise<PcResult> {
+    const result = await this.client.callTool('click', {
+      element_token: button.token, button: 'left', action: 'press', delivery_mode: 'background', post_action_wait: 'none', session
+    })
+    if (result.structuredContent?.status === 'refused' || result.structuredContent?.refusal) {
+      return fail('The driver refused the button press.', 'refused')
+    }
+    return done(result, '')
   }
 
   private async capture(session: string, mode: string, app: string): Promise<PcResult> {

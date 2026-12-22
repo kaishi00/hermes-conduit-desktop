@@ -223,6 +223,18 @@ export function routeUtterance(text: string, options: Parameters<typeof matchIns
   return intent ? { route: 'instant', intent } : { route: 'hermes', prompt: text.trim() }
 }
 
+/** undefined: not a named click. null: a click request we must not reinterpret. */
+export function namedClickText(text: string): string | null | undefined {
+  const request = clean(text)
+  const match = /^click\s+([\s\S]+)$/i.exec(request)
+  if (!match || CLICK.test(request)) return undefined
+  const target = (quoted(match[1]!) ?? match[1]!).trim()
+  return target.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{N}\p{M} '-]*$/u.test(target) &&
+    !/\b(?:and|then|or|before|after|until|when|unless)\b/i.test(target) && !RISKY.test(target)
+    ? target
+    : null
+}
+
 export class InstantError extends Error {}
 
 /** Plans actions for the captured window. Scrolls land at its centre. */

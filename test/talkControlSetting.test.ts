@@ -88,3 +88,32 @@ it('uploads the recording when the live words did not come', async () => {
   expect(mocks.transcribe).toHaveBeenCalledOnce()
   expect(host.querySelector('textarea')!.value).toBe('scroll down')
 })
+
+it('enables Run after a named-control preview, but not after an unsupported pointer preview', async () => {
+  const input = host.querySelector('input')!
+  const command = host.querySelector('textarea')!
+  const type = (el: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!
+    setter.call(el, text)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  await act(async () => {
+    type(input, 'Fixture app')
+    type(command, 'click Play')
+  })
+  talk.mockResolvedValueOnce({
+    route: 'instant', mode: 'dry-run', ok: true, message: 'Dry run', steps: [{ verdict: 'confirm', action: { action: 'talk_named_button' } }]
+  })
+  expect(getButton('Run').disabled).toBe(true)
+  await act(async () => { getButton('Preview').click() })
+  expect(getButton('Run').disabled).toBe(false)
+  await act(async () => { getButton('Run').click() })
+  expect(talk.mock.calls[1]).toEqual([{ text: 'click Play', app: 'Fixture app', mode: 'live' }])
+
+  await act(async () => { type(command, 'click here') })
+  talk.mockResolvedValueOnce({
+    route: 'instant', mode: 'dry-run', ok: true, message: 'Dry run', steps: [{ verdict: 'allow', action: { action: 'click' } }]
+  })
+  await act(async () => { getButton('Preview').click() })
+  expect(getButton('Run').disabled).toBe(true)
+})

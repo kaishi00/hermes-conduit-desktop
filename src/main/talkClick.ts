@@ -10,9 +10,9 @@
  * confirm, never runs a deny, and stops at the first action that fails or when
  * `stillCurrent` says a Stop came in.
  */
-import type { PcAction, PcResult } from './pcExecutor'
+import { sameTalkButton, type Box, type Executor, type PcAction, type PcResult } from './pcExecutor'
 import { t } from '../shared/i18n'
-import { describeAction, gate, InstantError, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
+import { describeAction, gate, InstantError, namedClickText, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
 export type TalkMode = 'dry-run' | 'live'
 
@@ -43,13 +43,13 @@ export interface TalkMemory {
 }
 
 export interface TalkDeps {
-  executor: { run(session: string, request: PcAction): Promise<PcResult> }
+  executor: { run(session: string, request: PcAction): Promise<PcResult> } & Partial<Pick<Executor, 'findTalkButton' | 'pressTalkButton'>>
   session: string
   /** The app to act in ('' for the front window). */
   app: string
   mode: TalkMode
   /** Asked before a confirm action runs live; a throw or no answer is a no. */
-  confirm?: (step: TalkStep, app: string) => Promise<boolean>
+  confirm?: (step: TalkStep, app: string, box?: Box) => Promise<boolean>
   /** False once a Stop came in since the request started. */
   stillCurrent?: () => boolean
   memory?: TalkMemory
@@ -59,6 +59,8 @@ export interface TalkDeps {
 }
 
 export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
+  const label = namedClickText(text)
+  if (label !== undefined) return runNamedButton(label, deps)
   const now = deps.now ?? Date.now
   const memory = deps.memory ?? { lastScroll: null }
   const routed = routeUtterance(text, { lastScroll: memory.lastScroll, now: now(), platform: deps.platform })
@@ -119,4 +121,49 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
     }
   }
   return { route: 'instant', mode: 'live', app, steps, ok: true, message: t('Done in {app}: {steps}', { app: where, steps: steps.map(s => s.description).join('; ') }) }
+}
+
+/** Resolve locally, ask with the native control outlined, and rebind immediately before dispatch. */
+async function runNamedButton(label: string | null, deps: TalkDeps): Promise<TalkRun> {
+  const { mode, app, executor } = deps
+  const session = deps.session + '-named'
+  const current = deps.stillCurrent ?? (() => true)
+  const steps: TalkStep[] = []
+  const result = (ok: boolean, message: string): TalkRun => ({ route: 'instant', mode, app, steps, ok, message })
+  const stopped = () => result(false, t('Stopped.'))
+  if (!label) return result(false, t('Say click followed by one exact button name. Sensitive buttons must be clicked manually.'))
+  if (!executor.findTalkButton || !executor.pressTalkButton || (deps.platform ?? process.platform) !== 'darwin') {
+    return result(false, t('Named button clicks are available on macOS.'))
+  }
+  if (!current()) return stopped()
+  const target = await executor.findTalkButton(session, app, label)
+  if (!current()) return stopped()
+  if (!target) return result(false, t('No single enabled button named “{label}” could be verified in that app’s top window.', { label }))
+  const step: TalkStep = {
+    action: { action: 'talk_named_button', args: {} },
+    description: t('Click “{label}” in {window}', { label: target.label, window: target.title }),
+    verdict: 'confirm',
+    reason: t('Only the outlined button will receive the press.'),
+    ran: false
+  }
+  steps.push(step)
+  if (mode === 'dry-run') return result(true, t('Dry run: {description}. Nothing clicked.', { description: step.description }))
+  let approved = false
+  try {
+    approved = await deps.confirm?.(step, target.app, target.box) === true
+  } catch {
+    // An unavailable or closed dialog is not approval.
+  }
+  if (!current()) return stopped()
+  if (!approved) return result(false, t('Not confirmed. Nothing clicked.'))
+  const fresh = await executor.findTalkButton(session, app, label)
+  if (!current()) return stopped()
+  if (!fresh || !sameTalkButton(target, fresh)) {
+    return result(false, t('The outlined button or its window changed. Preview again; nothing clicked.'))
+  }
+  step.ran = true
+  step.result = await executor.pressTalkButton(session, fresh)
+  return step.result.ok
+    ? result(true, t('Button press requested: “{label}”.', { label: target.label }))
+    : result(false, t('The driver did not confirm the button press. Conduit won’t retry automatically.'))
 }

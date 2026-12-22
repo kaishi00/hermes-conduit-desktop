@@ -118,6 +118,7 @@ export function TalkControlSetting({ host }: { host: string }) {
           {phase === 'opening' || phase === 'listening' ? t('Release to transcribe') : phase === 'transcribing' ? t('Transcribing') : t('Hold to talk')}
         </button>
         {phase !== 'idle' && <button className="secondary" type="button" onClick={capture.cancel}>{t('Cancel')}</button>}
+        <p className="meta">{t('On macOS, try “click Play” with the exact app and button names. Conduit outlines the button and asks before clicking.')}</p>
         <label>
           {t('Command')}
           <textarea maxLength={2100} value={command} disabled={busy || phase !== 'idle'}
