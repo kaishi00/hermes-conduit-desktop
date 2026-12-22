@@ -388,6 +388,8 @@ describe('local controls that are not memory questions', () => {
     'Check with me before you send anything',
     'Check with me before forwarding anything to Hermes',
     'Stop asking me before sending to Hermes',
+    'Check with me before sharing my medical notes with Hermes',
+    'Send directly to Hermes',
     'ask me first',
     'Can you please ask me first',
     'Hermes, ask me first',
@@ -426,6 +428,7 @@ describe('local controls that are not memory questions', () => {
     'stop checking the weather every morning',
     'So, what did I say that upset him?',
     'stop asking me before breakfast',
+    'So, send directly to my doctor: what medications am I allergic to?',
     'Well, check with me before my appointment: what medications am I allergic to?',
     // "I read back then" is not a read-back request.
     'What did the article I read back then say?',
