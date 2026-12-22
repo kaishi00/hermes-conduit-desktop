@@ -386,6 +386,8 @@ describe('local controls that are not memory questions', () => {
   it.each([
     'check with me before sending things to Hermes',
     'Check with me before you send anything',
+    'Check with me before forwarding anything to Hermes',
+    'Stop asking me before sending to Hermes',
     'ask me first',
     'Can you please ask me first',
     'Hermes, ask me first',
