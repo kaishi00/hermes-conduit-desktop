@@ -994,7 +994,7 @@ function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
 }
 
 /** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
-export function CronReportCard({ job, report, acted, at }: { job: string; report: string; acted?: boolean; at?: number }) {
+export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: string; job: string; report: string; acted?: boolean; at?: number }) {
   // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
   const opensInFull = useCronReportsOpenInFull()
   const [tapped, setTapped] = useState<boolean | null>(null)
@@ -1019,7 +1019,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
       </div>
       {oneLine ? null : (
         <>
-          {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
+          {report ? <div className="cron-report-body" data-key={open ? rowKey : undefined}>{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
           <span className="meta">{meta}</span>
         </>
       )}
@@ -1430,7 +1430,7 @@ const Item = memo(function Item({
     case 'call':
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
-      return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
+      return <CronReportCard rowKey={item.key} job={item.job} report={item.report} acted={item.acted} at={item.at} />
     case 'event':
       return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
@@ -2257,14 +2257,14 @@ export function Transcript({
   }
   latest.current.togglePin = togglePin
 
-  // Right-click on text selected in a finished reply: Copy, Quote, and Pin or Unpin for the passage.
+  // Right-click in a finished reply or expanded report: Copy and Quote. Only replies can be pinned.
   // Right-click on one of the chat's own notes: Copy and Remove (issue 3696).
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; at?: number; note?: true } | null>(null)
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), [])
   const onContextMenu = (e: React.MouseEvent) => {
     const selected = replySelection()
-    const item = selected && state.items.find(i => i.key === selected.key && i.kind === 'assistant')
-    if (selected && item && item.kind === 'assistant' && !item.streaming) {
+    const item = selected && state.items.find(i => i.key === selected.key)
+    if (selected && item && (item.kind === 'cron' || (item.kind === 'assistant' && !item.streaming))) {
       e.preventDefault()
       setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}) })
       return

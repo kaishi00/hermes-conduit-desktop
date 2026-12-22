@@ -1,7 +1,7 @@
 import { NOT_REPLY_TEXT, passageOccurrence } from './passageRange'
 
 /**
- * A reply's selection: its text and the row it's in, when it lies within one finished reply, and `at`, which showing
+ * A reply's selection: its text and the row it's in, when it lies within one reply or expanded scheduled report, and `at`, which showing
  * of the text it is when the reply holds it more than once (issue 4524).
  */
 export function replySelection(): { key: string; text: string; at?: number } | null {
@@ -9,7 +9,7 @@ export function replySelection(): { key: string; text: string; at?: number } | n
   const text = selection?.toString() ?? ''
   if (!selection || selection.rangeCount === 0 || !text.trim()) return null
   const range = selection.getRangeAt(0)
-  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key]')
+  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key], .cron-report-body[data-key]')
   const start = replyOf(range.startContainer)
   if (!start || start !== replyOf(range.endContainer) || !start.dataset.key) return null
   // What isn't the reply's words (its head, foot, chips, a card: NOT_REPLY_TEXT) stays out of the quote: a selection

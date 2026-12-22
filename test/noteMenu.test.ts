@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { addingQuote, parsePartsEnvelope, quotedMessage, type ReplyReference } from '../src/renderer/src/state/quote'
 import type { TranscriptState } from '../src/renderer/src/state/transcript'
 
 // Right-click on one of the chat's own notes: Copy and Remove (hermes-conduit issue 3696).
@@ -16,6 +17,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => root.unmount())
+  window.getSelection()?.removeAllRanges()
   host.remove()
 })
 
@@ -38,6 +40,47 @@ const rightClick = (target: Element) => {
   return event
 }
 const menuLabels = () => [...document.querySelectorAll('.selection-menu [role="menuitem"]')].map(b => b.textContent)
+
+it('quotes separate passages only from the expanded report body and keeps reply selection working', async () => {
+  const path = '../src/renderer/src/components/Transcript.tsx'
+  const { Transcript } = await import(/* @vite-ignore */ path)
+  const items = [
+    { kind: 'cron', key: 'report', job: 'Rain', report: 'Rain today. Rain tomorrow. Wind later.' },
+    { kind: 'assistant', key: 'reply', text: 'Bring boots.' }
+  ]
+  const onQuote = vi.fn()
+  act(() => root.render(createElement(Transcript, { state: { items, running: false }, loading: false, error: null, onQuote })))
+  const select = (selector: string, start: number, end: number, through = selector) => {
+    const node = host.querySelector(selector)!
+    const range = document.createRange()
+    range.setStart(node.firstChild!, start)
+    range.setEnd(host.querySelector(through)!.firstChild!, end)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return rightClick(node).defaultPrevented
+  }
+  const body = '.cron-report-body p'
+  expect(select(body, 0, 4)).toBe(false)
+  act(() => host.querySelector<HTMLButtonElement>('.cron-report-head button')!.click())
+  expect(select('.cron-report-head strong', 0, 4)).toBe(false)
+  expect(select(body, 0, 5, '.assistant p')).toBe(false)
+  const quote = (selector: string, start: number, end: number): ReplyReference => {
+    expect(select(selector, start, end)).toBe(true)
+    expect(menuLabels()).toEqual(['Copy', 'Quote'])
+    act(() => document.querySelectorAll<HTMLButtonElement>('.selection-menu button')[1]!.click())
+    return onQuote.mock.lastCall![0].reply
+  }
+  expect(quote('.assistant p', 6, 11)).toMatchObject({ source: 'reply', text: 'boots', passage: true })
+  const first = quote(body, 12, 16)
+  const second = quote(body, 27, 31)
+  expect(first).toMatchObject({ source: 'report', text: 'Rain', passage: true, at: 1 })
+  expect(second).toMatchObject({ source: 'report', text: 'Wind', passage: true })
+  const chips = addingQuote([{ ...first, comment: 'When?' }], { ...second, comment: 'How strong?' })
+  expect(parsePartsEnvelope(quotedMessage(chips, 'Details?'))?.parts).toEqual([
+    { quote: 'Rain', comment: 'When?' }, { quote: 'Wind', comment: 'How strong?' }
+  ])
+})
 
 it('offers Copy and Remove on a note, and Remove names that note', async () => {
   const removed = vi.fn()
