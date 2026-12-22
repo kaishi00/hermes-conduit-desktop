@@ -67,6 +67,14 @@ describe('several quotes', () => {
     expect(givenBackSource('Before\n# setup\nA\tB\n1\t2', [{ key: 'new', text, passageOnly: true }])?.source).toBe('new')
   })
 
+  it('reads table-only cells and keeps unknown tags literal when finding a passage', () => {
+    const table = [{ key: 'table', text: '| A | B |\n|---|---|\n| Yes | No |', passageOnly: true }]
+    expect(givenBackSource('Yes', table)).toEqual({ source: 'table', passage: true, at: 0 })
+    expect(givenBackSource('A B Yes No', table)?.source).toBe('table')
+    const html = [{ key: 'report', text: 'First\n\n# <a>Note</a> and <b>more</b><br>next' }]
+    expect(givenBackSource('First <a>Note</a> and more next', html)?.source).toBe('report')
+  })
+
   it('finds a short given-back quote by a whole line, and marks that line', () => {
     const replies = [
       { key: 'r1', text: 'Pick one:\nYes' },
