@@ -360,9 +360,11 @@ describe('guest disclosure translations', () => {
       const repeats = Object.entries(strings).filter(([key, entry]) => key !== trust && (entry[language] ?? '').startsWith(sentence))
       expect(repeats.map(([key]) => key), `${language}: keys repeating the family trust sentence`).toEqual([])
     }
-    setLanguage('en')
-    expect(privacyNote()).toBe(`${trust} ${JOIN_PRIVACY.slice(trust.length + 1)}`)
-    expect(shareRiskNote('Mei')).toBe(`${trust} ${SHARE_RISK.slice(trust.length + 1)}`)
+    try {
+      setLanguage('en')
+      expect(privacyNote()).toBe(`${trust} ${JOIN_PRIVACY.slice(trust.length + 1)}`)
+      expect(shareRiskNote('Mei')).toBe(`${trust} ${SHARE_RISK.slice(trust.length + 1)}`)
+    } finally { setLanguage('en') }
   })
 
   it('keeps the unnamed guest lowercase in the risk note in every language', () => {
