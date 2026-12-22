@@ -71,6 +71,13 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
 const pendingInvites = pendingInbox<string>(() => ipcRenderer.invoke(IPC.guestTakeInvite))
 const pendingRevoked = pendingInbox<GuestRevokedNotice>(() => ipcRenderer.invoke(IPC.guestTakeRevoked))
 const pendingLinks = pendingInbox<string>(() => ipcRenderer.invoke(IPC.takeLinkUrl))
+// A held link whose host is gone (removed, or saved at another address) can never mount again: drop it when the
+// host list changes, instead of keeping it until the window closes.
+listen<ConnectionStatus>(IPC.statusChanged, status => {
+  if (!status.hosts) return
+  const urls = new Set(status.hosts.map(h => h.url))
+  pendingLinks.prune(scope => urls.has(scope))
+})
 
 class RpcError extends Error {
   constructor(

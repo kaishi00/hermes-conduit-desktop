@@ -1,3 +1,9 @@
+export interface PendingInbox<T> {
+  (subscribe: (wake: () => void) => () => void, receive: (item: T) => void, scope?: string): () => void
+  /** Forgets held items whose scope `keep` rejects (a host removed, or saved at another address). */
+  prune(keep: (scope: string) => boolean): void
+}
+
 /**
  * One pending channel: subscribe before taking the backlog. Both mount and wake-ups use the same atomic drain,
  * so a missed wake-up during startup or two overlapping takes can't lose or duplicate an item.
@@ -6,7 +12,7 @@
  * subscription of the same scope and never handed to the stale receiver; a subscription of another scope
  * (another host) does not get those items. `scope` names the dashboard a subscription belongs to.
  */
-export function pendingInbox<T>(take: () => Promise<T[]>) {
+export function pendingInbox<T>(take: () => Promise<T[]>): PendingInbox<T> {
   // items a take already removed from main while their subscription was gone, by scope, for its next subscription
   const held = new Map<string, T[]>()
   let live: { scope: string; receive: (item: T) => void } | null = null
@@ -19,7 +25,7 @@ export function pendingInbox<T>(take: () => Promise<T[]>) {
       }
     }
   }
-  return (subscribe: (wake: () => void) => () => void, receive: (item: T) => void, scope = ''): (() => void) => {
+  const listen = ((subscribe: (wake: () => void) => () => void, receive: (item: T) => void, scope = ''): (() => void) => {
     const me = { scope, receive }
     live = me
     const back = held.get(scope)
@@ -47,15 +53,9 @@ export function pendingInbox<T>(take: () => Promise<T[]>) {
       unsubscribe()
       if (live === me) live = null
     }
+  }) as PendingInbox<T>
+  listen.prune = keep => {
+    for (const scope of [...held.keys()]) if (!keep(scope)) held.delete(scope)
   }
-}
-
-/** A one-subscription pending channel (a channel whose state is kept across mounts uses `pendingInbox`). */
-export function listenPending<T>(
-  subscribe: (wake: () => void) => () => void,
-  take: () => Promise<T[]>,
-  receive: (item: T) => void,
-  scope = ''
-): () => void {
-  return pendingInbox(take)(subscribe, receive, scope)
+  return listen
 }

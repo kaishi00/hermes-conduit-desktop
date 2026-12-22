@@ -1,7 +1,7 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { LinkInbox } from '../src/main/linkInbox'
-import { listenPending, pendingInbox } from '../src/preload/listenPending'
+import { pendingInbox } from '../src/preload/listenPending'
 import { IPC } from '../src/shared/ipc'
 import { linkUrl, linkUrlFromArgs } from '../src/shared/linkUrls'
 
@@ -41,10 +41,10 @@ describe('OS links and guest notices belong to the main window', () => {
     const { main, dashboard, take, notices } = setup()
     const received: unknown[] = []
     let wake = () => {}
-    const stop = listenPending(listener => {
+    const stop = pendingInbox<unknown>(async () => take(main, IPC.guestTakeRevoked) as unknown[])(listener => {
       wake = listener
       return () => {}
-    }, async () => take(main, IPC.guestTakeRevoked) as unknown[], item => received.push(item))
+    }, item => received.push(item))
     const next = { ...notice, owner: 'next' }
     notices.push(next)
     expect(take(dashboard, IPC.guestTakeRevoked)).toEqual([])
@@ -69,12 +69,12 @@ describe('OS links and guest notices belong to the main window', () => {
       wake?.()
     }
     open() // loaded, not subscribed yet
-    const stop = listenPending<string>(listener => {
-      wake = listener
-      return () => { wake = undefined }
-    }, async () => {
+    const stop = pendingInbox<string>(async () => {
       expect(wake).toBeDefined()
       return take(main, channel) as string[]
+    })(listener => {
+      wake = listener
+      return () => { wake = undefined }
     }, item => received.push(item))
     wake?.() // delayed wake for the item already taken on mount
     await Promise.resolve()
@@ -103,16 +103,16 @@ describe('a link taken while its Shell unmounts', () => {
     const { take, answer } = slowTake()
     const links = pendingInbox<string>(take)
     const stale: string[] = []
-    let wake = () => {}
+    let wake: (() => void) | undefined
     const stop = links(w => {
       wake = w
-      return () => { wake = () => {} }
+      return () => { wake = undefined }
     }, item => stale.push(item), 'host-a')
     stop() // Lock or Edit Connection: the Shell unmounts while its mount take is still in flight
+    expect(wake).toBeUndefined()
     answer(0, [chat])
     await Promise.resolve()
     expect(stale).toEqual([])
-    expect(wake).toBeDefined()
     // the same host mounts again: the held link is delivered once, before its own take answers
     const restored: string[] = []
     const stop2 = links(() => () => {}, item => restored.push(item), 'host-a')
@@ -166,5 +166,23 @@ describe('a link taken while its Shell unmounts', () => {
     answer(1, [])
     await Promise.resolve()
     stop2()
+  })
+
+  it('forgets a held link whose host is gone (removed, or saved at another address)', async () => {
+    const { take, answer } = slowTake()
+    const links = pendingInbox<string>(take)
+    const stop = links(() => () => {}, () => {}, 'host-a')
+    stop()
+    answer(0, [chat])
+    await Promise.resolve()
+    // the host list no longer has host-a: its old scope can never mount again
+    links.prune(scope => scope === 'host-b')
+    const back: string[] = []
+    const stopA = links(() => () => {}, item => back.push(item), 'host-a')
+    expect(back).toEqual([])
+    answer(1, [])
+    await Promise.resolve()
+    expect(back).toEqual([])
+    stopA()
   })
 })
