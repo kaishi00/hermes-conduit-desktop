@@ -97,7 +97,9 @@ async function readPage(path: string, profile?: string): Promise<{ url: string |
  * for a view Escape closes, that Escape was pressed in it (the keys are the frame's once the page is clicked).
  * It's told Conduit's look, light or dark and its colors, as the phone tells it; `inline` (a page in a message)
  * draws on the message, with no background of its own unless the page sets one. A theme or accent change
- * draws it again. `storage`: a Live Page's own data (LivePages), asked for by the `window.hermes.storage` its
+ * draws it again, except with `freezeAppearance` (a presentation, which would lose its slide): that frame keeps
+ * the look it opened with, for as long as it's mounted. It's read as given at the mount, so a view that starts
+ * presenting mounts a frame of its own (a new key) rather than turning it on. `storage`: a Live Page's own data (LivePages), asked for by the `window.hermes.storage` its
  * address was given; each call is answered to this frame alone.
  */
 export function PageFrame({
@@ -218,7 +220,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 }
 
 /** A page over the whole window, with its name, the buttons its caller gives it and Done; Escape closes it. */
-export function PageFull({ url, name, onClose, children, storage, note, freezeAppearance }: { url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
+export function PageFull({ live, url, name, onClose, children, storage, note, freezeAppearance }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
@@ -232,7 +234,7 @@ export function PageFull({ url, name, onClose, children, storage, note, freezeAp
   }, [onClose])
   return (
     <OverWindow>
-      <div className="page-full" role="dialog" aria-label={name}>
+      <div className="page-full" data-live={live || undefined} role="dialog" aria-label={name}>
         <div className="page-full-head">
           <span className="page-preview-name">{name}</span>
           {children}

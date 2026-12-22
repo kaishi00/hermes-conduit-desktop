@@ -519,6 +519,23 @@ describe('owner readiness', () => {
     expect(read.mock.calls.filter((c) => c[0] === 'PATCH').at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-2' }])
   })
 
+  it('points a sole stale bot with a same-key live bot to another bot, not to adding one', async () => {
+    const read = vi.fn((method: string, path: string) => {
+      if (method === 'PATCH') return { guest: { ...row, bots: ['mei'], stale_bots: ['mei'], grant_revision: 'rev-2' } }
+      if (path.startsWith(SETUP_PATH)) return ready('mei')
+      return { guests: [{ ...row, bots: ['mei'], stale_bots: ['mei'], grant_revision: 'rev-1' }] }
+    })
+    const render = await show(target(read), undefined, true)
+    await render([{ id: 'mei', name: 'New Mei' }])
+    await click('.guest-owner-row')
+    await settle()
+    const note = document.querySelector('.guest-readiness-note')?.textContent ?? ''
+    expect(note).toContain('Set up another bot')
+    expect(note).toContain('remove this one')
+    expect(note).not.toContain('Add a bot to this host')
+    expect(document.body.textContent).not.toContain('New Mei')
+  })
+
   it('device invite checks a hidden live bot missing from the roster and sends the guest revision', async () => {
     const hidden = { ...row, bots: ['default', 'hidden'], stale_bots: [], grant_revision: 'rev-1' }
     const read = vi.fn((_method: string, path: string) => {
@@ -533,6 +550,17 @@ describe('owner readiness', () => {
     expect(submit().disabled).toBe(false)
     await click('button[type=submit]')
     expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['default', 'hidden'], 'Owner', 'g_sam', 'rev-1')
+  })
+
+  it('device invite takes the same bots named in another order', async () => {
+    const client = target((_method, path) => path.endsWith('/guests')
+      ? { guests: [{ ...row, bots: ['mei', 'default'], stale_bots: [], grant_revision: 'rev-1' }] }
+      : ready(path === SETUP_PATH ? 'default' : 'mei'))
+    const invite = vi.spyOn(client, 'invite').mockResolvedValue({ url: 'conduit://guest#abc', id: 'inv1', name: 'Sam', expiresAt: 1 })
+    await show(client, { ...row, bots: ['default', 'mei'], staleBots: [], grantRevision: 'rev-1' } as unknown as typeof row)
+    await click('button[type=submit]')
+    expect(invite).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain('changed somewhere else')
   })
 
   it('device invite sends the guest revision and reloads on a changed grant without retrying', async () => {

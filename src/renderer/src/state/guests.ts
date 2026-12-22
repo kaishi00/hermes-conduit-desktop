@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX } from '../../../shared/guestTypes'
+import { familyTrustNote, joinSentences } from './guestCopy'
 
 export const GUESTS_CAPABILITY = 'guests'
 export const GUESTS_PATH = '/api/plugins/conduit_push/guests'
@@ -42,7 +43,12 @@ export interface OwnerGuest {
   allowed: OwnerGuestAllowed[]
   revoked: boolean
 }
-export interface GuestsList { guests: OwnerGuest[]; privateSessions: Set<string> }
+export interface GuestsList {
+  guests: OwnerGuest[]
+  privateSessions: Set<string>
+  /** False when a guest row could not be decoded; owner management rejects it instead of treating the row as absent. */
+  complete: boolean
+}
 export interface GuestInviteMade { url: string; id: string; name: string; expiresAt: number }
 
 /** A refusal from the guests routes, by its code. */
@@ -123,6 +129,17 @@ export function guestBotStatus(guest: Pick<OwnerGuest, 'bots' | 'staleBots'>, id
 export const isGuestPrivate = (ids: readonly (string | null | undefined)[], hidden: ReadonlySet<string>) =>
   hidden.size > 0 && ids.some((id) => !!id && hidden.has(id))
 
+/** Check after reading rows, on the dashboard they came from. A missing route is a
+ * pre-guests host; an incomplete response or a failed read cannot clear exclusions. */
+export async function privateChatIds(read: (path: string) => Promise<unknown>): Promise<ReadonlySet<string> | null> {
+  try {
+    const ids = obj(await read(GUESTS_PATH)).private_sessions
+    return Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.length > 0 && id === id.trim()) ? new Set(ids) : null
+  } catch (error) {
+    return (error as { code?: number } | null)?.code === 404 ? NONE : null
+  }
+}
+
 export function guestsClient(http: GuestsHttp) {
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<Json> => {
     try {
@@ -141,9 +158,11 @@ export function guestsClient(http: GuestsHttp) {
     async list(): Promise<GuestsList> {
       const response = await call('GET', GUESTS_PATH)
       if (!Array.isArray(response.guests)) throw new GuestsError('invalid_response')
+      const rows = response.guests.map((row) => parseGuest(row))
       return {
-        guests: response.guests.flatMap((row) => parseGuest(row) ?? []),
+        guests: rows.filter((guest): guest is OwnerGuest => guest !== null),
         privateSessions: new Set(Array.isArray(response.private_sessions) ? response.private_sessions.filter((s): s is string => typeof s === 'string') : []),
+        complete: rows.every((guest) => guest !== null),
       }
     },
     async invite(name: string, mode: GuestMode, bots: string[], owner: string | null, guestId?: string, grantRevision?: string | null): Promise<GuestInviteMade> {
@@ -214,6 +233,7 @@ export function guestsMessage(error: unknown, guest?: string): string {
     case 'unknown_bot': return t("One of those bots isn't on this Hermes anymore.")
     case 'grant_changed': return t("This guest's bots changed somewhere else. Reload and check the bots shown now before trying again.")
     case 'stale_bot': return t("One of this guest's bots is no longer on this host. Remove or replace it, then try again.")
+    case 'incomplete_roster': return t("Couldn't read the guest list. Try again.")
     case 'bot_not_ready': return guestsDetail(error, 'bot_not_ready')
       || t("A bot here isn't set up for sharing yet. Open Settings > Multiplayer, pick it and click Set up, then share again.")
     case null: return error instanceof Error ? error.message : String(error)
@@ -240,9 +260,9 @@ export const permissionsNote = (guest: string, bot: string, multiple = false) =>
     ? t("{guest} can do what these bots' permissions allow, on your Hermes and your keys.", { guest })
     : t("{guest} can do what {bot}'s permissions allow, on your Hermes and your keys.", { guest, bot })
 
-/** Before the invite code: the family trust, who can read the chats, and conditional model-provider processing. */
+/** Before the invite code: the family trust, who can read the chats, and conditional model-provider processing. The guest sits mid-sentence, so an unnamed guest takes the lowercase fallback. */
 export const shareRiskNote = (guest: string) =>
-  t("Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.", { guest })
+  joinSentences(familyTrustNote(), t('You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.', { guest: guest || t('your guest') }))
 
 const NONE: ReadonlySet<string> = new Set()
 

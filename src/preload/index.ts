@@ -1,3 +1,4 @@
+import { listenPending } from './listenPending'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
@@ -105,9 +106,11 @@ const api: ConduitApi = {
   setGraphics: on => ipcRenderer.invoke(IPC.setGraphics, on),
   restartApp: () => ipcRenderer.send(IPC.restartApp),
   wake: {
+    guestListen: (id, action) => ipcRenderer.send(IPC.guestListen, id, action),
+    onGuestHeard: listener => listen(IPC.guestHeard, listener),
     models: () => ipcRenderer.invoke(IPC.wakeModels),
-    download: lang => ipcRenderer.invoke(IPC.wakeDownload, lang),
-    cancelDownload: () => ipcRenderer.send(IPC.wakeCancel),
+    download: (lang, callId) => ipcRenderer.invoke(IPC.wakeDownload, lang, callId),
+    cancelDownload: callId => ipcRenderer.send(IPC.wakeCancel, callId),
     remove: () => ipcRenderer.invoke(IPC.wakeRemove),
     modelCopy: () => ipcRenderer.invoke(IPC.wakeModelCopy),
     onModels: listener => listen(IPC.wakeModelsChanged, listener),
@@ -246,6 +249,8 @@ const api: ConduitApi = {
     join: text => ipcRenderer.invoke(IPC.guestJoin, text),
     resetUnreadable: () => ipcRenderer.invoke(IPC.guestResetUnreadable),
     turns: owner => ipcRenderer.invoke(IPC.guestTurns, owner),
+    classicGrant: (owner, bot) => ipcRenderer.invoke(IPC.guestClassicGrant, owner, bot),
+    classicSend: (owner, chat, bot, text, marker) => ipcRenderer.invoke(IPC.guestClassicSend, owner, chat, bot, text, marker),
     bots: owner => ipcRenderer.invoke(IPC.guestBots, owner),
     chats: (owner, bot) => ipcRenderer.invoke(IPC.guestChats, owner, bot),
     page: (owner, chat, before) => ipcRenderer.invoke(IPC.guestPage, owner, chat, before),
@@ -262,12 +267,10 @@ const api: ConduitApi = {
     answer: (owner, turn, prompt, choice) => ipcRenderer.invoke(IPC.guestAnswer, owner, turn, prompt, choice),
     sync: (owner, turn, after) => ipcRenderer.invoke(IPC.guestSync, owner, turn, after),
     leave: owner => ipcRenderer.invoke(IPC.guestLeave, owner),
-    takeInvite: () => ipcRenderer.invoke(IPC.guestTakeInvite),
-    takeRevoked: () => ipcRenderer.invoke(IPC.guestTakeRevoked),
     onTurn: listener => listen(IPC.guestTurn, listener),
-    onRevoked: listener => listen(IPC.guestRevoked, listener),
+    onRevoked: listener => listenPending(wake => listen(IPC.guestRevoked, wake), () => ipcRenderer.invoke(IPC.guestTakeRevoked), listener),
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
-    onInvite: listener => listen<string>(IPC.guestInvite, listener),
+    onInvite: listener => listenPending(wake => listen(IPC.guestInvite, wake), () => ipcRenderer.invoke(IPC.guestTakeInvite), listener),
     onSendProgress: listener => listen(IPC.guestSendProgress, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
@@ -374,8 +377,7 @@ const api: ConduitApi = {
   studioBeside: (host, profile) => ipcRenderer.invoke(IPC.studioBeside, host, profile),
   studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
   onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
-  takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
-  onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
+  onLinkUrl: listener => listenPending(wake => listen(IPC.linkUrl, wake), () => ipcRenderer.invoke(IPC.takeLinkUrl), listener),
   callNotice: {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),

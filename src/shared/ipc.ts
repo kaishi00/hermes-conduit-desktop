@@ -302,8 +302,8 @@ export type LanguageChoice = 'system' | Language
 export type ThemeChoice = 'system' | 'dark' | 'light'
 /** Which browser a web link in a chat opens in when clicked: the computer's, or Conduit's own beside the chat. */
 export type LinksOpenIn = 'computer' | 'conduit'
-/** The app icon, as on the phone: dark (the default) or light. */
-export type AppIconChoice = 'dark' | 'light'
+/** The app icon, as on the phone: Conduit Mark (the default), dark or light. */
+export type AppIconChoice = 'dark' | 'light' | 'mark'
 
 /** A global shortcut picked in Settings: Quick Ask's, or the one that starts a Live call. */
 export type HotkeyName = 'quickAsk' | 'liveCall' | 'liveCallHere'
@@ -371,11 +371,13 @@ export interface ConduitApi {
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
+    guestListen(id: string, action: 'listen' | 'mute' | 'end'): void
+    onGuestHeard(listener: (event: { id: string; text?: string; ready?: boolean }) => void): () => void
     models(): Promise<WakeModelsState>
     /** WakeModelsState's `copy`, without reading Vosk's list: asked when Conduit opens, to delete the copies an earlier version left. */
     modelCopy(): Promise<string | null>
-    download(lang: string): Promise<void>
-    cancelDownload(): void
+    download(lang: string, callId?: string): Promise<'installed' | 'failed' | 'busy'>
+    cancelDownload(callId?: string): void
     remove(): Promise<void>
     onModels(listener: (state: WakeModelsState) => void): () => void
     /** The phrases to listen for, or null to stop (the microphone closes). */
@@ -779,9 +781,7 @@ export interface ConduitApi {
   studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }>
   /** A production changed (renders, agents, notes): the tab reads it again. */
   onStudioBesideChanged(listener: (id: string) => void): () => void
-  /** A Link invite opened from another app before the window could take it, taken once. */
-  takeLinkUrl(): Promise<string | null>
-  /** A Link invite opened from another app while Conduit runs. */
+  /** Pending and incoming Link invites and new chats, taken only by the main window. */
   onLinkUrl(listener: (url: string) => void): () => void
   /** A ringing call as a system notification with Answer and Decline on it (issue 1391; main/callNotice.ts). */
   callNotice: {
@@ -822,6 +822,8 @@ export type MenuAction =
   | 'record'
   | 'toggle-sidebar'
   | 'toggle-workbench'
+  /** ⌘⇧B: the side panel beside the chat. */
+  | 'toggle-side-panel'
   | 'go-1'
   | 'go-2'
   | 'go-3'
@@ -1024,6 +1026,10 @@ export const IPC = {
   guestJoin: 'conduit:guest-join',
   guestResetUnreadable: 'conduit:guest-reset-unreadable',
   guestTurns: 'conduit:guest-turns',
+  guestClassicGrant: 'conduit:guest-classic-grant',
+  guestClassicSend: 'conduit:guest-classic-send',
+  guestListen: 'conduit:guest-listen',
+  guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',
   guestChats: 'conduit:guest-chats',
   guestPage: 'conduit:guest-page',

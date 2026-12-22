@@ -135,6 +135,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
+import { dmAuthorBot } from './state/inboundDMAuthor'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
 import { disbandWarning, followRoom, type Room } from './state/groups'
@@ -332,7 +333,7 @@ import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
-import { SCALES, applyScale, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
+import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
@@ -366,7 +367,7 @@ import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
-import { OPEN_GUEST_APP_EVENT, useGuestInviteLinks, useGuestOwners, useGuestRevoked } from './state/guestApp'
+import { OPEN_GUEST_APP_EVENT, useGuestOwners } from './state/guestApp'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
@@ -384,7 +385,7 @@ import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
 import { farChatWindow } from './state/farChatWindow'
-import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, tellDockedSidePanel, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -426,12 +427,17 @@ export function App() {
   const [guestJoin, setGuestJoin] = useState<string | null>(null)
   const [guestOver, setGuestOver] = useState(false)
   const [wantsOwnLogin, setWantsOwnLogin] = useState(false)
-  useGuestInviteLinks(text => {
-    if (!DASHBOARD_WINDOW) setGuestJoin(text)
-  })
-  useGuestRevoked(notice => {
-    if (!DASHBOARD_WINDOW) void tell(revokedTitle(notice))
-  })
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    const guest = window.conduit?.guest
+    if (!guest) return
+    const stopInvites = guest.onInvite(text => setGuestJoin(text))
+    const stopNotices = guest.onRevoked(notice => void tell(revokedTitle(notice)))
+    return () => {
+      stopInvites()
+      stopNotices()
+    }
+  }, [])
   // A guest reply finished, or asks, in a chat not on screen: a notification whose click opens that chat.
   useGuestNotifications(!DASHBOARD_WINDOW, (owner, bot, chat) => {
     setGuestOver(true)
@@ -1009,8 +1015,8 @@ function Shell({
   // A Link invite opened from another app opens in Settings > Multiplayer, as on the phone.
   const [linkRequest, setLinkRequest] = useState<{ url: string; at: number } | null>(null)
   useEffect(() => {
-    const open = (url: string | null) => {
-      if (!url) return
+    if (DASHBOARD_WINDOW) return
+    const open = (url: string) => {
       // A new chat link opens a chat; one refused (an odd profile) opens nothing, never the invite page.
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
@@ -1020,7 +1026,6 @@ function Shell({
       setLinkRequest({ url, at: Date.now() })
       setSection('settings')
     }
-    void window.conduit.takeLinkUrl().then(open).catch(() => undefined)
     return window.conduit.onLinkUrl(open)
   }, [openNewChatLink])
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
@@ -1061,6 +1066,10 @@ function Shell({
       }
     } else if (action === 'toggle-workbench') {
       if (workbenchOn && section === 'chats' && (chatFolder || benchShown) && !dockedRef.current) showBench(!benchShown)
+    } else if (action === 'toggle-side-panel') {
+      if (section !== 'chats') return
+      if (dockedRef.current) void tellDockedSidePanel(dockedFrame.current)
+      else if (panelTabs.length) togglePanel()
     } else if (action === 'search') {
       // On Settings, Search finds a setting: Settings' own field, from any of its pages.
       if (section === 'settings') {
@@ -1782,6 +1791,7 @@ function Shell({
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
   // Private guests' chats are theirs: the list leaves them out (notifier#1751's private_sessions).
   const guestPrivate = useGuestPrivateSessions(connected, status.url ?? '', guestsHttp)
+  const hiddenSearchIds = useMemo(() => new Set([...guestPrivate, ...workSessions, ...(pulseChat ? [pulseChat] : [])]), [guestPrivate, workSessions, pulseChat])
   const voicedRows = useMemo(() => {
     const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
     return rows && (pulseChat || workSessions.size || guestPrivate.size)
@@ -1999,6 +2009,7 @@ function Shell({
     setStudioPanelOpen(tab === 'studio')
     setPaneOpen(paneOfTab(tab))
   }
+  const togglePanel = () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0])
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   // The tab is remembered per bot (Eric, 2026-12-05): moving to another bot brings back the tab it was left on, or
@@ -2735,6 +2746,13 @@ function Shell({
   // Voice and auto-archived rows are only in `listedRows`: using `list.rows` here would
   // leave an open voice chat's seen time unadvanced, so its dot comes back (issue 527).
   const readRow = readRowFor(listedRows, list.rows, dockedChat ? null : openId)
+  // A gateway DM's other writer, from the open chat's listed row (state/inboundDMAuthor), an
+  // archived one's too: its inbound rows take their name, and that bot's face when the name is
+  // one of this gateway's bots. No row, no label — missing evidence never misattributes one.
+  const dmAuthor = dockedChat ? undefined : (readRow ?? (openId ? list.archived.find(row => row.id === openId) : undefined))?.inboundDMAuthor
+  const dmBot = dmAuthor ? dmAuthorBot(dmAuthor, glowBots) : undefined
+  const dmFace = useReplyFace(dmBot)
+  const inboundAuthor = dmAuthor ? { name: dmBot?.title || dmAuthor, face: dmFace } : undefined
   const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
@@ -4899,6 +4917,7 @@ function Shell({
               ) : (
                 <ChatList
                   rows={listedRows}
+                  hiddenSearchIds={hiddenSearchIds}
                   pageSearch={pagesAvailable ? pageSearch : undefined}
                   error={list.error}
                   updating={list.updating}
@@ -5035,8 +5054,9 @@ function Shell({
                   panelTabs.length
                     ? {
                         label: shownTab && !benchShown ? t('Hide side panel') : t('Show side panel'),
+                        title: `${shownTab && !benchShown ? t('Hide side panel') : t('Show side panel')} (${glyphs('toggle-side-panel', window.conduit.platform === 'darwin')})`,
                         on: !!shownTab && !benchShown,
-                        onClick: () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]),
+                        onClick: togglePanel,
                         dot: workDot && shownTab !== 'work' ? workDot : null
                       }
                     : undefined
@@ -5066,6 +5086,7 @@ function Shell({
                       quoteDesk={quoteDesk}
                       onCommand={text => void onSend(text)}
                       teammates={glowBots}
+                      inboundAuthor={inboundAuthor}
                       display={chatDisplay}
                       sessionId={chat.liveId ?? undefined}
                       calls={chatCallList}

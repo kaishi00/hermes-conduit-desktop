@@ -7,6 +7,7 @@ let writable = true
 vi.mock('electron', () => ({
   app: { getPath: () => '/conduit-test' },
   safeStorage: {
+    getSelectedStorageBackend: () => 'gnome_libsecret',
     isEncryptionAvailable: () => encryption,
     encryptString: (text: string) => Buffer.from(text, 'utf8'),
     decryptString: (data: Buffer) => data.toString('utf8')

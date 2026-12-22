@@ -412,7 +412,7 @@ function drawnSettings(): IndexedSetting[] {
       page: 'appearance',
       terms: [t('Wallpaper'), t('Glow'), t('Image'), t('Choose Picture…'), t('Solid'), t('Gradient'), t('Dim'), t('Blur'), t('Background glow')]
     },
-    { id: 'appearance.icon', label: t('App icon'), page: 'appearance' },
+    { id: 'appearance.icon', label: t('App icon'), page: 'appearance', terms: [t('Dark'), t('Light'), t('Conduit Mark')] },
     { id: 'appearance.accent', label: t('Accent color'), page: 'appearance', terms: [t('Custom color')] },
     { id: 'appearance.faceShape', label: t('Avatar shape'), page: 'appearance', terms: [t('Squircle'), t('Circle')] },
     { id: 'appearance.pets', label: t('Pets'), page: 'appearance', terms: ['petdex', t('Size')] },

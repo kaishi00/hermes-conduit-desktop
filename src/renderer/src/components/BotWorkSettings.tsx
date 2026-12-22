@@ -77,11 +77,22 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     void load()
   }, [bot])
 
-  // A draft follows the host's pair again when that pair changes (another bot, or a preset saved).
+  // A draft follows the host's pair again when that pair changes (a preset saved). Another bot or host is
+  // another form, by its key.
   useEffect(() => {
     setReadsInput(null)
     setWakeupsInput(null)
-  }, [bot, settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
+  }, [settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
+
+  // Hidden with Work or Coordination off: numbers not applied go, also the ones typed over a saved Custom pair. Only
+  // once that's saved: a save that fails brings them back.
+  const budgetHidden = settings?.policy === 'off' || settings?.coordination === 'off'
+  useEffect(() => {
+    if (!budgetHidden || saving) return
+    setCustomBudgetOpen(false)
+    setReadsInput(null)
+    setWakeupsInput(null)
+  }, [budgetHidden, saving])
 
   const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>): Promise<boolean> => {
     if (!settings || saving) return false

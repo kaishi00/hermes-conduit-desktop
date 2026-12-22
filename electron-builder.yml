@@ -29,7 +29,7 @@ afterPack: ./scripts/mac-executable-uuid.mjs
 protocols:
   - name: Conduit Link
     schemes: [conduit]
-# The tray's icons and the app icon's dark and light versions, read from the resources folder at run time.
+# The tray and app icon choices, read from the resources folder at run time.
 # studio-mcp.cmd starts Studio's bridge on Windows PCs without Node (src/main/studio/bridgeLaunch.ts).
 extraResources:
   - from: resources

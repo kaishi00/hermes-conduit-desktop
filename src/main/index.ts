@@ -26,7 +26,8 @@ import { EventRouter } from './eventRouting'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
 import WebSocket from 'ws'
-import { isGuestUrl, LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
+import { LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
+import { LinkInbox } from './linkInbox'
 import {
   DEFAULT_RAIL_SECTIONS,
   IPC,
@@ -74,7 +75,7 @@ import { checkClientCertificate, readClientCertificate } from './clientCertifica
 import { homedir, hostname } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
-import { Pairing } from './pairing'
+import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
 import { GuestMailbox } from './guestMailbox'
 import { GuestService, outcome } from './guestService'
@@ -218,31 +219,14 @@ function reveal(window: BrowserWindow): void {
   } else window.show()
 }
 
+const linkInbox = new LinkInbox()
 const launchLink = linkUrlFromArgs(process.argv)
-/** A Conduit link opened from another app (a Link invite, a new chat) that the window hasn't taken yet. */
-let pendingLinkUrl: string | null = launchLink && !isGuestUrl(launchLink) ? launchLink : null
-/** A guest invite opened from another app that no window has taken yet: it opens Join as guest, signed in or not. */
-let pendingGuestInvite: string | null = launchLink && isGuestUrl(launchLink) ? launchLink : null
+if (launchLink) linkInbox.enqueue(launchLink)
 
-/** Shows the window and hands it the link: now if it's loaded, else when it asks. */
 function openLinkUrl(url: string): void {
-  if (isGuestUrl(url)) {
-    pendingGuestInvite = url
-    showWindow()
-    const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
-    if (target && !target.isDestroyed() && !target.webContents.isLoading()) {
-      pendingGuestInvite = null
-      target.webContents.send(IPC.guestInvite, url)
-    }
-    return
-  }
-  pendingLinkUrl = url
+  const channel = linkInbox.enqueue(url)
   showWindow()
-  const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
-  if (target && !target.isDestroyed() && !target.webContents.isLoading()) {
-    pendingLinkUrl = null
-    target.webContents.send(IPC.linkUrl, url)
-  }
+  sendToMain(channel, undefined)
 }
 
 function sendCommand(action: MenuAction): void {
@@ -386,6 +370,10 @@ function send(channel: string, payload: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(channel, payload)
   }
+}
+/** To the main window alone: what the other windows have no business reading. */
+function sendToMain(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
 }
 /** To every window and the main window's docked frames, which getAllWindows leaves out (a far chat's header reads which screens are open). */
 function sendWithDocked(channel: string, payload: unknown): void {
@@ -1114,7 +1102,7 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
-  onRevoked: notice => send(IPC.guestRevoked, notice),
+  onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
@@ -1125,7 +1113,8 @@ const guests = new GuestService({
 const pairing = new Pairing({
   fetch: globalThis.fetch.bind(globalThis),
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
-  onEvent: event => send(IPC.pairEvent, event),
+  // Its words and hosts are for the window that pairs, the main one.
+  onEvent: event => sendToMain(IPC.pairEvent, event),
   signIn: request => connection.signIn(request),
   switchHost: url => switchMainWindow(url),
   nameHost: (url, name) => {
@@ -1138,7 +1127,7 @@ const pairing = new Pairing({
 const phoneSignIn = new PhoneSignIn({
   fetch: globalThis.fetch.bind(globalThis),
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
-  onEvent: event => send(IPC.phoneSignInEvent, event),
+  onEvent: event => sendToMain(IPC.phoneSignInEvent, event),
   hosts: () => connection.hosts().flatMap(h => hostStore.get?.(h.url) ?? [])
 })
 
@@ -1724,11 +1713,6 @@ function registerIpc(): void {
     if (typeof profile === 'string' && profile && typeof viewerId === 'string' && viewerId) screenWindows.note(profile, viewerId, holds === true)
   })
   ipcMain.handle(IPC.naturalScroll, () => naturalScroll())
-  ipcMain.handle(IPC.takeLinkUrl, () => {
-    const url = pendingLinkUrl
-    pendingLinkUrl = null
-    return url
-  })
   ipcMain.on(IPC.hideQuickAsk, () => quickAsk.hide())
   // Popped-out pets: the main window's page says which are out; each pet's page is drawn, sized and dragged by its own.
   ipcMain.on(IPC.petsOut, (event, pets: unknown) => {
@@ -1926,6 +1910,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestJoin, (_event, text: string) => outcome(() => guests.join(String(text ?? ''))))
   ipcMain.handle(IPC.guestResetUnreadable, () => guests.resetUnreadable())
   ipcMain.handle(IPC.guestTurns, (_event, owner: string) => guests.turns(owner))
+  ipcMain.handle(IPC.guestClassicGrant, (_event, owner: string, bot: string) => outcome(() => guests.classicGrant(owner, bot)))
+  ipcMain.handle(IPC.guestClassicSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string) =>
+    outcome(() => guests.classicSend(owner, chat, bot, text, marker)))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
@@ -1966,15 +1953,8 @@ function registerIpc(): void {
     outcome(() => guests.answer(owner, turn, prompt, choice)))
   ipcMain.handle(IPC.guestSync, (_event, owner: string, turn: string, after: number) => outcome(() => guests.sync(owner, turn, after)))
   ipcMain.handle(IPC.guestLeave, (_event, owner: string) => outcome(() => guests.leave(owner)))
-  ipcMain.handle(IPC.guestTakeInvite, () => {
-    const invite = pendingGuestInvite
-    pendingGuestInvite = null
-    return invite
-  })
-  ipcMain.handle(IPC.guestTakeRevoked, () => guests.takeRevoked())
-  ipcMain.handle(IPC.pairStart, () => pairing.start())
-  ipcMain.handle(IPC.pairConfirm, () => pairing.confirm())
-  ipcMain.handle(IPC.pairCancel, () => pairing.cancel())
+  linkInbox.register(ipcMain, fromMain, () => guests.takeRevoked())
+  handlePairing(ipcMain, pairing, fromMain)
   // Sign-ins leave this computer only from its own window, and only once they're unlocked.
   ipcMain.handle(IPC.phoneSignInStart, async event => {
     if (!fromMain(event)) return { ok: false, error: t('Only Conduit’s main window can do that.') }
@@ -2541,8 +2521,7 @@ if (!app.requestSingleInstanceLock()) {
     const link = linkUrl(url)
     if (!link) return
     if (app.isReady()) openLinkUrl(link)
-    else if (isGuestUrl(link)) pendingGuestInvite = link
-    else pendingLinkUrl = link
+    else linkInbox.enqueue(link)
   })
   // Conduit opens conduit://link/ invites and conduit://new chats; a run from source names its script too.
   if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(process.argv[1]!)])
@@ -2696,6 +2675,12 @@ function macMenu(): Menu {
     if (front && !front.isDestroyed() && (chatBrowserWindows.has(front) || quickAsk.owns(front))) front.webContents.send(IPC.menu, action)
     else command(action)()
   }
+  // The side panel toggle goes to a chat window in front, whose own header has its panel; else the dashboard or main window's.
+  const toggleSidePanel = () => {
+    const front = BrowserWindow.getFocusedWindow()
+    if (front && !front.isDestroyed() && chatBrowserWindows.has(front)) front.webContents.send(IPC.menu, 'toggle-side-panel')
+    else command('toggle-side-panel')()
+  }
   const go = currentRailSections.slice(0, DEFAULT_RAIL_SECTIONS.length).map((section, i) => ({
     label: railSectionLabel(section),
     accelerator: i < 9 ? `Cmd+${i + 1}` : undefined,
@@ -2740,6 +2725,7 @@ function macMenu(): Menu {
         { type: 'separator' },
         { label: t('Show or Hide Sidebar'), accelerator: 'Cmd+\\', click: command('toggle-sidebar') },
         { label: t('Show or Hide Workbench'), accelerator: 'Cmd+B', click: command('toggle-workbench') },
+        { label: t('Show or Hide Side Panel'), accelerator: 'Cmd+Shift+B', click: toggleSidePanel },
         { type: 'separator' },
         ...go,
         { type: 'separator' },

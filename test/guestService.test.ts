@@ -96,6 +96,15 @@ describe('guest service', () => {
     } finally { service.stopAll() }
   })
 
+  it('Classic never substitutes owner access for an unavailable guest store', async () => {
+    const { service, mailbox } = fixture(memoryVault(false))
+    service.start()
+    expect(await outcome(() => service.classicGrant(OWNER.inbox, 'furina'))).toEqual({ ok: false, code: 'revoked' })
+    expect(await outcome(() => service.classicSend(OWNER.inbox, 'new', 'furina', 'Hello', 'a'.repeat(64))))
+      .toEqual({ ok: false, code: 'revoked' })
+    expect(mailbox.sent).toHaveLength(0)
+  })
+
   it('a call for an owner that is gone answers revoked', async () => {
     const { service } = fixture()
     expect(await outcome(() => service.bots(OWNER.inbox))).toEqual({ ok: false, code: 'revoked' })
