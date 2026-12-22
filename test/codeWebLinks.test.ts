@@ -50,10 +50,16 @@ describe('a web address in inline code', () => {
   })
 
   it('keeps an address with a blank to fill in as code', () => {
-    for (const code of ['https://example.com/users/{id}', 'https://{host}/x', 'https://example.com/${RESOURCE}', 'https://example.com/<path>', 'http://localhost:PORT']) {
+    for (const code of ['https://example.com/users/{id}', 'https://{host}/x', 'https://example.com/${RESOURCE}', 'https://example.com/<path>', 'https://example.com/$RESOURCE', 'https://example.com/users/:id', 'http://localhost:PORT']) {
       expect(codeWebAddress(code), code).toBeNull()
       expect(draw(`Call \`${code}\` now`), code).not.toContain('<a ')
     }
+  })
+
+  it('keeps a real address’s dollar sign, and leaves full-width punctuation out', () => {
+    expect(codeWebAddress('https://example.com/items?$filter=new')).toBe('https://example.com/items?$filter=new')
+    expect(codeWebAddress('https://example.com/a。')).toBe('https://example.com/a')
+    expect(codeWebAddress('http://localhost:3000！')).toBe('http://localhost:3000')
   })
 
   it('trims a long run of closing parentheses at once', () => {

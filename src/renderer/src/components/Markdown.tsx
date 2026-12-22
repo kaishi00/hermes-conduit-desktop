@@ -60,7 +60,7 @@ function trimTrailingPunctuation(text: string): string {
     if (last === ')') {
       if (unopened <= 0) break
       unopened -= 1
-    } else if (!'.,;:!?'.includes(last)) break
+    } else if (!'.,;:!?。！？…，、；：'.includes(last)) break
     end -= 1
   }
   return text.slice(0, end)
@@ -69,8 +69,9 @@ function trimTrailingPunctuation(text: string): string {
 /** A web address in inline code (`http://…`, `https://…`): what a click opens like any other link. */
 export function codeWebAddress(code: string): string | null {
   const text = code.trim()
-  // A blank to fill in (`/users/{id}`, `/<path>`) makes it an example, not an address, as on the phone.
-  if (!/^https?:\/\/[^\s<>{}]+$/i.test(text)) return null
+  // A blank to fill in (`/users/{id}`, `/<path>`, `/$RESOURCE`, `/:id`) makes it an example, not an address, as on the
+  // phone. A lowercase `$filter` is a real address's.
+  if (!/^https?:\/\/[^\s<>{}]+$/i.test(text) || /\$[A-Z_]|\/:[A-Za-z]/.test(text)) return null
   // A sentence's closing punctuation inside the code (`http://localhost:3000.`) is not the address.
   const address = trimTrailingPunctuation(text)
   if (!address) return null
