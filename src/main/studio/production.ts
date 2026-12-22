@@ -2649,6 +2649,7 @@ export class Production extends EventEmitter {
       const checkSources = async () => {
         const status = audio ? await audio.status() : undefined
         if (status === 'unavailable') throw unavailable()
+        if (status === 'unstable') throw unstable()
         if (status === 'changed') throw changed()
       }
       const full: typeof out = []
@@ -2868,7 +2869,7 @@ export class Production extends EventEmitter {
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
    * sound file does not. Null when a source file can't be read; 'unstable' when a source was being replaced while it
-   * was read (retryable, unlike a read failure).
+   * was read, or is there but can no longer be read (both retryable, unlike a missing file).
    */
   private async audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number) {
     // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
@@ -2899,7 +2900,7 @@ export class Production extends EventEmitter {
     } catch {
       return null
     }
-    const status = async (): Promise<'same' | 'changed' | 'unavailable'> => {
+    const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {
         const current = version(file)
         if (!current) return 'unavailable'
@@ -2911,7 +2912,9 @@ export class Production extends EventEmitter {
         try {
           sum = await digest(file)
         } catch {
-          return 'unavailable'
+          // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
+          // which a retry can still read. That is not a missing source.
+          return 'unstable'
         }
         if (sum !== sums.get(file)) return 'changed'
         versions.set(file, current)
@@ -2920,7 +2923,7 @@ export class Production extends EventEmitter {
     }
     const drift = await status()
     if (drift === 'unavailable') return null
-    if (drift === 'changed') return 'unstable'
+    if (drift === 'changed' || drift === 'unstable') return 'unstable'
     const clips = (mix.clips ?? []).map(c => [sums.get(c.file), c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
     const identity = createHash('sha1')
       // without music the start offset is ignored by assemble and never stored on the Cut; it must not change the identity

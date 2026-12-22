@@ -426,7 +426,7 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable'> }): Promise<Assembly> {
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }): Promise<Assembly> {
   const key = cutKey(items, music, musicIn, fps, mix, audio?.identity)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
@@ -460,7 +460,12 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
     const drift = audio ? await audio.status() : 'same'
     if (drift !== 'same') {
       rmSync(out + '.tmp.mp4', { force: true })
-      throw new Error(drift === 'unavailable' ? 'Sound sources became unavailable during assembly' : 'Sound sources changed during assembly')
+      // a source that is there but can't be read again is a lock, not a change: a retry can still read it
+      throw new Error(drift === 'unavailable'
+        ? 'Sound sources became unavailable during assembly'
+        : drift === 'unstable'
+          ? 'Sound sources could not be read again during assembly. Try again.'
+          : 'Sound sources changed during assembly')
     }
     renameSync(out + '.tmp.mp4', out)
   } finally {

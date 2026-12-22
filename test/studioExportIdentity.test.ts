@@ -424,6 +424,51 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 45_000)
 
+  it('reports a source that is there but can no longer be read as unstable, not as a missing file', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      type Identity = { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }
+      const internal = p as unknown as { audioIdentity: (m: string | null, i: number, mix: object, fps: number) => Promise<Identity | 'unstable' | null> }
+      const id = await internal.audioIdentity(song, 0, shown.mix ?? {}, 24)
+      expect(typeof id).toBe('object')
+      const held = id as Identity
+      // the file is still there (its stat reads fine), it just can't be read any more: a locked file, not a missing one
+      chmodSync(song, 0o000)
+      try {
+        expect(await held.status()).toBe('unstable')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
+  it('offers a retry when a sound source can no longer be read during the render, keeping the destination', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const dest = join(folder, 'locked-source.mp4')
+      writeFileSync(dest, 'keep me')
+      const internal = p as unknown as { fullShot: () => Promise<boolean> }
+      internal.fullShot = async () => {
+        chmodSync(song, 0o000) // the source is there, but a writer's lock keeps it from being read
+        return false // conform the existing preview, then check the sources again
+      }
+      try {
+        const result = await p.exportCut('working', dest, shown.key)
+        expect(result.error).toContain('Try again')
+        expect(result.error).not.toContain('no longer available')
+        expect(readFileSync(dest, 'utf8')).toBe('keep me')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
   it('refuses a legacy Cut with no saved mix before the dialog and on export, writing nothing', async () => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)
