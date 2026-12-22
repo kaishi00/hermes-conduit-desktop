@@ -15,6 +15,7 @@ import { Ic } from './icons'
 import { Timecode, timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
 import type { StageFocus } from './Stage'
+import { useReviewSeek } from './reviewCut'
 
 /** Where the person is in the film while it's held: Your changes shows what's on this frame first. */
 export interface Here {
@@ -74,16 +75,16 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
     goTo.current = null
     el.dataset.src = src
     el.src = src
-    el.addEventListener(
-      'loadedmetadata',
-      () => {
-        if (el.videoWidth && el.videoHeight) setSize({ w: el.videoWidth, h: el.videoHeight })
-        el.currentTime = Math.min(keep, Math.max(0, total - 1)) / fps + 0.001
-        setFrame(Math.min(keep, Math.max(0, total - 1)))
-        if (playOn) void el.play().catch(() => {})
-      },
-      { once: true }
-    )
+    const loaded = () => {
+      if (el.dataset.src !== src || (el.currentSrc && el.currentSrc !== src)) return
+      el.removeEventListener('loadedmetadata', loaded)
+      if (el.videoWidth && el.videoHeight) setSize({ w: el.videoWidth, h: el.videoHeight })
+      el.currentTime = Math.min(keep, Math.max(0, total - 1)) / fps + 0.001
+      setFrame(Math.min(keep, Math.max(0, total - 1)))
+      if (playOn) void el.play().catch(() => {})
+    }
+    el.addEventListener('loadedmetadata', loaded)
+    return () => el.removeEventListener('loadedmetadata', loaded)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
@@ -111,9 +112,16 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
   }, [hereKey])
   useEffect(() => () => onHere(null), [onHere])
 
+  useReviewSeek(video, focus?.review, c?.key, src, total, fps, (a, b, track) => {
+    setFrame(a)
+    setJoin(null)
+    setRng(b > a ? { a, b, track } : null)
+    if (b > a) setComposing(false)
+  })
+
   // a jump from Your changes, the Board or the Cut: the frame (and range) on the film shown now
   useEffect(() => {
-    if (!focus || !c?.starts) return
+    if (!focus || focus.review || !c?.starts) return
     pause()
     let at: [number, number] | null = null
     if (focus.change) at = placeOf(focus.change, c)
