@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { addingQuote, parsePartsEnvelope, quotedMessage, type ReplyReference } from '../src/renderer/src/state/quote'
+import { QuoteDesk } from '../src/renderer/src/state/quoteDesk'
 import type { TranscriptState } from '../src/renderer/src/state/transcript'
 
 // Right-click on one of the chat's own notes: Copy and Remove (hermes-conduit issue 3696).
@@ -49,7 +50,9 @@ it('quotes separate passages only from the expanded report body and keeps reply 
     { kind: 'assistant', key: 'reply', text: 'Bring boots.' }
   ]
   const onQuote = vi.fn()
-  act(() => root.render(createElement(Transcript, { state: { items, running: false }, loading: false, error: null, onQuote })))
+  const quoteDesk = new QuoteDesk()
+  const pins = { list: [], pin: vi.fn(), unpin: vi.fn(), label: vi.fn(), showAll: vi.fn(), refresh: vi.fn(), onRevealed: vi.fn() }
+  act(() => root.render(createElement(Transcript, { state: { items, running: false }, loading: false, error: null, onQuote, quoteDesk, pins })))
   const select = (selector: string, start: number, end: number, through = selector) => {
     const node = host.querySelector(selector)!
     const range = document.createRange()
@@ -67,7 +70,7 @@ it('quotes separate passages only from the expanded report body and keeps reply 
   expect(select(body, 0, 5, '.assistant p')).toBe(false)
   const quote = (selector: string, start: number, end: number): ReplyReference => {
     expect(select(selector, start, end)).toBe(true)
-    expect(menuLabels()).toEqual(['Copy', 'Quote'])
+    expect(menuLabels()).toEqual(selector === body ? ['Copy', 'Quote'] : ['Copy', 'Quote', 'Pin'])
     act(() => document.querySelectorAll<HTMLButtonElement>('.selection-menu button')[1]!.click())
     return onQuote.mock.lastCall![0].reply
   }
@@ -77,9 +80,40 @@ it('quotes separate passages only from the expanded report body and keeps reply 
   expect(first).toMatchObject({ source: 'report', text: 'Rain', passage: true, at: 1 })
   expect(second).toMatchObject({ source: 'report', text: 'Wind', passage: true })
   const chips = addingQuote([{ ...first, comment: 'When?' }], { ...second, comment: 'How strong?' })
+  // happy-dom has no layout. Give real matched ranges a box and check the selected showing.
+  const rects = vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+    return [new DOMRect(this.startOffset, 0, 10, 10)] as unknown as DOMRectList
+  })
+  try {
+    act(() => quoteDesk.publish(chips))
+    const marks = () => [...host.querySelectorAll<HTMLElement>('.quote-mark')].map(mark => mark.style.left)
+    expect(marks()).toEqual(['12px', '27px'])
+    act(() => quoteDesk.publish([{ author: 'Bot', text: 'Wind' }]))
+    expect(marks()).toEqual(['27px'])
+  } finally {
+    rects.mockRestore()
+  }
   expect(parsePartsEnvelope(quotedMessage(chips, 'Details?'))?.parts).toEqual([
     { quote: 'Rain', comment: 'When?' }, { quote: 'Wind', comment: 'How strong?' }
   ])
+})
+
+it('jumps from a sent passage to its folded report, never its heading or a later reply', async () => {
+  const path = '../src/renderer/src/components/Transcript.tsx'
+  const { Transcript } = await import(/* @vite-ignore */ path)
+  const text = quotedMessage(['Rain today', 'Daily forecast', 'Later answer'].map(text => ({ author: 'Bot', text })), 'Details?')
+  const items = [
+    { kind: 'cron', key: 'report', job: 'Daily forecast', report: 'Morning: **Rain** today. Wind later.', acted: true },
+    { kind: 'user', key: 'sent', text },
+    { kind: 'assistant', key: 'later', text: 'Later answer' }
+  ]
+  act(() => root.render(createElement(Transcript, { state: { items, running: false }, loading: false, error: null })))
+  const cards = [...host.querySelectorAll<HTMLButtonElement>('.quoted-card')]
+  expect(cards.map(card => card.disabled)).toEqual([false, true, true])
+  const report = host.querySelector<HTMLElement>('.cron-report')!
+  report.scrollIntoView = vi.fn()
+  act(() => cards[0]!.click())
+  expect(report.scrollIntoView).toHaveBeenCalledOnce()
 })
 
 it('offers Copy and Remove on a note, and Remove names that note', async () => {

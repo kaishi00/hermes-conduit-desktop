@@ -9,13 +9,14 @@ export function replySelection(): { key: string; text: string; at?: number } | n
   const text = selection?.toString() ?? ''
   if (!selection || selection.rangeCount === 0 || !text.trim()) return null
   const range = selection.getRangeAt(0)
-  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key], .cron-report-body[data-key]')
+  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key], .cron-report-body[data-quote-source]')
   const start = replyOf(range.startContainer)
-  if (!start || start !== replyOf(range.endContainer) || !start.dataset.key) return null
+  if (!start || start !== replyOf(range.endContainer)) return null
   // What isn't the reply's words (its head, foot, chips, a card: NOT_REPLY_TEXT) stays out of the quote: a selection
   // dragged from it starts after it, one into it stops before it, and one within it is none, as passageRange leaves
   // them out of a reply's showings (desktop#1897's and #1899's reviews).
-  const key = start.dataset.key
+  const key = start.dataset.quoteSource ?? start.dataset.key
+  if (!key) return null
   if (!Array.from(start.querySelectorAll(NOT_REPLY_TEXT)).some(el => range.intersectsNode(el))) return withAt(start, key, text, range)
   const picked = range.cloneRange()
   const from = outermostNotWords(range.startContainer, start)
