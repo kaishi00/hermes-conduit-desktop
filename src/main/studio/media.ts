@@ -363,6 +363,8 @@ async function reencode(tools: Tools, dir: string, src: string, a: number, b: nu
     for (const x of new Set<VideoEncoder>([enc, 'libx264'])) rmSync(join(dir, name(x) + '.tmp.mp4'), { force: true })
     throw e
   }
+  // the hardware attempt that fell back left its partial file behind too
+  if (used !== enc) rmSync(join(dir, name(enc) + '.tmp.mp4'), { force: true })
   const final = join(dir, name(used))
   renameSync(final + '.tmp.mp4', final)
   return final
@@ -398,6 +400,8 @@ async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: 
     for (const x of new Set<VideoEncoder>([enc, 'libx264'])) rmSync(join(dir, name(x) + '.tmp.mp4'), { force: true })
     throw e
   }
+  // the hardware attempt that fell back left its partial file behind too
+  if (used !== enc) rmSync(join(dir, name(enc) + '.tmp.mp4'), { force: true })
   const final = join(dir, name(used))
   renameSync(final + '.tmp.mp4', final)
   return final

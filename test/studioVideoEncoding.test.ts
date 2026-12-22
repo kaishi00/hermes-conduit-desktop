@@ -1,7 +1,7 @@
 // Studio's video encoder: NVENC when a real encode proves it works, x264 otherwise, with the
 // same fixed GOP and no B-frames either way, and a CPU fallback when a hardware encode fails.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ import {
   videoEncoder,
   type Tools
 } from '../src/main/studio/media'
-import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { DATA_DIR, Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-encoding-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -233,7 +233,8 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('one encoder per run', () => 
   it('builds the Cut again with the CPU encoder when a hardware fallback interrupts the first build', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'studio-retry-cut-'))
     const src = clip('retry-src.mp4', 24)
-    const wrapper = script('ffmpeg-retry-wrapper.sh', 'case " $* " in *" h264_nvenc "*) echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"')
+    // the hardware attempt writes part of its file before it fails, as a real failing NVENC encode does
+    const wrapper = script('ffmpeg-retry-wrapper.sh', 'case " $* " in *" h264_nvenc "*) for last in "$@"; do :; done; echo partial > "$last"; echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"')
     const tools: Tools = { ffmpeg: wrapper, ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
     const renderer: SceneRenderer = {
       render: async (_url, out) => {
@@ -248,6 +249,54 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('one encoder per run', () => 
       const cut = await waitFor(() => p.view('', null).cuts.working?.file)
       expect(cut).toBeTruthy()
       expect(p.view('', null).log.some(l => l.m.includes('retrying with the new encoder'))).toBe(true)
+      // the failed hardware attempt left no partial temp file behind
+      expect(readdirSync(join(folder, DATA_DIR, 'parts')).filter(f => f.endsWith('.tmp.mp4'))).toEqual([])
+    } finally {
+      p.close()
+      await p.settled()
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  }, 60_000)
+})
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('an orphan render file', () => {
+  it('is made again with the job encoder instead of being adopted with an encoder that may not be its own', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'studio-orphan-'))
+    const old = join(dir, 'orphan-old.mp4')
+    const fresh = join(dir, 'orphan-new.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x36:r=30', '-frames:v', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', old])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x36:r=30', '-frames:v', '10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', fresh])
+    const tools: Tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    let ready = false
+    const asked: unknown[] = []
+    const renderer: SceneRenderer = {
+      render: async (_url, out, opts) => {
+        cpSync(fresh, out)
+        asked.push(opts.encoder)
+        return { frames: 10 }
+      },
+      frames: async () => []
+    }
+    let t = 1_000_000
+    const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
+    const p = new Production({ folder, tools: () => (ready ? tools : null), renderer, reach, watch: false, now: () => (t += 1000), person: 'tester' })
+    try {
+      p.setPlanFrom({ page: 'http://localhost:5173/', scenes: [{ id: 'page' }] }, { files: true, by: 'tester' })
+      const hash = p.view('', null).scenes.page?.hash
+      expect(hash).toBeTruthy()
+      // a file no record knows (its record was pruned while the file was locked, or a crash before the record was saved)
+      mkdirSync(join(folder, DATA_DIR, 'renders'), { recursive: true })
+      cpSync(old, join(folder, DATA_DIR, 'renders', `page-${hash}.mp4`))
+      ready = true
+      void (p as any).kick()
+      let rec: { frames: number; encoder?: string } | undefined
+      for (let i = 0; i < 200 && !rec; i++) {
+        rec = p.view('', null).scenes.page?.renders.at(-1)
+        if (!rec) await new Promise(r => setTimeout(r, 50))
+      }
+      expect(asked).toEqual(['h264_nvenc'])
+      expect(rec?.frames).toBe(10)
+      expect(rec?.encoder).toBe('h264_nvenc')
     } finally {
       p.close()
       await p.settled()

@@ -2257,9 +2257,11 @@ export class Production extends EventEmitter {
           }
         }
         const raw = spec ? this.rawFile(id, base, spec) : null
-        let r: { frames: number; done?: boolean } | { size: { w: number; h: number } } | { stale: true }
-        if (existsSync(out)) r = { frames: await probeFrames(tools, out), done: true }
-        else if (still) r = { frames: 1 }
+        // an out file with no record (a pruned render whose file was locked, a crash before the record was saved) is
+        // not adopted: its encoder can't be proven, so it is made again with this job's encoder
+        if (existsSync(out)) rmSync(out, { force: true })
+        let r: { frames: number } | { size: { w: number; h: number } } | { stale: true }
+        if (still) r = { frames: 1 }
         else if (existsSync(baseOut)) r = { frames: await probeFrames(tools, baseOut) }
         else if (clip || raw) {
           // the base is conformed with this render's encoder; a hardware run that fell back says it is on x264 now
@@ -2289,7 +2291,7 @@ export class Production extends EventEmitter {
         } else {
           const baseFrames = (r as { frames: number }).frames
           let frames: number | 'stale' = baseFrames
-          if (made && !('done' in r)) {
+          if (made) {
             frames = await compose(tools, out, {
               base: still ? clip! : baseOut,
               scene: rangeOf(p, spec),
