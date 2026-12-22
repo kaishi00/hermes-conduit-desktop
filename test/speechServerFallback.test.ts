@@ -147,3 +147,36 @@ it('drains once when a suspended context resumes and its last source ends', asyn
   await vi.advanceTimersByTimeAsync(60_000)
   expect(ctx.close).toHaveBeenCalledTimes(1)
 })
+
+it('lets done wait for the close Stop began before another voice can take over', async () => {
+  const { ctx, spoken, say } = await start('suspended')
+  say('First sentence.')
+  say('Second sentence.')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  let release!: () => void
+  ctx.close = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+  spoken.stop()
+  let settled = false
+  void spoken.done.then(() => { settled = true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(settled).toBe(false)
+  release()
+  await spoken.done
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+})
+
+it('rejects without falling back when a running context never ends its last source', async () => {
+  vi.useFakeTimers()
+  const notes: string[] = []
+  const { ctx, spoken, say, unsubscribed } = await start('running', step => notes.push(step))
+  say('First sentence.')
+  say('Second sentence.')
+  ctx.currentTime = 5
+  const outcome = expect(spoken.done).rejects.toThrow(/sound is blocked/)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await outcome
+  expect(notes).toEqual([])
+  expect(speakOnComputer).not.toHaveBeenCalled()
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+  expect(unsubscribed()).toBe(1)
+})

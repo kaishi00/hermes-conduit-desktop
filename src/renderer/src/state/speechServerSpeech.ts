@@ -329,12 +329,12 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
     if (openedEarly === id) reading.opened()
   })
   let stopped = false
-  let closed = false
+  let closePromise: Promise<void> | null = null
   let settleDrain: ((error?: Error) => void) | null = null
   const closeContext = (): Promise<void> => {
-    if (closed) return Promise.resolve()
-    closed = true
-    return ctx.close().catch(() => undefined)
+    // A second caller (Stop began the close, `done` awaits it) gets the same promise.
+    closePromise ??= ctx.close().catch(() => undefined)
+    return closePromise
   }
   /**
    * Waits for the last queued source to end. A context that stays suspended
