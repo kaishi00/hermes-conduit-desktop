@@ -385,6 +385,7 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
 describe('local controls that are not memory questions', () => {
   it.each([
     'check with me before sending things to Hermes',
+    'Check with me before you send anything',
     'ask me first',
     'Can you please ask me first',
     'Hermes, ask me first',
@@ -423,6 +424,7 @@ describe('local controls that are not memory questions', () => {
     'stop checking the weather every morning',
     'So, what did I say that upset him?',
     'stop asking me before breakfast',
+    'Well, check with me before my appointment: what medications am I allergic to?',
     // "I read back then" is not a read-back request.
     'What did the article I read back then say?',
     // A mounted GA probe delegated "update the job" as an ordinary request:
