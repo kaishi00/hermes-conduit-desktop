@@ -227,7 +227,7 @@ export function AppearancePage({
             <button key={choice} className="app-icon-choice" aria-pressed={icon === choice} onClick={() => chooseAppIcon(choice)}>
               <img src={appIconUrl(choice)} alt="" draggable={false} />
               <span>
-                {choice === 'light' ? t('Light') : t('Dark')}
+                {choice === 'light' ? t('Light') : choice === 'mark' ? t('Conduit Mark') : t('Dark')}
                 {icon === choice ? <Icon name="check" /> : null}
               </span>
             </button>

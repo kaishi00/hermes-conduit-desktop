@@ -26,6 +26,9 @@ const env = vi.hoisted(() => {
       list.push(cb)
       this.listeners.set(event, list)
     }
+    off(event: string, cb: Listener): void {
+      this.listeners.set(event, (this.listeners.get(event) ?? []).filter(fn => fn !== cb))
+    }
     once(event: string, cb: Listener): void {
       const wrapped: Listener = (...args: unknown[]) => {
         const list = this.listeners.get(event) ?? []
@@ -152,11 +155,43 @@ async function harness() {
     listen(window, phrases)
     await flush()
   }
-  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener }
+  const classic = (window: typeof mainWindow, action: string) => {
+    for (const fn of env.events.get(IPC.guestListen) ?? []) fn({ sender: window.webContents }, 'call', action)
+  }
+  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener, classic }
 }
 
 const phrasesHeard = (ipc: { wakePhrases: string }) => env.sent.filter(s => s.channel === ipc.wakePhrases).map(s => s.value)
 const heard = (ipc: { wakeHeard: string }) => env.sent.filter(s => s.channel === ipc.wakeHeard)
+
+describe('Classic has one microphone owner', () => {
+  it.each(['end', 'destroyed', 'did-start-loading', 'render-process-gone'])('restores wake phrases after %s', async reason => {
+    const h = await harness()
+    await h.ask(h.dashboard, ['hey ana one'])
+    const owner = env.windows.find(h.isListener)!
+    h.classic(h.mainWindow, 'listen')
+    expect(owner.destroyed).toBe(true)
+    const mic = env.windows.find(h.isListener)!
+    h.classic(h.dashboard, 'listen')
+    expect(env.sent.at(-1)).toEqual({ to: h.dashboard.webContents.id, channel: h.IPC.guestHeard, value: { id: 'call' } })
+    expect(mic.destroyed).toBe(false)
+    h.classic(h.mainWindow, 'mute')
+    expect(mic.destroyed).toBe(true)
+    h.report(mic.webContents, { kind: 'words', text: 'stale' })
+    expect(env.windows.find(h.isListener)).toBeUndefined()
+    h.classic(h.mainWindow, 'listen')
+    const second = env.windows.find(h.isListener)!
+    h.report(second.webContents, { kind: 'words', text: 'guest only' })
+    expect(env.sent.at(-1)).toEqual({ to: h.mainWindow.webContents.id, channel: h.IPC.guestHeard, value: { id: 'call', text: 'guest only' } })
+    expect(heard(h.IPC)).toEqual([])
+    expect(env.windows.find(h.isListener)).toBeUndefined()
+    if (reason === 'end') h.classic(h.mainWindow, 'end')
+    else h.mainWindow.webContents.emit(reason)
+    await h.flush()
+    expect(env.windows.filter(h.isListener)).toHaveLength(1)
+    expect(phrasesHeard(h.IPC)).toEqual([['hey ana one'], ['hey ana one']])
+  })
+})
 
 describe('the wake phrase across windows that run the Shell', () => {
   beforeEach(() => {

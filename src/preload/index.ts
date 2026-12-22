@@ -105,6 +105,8 @@ const api: ConduitApi = {
   setGraphics: on => ipcRenderer.invoke(IPC.setGraphics, on),
   restartApp: () => ipcRenderer.send(IPC.restartApp),
   wake: {
+    guestListen: (id, action) => ipcRenderer.send(IPC.guestListen, id, action),
+    onGuestHeard: listener => listen(IPC.guestHeard, listener),
     models: () => ipcRenderer.invoke(IPC.wakeModels),
     download: lang => ipcRenderer.invoke(IPC.wakeDownload, lang),
     cancelDownload: () => ipcRenderer.send(IPC.wakeCancel),
@@ -246,6 +248,8 @@ const api: ConduitApi = {
     join: text => ipcRenderer.invoke(IPC.guestJoin, text),
     resetUnreadable: () => ipcRenderer.invoke(IPC.guestResetUnreadable),
     turns: owner => ipcRenderer.invoke(IPC.guestTurns, owner),
+    classicGrant: (owner, bot) => ipcRenderer.invoke(IPC.guestClassicGrant, owner, bot),
+    classicSend: (owner, chat, bot, text, marker) => ipcRenderer.invoke(IPC.guestClassicSend, owner, chat, bot, text, marker),
     bots: owner => ipcRenderer.invoke(IPC.guestBots, owner),
     chats: (owner, bot) => ipcRenderer.invoke(IPC.guestChats, owner, bot),
     page: (owner, chat, before) => ipcRenderer.invoke(IPC.guestPage, owner, chat, before),

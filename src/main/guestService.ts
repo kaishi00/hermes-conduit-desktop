@@ -209,6 +209,16 @@ export class GuestService {
     return this.sessions.get(owner)?.turnRows() ?? []
   }
 
+  /** The guest session is the only authority. A missing vault never selects a dashboard. */
+  async classicGrant(owner: string, bot: string) {
+    return this.session(owner).classicGrant(bot)
+  }
+
+  async classicSend(owner: string, chat: string, bot: string, text: string, marker: string) {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker)) throw new GuestRequestError('unavailable')
+    return this.session(owner).send(chat, bot, text, null, [], null, marker)
+  }
+
   /** The owner's current bots, kept; every window's list is read again when they changed. */
   async bots(owner: string): Promise<GuestBot[]> {
     const session = this.session(owner)

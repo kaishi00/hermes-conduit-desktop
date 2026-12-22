@@ -34,9 +34,15 @@ export function sharingTitle(owner: string | null, bots: readonly GuestBotRow[])
 /** Before accepting an invite: only join if the person running Hermes is trusted. */
 export const joinTrustNote = () => t('Only join if you trust who runs Hermes.')
 
+/** The family trust sentence both guest disclosures open with: one catalog key, so a wording change is edited once. */
+export const familyTrustNote = () => t('Guest Access is for family members who trust each other.')
+
+/** Two translated sentences as one line: a space after Latin punctuation, none after a CJK full stop. */
+export const joinSentences = (first: string, rest: string) => (/[。！？]$/.test(first) ? first + rest : `${first} ${rest}`)
+
 /** Who can read what a guest sends, before accepting an invite. */
 export const privacyNote = () =>
-  t("Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.")
+  joinSentences(familyTrustNote(), t("Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send."))
 
 /** A join that didn't go through, in the person's words. */
 export function joinErrorMessage(code: string, owner: string | null): string {
@@ -200,6 +206,8 @@ interface ChatHistory {
   readAt: number
   claims: Map<number, string>
   earlier: ReadonlySet<number>
+  /** Page rows whose head a kept turn's complete reply already shows. */
+  hidden?: Set<number>
 }
 
 /** Project each live turn exactly once. The caller supplies a private copy of
@@ -282,6 +290,23 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       }
       // A later unrelated row doesn't resolve a read spanning this send.
       if (!wordsOnPage && !group.some(spansSend) && sentAt + PAGE_CLOCK_GRACE_S < pageNewestAt) return []
+      // A shortened page row carries only the head of a long reply. Never
+      // retire the kept turn on a prefix (that would discard the complete
+      // answer); while its full reply is drawn, hide that shortened row so
+      // the answer shows once and whole.
+      if (anchor?.id !== undefined) {
+        const anchorId = anchor.id
+        // Only the row directly after the anchored question can be its reply:
+        // another guest's exchange in between means the shortened row is not
+        // ours, and a gap cursor there means the real reply may be unloaded.
+        const at = history.messages.findIndex(message => message.id === anchorId)
+        const nextReply = at >= 0 ? history.messages[at + 1] : undefined
+        if (nextReply?.role === 'assistant' && !history.earlier.has(nextReply.id)
+          && nextReply.truncated && nextReply.text.length > 0 && snapshot.text.startsWith(nextReply.text)
+          && (!history.claims.has(nextReply.id) || history.claims.get(nextReply.id) === snapshot.turn)) {
+          history.hidden?.add(nextReply.id)
+        }
+      }
       return [{ ...row, wordsOnPage }]
     }
     return wordsOnPage || sentAt < pageNewestAt ? [] : [{ ...row, wordsOnPage: false }]

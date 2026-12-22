@@ -302,8 +302,8 @@ export type LanguageChoice = 'system' | Language
 export type ThemeChoice = 'system' | 'dark' | 'light'
 /** Which browser a web link in a chat opens in when clicked: the computer's, or Conduit's own beside the chat. */
 export type LinksOpenIn = 'computer' | 'conduit'
-/** The app icon, as on the phone: dark (the default) or light. */
-export type AppIconChoice = 'dark' | 'light'
+/** The app icon, as on the phone: Conduit Mark (the default), dark or light. */
+export type AppIconChoice = 'dark' | 'light' | 'mark'
 
 /** A global shortcut picked in Settings: Quick Ask's, or the one that starts a Live call. */
 export type HotkeyName = 'quickAsk' | 'liveCall' | 'liveCallHere'
@@ -371,10 +371,12 @@ export interface ConduitApi {
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
+    guestListen(id: string, action: 'listen' | 'mute' | 'end'): void
+    onGuestHeard(listener: (event: { id: string; text?: string; ready?: boolean }) => void): () => void
     models(): Promise<WakeModelsState>
     /** WakeModelsState's `copy`, without reading Vosk's list: asked when Conduit opens, to delete the copies an earlier version left. */
     modelCopy(): Promise<string | null>
-    download(lang: string): Promise<void>
+    download(lang: string): Promise<'installed' | 'failed' | 'busy'>
     cancelDownload(): void
     remove(): Promise<void>
     onModels(listener: (state: WakeModelsState) => void): () => void
@@ -822,6 +824,8 @@ export type MenuAction =
   | 'record'
   | 'toggle-sidebar'
   | 'toggle-workbench'
+  /** ⌘⇧B: the side panel beside the chat. */
+  | 'toggle-side-panel'
   | 'go-1'
   | 'go-2'
   | 'go-3'
@@ -1024,6 +1028,10 @@ export const IPC = {
   guestJoin: 'conduit:guest-join',
   guestResetUnreadable: 'conduit:guest-reset-unreadable',
   guestTurns: 'conduit:guest-turns',
+  guestClassicGrant: 'conduit:guest-classic-grant',
+  guestClassicSend: 'conduit:guest-classic-send',
+  guestListen: 'conduit:guest-listen',
+  guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',
   guestChats: 'conduit:guest-chats',
   guestPage: 'conduit:guest-page',

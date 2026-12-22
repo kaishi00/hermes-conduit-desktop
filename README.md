@@ -171,7 +171,7 @@ may block it outright; a signed copy from the Microsoft Store is on its way.
 
 **Linux.** Make the AppImage executable (`chmod +x Conduit-linux-x86_64.AppImage`
 or `chmod +x Conduit-linux-arm64.AppImage`) and run it as your normal user.
-AppImages built from this branch include a static runtime, so Ubuntu 24.04 and later don't need
+AppImages newer than 1.2.3 include a static runtime, so Ubuntu 24.04 and later don't need
 `libfuse.so.2`. If FUSE mounting is unavailable, run
 `./Conduit-linux-x86_64.AppImage --appimage-extract-and-run` (use the Arm64
 filename on Arm). This uses temporary disk space on each launch.
@@ -187,6 +187,15 @@ self-update on Linux. If you normally extract on launch, you may need to
 repeat the extract-and-run command after an update.
 
 ## Connect to your Hermes
+
+**Classic calls for family guests.** In Shared bots choose a bot, click Call,
+then confirm. No dashboard sign-in or provider subscription is required. The
+guest host must support Classic. Use an installed local system voice and an
+offline Vosk speech model (download one when prompted; this is the same
+model used for wake phrases). If no local voice is available, use text chat.
+Only text goes to the shared bot. The person running it can read that text,
+including in Private chats. Mute pauses the microphone, Interrupt skips
+playback, and End call returns to chat. Use Stop to cancel a running turn.
 
 ![Bots in Conduit for desktop](docs/media/bots.webp)
 

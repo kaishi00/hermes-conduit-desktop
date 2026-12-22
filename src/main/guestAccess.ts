@@ -19,6 +19,7 @@ export interface GuestOpenTurn {
   lastContiguous: number
   sentAt: number
   retryOf: string | null
+  classic?: string
   /** The uploads the send named (stage 3): a resend names the same ones. Absent on a stage 2 record. */
   files?: GuestUploadRef[]
   voice?: GuestVoiceRef | null

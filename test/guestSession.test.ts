@@ -42,6 +42,41 @@ const open = (over: Partial<GuestOpenTurn> = {}): GuestOpenTurn =>
   ({ turn: 't_open', chat: 'c_1', bot: 'furina', text: 'Hi', lastContiguous: -1, sentAt: START - 10, retryOf: null, ...over })
 
 describe('guest session', () => {
+  it('binds Classic to the current roster and sends final text only', async () => {
+    const classic = 'a'.repeat(64)
+    const { session, mailbox } = fixture(o => o.kind === 'guest.bots'
+      ? ok(o, { bots: access().bots, classic }) : ok(o, { chat: 'c_1', turn: o.body.turn }))
+    session.start()
+    try {
+      const marker = await session.classicGrant('furina')
+      expect(marker).toBe(classic)
+      expect(mailbox.sent[0].opened!.body.classic_bot).toBe('furina')
+      await session.send('new', 'furina', 'Dinner?', null, [], null, marker)
+      const spoken = mailbox.sent[1].opened!
+      expect(spoken.kind).toBe('guest.classic')
+      expect(spoken.body).toMatchObject({ classic, bot: 'furina', text: 'Dinner?' })
+      expect(spoken.body).not.toHaveProperty('voice')
+      expect(spoken.body).not.toHaveProperty('files')
+    } finally { session.stop() }
+  })
+
+  it('does not fall back to a dashboard, cached roster or typed send without Classic access', async () => {
+    for (const data of [{ bots: access().bots }, { bots: [], classic: 'b'.repeat(64) }]) {
+      const { session, mailbox } = fixture(o => ok(o, data))
+      session.start()
+      try {
+        await expect(session.classicGrant('furina')).rejects.toMatchObject({ code: 'unavailable' })
+        expect(mailbox.sent.map(row => row.opened!.kind)).toEqual(['guest.bots'])
+      } finally { session.stop() }
+    }
+    const { session, mailbox } = fixture(undefined, [], { sendToken: null })
+    session.start()
+    try {
+      await expect(session.classicGrant('furina')).rejects.toMatchObject({ code: 'revoked' })
+      expect(mailbox.sent).toHaveLength(0)
+    } finally { session.stop() }
+  })
+
   it('requests match answers by req', async () => {
     const { session, mailbox } = fixture((o) => o.kind === 'guest.bots' ? ok(o, { bots: [{ id: 'furina', name: 'Furina' }] }) : [])
     session.start()
@@ -88,6 +123,21 @@ describe('guest session', () => {
       await expect(malformed.session.refreshBots()).rejects.toMatchObject({ code: 'unavailable' })
       expect(malformed.session.access.bots).toEqual([{ id: 'furina', name: 'Furina' }])
     } finally { malformed.session.stop() }
+  })
+
+  it('rejects the entire roster if any row is invalid or repeated, without changing stored bots or features', async () => {
+    const valid = { id: 'mei', name: 'Mei' }
+    for (const bots of [[{}], [valid, {}], [valid, valid], [{ id: '', name: 'Mei' }], [{ id: 'mei', name: '  ' }]]) {
+      const { session, store } = fixture(o => o.kind === 'guest.bots' ? ok(o, { bots, features: ['files'] }) : [])
+      session.start()
+      try {
+        const before = structuredClone(store.access(OWNER.inbox))
+        await expect(session.refreshBots()).rejects.toMatchObject({ code: 'unavailable' })
+        expect(session.access.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+        expect(store.access(OWNER.inbox)?.bots).toEqual(before?.bots)
+        expect(store.access(OWNER.inbox)?.features).toEqual(before?.features)
+      } finally { session.stop() }
+    }
   })
 
   it('a resent request keeps its req and takes one answer', async () => {
@@ -340,11 +390,11 @@ describe('guest session', () => {
     try {
       const sent = await finished.session.send('c_1', 'furina', 'Hi')
       await until(() => finished.session.snapshot(sent.turn)?.state.kind === 'done')
-      finished.session.pruneClosed('c_1', page('Hi'))
+      finished.session.pruneClosed('c_1', page('Hi'), finished.clock.now())
       expect(finished.session.turnRows().map(row => row.snapshot.text)).toEqual(['Hello'])
       const history = page('Hi')
       history.messages.push({ ...history.messages[0], id: 2, role: 'assistant', text: 'Hello' })
-      finished.session.pruneClosed('c_1', history)
+      finished.session.pruneClosed('c_1', history, finished.clock.now())
       expect(finished.session.turnRows()).toEqual([])
     } finally { finished.session.stop() }
     const failed = fixture((o) => o.kind === 'guest.send'
@@ -354,7 +404,7 @@ describe('guest session', () => {
     try {
       const sent = await failed.session.send('c_1', 'furina', 'Hi')
       await until(() => failed.session.snapshot(sent.turn)?.state.kind === 'failed')
-      failed.session.pruneClosed('c_1', page('Hi'))
+      failed.session.pruneClosed('c_1', page('Hi'), failed.clock.now())
       expect(failed.session.turnRows().map((r) => r.snapshot.turn)).toEqual([sent.turn])
     } finally { failed.session.stop() }
   })
@@ -371,19 +421,41 @@ describe('guest session', () => {
     try {
       await session.page('c_1')
       clock.advance(3)
+      const sentTurns: string[] = []
       for (let i = 0; i < 2; i++) {
         const sent = await session.send('c_1', 'furina', 'Hi')
+        sentTurns.push(sent.turn)
         await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
       }
       expect((await session.page('c_1')).messages[0].firstSeenAt).toBe(START)
       expect(session.turnRows()).toHaveLength(2)
       messages.push({ ...messages[0], id: 3 }, { ...messages[1], id: 4 })
-      await session.page('c_1')
+      const stamped = await session.page('c_1')
+      expect(stamped.messages.filter(row => row.id === 3 || row.id === 4).map(row => row.retiredBy)).toEqual([sentTurns[0], sentTurns[0]])
       await session.page('c_1')
       expect(session.turnRows()).toHaveLength(1)
       messages.push({ ...messages[0], id: 5 }, { ...messages[1], id: 6 })
       await session.page('c_1')
       expect(session.turnRows()).toHaveLength(0)
+    } finally { session.stop() }
+  })
+
+  it('keeps a complete local answer when the page holds only a shortened prefix', async () => {
+    const page = () => ({ messages: [
+      { id: 1, role: 'user', text: 'Hi', at: START + 1, author: null, truncated: false, files: [], cards: null, missingPictures: 0 },
+      { id: 2, role: 'assistant', text: 'A long saved', at: START + 2, author: null, truncated: true, files: [], cards: null, missingPictures: 0 },
+    ], more: false })
+    const { session, clock } = fixture(o => o.kind === 'guest.send'
+      ? [...ok(o, { turn: o.body.turn, chat: 'c_1' }), ['guest.done', { turn: o.body.turn, n: 0, part: 0, parts: 1, text: 'A long saved reply', usage: {} }]]
+      : [])
+    session.start()
+    try {
+      const sent = await session.send('c_1', 'furina', 'Hi')
+      await until(() => session.snapshot(sent.turn)?.state.kind === 'done')
+      const shortened = page()
+      session.pruneClosed('c_1', shortened, clock.now())
+      expect(session.turnRows().map(row => row.snapshot.text)).toEqual(['A long saved reply'])
+      expect((shortened.messages[1] as { retiredBy?: string }).retiredBy).toBeUndefined()
     } finally { session.stop() }
   })
 

@@ -21,7 +21,7 @@ import { GUEST_OPEN_CHAT_EVENT, takePendingGuestOpen } from '../../state/guestNo
 import '../../styles/guest.css'
 
 type Open =
-  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number }
+  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number; classic?: boolean }
   | { kind: 'settings' }
   | null
 
@@ -63,7 +63,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
         <div className="guest-sidebar-list">
           {owners.map((owner) => owner.joined ? (
             <GuestOwnerGroup key={owner.inbox} owner={owner} open={open}
-              onOpen={(bot, chat, shared) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, key: Date.now() })} />
+              onOpen={(bot, chat, shared, classic) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, classic, key: Date.now() })} />
           ) : (
             <div key={owner.inbox} className="guest-owner">
               <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
@@ -79,9 +79,9 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
         {open?.kind === 'settings' ? (
           <GuestSettings owners={owners} insideFullApp={insideFullApp} onConnectOwn={onConnectOwn} onJoinAnother={onJoinAnother} />
         ) : open?.kind === 'chat' && shown && shownBot ? (
-          <GuestChat key={`${open.owner}:${open.key}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared}
-            onChat={(chat) => setOpen((now) => (now?.kind === 'chat' ? { ...now, chat } : now))}
-            onClosed={() => setOpen(null)} />
+          <GuestChat key={`${open.owner}:${open.key}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} classic={open.classic}
+            onChat={(chat) => setOpen((now) => (now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? { ...now, chat } : now))}
+            onClosed={() => setOpen(now => now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? null : now)} />
         ) : (
           <div className="guest-empty"><p className="hint">{owners.some((o) => o.joined && o.bots.length)
             ? t('Pick a bot to chat with.')
@@ -96,7 +96,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
 function GuestOwnerGroup({ owner, open, onOpen }: {
   owner: GuestOwner
   open: Open
-  onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean) => void
+  onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean, classic?: boolean) => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
   const bot = owner.bots.find((b) => b.id === picked) ?? owner.bots[0]
@@ -138,6 +138,9 @@ function GuestOwnerGroup({ owner, open, onOpen }: {
           <div className="guest-chats-title">{t('Chats with {bot}', { bot: bot.name })}</div>
           <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false)}>
             <Icon name="plus" />{t('New chat')}
+          </button>
+          <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false, true)}>
+            <Icon name="phone" />{t('Call {bot}', { bot: bot.name })}
           </button>
           {chats.map((row) => (
             <button key={row.id} type="button" className={`guest-row${openChat === row.id ? ' selected' : ''}`} onClick={() => onOpen(bot, row.id, !row.mine)}>

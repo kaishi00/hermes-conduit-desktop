@@ -13,6 +13,7 @@ import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
+import { GuestClassicBar } from './GuestClassicBar'
 import { GuestCards, GuestFiles } from './GuestMedia'
 import { guestOnScreen } from '../../state/guestNotify'
 import { useGuestTurns } from '../../state/guestApp'
@@ -62,7 +63,8 @@ function mergePage(previous: History, page: GuestPageRows, askedAt: number, retu
   return { messages, earlier, readAt: before === undefined ? askedAt : previous.readAt, newest: before === undefined ? incoming : previous.newest }
 }
 
-export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed }: {
+export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed, classic = false }: {
+  classic?: boolean
   owner: GuestOwner
   bot: GuestBotRow
   /** null: a new chat, named by the owner's accept. */
@@ -74,6 +76,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
+  const [calling, setCalling] = useState(classic)
   const [{ messages, earlier, newest, readAt }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [], readAt: 0 })
   const [reading, setReading] = useState(false)
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
@@ -184,15 +187,16 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
   }, [turns, chat, bot.id])
   const historyState = useMemo(() => ({ claims: new Map<number, string>(), retries: new Map<string, number>() }), [inbox, chat])
-  const { rows, claims } = useMemo(() => {
+  const { rows, claims, hidden } = useMemo(() => {
     const claims = new Map<number, string>()
     for (const message of messages) {
       const claimant = historyState.claims.get(message.id) ?? message.retiredBy
       if (claimant) claims.set(message.id, claimant)
     }
+    const hidden = new Set<number>()
     const rows = chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts,
-      { messages, earlier, readAt, claims })
-    return { rows, claims }
+      { messages, earlier, readAt, claims, hidden })
+    return { rows, claims, hidden }
   }, [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn, retainedUserTexts, messages, earlier, readAt, historyState])
   useLayoutEffect(() => {
     historyState.claims = claims
@@ -282,19 +286,22 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const retried = useMemo(() => new Set([...turns.values()].flatMap((row) => (row.retryOf ? [row.retryOf] : []))), [turns])
 
   /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
-  async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null): Promise<boolean> {
-    if (inFlight.current > 0) return false
+  async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null,
+    call?: { marker: string; sent: (turn: string) => void }): Promise<boolean> {
+    if (inFlight.current > 0 || (calling && !call)) return false
     inFlight.current += 1
     const sendId = `${sendPrefix.current}-${(sendSeq.current += 1)}`
     activeSends.current.add(sendId)
     setSending((n) => n + 1)
     setNotice(null)
     try {
-      const outcome = await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice, sendId)
+      const outcome = call ? await api.classicSend(inbox, chat ?? 'new', bot.id, text, call.marker)
+        : await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice, sendId)
       if (!outcome.ok) {
         take(outcome.code)
         return false
       }
+      call?.sent(outcome.value.turn)
       if (outcome.value.chat !== 'new' && outcome.value.chat !== chat) {
         setChat(outcome.value.chat)
         onChat?.(outcome.value.chat)
@@ -461,16 +468,16 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {shared ? <span className="guest-chip">{t('Shared with {owner}', { owner: ownerLabel(owner.ownerName) })}</span> : null}
       </header>
       <div className="guest-chat-body">
-        {messages.map((message) => (
+        {messages.filter((message) => !hidden.has(message.id)).map((message) => (
           <Fragment key={message.id}>
             {earlier.has(message.id) ? <button className="link-button" type="button" disabled={reading} onClick={() => void load(message.id)}>{t('Show earlier messages')}</button> : null}
-            <GuestMessage message={message} owner={owner} onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)} />
+            <GuestMessage message={message} owner={owner} onFollowUp={calling || running || sending > 0 ? undefined : (text) => void send(text)} />
           </Fragment>
         ))}
         {rows.map((row) => (
           <GuestTurn key={row.snapshot.turn} row={row} bot={bot} owner={inbox} now={now} retried={retried.has(row.snapshot.turn)}
-            onFollowUp={running || sending > 0 ? undefined : (text) => void send(text)}
-            onRetry={() => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
+            onFollowUp={calling || running || sending > 0 ? undefined : (text) => void send(text)}
+            onRetry={calling ? undefined : () => void retry(row)} onCheckAgain={(after) => void api.sync(inbox, row.snapshot.turn, after)}
             onAnswer={(prompt, choice) => void answer(row.snapshot.turn, prompt, choice)} />
         ))}
         {notice ? <div className="error-text" role="alert">{notice}</div> : null}
@@ -509,7 +516,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
           <span className="voice-time">{durationLabel(recorder.elapsed)}</span>
         </div>
       ) : null}
-      <div className="guest-composer" onDragOver={canAttach ? (event) => event.preventDefault() : undefined} onDrop={onDrop}>
+      {calling ? <GuestClassicBar owner={inbox} bot={bot.id} turns={turns} stop={stop} close={() => setCalling(false)}
+        send={async (words, marker) => {
+          let turn: string | undefined
+          await send(words, null, [], null, { marker, sent: id => { turn = id } })
+          return turn
+        }} /> : <div className="guest-composer" onDragOver={canAttach ? (event) => event.preventDefault() : undefined} onDrop={onDrop}>
         {canAttach ? (
           <>
             <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-label={t('Attach files')} onChange={(event) => {
@@ -533,7 +545,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
           <button type="button" className="guest-send" onClick={() => void submit()} disabled={(!draft.trim() && !staged.length && !stagedVoice) || sending > 0 || pending > 0}
             aria-label={t('Send')} title={t('Send')}><Icon name="send" /></button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }
@@ -562,7 +574,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
   now: number
   /** A retry of this turn was sent already: no second Retry. */
   retried: boolean
-  onRetry: () => void
+  onRetry?: () => void
   onCheckAgain: (after: number) => void
   onAnswer: (prompt: GuestPrompt, choice: string) => void
 }) {
@@ -604,7 +616,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
             {view.text ? <Markdown text={view.text} sent /> : null}
             <p className="hint">{view.notice ?? t("This reply didn't finish.")}</p>
             {view.tools.map((line) => <p key={line} className="hint">{line}</p>)}
-            {!retried ? <button className="secondary" type="button" onClick={onRetry}>{t('Retry')}</button> : null}
+            {!retried && onRetry ? <button className="secondary" type="button" onClick={onRetry}>{row.classic ? t('Retry as text') : t('Retry')}</button> : null}
           </>
         ) : null}
         {view.kind === 'refused' ? <p className="hint">{view.words}</p> : null}

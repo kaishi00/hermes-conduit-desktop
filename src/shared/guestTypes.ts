@@ -43,7 +43,7 @@ export interface GuestPageRows { messages: GuestMessageRow[]; more: boolean }
  * refused, so no window shows it.
  */
 export interface GuestTurnMeta {
-  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean
+  chat: string; bot: string; text: string; sentAt: number; retryOf: string | null; gone: boolean; classic?: boolean
   /** The uploads the send named, the same on a resend. */
   files?: GuestUploadRef[]; voice?: GuestVoiceRef | null
 }
@@ -64,6 +64,8 @@ export interface GuestApi {
   /** Clears an unreadable saved guest sign-in (only while unreadable); false when the clear failed. */
   resetUnreadable(): Promise<boolean>
   turns(owner: string): Promise<GuestTurnRow[]>
+  classicGrant(owner: string, bot: string): Promise<GuestOutcome<string>>
+  classicSend(owner: string, chat: string, bot: string, text: string, marker: string): Promise<GuestOutcome<{ turn: string; chat: string }>>
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>

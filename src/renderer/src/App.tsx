@@ -135,6 +135,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
+import { dmAuthorBot } from './state/inboundDMAuthor'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
 import { disbandWarning, followRoom, type Room } from './state/groups'
@@ -332,7 +333,7 @@ import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
-import { SCALES, applyScale, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
+import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
@@ -384,7 +385,7 @@ import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
 import { farChatWindow } from './state/farChatWindow'
-import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, tellDockedSidePanel, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -1061,6 +1062,10 @@ function Shell({
       }
     } else if (action === 'toggle-workbench') {
       if (workbenchOn && section === 'chats' && (chatFolder || benchShown) && !dockedRef.current) showBench(!benchShown)
+    } else if (action === 'toggle-side-panel') {
+      if (section !== 'chats') return
+      if (dockedRef.current) void tellDockedSidePanel(dockedFrame.current)
+      else if (panelTabs.length) togglePanel()
     } else if (action === 'search') {
       // On Settings, Search finds a setting: Settings' own field, from any of its pages.
       if (section === 'settings') {
@@ -1999,6 +2004,7 @@ function Shell({
     setStudioPanelOpen(tab === 'studio')
     setPaneOpen(paneOfTab(tab))
   }
+  const togglePanel = () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0])
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   // The tab is remembered per bot (Eric, 2026-12-05): moving to another bot brings back the tab it was left on, or
@@ -2735,6 +2741,13 @@ function Shell({
   // Voice and auto-archived rows are only in `listedRows`: using `list.rows` here would
   // leave an open voice chat's seen time unadvanced, so its dot comes back (issue 527).
   const readRow = readRowFor(listedRows, list.rows, dockedChat ? null : openId)
+  // A gateway DM's other writer, from the open chat's listed row (state/inboundDMAuthor), an
+  // archived one's too: its inbound rows take their name, and that bot's face when the name is
+  // one of this gateway's bots. No row, no label — missing evidence never misattributes one.
+  const dmAuthor = dockedChat ? undefined : (readRow ?? (openId ? list.archived.find(row => row.id === openId) : undefined))?.inboundDMAuthor
+  const dmBot = dmAuthor ? dmAuthorBot(dmAuthor, glowBots) : undefined
+  const dmFace = useReplyFace(dmBot)
+  const inboundAuthor = dmAuthor ? { name: dmBot?.title || dmAuthor, face: dmFace } : undefined
   const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
@@ -5035,8 +5048,9 @@ function Shell({
                   panelTabs.length
                     ? {
                         label: shownTab && !benchShown ? t('Hide side panel') : t('Show side panel'),
+                        title: `${shownTab && !benchShown ? t('Hide side panel') : t('Show side panel')} (${glyphs('toggle-side-panel', window.conduit.platform === 'darwin')})`,
                         on: !!shownTab && !benchShown,
-                        onClick: () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]),
+                        onClick: togglePanel,
                         dot: workDot && shownTab !== 'work' ? workDot : null
                       }
                     : undefined
@@ -5066,6 +5080,7 @@ function Shell({
                       quoteDesk={quoteDesk}
                       onCommand={text => void onSend(text)}
                       teammates={glowBots}
+                      inboundAuthor={inboundAuthor}
                       display={chatDisplay}
                       sessionId={chat.liveId ?? undefined}
                       calls={chatCallList}
