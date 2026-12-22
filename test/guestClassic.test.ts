@@ -180,4 +180,26 @@ describe('guest Classic', () => {
       expect(f.mic.mock.calls.map(c => c[1])).toEqual(['end'])
     } finally { await f.unmount() }
   })
+
+  it('unmounting during the model download cancels it', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    let finish!: (value: 'installed') => void
+    const download = vi.fn(() => new Promise<'installed'>(resolve => { finish = resolve }))
+    const f = await mount(true, true, { modelCopy, download })
+    await f.click('Download')
+    expect(f.host.textContent).toContain('Downloading speech model…')
+    await f.unmount()
+    expect(f.cancelDownload).toHaveBeenCalledTimes(1)
+    expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
+    await act(async () => finish('installed'))
+    await settle()
+    expect(f.mic.mock.calls.map(c => c[1])).toEqual(['end'])
+  })
+
+  it('unmounting without a model download does not cancel one', async () => {
+    const f = await mount(true, true)
+    await f.unmount()
+    expect(f.cancelDownload).not.toHaveBeenCalled()
+  })
 })

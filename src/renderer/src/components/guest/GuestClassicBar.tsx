@@ -45,6 +45,8 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const marker = useRef<string | null>(null)
   const live = useRef(true)
   const started = useRef(false)
+  // Only a download this bar started is ours to cancel when the bar goes away.
+  const downloading = useRef(false)
   const voice = useRef<SpeechSynthesisVoice | null>(null)
   const speaking = useRef<SpeechSynthesisUtterance | null>(null)
   const next = useRef(send)
@@ -72,8 +74,12 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     live.current = true
     const hide = () => { if (document.hidden && started.current) fail() }
     document.addEventListener('visibilitychange', hide)
-    return () => { document.removeEventListener('visibilitychange', hide); end() }
-  }, [end, fail])
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      if (downloading.current) wake.cancelDownload()
+      end()
+    }
+  }, [end, fail, wake])
 
   const verify = useCallback(async () => {
     const outcome = await guest.classicGrant(owner, bot)
@@ -101,7 +107,13 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     if (!await verify()) return
     if (download) {
       setPhase('downloading')
-      const result = await wake.download(lang)
+      downloading.current = true
+      let result: Awaited<ReturnType<typeof wake.download>>
+      try {
+        result = await wake.download(lang)
+      } finally {
+        downloading.current = false
+      }
       if (!live.current) return
       if (result === 'busy') return setPhase('busy')
       if (result !== 'installed') return fail()
