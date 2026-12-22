@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 let Markdown: (props: { text: string; sent?: boolean }) => unknown
+let codeWebAddress: (code: string) => string | null
 beforeAll(async () => {
   const path = '../src/renderer/src/components/Markdown'
-  Markdown = ((await import(/* @vite-ignore */ path)) as { Markdown: typeof Markdown }).Markdown
+  ;({ Markdown, codeWebAddress } = (await import(/* @vite-ignore */ path)) as { Markdown: typeof Markdown; codeWebAddress: typeof codeWebAddress })
 })
 
 const draw = (text: string, sent = false) => renderToStaticMarkup(createElement(Markdown as never, { text, sent }))
@@ -46,6 +47,19 @@ describe('a web address in inline code', () => {
     const html = draw('Run `http://.` now')
     expect(html).toContain('<code>http://.</code>')
     expect(html).not.toContain('<a ')
+  })
+
+  it('keeps an address with a blank to fill in as code', () => {
+    for (const code of ['https://example.com/users/{id}', 'https://{host}/x', 'https://example.com/${RESOURCE}', 'https://example.com/<path>', 'http://localhost:PORT']) {
+      expect(codeWebAddress(code), code).toBeNull()
+      expect(draw(`Call \`${code}\` now`), code).not.toContain('<a ')
+    }
+  })
+
+  it('trims a long run of closing parentheses at once', () => {
+    const started = performance.now()
+    expect(codeWebAddress(`http://x/${')'.repeat(50_000)}`)).toBe('http://x/')
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 
   it('keeps a web address in a fenced code block as code', () => {
