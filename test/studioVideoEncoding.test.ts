@@ -1,7 +1,7 @@
 // Studio's video encoder: NVENC when a real encode proves it works, x264 otherwise, with the
 // same fixed GOP and no B-frames either way, and a CPU fallback when a hardware encode fails.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -9,6 +9,7 @@ import {
   GOP,
   assemble,
   conform,
+  conformVideo,
   encodeArgs,
   fallBackToCpu,
   proxyArgs,
@@ -16,6 +17,7 @@ import {
   videoEncoder,
   type Tools
 } from '../src/main/studio/media'
+import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-encoding-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -161,5 +163,95 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('runtime fallback', () => {
     const cuts = join(dir, 'cuts-encoder-changed')
     await expect(assemble(tools, join(dir, 'parts-encoder-changed'), cuts, items, null)).rejects.toThrow('The video encoder changed')
     expect(readdirSync(cuts).filter(f => f.startsWith('cut-'))).toHaveLength(0)
+  }, 60_000)
+})
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('one encoder per run', () => {
+  const clip = (name: string, frames: number) => {
+    const f = join(dir, name)
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x36:r=30', '-frames:v', String(frames), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', f])
+    return f
+  }
+
+  const production = (folder: string, tools: Tools, renderer: SceneRenderer) => {
+    let t = 1_000_000
+    const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
+    return new Production({ folder, tools: () => tools, renderer, reach, watch: false, now: () => (t += 1000), person: 'tester' })
+  }
+
+  const waitFor = async <T>(read: () => T | undefined, ms = 10_000): Promise<T | undefined> => {
+    const until = Date.now() + ms
+    for (;;) {
+      const v = read()
+      if (v) return v
+      if (Date.now() > until) return undefined
+      await new Promise(r => setTimeout(r, 50))
+    }
+  }
+
+  it('conformVideo uses the pinned encoder and says when a hardware run fell back to CPU', async () => {
+    const args = join(dir, 'pin-args.txt')
+    const wrapper = script('ffmpeg-pin-wrapper.sh', `echo "$*" >> "${args}"\ncase " $* " in *" h264_nvenc "*) echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"`)
+    const src = clip('pin-src.mp4', 20)
+    // the session is on CPU, the run pins NVENC: the hardware encoder is tried first, fails, and x264 makes the file
+    const tools: Tools = { ffmpeg: wrapper, ffprobe: 'ffprobe', video: { preference: 'cpu', encoder: 'libx264', reason: null } }
+    const r = await conformVideo(tools, src, join(dir, 'pin-out.mp4'), { w: 64, h: 36 }, 30, false, 'h264_nvenc')
+    expect(r).toEqual({ frames: 20, encoder: 'libx264' })
+    expect(readFileSync(args, 'utf8')).toContain('h264_nvenc')
+    // the session was already on CPU, so the fallback leaves its reason alone
+    expect(tools.video).toEqual({ preference: 'cpu', encoder: 'libx264', reason: null })
+  }, 60_000)
+
+  it('records the encoder a render started with, not one the session moved to while it ran', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'studio-pin-render-'))
+    const src = clip('pin-render.mp4', 30)
+    const tools: Tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    const asked: unknown[] = []
+    const renderer: SceneRenderer = {
+      render: async (_url, out, opts) => {
+        cpSync(src, out)
+        asked.push(opts.encoder)
+        // another film's hardware fallback (or a change in Settings) while this render is running
+        tools.video = { preference: 'auto', encoder: 'libx264', reason: 'other film' }
+        return { frames: 30 }
+      },
+      frames: async () => []
+    }
+    const p = production(folder, tools, renderer)
+    try {
+      p.setPlanFrom({ page: 'http://localhost:5173/', scenes: [{ id: 'page' }] }, { files: true, by: 'tester' })
+      const enc = await waitFor(() => p.view('', null).scenes.page?.renders.at(-1)?.encoder)
+      expect(asked).toEqual(['h264_nvenc'])
+      expect(enc).toBe('h264_nvenc')
+    } finally {
+      p.close()
+      await p.settled()
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  }, 60_000)
+
+  it('builds the Cut again with the CPU encoder when a hardware fallback interrupts the first build', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'studio-retry-cut-'))
+    const src = clip('retry-src.mp4', 24)
+    const wrapper = script('ffmpeg-retry-wrapper.sh', 'case " $* " in *" h264_nvenc "*) echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"')
+    const tools: Tools = { ffmpeg: wrapper, ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    const renderer: SceneRenderer = {
+      render: async (_url, out) => {
+        cpSync(src, out)
+        return { frames: 24 }
+      },
+      frames: async () => []
+    }
+    const p = production(folder, tools, renderer)
+    try {
+      p.setPlanFrom({ page: 'http://localhost:5173/', scenes: [{ id: 'page' }] }, { files: true, by: 'tester' })
+      const cut = await waitFor(() => p.view('', null).cuts.working?.file)
+      expect(cut).toBeTruthy()
+      expect(p.view('', null).log.some(l => l.m.includes('retrying with the new encoder'))).toBe(true)
+    } finally {
+      p.close()
+      await p.settled()
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
   }, 60_000)
 })

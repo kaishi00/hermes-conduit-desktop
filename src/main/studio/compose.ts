@@ -11,6 +11,7 @@ import { closeSync, openSync, readSync, renameSync, rmSync, writeSync } from 'no
 import type { Readable, Writable } from 'node:stream'
 import { framesAt, STILL, type Blend, type Ease, type Param, type PlanScene } from '../../shared/studio'
 import { encodeArgs, ffSlot, GOP, previewSize, probeFrames, rateArg, videoEncoder, type Tools } from './media'
+import type { VideoEncoder } from '../../shared/studio'
 
 // ---- values
 
@@ -393,10 +394,10 @@ export class FrameReader {
 }
 
 /** An encoder taking RGB frames of `size`, at the Cut's rate, encoded as every Studio render is. */
-function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number) {
+function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number, enc: VideoEncoder = videoEncoder(tools)) {
   const p = spawn(
     tools.ffmpeg,
-    ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size.w}x${size.h}`, '-framerate', rateArg(fps), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', ...encodeArgs(fps, videoEncoder(tools)), '-an', '-movflags', '+faststart', out],
+    ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size.w}x${size.h}`, '-framerate', rateArg(fps), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', ...encodeArgs(fps, enc), '-an', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true }
   )
   let err = ''
@@ -544,6 +545,8 @@ export interface ComposeIn {
   /** At the stage's own size (an export), not the preview's. */
   full?: boolean
   fps: number
+  /** The encoder this compose encodes with, pinned at the start of the run that asked for it. */
+  encoder?: VideoEncoder
   isStale?: () => boolean
   onProgress?: (p: number) => void
 }
@@ -596,7 +599,7 @@ async function composeIn(tools: Tools, out: string, o: ComposeIn, srcFrames: num
       const args = [...pic.decoder, ...(!lstill && op.in ? ['-ss', op.in.toFixed(6)] : []), '-i', abs, ...(lstill ? ['-frames:v', '1'] : []), '-map', '0:v:0', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']
       layers.set(op.id!, { w, h, from, to: from + len, still: lstill, args, reader: null, cur: null, done: false })
     }
-    enc = rawEncoder(tools, tmp, size, fps)
+    enc = rawEncoder(tools, tmp, size, fps, o.encoder)
     let frame = new Uint8Array(fb)
     let spare = new Uint8Array(fb)
     for (let i = 0; i < n; i++) {

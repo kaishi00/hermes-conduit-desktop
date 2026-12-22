@@ -98,7 +98,7 @@ import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
-import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
+import { assemble, clipFrames, conform, conformVideo, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -112,7 +112,7 @@ export interface RenderResult {
 }
 export interface SceneRenderer {
   /** Renders every frame of the scene at `url` into `out`; `stale` when isStale() turned true meanwhile. */
-  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; fps: number; isStale: () => boolean; onProgress: (p: number) => void; full?: boolean }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
+  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; fps: number; isStale: () => boolean; onProgress: (p: number) => void; full?: boolean; encoder?: VideoEncoder }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
   /** PNG (or JPEG when `jpeg`) frames of the live scene page at exact times, `box` outlined in red. */
   frames(url: string, times: number[], opts: { box?: number[] | null; scale?: number; jpeg?: boolean; size: { w: number; h: number } }): Promise<Buffer[]>
 }
@@ -2218,6 +2218,10 @@ export class Production extends EventEmitter {
     const t0 = this.now()
     const out = join(this.data, 'renders', `${id}-${hash}.mp4`)
     const url = this.sceneUrl(id)
+    // the encoder this render's bytes are made with, pinned now: another film's fallback or a change in Settings
+    // while it runs must not make the record name an encoder that did not make the file
+    const enc = videoEncoder(tools)
+    let used = enc
     this.push()
     try {
       const had = sc.renders.find(r => r.hash === hash)
@@ -2253,24 +2257,28 @@ export class Production extends EventEmitter {
           }
         }
         const raw = spec ? this.rawFile(id, base, spec) : null
-        const r = existsSync(out)
-          ? { frames: await probeFrames(tools, out), done: true }
-          : still
-            ? { frames: 1 }
-            : existsSync(baseOut)
-              ? { frames: await probeFrames(tools, baseOut) }
-              : clip || raw
-                ? { frames: await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps) }
-                : await this.deps.renderer.render(url, baseOut, {
-              tools,
-              size: this.s.stage,
-              fps,
-              isStale: () => this.baseOf(id) !== base || this.sceneUrl(id) !== url || this.closed,
-              onProgress: p => {
-                job.progress = p
-                this.push()
-              }
-            })
+        let r: { frames: number; done?: boolean } | { size: { w: number; h: number } } | { stale: true }
+        if (existsSync(out)) r = { frames: await probeFrames(tools, out), done: true }
+        else if (still) r = { frames: 1 }
+        else if (existsSync(baseOut)) r = { frames: await probeFrames(tools, baseOut) }
+        else if (clip || raw) {
+          // the base is conformed with this render's encoder; a hardware run that fell back says it is on x264 now
+          const base0 = await conformVideo(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, false, enc)
+          used = base0.encoder
+          r = { frames: base0.frames }
+        } else {
+          r = await this.deps.renderer.render(url, baseOut, {
+            tools,
+            size: this.s.stage,
+            fps,
+            encoder: enc,
+            isStale: () => this.baseOf(id) !== base || this.sceneUrl(id) !== url || this.closed,
+            onProgress: p => {
+              job.progress = p
+              this.push()
+            }
+          })
+        }
         if ('size' in r) {
           // the scene says its frame is another size: that changes every render, this one included
           this.setStage(r.size)
@@ -2288,6 +2296,7 @@ export class Production extends EventEmitter {
               files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
               stage: this.s.stage,
               fps,
+              encoder: used,
               isStale: () => this.s.scenes[id]?.hash !== hash || this.closed,
               onProgress: x => {
                 job.progress = x
@@ -2300,7 +2309,7 @@ export class Production extends EventEmitter {
             this.enqueue(id)
           } else {
             // the render this replaces is the same content in another encoder: one file, one record
-            sc.renders = [...sc.renders.filter(r => r.hash !== hash), { hash, version: sc.version, file: out, frames, fps, at: this.now(), encoder: videoEncoder(tools), ...(made ? { base, baseFrames } : {}) }]
+            sc.renders = [...sc.renders.filter(r => r.hash !== hash), { hash, version: sc.version, file: out, frames, fps, at: this.now(), encoder: used, ...(made ? { base, baseFrames } : {}) }]
             sc.error = null
             this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
             this.prune(sc)
@@ -2313,8 +2322,8 @@ export class Production extends EventEmitter {
       else if (this.s.scenes[id].hash === hash) {
         const why = String((e as Error).message || e)
         // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
-        const used = (e as { encoder?: VideoEncoder }).encoder ?? videoEncoder(tools)
-        if (used === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
+        const usedEnc = (e as { encoder?: VideoEncoder }).encoder ?? used
+        if (usedEnc === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
           // the hardware encoder failed mid-render: switch to CPU once and render the same version again
           fallBackToCpu(tools, e)
           this.log(`${id} v${sc.version}: hardware encoding failed, retrying with CPU (${tools.video?.reason})`)
@@ -2511,9 +2520,21 @@ export class Production extends EventEmitter {
     }
     b.run = (async () => {
       try {
+        let retried = false
         do {
           b.again = false
-          await this.rebuildOnce(kind)
+          try {
+            await this.rebuildOnce(kind)
+            retried = false
+          } catch (e) {
+            // a hardware encoder that failed while the Cut was built switched the session to CPU: build it once
+            // more with the one encoder it uses now, instead of leaving the old Cut standing
+            if (!retried && !this.closed && (e as { code?: string }).code === 'encoder_changed') {
+              retried = true
+              b.again = true
+              this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut retrying with the new encoder`)
+            } else throw e
+          }
         } while (b.again)
       } finally {
         b.run = null
@@ -2644,7 +2665,7 @@ export class Production extends EventEmitter {
     this.exportStop = false
     const stopped = () => this.exportStop || this.closed
     const fromPreview: string[] = []
-    let retryCpu = false
+    let retryEncoding = false
     this.push()
     try {
       // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
@@ -2677,11 +2698,11 @@ export class Production extends EventEmitter {
         }
         const file = join(dir, 'renders', `${item.id}-${item.hash}.mp4`)
         step(0)
-        const made = await this.fullShot(tools, item, item.render, file, fps, step, stopped).catch(() => false)
+        const made = await this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false)
         if (stopped()) throw new Error('stopped')
         if (!made) {
           // made from its preview, at the Cut's frames: the timing stays exact, only the picture is softer
-          await conform(tools, item.file, file, this.s.stage, fps, true)
+          await conform(tools, item.file, file, this.s.stage, fps, true, enc)
           fromPreview.push(item.id)
         }
         step(1)
@@ -2695,7 +2716,7 @@ export class Production extends EventEmitter {
       state.progress = 0.96
       this.push()
       await checkSources()
-      const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
+      const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix, undefined, enc)
       if (stopped()) throw new Error('stopped')
       if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
       await checkSources()
@@ -2708,15 +2729,15 @@ export class Production extends EventEmitter {
       if (!this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
       // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
-      const used = (e as { encoder?: VideoEncoder }).encoder ?? videoEncoder(tools)
+      const used = (e as { encoder?: VideoEncoder }).encoder ?? enc
       if (!stopped() && used === 'h264_nvenc' && /FFmpeg/.test(why)) {
         fallBackToCpu(tools, e)
         this.log(`Export retrying with CPU encoding (${tools.video?.reason})`)
-        retryCpu = true
+        retryEncoding = true
       } else if (!stopped() && (e as { code?: string }).code === 'encoder_changed') {
         // the encoder changed while the export ran: it goes again, with the new one
         this.log('Export retrying with the new encoder')
-        retryCpu = true
+        retryEncoding = true
       }
     } finally {
       // whichever way it ended, it isn't stopping any more
@@ -2725,7 +2746,7 @@ export class Production extends EventEmitter {
       rmSync(dir, { recursive: true, force: true })
       this.push()
     }
-    return retryCpu ? this.exportCut(kind, dest, key) : state
+    return retryEncoding ? this.exportCut(kind, dest, key) : state
   }
 
   private exportBusy(): boolean {
@@ -2780,7 +2801,7 @@ export class Production extends EventEmitter {
    * One shot made again at full size, as its render was: false when it can't be (its files changed since that
    * render, or it has no source Studio can read at full size), so the export takes its preview instead.
    */
-  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean): Promise<boolean> {
+  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean> {
     const sc = this.s.scenes[item.id]
     const plan = this.plan()
     const p = plan.scenes.find(x => x.id === item.id)
@@ -2798,13 +2819,14 @@ export class Production extends EventEmitter {
     const baseOut = made ? out.replace(/\.mp4$/, '.base.mp4') : out
     let frames: number
     if (still) frames = 1
-    else if (clip || raw) frames = await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, true)
+    else if (clip || raw) frames = await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, true, enc)
     else {
       const res = await this.deps.renderer.render(this.sceneUrl(item.id), baseOut, {
         tools,
         size: this.s.stage,
         fps,
         full: true,
+        encoder: enc,
         isStale: () => stopped() || this.s.scenes[item.id]?.hash !== item.hash,
         onProgress: x => step(made ? x / 2 : x)
       })
@@ -2819,6 +2841,7 @@ export class Production extends EventEmitter {
         stage: this.s.stage,
         fps,
         full: true,
+        encoder: enc,
         isStale: () => stopped() || this.s.scenes[item.id]?.hash !== item.hash,
         onProgress: x => step(0.5 + x / 2)
       })

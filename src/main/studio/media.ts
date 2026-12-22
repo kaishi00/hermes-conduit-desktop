@@ -155,10 +155,12 @@ export function ff(tools: Tools, args: string[], input?: (stdin: Writable) => vo
  *
  * `enc` pins the encoder for a run that must not change under it (a Cut's pieces, one encoder for the whole Cut).
  * The error says which encoder actually failed, so a caller doesn't blame the hardware one for a CPU run.
+ * Returns the encoder that made the file: `enc` when it worked, x264 when the hardware run fell back to CPU.
  */
-async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[], enc = videoEncoder(tools)): Promise<void> {
+async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[], enc = videoEncoder(tools)): Promise<VideoEncoder> {
   try {
     await ff(tools, build(enc))
+    return enc
   } catch (e) {
     if (enc === 'libx264') throw Object.assign(e as Error, { encoder: 'libx264' })
     // only a CPU run that works proves the hardware encoder was what failed; a second failure is the real error
@@ -168,6 +170,7 @@ async function ffVideo(tools: Tools, build: (encoder: VideoEncoder) => string[],
       throw Object.assign(cpuError as Error, { encoder: 'libx264' })
     }
     fallBackToCpu(tools, e)
+    return 'libx264'
   }
 }
 
@@ -240,12 +243,12 @@ export async function toolVersion(cmd: string): Promise<string | null> {
   }
 }
 
-/** Encoder for one scene render: write JPEG frames to `frame`, then `finish`. */
-export function encoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number) {
+/** Encoder for one scene render: write JPEG frames to `frame`, then `finish`. `enc` pins the encoder that makes it. */
+export function encoder(tools: Tools, out: string, size: { w: number; h: number }, fps: number, enc: VideoEncoder = videoEncoder(tools)) {
   let stdin: Writable | null = null
   let ready!: () => void
   const started = new Promise<void>(r => (ready = r))
-  const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps, videoEncoder(tools)), '-an', '-movflags', '+faststart', out], s => {
+  const done = ff(tools, ['-f', 'image2pipe', '-framerate', rateArg(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${size.w}:${size.h}:out_color_matrix=bt709`, ...encodeArgs(fps, enc), '-an', '-movflags', '+faststart', out], s => {
     stdin = s
     // FFmpeg gone mid-render: `done` says why, a write to it never throws
     s.on('error', () => {})
@@ -292,17 +295,26 @@ const fit = (w: number, h: number) => `scale=${w}:${h}:force_original_aspect_rat
  * long in a 30 fps Cut), so a second on the Stage is a second on the Cut; at
  * the clip's own rate every frame is kept as it is.
  */
-export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number, full = false): Promise<number> {
+export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number, full = false, enc?: VideoEncoder): Promise<number> {
+  return (await conformVideo(tools, src, out, size, fps, full, enc)).frames
+}
+
+/**
+ * Like conform, and says which encoder made the file: `enc` pinned at the start of the run, or x264 when the hardware
+ * run fell back to CPU.
+ */
+export async function conformVideo(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number, full = false, enc = videoEncoder(tools)): Promise<{ frames: number; encoder: VideoEncoder }> {
   const p = previewSize(size, full)
   const tmp = out + '.part.mp4'
+  let used: VideoEncoder
   try {
-    await ffVideo(tools, enc => ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps, enc), '-an', '-movflags', '+faststart', tmp])
+    used = await ffVideo(tools, e => ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps, e), '-an', '-movflags', '+faststart', tmp], enc)
     renameSync(tmp, out)
   } catch (e) {
     rmSync(tmp, { force: true })
     throw e
   }
-  return probeFrames(tools, out)
+  return { frames: await probeFrames(tools, out), encoder: used }
 }
 
 /** Pictures of a clip at exact times (seconds), at the production's frame size, a region outlined in red. */
@@ -343,11 +355,14 @@ async function reencode(tools: Tools, dir: string, src: string, a: number, b: nu
   const out = join(dir, name(enc))
   if (existsSync(out)) return out
   const g0 = Math.floor(a / GOP) * GOP
-  let used = enc
-  await ffVideo(tools, e => {
-    used = e
-    return ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')]
-  }, enc)
+  let used: VideoEncoder
+  try {
+    used = await ffVideo(tools, e => ['-ss', (g0 / fps).toFixed(6), '-i', src, '-vf', `trim=start_frame=${a - g0}:end_frame=${b - g0},setpts=PTS-STARTPTS`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')], enc)
+  } catch (e) {
+    // a failed hardware attempt leaves no partial file behind under its own name
+    for (const x of new Set<VideoEncoder>([enc, 'libx264'])) rmSync(join(dir, name(x) + '.tmp.mp4'), { force: true })
+    throw e
+  }
   const final = join(dir, name(used))
   renameSync(final + '.tmp.mp4', final)
   return final
@@ -375,11 +390,14 @@ async function crossfade(tools: Tools, dir: string, sx: string, bx: number, sy: 
   if (existsSync(out)) return out
   const ax = await reencode(tools, dir, sx, bx - n, bx, fps, enc)
   const ay = await reencode(tools, dir, sy, cy, cy + n, fps, enc)
-  let used = enc
-  await ffVideo(tools, e => {
-    used = e
-    return ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')]
-  }, enc)
+  let used: VideoEncoder
+  try {
+    used = await ffVideo(tools, e => ['-i', ax, '-i', ay, '-filter_complex', `[0:v][1:v]xfade=transition=fade:duration=${(n / fps).toFixed(6)}:offset=0,trim=end_frame=${n}`, ...encodeArgs(fps, e), '-an', join(dir, name(e) + '.tmp.mp4')], enc)
+  } catch (e) {
+    // a failed hardware attempt leaves no partial file behind under its own name
+    for (const x of new Set<VideoEncoder>([enc, 'libx264'])) rmSync(join(dir, name(x) + '.tmp.mp4'), { force: true })
+    throw e
+  }
   const final = join(dir, name(used))
   renameSync(final + '.tmp.mp4', final)
   return final
@@ -545,9 +563,9 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }): Promise<Assembly> {
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }, pinned?: VideoEncoder): Promise<Assembly> {
   // one encoder for the whole Cut: a piece of another one can't be copied next to it
-  const enc = videoEncoder(tools)
+  const enc = pinned ?? videoEncoder(tools)
   const key = cutKey(items, music, musicIn, fps, mix, audio?.identity, enc)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
