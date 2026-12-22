@@ -2251,7 +2251,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       session_id: sid, ...scope, author: 'user', emoji: pick, ...target
     })
     // Only an explicit refusal proves the toggle didn't land. A lost answer is not safe to replay.
-    const missing = (e: unknown) => e instanceof GatewayError && e.code === 4001 && (e.reason ?? e.message) === 'not_found'
+    const missing = (e: unknown) => e instanceof GatewayError && e.code === 4001 && (
+      (e.reason ?? e.message) === 'not_found' || (e.reason == null && e.message.toLowerCase() === 'session not found')
+    )
     let retried = false
     try {
       const result = await save().catch(async error => {
@@ -2264,6 +2266,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         sid = resumed.session_id
         liveId.current = sid
         noteChatSession(stored, sid)
+        // Another device may have started a turn on the refreshed runtime.
+        // Include its prefix now and read back the whole exchange on completion.
+        if (resumed.running === true) {
+          gapPending.current = true
+          followedLive.current = true
+          dispatch({ type: 'reset', state: withInflight(transcriptRef.current, resumed) })
+        }
         setChat(c => ({ ...c, liveId: resumed.session_id }))
         // A reset can hide the old row. Never substitute matching text or a moving newest reply.
         const now = reactionTarget(transcriptRef.current, key)

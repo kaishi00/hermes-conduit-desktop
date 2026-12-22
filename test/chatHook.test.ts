@@ -131,6 +131,32 @@ describe('tapbacks after a reset or compression', () => {
     expect(writes().map(p => [p.session_id, p.row_id])).toEqual([['live-a', 2], ['fresh', 2], ['fresh', 4]])
   })
 
+  it('reads back the whole turn when recovery joins another device mid-reply', async () => {
+    vi.useFakeTimers()
+    try {
+      const hook = await open()
+      const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+      const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+      conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+        if (method !== 'session.resume') return base(method, params)
+        conduit.rpcOutcome = base
+        return Promise.resolve({ ok: true, result: {
+          session_id: 'fresh', stored_session_id: 'a', running: true, inflight: { assistant: 'first half' }
+        } })
+      }
+      failures.push(missing)
+      await act(async () => hook.result().react('row-2', '👍'))
+      resumes.a = { messages: [...resumes.a!.messages, ...history('other device')] }
+      emit({ type: 'message.delta', session_id: 'fresh', payload: { text: 'last half' } })
+      emit({ type: 'message.complete', session_id: 'fresh', payload: {} })
+      await act(async () => { vi.advanceTimersByTime(2000) })
+      await settle()
+      expect(words(hook.result().transcript)).toContain('re: other device')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('refreshes without replaying a moving newest target', async () => {
     resumes.a = { messages: [{ role: 'assistant', content: 'live' }] }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
@@ -141,6 +167,13 @@ describe('tapbacks after a reset or compression', () => {
     expect(writes()).toEqual([{ session_id: 'live-a', author: 'user', emoji: '👍', newest_role: 'assistant' }])
     expect(hook.result().transcript.items[0]).toMatchObject({ reactions: [] })
     expect(JSON.stringify(hook.result().transcript)).toContain('Reopen this chat')
+  })
+
+  it('recovers the dashboard’s explicit missing-session refusal too', async () => {
+    const hook = await open()
+    failures.push({ ok: false, error: 'session not found', code: 4001 })
+    await act(async () => hook.result().react('row-2', '👍'))
+    expect(writes().map(p => [p.session_id, p.row_id])).toEqual([['live-a', 2], ['fresh', 2]])
   })
 
   it('never repeats an uncertain toggle or a permission refusal', async () => {
