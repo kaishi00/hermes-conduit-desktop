@@ -185,4 +185,23 @@ describe('a link taken while its Shell unmounts', () => {
     expect(back).toEqual([])
     stopA()
   })
+
+  it('does not hold a take that answers after its host was already gone', async () => {
+    const { take, answer } = slowTake()
+    const links = pendingInbox<string>(take)
+    const stop = links(() => () => {}, () => {}, 'host-a')
+    stop()
+    // the host is removed while its take is still in flight
+    links.prune(scope => scope === 'host-b')
+    answer(0, [chat])
+    await Promise.resolve()
+    // the old scope never mounts again; if a host comes back at that address later it does not get the stale link
+    const later: string[] = []
+    const stopLater = links(() => () => {}, item => later.push(item), 'host-a')
+    expect(later).toEqual([])
+    answer(1, [])
+    await Promise.resolve()
+    expect(later).toEqual([])
+    stopLater()
+  })
 })

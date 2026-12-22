@@ -15,6 +15,8 @@ export interface PendingInbox<T> {
 export function pendingInbox<T>(take: () => Promise<T[]>): PendingInbox<T> {
   // items a take already removed from main while their subscription was gone, by scope, for its next subscription
   const held = new Map<string, T[]>()
+  // the last host-list filter given to prune: a take that answers after its host was removed is not held
+  let kept: ((scope: string) => boolean) | null = null
   let live: { scope: string; receive: (item: T) => void } | null = null
   const deliver = (receive: (item: T) => void, items: T[]) => {
     for (const item of items) {
@@ -38,7 +40,9 @@ export function pendingInbox<T>(take: () => Promise<T[]>): PendingInbox<T> {
         items => {
           if (!items.length) return
           if (live?.scope === scope) deliver(live.receive, items)
-          else {
+          else if (kept && !kept(scope)) {
+            // the host this take was for is gone (removed, or saved at another address): the link is not held
+          } else {
             const q = held.get(scope)
             if (q) q.push(...items)
             else held.set(scope, [...items])
@@ -55,6 +59,7 @@ export function pendingInbox<T>(take: () => Promise<T[]>): PendingInbox<T> {
     }
   }) as PendingInbox<T>
   listen.prune = keep => {
+    kept = keep
     for (const scope of [...held.keys()]) if (!keep(scope)) held.delete(scope)
   }
   return listen
