@@ -405,6 +405,9 @@ function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, f
   const done = new Promise<void>((resolve, reject) => {
     p.on('error', reject)
     p.on('close', code => (code === 0 ? resolve() : reject(new Error(`FFmpeg stopped (${code}): ${err.slice(-400).trim()}`))))
+  }).catch(e => {
+    // this run was encoding with `enc`: a failure here is the encoder's, not a decode's
+    throw Object.assign(e as Error, { encoder: enc })
   })
   done.catch(() => {})
   const stdin = p.stdin as Writable

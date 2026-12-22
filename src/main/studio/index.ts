@@ -84,6 +84,8 @@ export const homeEndpointFile = () => join(homedir(), '.conduit', 'studio-endpoi
 // ---- FFmpeg: Conduit doesn't ship it; it finds the one on this computer
 
 let tools: Tools | null = null
+// bumped by every Settings encoder choice: a probe that started earlier must not overwrite the newer choice
+let encoderGeneration = 0
 let toolsProblem: string | null = 'Looking for FFmpeg…'
 
 function candidates(name: string): string[] {
@@ -110,7 +112,10 @@ export async function findTools(): Promise<void> {
     if ((await toolVersion(ffmpeg)) && (await toolVersion(ffprobe))) {
       tools = { ffmpeg, ffprobe }
       // NVENC only after a tiny actual encode proves it works; otherwise x264 with the reason Studio shows
-      tools.video = await resolveVideoEncoding(tools, studioEncoderChoice())
+      const gen = encoderGeneration
+      const video = await resolveVideoEncoding(tools, studioEncoderChoice())
+      // a Settings choice made while the probe ran is newer: it keeps the encoder it resolved
+      if (gen === encoderGeneration) tools.video = video
       toolsProblem = null
       for (const p of productions.values()) p.start()
       return
@@ -135,7 +140,13 @@ export function studioEncoding(): VideoEncoding {
 export async function setStudioEncoder(preference: unknown): Promise<VideoEncoding> {
   const valid: EncoderPreference = preference === 'gpu' || preference === 'cpu' ? preference : 'auto'
   chooseStudioEncoder(valid)
-  if (tools) tools.video = await resolveVideoEncoding(tools, valid)
+  const gen = ++encoderGeneration
+  if (tools) {
+    const video = await resolveVideoEncoding(tools, valid)
+    if (gen === encoderGeneration) tools.video = video
+  }
+  // an open Studio window shows the encoder in use and the fallback banner: tell it the choice changed
+  for (const p of productions.values()) p.emit('change')
   return studioEncoding()
 }
 

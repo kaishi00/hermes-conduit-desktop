@@ -11,6 +11,7 @@ import {
   conform,
   conformVideo,
   encodeArgs,
+  encoder,
   fallBackToCpu,
   proxyArgs,
   resolveVideoEncoding,
@@ -35,6 +36,16 @@ const has = (cmd: string) => {
     return true
   } catch {
     return false
+  }
+}
+
+const waitFor = async <T>(read: () => T | undefined, ms = 10_000): Promise<T | undefined> => {
+  const until = Date.now() + ms
+  for (;;) {
+    const v = read()
+    if (v) return v
+    if (Date.now() > until) return undefined
+    await new Promise(r => setTimeout(r, 50))
   }
 }
 
@@ -179,15 +190,6 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('one encoder per run', () => 
     return new Production({ folder, tools: () => tools, renderer, reach, watch: false, now: () => (t += 1000), person: 'tester' })
   }
 
-  const waitFor = async <T>(read: () => T | undefined, ms = 10_000): Promise<T | undefined> => {
-    const until = Date.now() + ms
-    for (;;) {
-      const v = read()
-      if (v) return v
-      if (Date.now() > until) return undefined
-      await new Promise(r => setTimeout(r, 50))
-    }
-  }
 
   it('conformVideo uses the pinned encoder and says when a hardware run fell back to CPU', async () => {
     const args = join(dir, 'pin-args.txt')
@@ -289,11 +291,7 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('an orphan render file', () =
       cpSync(old, join(folder, DATA_DIR, 'renders', `page-${hash}.mp4`))
       ready = true
       void (p as any).kick()
-      let rec: { frames: number; encoder?: string } | undefined
-      for (let i = 0; i < 200 && !rec; i++) {
-        rec = p.view('', null).scenes.page?.renders.at(-1)
-        if (!rec) await new Promise(r => setTimeout(r, 50))
-      }
+      const rec = await waitFor(() => p.view('', null).scenes.page?.renders.at(-1))
       expect(asked).toEqual(['h264_nvenc'])
       expect(rec?.frames).toBe(10)
       expect(rec?.encoder).toBe('h264_nvenc')
@@ -303,4 +301,73 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('an orphan render file', () =
       rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   }, 60_000)
+})
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('encoder blame and command scenes', () => {
+  const open = (folder: string, tools: Tools, renderer: SceneRenderer) => {
+    let t = 1_000_000
+    const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
+    return new Production({ folder, tools: () => tools, renderer, reach, watch: false, now: () => (t += 1000), person: 'tester' })
+  }
+
+  it('does not blame the hardware encoder for an FFmpeg error that did not come from an encoder', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'studio-blame-'))
+    const tools: Tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    const renderer: SceneRenderer = {
+      // a source, layer or concat FFmpeg could not read: the error names no encoder
+      render: async () => {
+        throw new Error('FFmpeg stopped (1): No space left on device')
+      },
+      frames: async () => []
+    }
+    const p = open(folder, tools, renderer)
+    try {
+      p.setPlanFrom({ page: 'http://localhost:5173/', scenes: [{ id: 'page' }] }, { files: true, by: 'tester' })
+      const err = await waitFor(() => p.view('', null).scenes.page?.error)
+      expect(err).toContain('No space left')
+      // no CPU fallback: the session stays on the encoder it chose
+      expect(tools.video).toEqual({ preference: 'auto', encoder: 'h264_nvenc', reason: null })
+    } finally {
+      p.close()
+      await p.settled()
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  }, 30_000)
+
+  it('re-runs a command scene whose out file is an orphan instead of conforming a missing raw file', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'studio-orphan-cmd-'))
+    const draw = join(folder, 'draw.sh')
+    writeFileSync(draw, '#!/bin/sh\nset -e\nffmpeg -v error -f lavfi -i color=c=red:s=64x36:r=24 -frames:v 10 -pix_fmt yuv420p -y "$1"\n')
+    chmodSync(draw, 0o755)
+    const tools: Tools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    const renderer: SceneRenderer = { render: async () => ({ stale: true }), frames: async () => [] }
+    const p = open(folder, tools, renderer)
+    try {
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'card', render: { cmd: './draw.sh', args: ['{out}'] } }] }, { files: true, by: 'tester' })
+      expect(await waitFor(() => p.view('', null).scenes.card?.error)).toMatch(/waiting for tester to allow/)
+      const hash = p.view('', null).scenes.card.hash
+      expect(hash).toBeTruthy()
+      // an orphan out file from a pruned render; the command's own raw file is gone with its record
+      mkdirSync(join(folder, DATA_DIR, 'renders'), { recursive: true })
+      cpSync(join(dir, 'orphan-old.mp4'), join(folder, DATA_DIR, 'renders', `card-${hash}.mp4`))
+      expect(p.answerCommand(p.view('', null).commands[0].key, true)).toBe(true)
+      const rec = await waitFor(() => p.view('', null).scenes.card?.renders.at(-1), 20_000)
+      expect(rec?.frames).toBe(10)
+      expect(p.view('', null).scenes.card.error).toBeNull()
+    } finally {
+      p.close()
+      await p.settled()
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  }, 60_000)
+})
+
+describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('the streaming encoder error', () => {
+  it('names the encoder that failed, so the job can blame it', async () => {
+    const wrapper = script('ffmpeg-enc-wrapper.sh', 'case " $* " in *" h264_nvenc "*) echo "nvenc init failed" >&2; exit 1;; esac\nexec ffmpeg "$@"')
+    const tools: Tools = { ffmpeg: wrapper, ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+    const enc = encoder(tools, join(dir, 'enc-out.mp4'), { w: 64, h: 36 }, 30, 'h264_nvenc')
+    await expect(enc.finish()).rejects.toMatchObject({ encoder: 'h264_nvenc' })
+    await enc.abort()
+  })
 })

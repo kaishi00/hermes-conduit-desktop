@@ -2244,6 +2244,10 @@ export class Production extends EventEmitter {
         if (this.isClip(id) && !clip) throw new Error(`no clip file at ${p?.file}`)
         const still = !!clip && STILL.test(clip)
         const spec = this.renderOf(id)
+        // an out file with no record (a pruned render whose file was locked, a crash before the record was saved) is
+        // not adopted: its encoder can't be proven, so it is removed first and made again with this job's encoder.
+        // A file still held by a reader (Windows) can't be replaced: the scene says so until the lock clears.
+        if (existsSync(out) && !this.remove(out)) throw new Error('its earlier render file is still in use and could not be replaced')
         if (spec && !existsSync(out) && !existsSync(baseOut)) {
           const ran = await this.runRender(id, spec, base, job)
           if (ran === 'stale') {
@@ -2257,9 +2261,6 @@ export class Production extends EventEmitter {
           }
         }
         const raw = spec ? this.rawFile(id, base, spec) : null
-        // an out file with no record (a pruned render whose file was locked, a crash before the record was saved) is
-        // not adopted: its encoder can't be proven, so it is made again with this job's encoder
-        if (existsSync(out)) rmSync(out, { force: true })
         let r: { frames: number } | { size: { w: number; h: number } } | { stale: true }
         if (still) r = { frames: 1 }
         else if (existsSync(baseOut)) r = { frames: await probeFrames(tools, baseOut) }
@@ -2323,8 +2324,9 @@ export class Production extends EventEmitter {
       if (this.sceneUrl(id) !== url) this.enqueue(id)
       else if (this.s.scenes[id].hash === hash) {
         const why = String((e as Error).message || e)
-        // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
-        const usedEnc = (e as { encoder?: VideoEncoder }).encoder ?? used
+        // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so,
+        // and an error that named no encoder (a source, layer or concat FFmpeg could not read) is not blamed on it
+        const usedEnc = (e as { encoder?: VideoEncoder }).encoder
         if (usedEnc === 'h264_nvenc' && /FFmpeg/.test(why) && !this.closed) {
           // the hardware encoder failed mid-render: switch to CPU once and render the same version again
           fallBackToCpu(tools, e)
@@ -2730,8 +2732,9 @@ export class Production extends EventEmitter {
       Object.assign(state, { error: why })
       if (!this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
-      // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so
-      const used = (e as { encoder?: VideoEncoder }).encoder ?? enc
+      // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so,
+      // and an error that named no encoder (a source, layer or concat FFmpeg could not read) is not blamed on it
+      const used = (e as { encoder?: VideoEncoder }).encoder
       if (!stopped() && used === 'h264_nvenc' && /FFmpeg/.test(why)) {
         fallBackToCpu(tools, e)
         this.log(`Export retrying with CPU encoding (${tools.video?.reason})`)

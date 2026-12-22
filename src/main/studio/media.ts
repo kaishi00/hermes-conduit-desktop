@@ -253,6 +253,9 @@ export function encoder(tools: Tools, out: string, size: { w: number; h: number 
     // FFmpeg gone mid-render: `done` says why, a write to it never throws
     s.on('error', () => {})
     ready()
+  }).catch(e => {
+    // this run was encoding with `enc`: a failure here is the encoder's, not a decode's
+    throw Object.assign(e as Error, { encoder: enc })
   })
   done.catch(() => {})
   // an FFmpeg that never started (no such command) settles `done` without opening stdin

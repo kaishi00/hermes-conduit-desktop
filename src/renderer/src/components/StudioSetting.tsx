@@ -30,7 +30,9 @@ export function StudioSetting({ on, onChange }: { on: boolean; onChange: (on: bo
   const pickEncoder = async (preference: EncoderPreference) => {
     setBusy(true)
     try {
-      setEncoding(await window.conduit.setStudioEncoder(preference))
+      // a failed save leaves the shown encoder as it was, instead of an unhandled rejection
+      const next = await window.conduit.setStudioEncoder(preference).catch(() => null)
+      if (next) setEncoding(next)
     } finally {
       setBusy(false)
     }
