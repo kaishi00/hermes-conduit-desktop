@@ -292,6 +292,7 @@ import { CallChatBridge, type CallChatData, type CallChatTarget } from './compon
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
 import { shownTitle, type WorkItem, type WorkSnapshot } from './state/work'
+import { workChat, type WorkBot, type WorkMatch } from './state/workSide'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
@@ -388,7 +389,7 @@ import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
 import { farChatWindow } from './state/farChatWindow'
-import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, tellDockedSidePanel, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, tellDockedSidePanel, tellDockedWork, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -788,7 +789,8 @@ function Shell({
       (currentBotProfile(b, rosterAll) ?? 'default').toLowerCase(),
     [rosterAll]
   )
-  const [docked, setDocked] = useState<{ chat: DockedChat; over: typeof selected; fromWindow?: boolean } | null>(null)
+  // `bots`: the bots list stays beside it, as beside a chat here that is a bot's (its Bot Chat, or a workstream picked under the bot).
+  const [docked, setDocked] = useState<{ chat: DockedChat; over: typeof selected; fromWindow?: boolean; bots?: boolean } | null>(null)
   const dockedChat = docked && docked.over === selected ? docked.chat : null
   const dockedRef = useRef(dockedChat)
   dockedRef.current = dockedChat
@@ -1420,7 +1422,7 @@ function Shell({
   // own work read below (the one the reply's cards draw from) settles it, so the click keeps the bots beside
   // the chat, as the panel click does.
   const botsSideHolds =
-    botsSide && !!roster.bots?.length && (dockedChat ? dockedChat.botChat === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
+    botsSide && !!roster.bots?.length && (dockedChat ? docked?.bots === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
@@ -1794,7 +1796,8 @@ function Shell({
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
   // Private guests' chats are theirs: the list leaves them out (notifier#1751's private_sessions).
   const guestPrivate = useGuestPrivateSessions(connected, status.url ?? '', guestsHttp)
-  const hiddenSearchIds = useMemo(() => new Set([...guestPrivate, ...workSessions, ...(pulseChat ? [pulseChat] : [])]), [guestPrivate, workSessions, pulseChat])
+  // Private guests' chats and Pulse's own stay out of message matches; a workstream's match shows as the workstream (ChatList's `work`).
+  const hiddenSearchIds = useMemo(() => new Set([...guestPrivate, ...(pulseChat ? [pulseChat] : [])]), [guestPrivate, pulseChat])
   const voicedRows = useMemo(() => {
     const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
     return rows && (pulseChat || workSessions.size || guestPrivate.size)
@@ -3355,7 +3358,7 @@ function Shell({
     for (const name of botNames) {
       const work = workByBot.get(name)
       const needsYou = profileWaits(waiting.rows, name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou })
+      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats })
     }
     return out
   }, [botNames, workByBot, waiting.rows])
@@ -3365,10 +3368,18 @@ function Shell({
       const key = keptWorkKey(host, bot.name)
       const work = otherWork.get(key)
       const needsYou = profileWaits(keptWaiting.filter(row => row.host === host), bot.name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou })
+      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats })
     }
     return out
   }, [otherBots, otherWork, keptWaiting])
+  // Every bot's workstreams, for the Chats search: by name, and by what was said in them (workSide.ts).
+  const workBots = useMemo<WorkBot[]>(
+    () => [
+      ...(roster.bots ?? []).map(bot => ({ profile: bot.name, botName: bot.title, chats: workByBot.get(bot.name)?.chats ?? [] })),
+      ...otherBots.map(({ host, bot }) => ({ host, profile: bot.name, botName: bot.title, chats: otherWork.get(keptWorkKey(host, bot.name))?.chats ?? [] }))
+    ],
+    [roster.bots, workByBot, otherBots, otherWork]
+  )
   const savedHosts = status.hosts
   const badgeFor = useCallback((url: string) => hostBadge(savedHosts ?? [], url, hostName), [savedHosts])
   // ...and their chats, in All.
@@ -3896,7 +3907,7 @@ function Shell({
    * its lists and a call in progress stay as they are.
    */
   const openDocked = useCallback(
-    (chat: DockedChat, fromWindow = false) => {
+    (chat: DockedChat, fromWindow = false, bots = chat.botChat === true) => {
       // A chat that has a window of its own brings it to the front, as its row does (Open in Main Window excepted, and
       // words for its message box, which a window can't take, dock it here).
       if (!fromWindow && !chat.draft && chatWindowIdsRef.current.includes(chat.id)) {
@@ -3919,11 +3930,32 @@ function Shell({
         })
         return
       }
-      setDocked({ chat, over: selected, ...(fromWindow ? { fromWindow: true } : {}) })
-      setBotsSide(chat.botChat === true)
+      setDocked({ chat, over: selected, ...(fromWindow ? { fromWindow: true } : {}), ...(bots ? { bots: true } : {}) })
+      setBotsSide(bots)
       setSection('chats')
     },
     [selected, calling, dockedCalling, docked]
+  )
+  /**
+   * A workstream picked by name, from the rows under its bot (`bots`, which stay beside it) or from the Chats search:
+   * its chat opens in the chat's place, on its own dashboard when that's another combined one, or its window comes forward.
+   */
+  const openWork = useCallback(
+    (work: { host?: string; profile: string; botName: string; sessionId: string; title: string }, bots: boolean) => {
+      const host = work.host ?? status.url ?? ''
+      const chat = { host, id: work.sessionId, profile: work.profile, title: work.title, author: work.botName }
+      if (host !== (status.url ?? '')) return openDocked(chat, false, bots)
+      if (chatWindowIdsRef.current.includes(work.sessionId)) return void window.conduit.openChatWindow(chat)
+      if (bots) setBotsSide(true)
+      setSelected({ id: work.sessionId, profile: work.profile, title: work.title })
+      setSection('chats')
+    },
+    [status.url, openDocked]
+  )
+  // From the Chats search the chat list, and its results, stay.
+  const workSearch = useMemo(
+    () => ({ bots: workBots, sessions: workSessions, onOpen: (match: WorkMatch) => openWork(match, false) }),
+    [workBots, workSessions, openWork]
   )
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
@@ -4755,6 +4787,18 @@ function Shell({
     otherWork: otherBotWork,
     badgeFor: badgeFor,
     onOpenOther: openOtherBot,
+    onOpenWork: (tile, chat) => openWork({ host: tile.host, profile: tile.bot.name, botName: tile.bot.title, sessionId: chat.sessionId, title: chat.title }, true),
+    // Its Work list opens beside its chat on screen (the Bot Chat or a workstream's), or beside its Bot Chat, opened first.
+    onAllWork: tile => {
+      if (!tile.own) {
+        if (dockedChat && dockedChat.host === tile.host && sameProfileAs(dockedChat.profile, tile.bot.name)) void tellDockedWork(dockedFrame.current)
+        else openOtherBot({ host: tile.host, bot: tile.bot })
+        return
+      }
+      if (section !== 'chats' || dockedChat || !workHere || !sameBotProfile(selected.profile, tile.bot.name)) openBot(tile.bot)
+      else keepWorkBeside(null)
+      openTab('work')
+    },
     hostUrl: statusUrl,
     savedHosts: savedHostUrls,
     keptHostUrls: keptLiveUrls,
@@ -4982,13 +5026,18 @@ function Shell({
               ) : botsSideShown && orderedRoster ? (
                 <BotsHome
                   {...botsHomeProps}
-                  side={dockedChat ? { openProfile: dockedChat.profile ?? 'default', openHost: dockedChat.host } : { openProfile: selected.profile ?? 'default' }}
+                  side={
+                    dockedChat
+                      ? { openProfile: dockedChat.profile ?? 'default', openHost: dockedChat.host, openIds: [dockedChat.id] }
+                      : { openProfile: selected.profile ?? 'default', openIds: [selected.id, chat.storedId], openWork: workItem ? workChat(workItem) : null }
+                  }
                   onHide={() => hideList(true)}
                 />
               ) : (
                 <ChatList
                   rows={listedRows}
                   hiddenSearchIds={hiddenSearchIds}
+                  work={workSearch}
                   pageSearch={pagesAvailable ? pageSearch : undefined}
                   error={list.error}
                   updating={list.updating}

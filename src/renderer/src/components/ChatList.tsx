@@ -20,7 +20,8 @@ import { UpdatingCapsule } from './UpdatingCapsule'
 import { useChatRowLook, usageLine, usageTip, type SecondLine } from '../state/chatRows'
 import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
-import { contentRows, isSessionId, matchesSessionId, useContentSearch, type SearchTarget } from '../state/contentSearch'
+import { contentRows, isSessionId, matchesSessionId, useContentSearch, type SearchTarget, type SnippetRun } from '../state/contentSearch'
+import { matchPlace, workNamed, workOfHit, type WorkBot, type WorkMatch } from '../state/workSide'
 import type { PageRow } from '../state/livePages'
 import { LivePageFull, foundPageDetail, useFoundPages, type PageSearch } from './LivePages'
 import { arrangePinned, edgeScrollStep, moved, usePinnedOrder } from '../state/pinnedOrder'
@@ -196,8 +197,13 @@ interface Props {
   onArchived?: () => void
   /** The host, so a Hermes without message search isn't asked again. */
   searchScope?: string
-  /** This dashboard's Private, Work and Pulse chats stay out of message matches too. */
+  /** This dashboard's Private and Pulse chats stay out of message matches too. */
   hiddenSearchIds?: ReadonlySet<string>
+  /**
+   * The bots' workstreams, which the list leaves to their bots and the search finds (Eric, 2026-12-23): by name in a
+   * section of their own, and by what was said in them. `sessions`: every workstream's chat on this dashboard.
+   */
+  work?: { bots: readonly WorkBot[]; sessions: ReadonlySet<string>; onOpen: (match: WorkMatch) => void }
   /** Opens every pinned reply; left out while there are none. */
   onPinnedReplies?: () => void
   /** Move to Project: the projects a chat can move into (its profile's, each with its folder), read when asked. */
@@ -256,6 +262,8 @@ function searchText(row: ChatRow): string {
 }
 
 const sameProfile = (row: ChatRow, name: string) => (row.profile ?? 'default').toLowerCase() === name.toLowerCase()
+/** Workstreams a search lists by name before Show more, as the phone's. */
+const WORK_SHOWN_FIRST = 3
 const sameName = (a: string | undefined, b: string | undefined) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
 
 export function ChatList({
@@ -302,6 +310,7 @@ export function ChatList({
   onPinnedReplies,
   searchScope = '',
   hiddenSearchIds,
+  work,
   moveTargets,
   onMove,
   onOpenBeside,
@@ -804,17 +813,32 @@ export function ChatList({
     return [...own, ...others]
   }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers, chosenHosts])
   const content = useContentSearch(knownId ? '' : query, searchTargets, searchHttp)
+  // The workstreams found by name: the bots' this list shows chats of. A filter is about chats, and lists none.
+  const [everyWork, setEveryWork] = useState(false)
+  useEffect(() => setEveryWork(false), [query])
+  const workFound = useMemo(() => {
+    if (!work || exact || active.length || !query.trim()) return []
+    const bots = work.bots.filter(bot =>
+      otherProfile
+        ? bot.host === otherProfile.host && sameName(bot.profile, otherProfile.name)
+        : profile
+          ? !bot.host && sameName(bot.profile, profile)
+          : !!bot.host || shownInAll(bot.profile, botNames, allLeftOut)
+    )
+    return workNamed(bots, query)
+  }, [work, exact, active, query, profile, otherProfile, botNames, allLeftOut])
   const contentMatches = useMemo(
     () =>
       !knownId && content.hits.length
         ? contentRows(
             content.hits.filter(hit => hit.host || !(hiddenSearchIds?.has(hit.sessionId) || (hit.lineageRoot && hiddenSearchIds?.has(hit.lineageRoot)))),
-            [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed
-          ).filter(m =>
+            [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed,
+            work ? hit => workOfHit(hit, work.bots, work.sessions) : undefined
+          ).filter(m => !m.work || !workFound.some(found => found.key === m.work!.key)).filter(m =>
             isOther(m.row) ? !otherProfile || (m.row.host === otherProfile.host && sameProfile(m.row, otherProfile.name)) : !otherProfile && (!profile || sameProfile(m.row, profile))
           )
         : [],
-    [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
+    [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile, work, workFound]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
   const showColumn = !!onProfile && tiles.length > 1
@@ -999,6 +1023,24 @@ export function ChatList({
     e.preventDefault()
     searchRef.current?.focus()
   }
+
+  /** A workstream the search found: its name, whose it is, and where it stands, or the line its messages matched on. */
+  const workRow = (match: WorkMatch, snippet?: SnippetRun[]) => (
+    <div key={match.key} className="row-wrap">
+      <button className="row" aria-current={match.sessionId === selectedId ? 'true' : undefined} onClick={() => work?.onOpen(match)}>
+        <span className="row-top">
+          <span className="row-title">
+            {match.host && badgeFor?.(match.host) ? <HostBadgeMark badge={badgeFor(match.host)!} /> : null}
+            {match.title}
+          </span>
+          <span className="meta work-place">{matchPlace(match)}</span>
+        </span>
+        <span className="meta content-snippet">
+          {snippet ? snippet.map((run, i) => (run.match ? <mark key={i}>{run.text}</mark> : <span key={i}>{run.text}</span>)) : match.note}
+        </span>
+      </button>
+    </div>
+  )
 
   return (
     <section className={`chatlist${showColumn ? ' has-column' : ''}`} aria-label={t('Chats')}>
@@ -1195,6 +1237,18 @@ export function ChatList({
                       : emptyFilter === 'done'
                         ? t('No done chats. Mark one done from its menu.')
                         : t('No chats yet. Start one with the + button.')}
+          </div>
+        ) : null}
+        {workFound.length ? (
+          // Over the chats, which can run long, and a few until asked for: neither buries the other.
+          <div role="group" aria-label={t('Workstreams')}>
+            <div className="sect">{t('Workstreams')}</div>
+            {(everyWork ? workFound : workFound.slice(0, WORK_SHOWN_FIRST)).map(match => workRow(match))}
+            {!everyWork && workFound.length > WORK_SHOWN_FIRST ? (
+              <button className="row show-more" onClick={() => setEveryWork(true)}>
+                {t('Show {count} more', { count: workFound.length - WORK_SHOWN_FIRST })}
+              </button>
+            ) : null}
           </div>
         ) : null}
         <DragArea
@@ -1397,6 +1451,7 @@ export function ChatList({
               ) : null}
             </div>
             {contentMatches.map(match => {
+              if (match.work) return workRow(match.work, match.snippet)
               // A chat the list holds keeps its row's actions (desktop#1254), as the phone's match keeps its row actions:
               // the right-click menu at the click, the ⋯ button, and Rename's editor in place, since the match is its only row on screen.
               // Another dashboard's match opens there in place, as its row does, with its badge.
@@ -1486,7 +1541,7 @@ export function ChatList({
             ))}
           </div>
         ) : null}
-        {rows && query.trim() && !sections.length && !contentMatches.length && !content.searching && !foundPages.length ? (
+        {rows && query.trim() && !sections.length && !workFound.length && !contentMatches.length && !content.searching && !foundPages.length ? (
           <div className="empty">{t('No matching conversations')}</div>
         ) : null}
       </div>

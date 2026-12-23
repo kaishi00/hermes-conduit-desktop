@@ -22,7 +22,8 @@ import { PREFS_PATH } from './pinnedOrder'
 import { COPIES_PATH, parseCopies, type RoomCopy } from './roomCopies'
 import { keptCopies } from './useRoomCopies'
 import { keptOwnRooms } from './useGroups'
-import { WORK, botDoing, parseWork, readWork } from './work'
+import { WORK, botDoing, parseWork, readWork, sameBotWork } from './work'
+import { workChats } from './workSide'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
 import type { BotWork } from './useWork'
@@ -904,7 +905,7 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
                 }).catch(() => undefined)
                 if (stopped || result === undefined) return
                 const answer = parseWork(result)
-                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
+                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items) })
               })
           )
         })
@@ -926,17 +927,6 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
   }, [names])
 
   return work
-}
-
-/** Whether two maps of bots' work say the same. */
-export function sameBotWork(a: ReadonlyMap<string, BotWork>, b: ReadonlyMap<string, BotWork>): boolean {
-  if (a.size !== b.size) return false
-  for (const [key, work] of a) {
-    const other = b.get(key)
-    // The step under its name too, or a far bot's line keeps its first step for the whole run.
-    if (!other || other.working !== work.working || other.needsYou !== work.needsYou || (other.doing ?? null) !== (work.doing ?? null)) return false
-  }
-  return true
 }
 
 /** A bot opened on another host: the new host's window opens it once its bots are read. */

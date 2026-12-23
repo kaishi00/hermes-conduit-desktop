@@ -829,6 +829,8 @@ export type MenuAction =
   | 'toggle-workbench'
   /** ⌘⇧B: the side panel beside the chat. */
   | 'toggle-side-panel'
+  /** The main window's Bots list to a docked chat: its bot's Work list, from the last row under that bot. */
+  | 'show-work'
   | 'go-1'
   | 'go-2'
   | 'go-3'

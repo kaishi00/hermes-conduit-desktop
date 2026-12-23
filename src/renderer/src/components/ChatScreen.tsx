@@ -459,6 +459,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const togglePanel = () => openTab(shownTab ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]!)
   const togglePanelRef = useRef(togglePanel)
   togglePanelRef.current = togglePanel
+  // The main window's Bots list asks a docked chat for its bot's Work list, whatever workstream was open in its place.
+  const showWorkRef = useRef(() => {})
+  showWorkRef.current = () => {
+    keepWorkBeside(null)
+    openTab('work')
+  }
   // ⌘⇧B (Ctrl+Shift+B) toggles a chat window's side panel, as the main window's; a pane without one ignores it.
   useEffect(() => {
     if (embedded) return
@@ -471,6 +477,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     window.addEventListener('keydown', onKey)
     const offMenu = window.conduit.onMenu(action => {
       if (action === 'toggle-side-panel') togglePanelRef.current()
+      else if (action === 'show-work') showWorkRef.current()
     })
     return () => {
       window.removeEventListener('keydown', onKey)

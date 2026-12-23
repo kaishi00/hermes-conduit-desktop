@@ -24,7 +24,6 @@ import {
   keptRoomsByHost,
   openRoomAfterSwitch,
   takeRoomAfterSwitch,
-  sameBotWork,
   AFTER_SWITCH_MS,
   KEPT_CHATS_PER_PROFILE,
   otherHostsWaiting,
@@ -37,6 +36,7 @@ import {
   type OtherChatRow,
   type OtherRoom
 } from '../src/renderer/src/state/keptHosts'
+import { sameBotWork } from '../src/renderer/src/state/work'
 import type { WaitingRow } from '../src/renderer/src/state/needsYou'
 import type { Room } from '../src/renderer/src/state/groups'
 import type { RoomCopy } from '../src/renderer/src/state/roomCopies'
