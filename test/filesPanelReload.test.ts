@@ -382,6 +382,34 @@ describe('a Folder save that lands after its tab or draft changed', () => {
   const shown = (host: HTMLElement) => host.querySelector('.ws-code, .ws-markdown')?.textContent ?? ''
   const asksReplace = () => asked.some(message => message.includes('Replace it with your changes?'))
 
+  it('moves the review baseline to the confirmed save while preserving newer Markdown edits', async () => {
+    const { host, root, row, button, click, type } = await mountFolder()
+    try {
+      await click(row('notes.md'))
+      await click(button('Edit'))
+      await type('sent draft')
+      holdSaves = true
+      await click(button('Save'))
+      await type('newer draft')
+      const changes = [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === 'Changes')
+      expect(changes).toBeDefined()
+      await click(changes!)
+      const review = () => host.querySelector('.document-changes')!.textContent
+      expect(review()).toContain('version 1')
+      expect(review()).toContain('newer draft')
+      holdSaves = false
+      act(() => heldSave!())
+      await settle()
+      expect(review()).not.toContain('version 1')
+      expect(review()).toContain('sent draft')
+      expect(review()).toContain('newer draft')
+      expect(saves).toHaveLength(1)
+      expect(saves[0]).toMatchObject({ content: 'sent draft', expected_mtime: 1 })
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('a fresh read after a dateless save pairs the new date with the text, and the next save sends that date', async () => {
     dateless = true
     const { host, root, row, button, click, type } = await mountFolder()

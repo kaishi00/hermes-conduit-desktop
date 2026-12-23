@@ -1593,6 +1593,50 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     }
   })
 
+  it('reviews edits locally from the text read at Edit and selects the changed range without writing', async () => {
+    let reads = 0
+    const calls: string[] = []
+    const { host, root } = await draw([{ ...row('/r/plan.md', 5_000), kind: 'document' }], (method, path) => {
+      calls.push(method + ' ' + path)
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'plan.md', path: '/r/plan.md', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: ++reads === 1 ? 'old viewer' : '# Plan\nEarlier wording\nKeep\nTail' }
+      return undefined
+    })
+    try {
+      await openRow(host, 'plan.md')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      const atEdit = calls.length
+      const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
+      const tool = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.document-editor-format button')].find(b => b.textContent === name)!
+      expect(tool('Changes')).toBeDefined()
+      act(() => tool('Changes').click())
+      expect(host.querySelector('.document-changes')!.textContent).toContain('No lines changed.')
+      const text = '# Plan\n<img src="https://example.invalid/picture">\nKeep\nNew end'
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, text)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const review = host.querySelector('.document-changes')!
+      expect(review.textContent).toContain('Earlier wording')
+      expect(review.textContent).not.toContain('old viewer')
+      expect(review.textContent).toContain('<img src=')
+      expect(review.querySelector('img,iframe,a,script')).toBeNull()
+      const jumps = review.querySelectorAll('button')
+      expect(jumps).toHaveLength(2)
+      act(() => jumps[1]!.click())
+      expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('New end')
+      act(() => tool('Live preview').click())
+      expect(host.querySelector('.document-changes')).toBeNull()
+      expect(host.querySelector('.document-editor-preview')).not.toBeNull()
+      expect(editor.value).toBe(text)
+      expect(calls).toHaveLength(atEdit)
+      expect(calls.some(call => call.startsWith('POST'))).toBe(false)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('formats and previews Markdown as a draft before explicitly saving and reopening', async () => {
     let text = '# Planning\n\nA budget.'
     let mtime = 100

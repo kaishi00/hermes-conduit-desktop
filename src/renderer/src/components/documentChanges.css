@@ -1,0 +1,25 @@
+.document-editor-format button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.document-changes { background: var(--backdrop); }
+.document-changes section + section { margin-top: 1rem; }
+.document-change-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.document-change-before { --edge: var(--danger); }
+.document-change-after { --edge: var(--success); }
+.document-change-before, .document-change-after {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--edge);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--edge) 9%, transparent);
+  color: var(--text);
+}
+.document-changes span { font-size: 12px; color: var(--text-2); }
+.document-changes pre {
+  margin: 5px 0 0;
+  font: 12px/1.5 var(--mono);
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}

@@ -1287,6 +1287,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           <DocumentEditor
             key={viewer.item.id}
             name={viewer.item.name}
+            earlier={viewer.text}
             draft={viewer.draft}
             onChange={draft => {
               setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))

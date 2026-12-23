@@ -682,6 +682,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
             <DocumentEditor
               key={open.entry.path}
               name={open.entry.name}
+              earlier={open.preview?.text}
               draft={open.draft}
               onChange={draft => setTab(open.entry.path, current => ({ ...current, draft }))}
               onSave={open.saving ? undefined : () => void save()}
