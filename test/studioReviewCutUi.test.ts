@@ -59,6 +59,34 @@ beforeEach(() => {
 })
 afterEach(() => { act(() => root.unmount()); div.remove() })
 
+it('ignores a late missing reply after a newer hosted view is on screen', async () => {
+  await draw()
+  const bridge = (window as unknown as { studio: { view(): Promise<StudioView | null> } }).studio
+  let finish!: (reply: null) => void
+  bridge.view = () => new Promise(resolve => { finish = resolve })
+  changed(v.id)
+  await tick()
+  bridge.view = async () => ({ ...v, title: 'Latest', home: { host: 'fixture', name: 'Fixture' } })
+  changed(v.id)
+  await tick()
+  expect(div.querySelector('b[title="Latest"]')).not.toBeNull()
+  await act(async () => finish(null))
+  expect(div.querySelector('b[title="Latest"]')).not.toBeNull()
+})
+
+it('recovers the hosted view after a missing response and a successful refresh', async () => {
+  await draw()
+  const bridge = (window as unknown as { studio: { view(): Promise<StudioView | null> } }).studio
+  bridge.view = async () => null
+  changed(v.id)
+  await tick()
+  expect(div.textContent).toContain('That production is no longer open.')
+  bridge.view = async () => ({ ...v, title: 'Back', home: { host: 'fixture', name: 'Fixture' } })
+  changed(v.id)
+  await tick()
+  expect(div.querySelector('b[title="Back"]')).not.toBeNull()
+})
+
 it('opens an exact saved pass, then jumps on that video’s metadata instead of the replacement Approved Cut', async () => {
   await draw()
   jump()

@@ -12,6 +12,7 @@ const FILM = 'a1b2c3d4e5'
 
 function record(updated = 100, extra: Record<string, unknown> = {}) {
   return {
+    id: FILM,
     title: 'Duel',
     updated,
     computer: HOST_COMPUTER,
@@ -88,12 +89,32 @@ class FakeHost implements HermesLink {
   }
 }
 
-function hostFilms(link = new FakeHost(), serves = (_h: string) => true) {
+// A single read can be held while another view or a dashboard refresh finishes.
+class DelayedHost extends FakeHost {
+  next: Promise<unknown> | null = null
+
+  delay() {
+    let release!: (result: unknown) => void
+    this.next = new Promise(resolve => { release = resolve })
+    return release
+  }
+
+  override async http<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (method === 'GET' && this.next) {
+      const pending = this.next
+      this.next = null
+      return pending as Promise<T>
+    }
+    return super.http<T>(method, path, body)
+  }
+}
+
+function hostFilms(link = new FakeHost(), serves = (_h: string) => true, dashboard = () => 'https://hermes.local') {
   const changed: string[] = []
   let lists = 0
   const cache = mkdtempSync(join(tmpdir(), 'host-films-'))
   const films = new HostFilms({
-    hosts: () => ['https://hermes.local'],
+    hosts: () => [dashboard()],
     link: () => link,
     serves,
     hostName: () => 'Hermes host',
@@ -144,6 +165,167 @@ describe('a film whose home is the Hermes host', () => {
     await none.films.refresh()
     expect(none.films.list()).toEqual([])
     expect(none.link.calls).toEqual([])
+  })
+
+  it.each([99, 100])('keeps the current view when a delayed read returns update %i', async updated => {
+    const link = new DelayedHost()
+    const { films } = hostFilms(link)
+    await films.refresh()
+    const release = link.delay()
+    const late = films.view(FILM, '')
+    expect((await films.view(FILM, ''))?.title).toBe('Duel')
+    release({ film: record(updated, { title: 'Earlier' }) })
+    expect((await late)?.title).toBe('Duel')
+    expect((await films.view(FILM, ''))?.title).toBe('Duel')
+  })
+
+  it('keeps the last good view during a partial refresh and retries the newer listing', async () => {
+    const link = new DelayedHost()
+    const { films } = hostFilms(link)
+    await films.refresh()
+    await films.view(FILM, '')
+    link.films[0].updated = 101
+    await films.refresh()
+    for (const film of [
+      undefined,
+      record(101, { view: {} }),
+      record(100, { title: 'Behind' }),
+      record(101, { id: 'another' }),
+      record(101, { view: { id: 'another', title: 'Another film' } }),
+      record(101, { computer: 'elsewhere' })
+    ]) {
+      link.next = Promise.resolve({ film })
+      expect((await films.view(FILM, ''))?.title).toBe('Duel')
+      expect(link.next).toBeNull()
+    }
+    link.film = record(101, { title: 'Latest' })
+    expect((await films.view(FILM, ''))?.title).toBe('Latest')
+  })
+
+  it('does not reuse a cached or in-flight record after the same film ID changes dashboard', async () => {
+    let host = 'https://first.invalid'
+    const link = new DelayedHost()
+    const { films, changed } = hostFilms(link, () => true, () => host)
+    await films.refresh()
+    await films.view(FILM, '')
+    link.films[0].updated = 101
+    await films.refresh()
+    const release = link.delay()
+    const oldCard = films.card(FILM, '')
+    host = 'https://second.invalid'
+    link.films[0].updated = 100
+    link.film = record(100, { title: 'Second' })
+    await films.refresh()
+    expect(await films.view(FILM, '')).toMatchObject({ title: 'Second', home: { host } })
+    release({ film: record(101, { title: 'First' }) })
+    expect(await oldCard).toBeNull()
+    expect((await films.view(FILM, ''))?.title).toBe('Second')
+    expect(changed).toEqual([FILM, FILM])
+  })
+
+  it('ignores a read after removal and re-listing at the same dashboard and time', async () => {
+    const link = new DelayedHost()
+    const { films } = hostFilms(link)
+    await films.refresh()
+    const release = link.delay()
+    const late = films.view(FILM, '')
+    const rows = link.films
+    link.films = []
+    await films.refresh()
+    link.films = rows
+    await films.refresh()
+    release({ film: record(100, { title: 'Removed' }) })
+    expect(await late).toBeNull()
+    expect((await films.view(FILM, ''))?.title).toBe('Duel')
+  })
+
+  it('keeps Home on a missing list but honors a confirmed empty list', async () => {
+    const link = new DelayedHost()
+    const { films } = hostFilms(link)
+    await films.refresh()
+    link.next = Promise.resolve({})
+    await films.refresh()
+    expect(films.has(FILM)).toBe(true)
+    link.films = []
+    await films.refresh()
+    expect(films.has(FILM)).toBe(false)
+  })
+
+  it('cannot repopulate Home from a listing completed after stop', async () => {
+    const link = new DelayedHost()
+    const { films, lists } = hostFilms(link)
+    const release = link.delay()
+    const pending = films.refresh()
+    films.stop()
+    release({ films: link.films })
+    await pending
+    expect(films.list()).toEqual([])
+    expect(lists()).toBe(0)
+  })
+
+  it('accepts a genuinely newer late read across a poll, then ignores a stale listing', async () => {
+    const link = new DelayedHost()
+    const { films, changed } = hostFilms(link)
+    await films.refresh()
+    const release = link.delay()
+    const late = films.view(FILM, '')
+    link.films[0].updated = 101
+    await films.refresh()
+    link.film = record(101)
+    await films.view(FILM, '')
+    release({ film: record(102, { title: 'Newer' }) })
+    expect((await late)?.title).toBe('Newer')
+    link.films[0].updated = 99
+    await films.refresh()
+    expect(films.list()[0].updated).toBe(101)
+    expect((await films.view(FILM, ''))?.title).toBe('Newer')
+    expect(changed).toEqual([FILM])
+  })
+
+  it('honors the exact refusal without rolling the view back or retrying the action', async () => {
+    const link = new DelayedHost()
+    const { films, changed } = hostFilms(link)
+    await films.refresh()
+    link.film = record(101, { title: 'Current' })
+    await films.view(FILM, '')
+    const action = films.act(FILM, { op: 'answer', note: 'test', text: 'fixture' })
+    const id = link.film.inbox[0].id
+    link.next = Promise.resolve({ film: record(100, { inbox: [{ id, state: 'refused', why: 'Not applied' }] }) })
+    await expect(action).rejects.toThrow('Not applied')
+    expect((await films.view(FILM, ''))?.title).toBe('Current')
+    expect(changed).toEqual([])
+    expect(link.calls.filter(c => c.method === 'POST')).toHaveLength(1)
+  })
+
+  it('does not poll an old action on the replacement dashboard', async () => {
+    let host = 'https://first.invalid'
+    const link = new FakeHost()
+    const { films } = hostFilms(link, () => true, () => host)
+    await films.refresh()
+    const action = films.act(FILM, { op: 'answer', note: 'test', text: 'fixture' })
+    host = 'https://second.invalid'
+    // Even a matching inbox ID on the other dashboard is not this action.
+    link.film = record(100, { title: 'Second', inbox: [{ id: link.film.inbox[0].id, state: 'applied' }] })
+    await films.refresh()
+    expect(await action).toEqual({ waiting: true })
+    expect(link.calls.filter(c => c.method === 'GET' && c.path.endsWith('/' + FILM))).toEqual([])
+    expect((await films.view(FILM, ''))?.title).toBe('Second')
+  })
+
+  it('requests another read of a shown film on the next poll after a timeout, then stops retrying', async () => {
+    const link = new DelayedHost()
+    const { films, changed, lists } = hostFilms(link)
+    await films.refresh()
+    films.show(FILM)
+    link.next = Promise.reject(new Error('timeout'))
+    expect(await films.view(FILM, '')).toBeNull()
+    await films.refresh()
+    expect(changed).toEqual([FILM])
+    expect((await films.view(FILM, ''))?.title).toBe('Duel')
+    await films.refresh()
+    expect(changed).toEqual([FILM])
+    expect(lists()).toBe(1)
+    expect(link.calls.every(c => c.method === 'GET')).toBe(true)
   })
 
   it('sends what the phone does to the film’s inbox and waits for the engine, so a refusal shows where it was made', async () => {

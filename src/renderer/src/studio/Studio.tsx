@@ -287,17 +287,25 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
 
   useEffect(() => {
     let frame = 0
+    let latest = 0
     const load = () => {
+      const request = ++latest
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() =>
-        void host()
-          .view(id)
-          .then(next => (next ? setV(next) : setMissing(true)))
-      )
+      frame = requestAnimationFrame(() => {
+        void host().view(id).then(next => {
+          if (request !== latest) return
+          setMissing(!next)
+          setV(next)
+        })
+      })
     }
     load()
     const off = host().onChanged(changed => changed === id && load())
-    return () => (off(), cancelAnimationFrame(frame))
+    return () => {
+      latest++
+      off()
+      cancelAnimationFrame(frame)
+    }
   }, [id])
 
   const live = v?.agents.filter(a => a.state !== 'gone') ?? []

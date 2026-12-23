@@ -83,6 +83,8 @@ export interface HostFilm {
 }
 
 interface Record_ {
+  id?: string
+  computer?: string
   title?: string
   updated?: number
   view?: Record<string, unknown>
@@ -172,9 +174,11 @@ export interface HostFilmsDeps {
 
 export class HostFilms {
   private films = new Map<string, HostFilm>()
-  private records = new Map<string, { updated: number; record: Record_ }>()
+  private records = new Map<string, { updated: number; order: number; record: Record_ }>()
+  private readOrder = 0
   private fetching = new Map<string, Promise<string | null>>()
   private shown: string | null = null
+  private retry: HostFilm | null = null
   private listTimer: ReturnType<typeof setInterval> | null = null
   private shownTimer: ReturnType<typeof setInterval> | null = null
   private listing: Promise<void> | null = null
@@ -193,7 +197,10 @@ export class HostFilms {
     if (this.listTimer) clearInterval(this.listTimer)
     if (this.shownTimer) clearInterval(this.shownTimer)
     this.listTimer = this.shownTimer = null
-    this.films.clear()
+    this.listing = null
+    this.shown = null
+    this.retry = null
+    this.films = new Map()
     this.records.clear()
   }
 
@@ -208,14 +215,20 @@ export class HostFilms {
   /** The film the window shows now (null on Home): its changes are looked for every couple of seconds. */
   show(id: string | null): void {
     this.shown = id && this.films.has(id) ? id : null
+    if (this.retry?.id !== this.shown) this.retry = null
   }
 
   /** Every host that runs the engine lists its films; a film whose `updated` moved is drawn again. */
   refresh(): Promise<void> {
-    return (this.listing ??= this.list_().finally(() => (this.listing = null)))
+    if (this.listing) return this.listing
+    const pending = this.list_().finally(() => {
+      if (this.listing === pending) this.listing = null
+    })
+    return (this.listing = pending)
   }
 
   private async list_(): Promise<void> {
+    const before = this.films
     const found = new Map<string, HostFilm>()
     const heard = new Set<string>()
     await Promise.all(
@@ -224,9 +237,12 @@ export class HostFilms {
         if (!link?.isOpen() || !this.deps.serves(host)) return
         try {
           const r = await link.http<{ films?: { id: string; title?: string; computer?: string; updated?: number; waiting?: number }[] }>('GET', `${BASE}/studio/films`, undefined, 20_000)
+          if (!Array.isArray(r.films) || r.films.some(f => !f || typeof f.id !== 'string') || this.deps.link(host) !== link) return
           heard.add(host)
-          for (const f of r.films ?? []) {
-            if (f.computer !== HOST_COMPUTER || typeof f.id !== 'string' || !FILM_ID.test(f.id) || found.has(f.id)) continue
+          for (const f of r.films) {
+            if (f.computer !== HOST_COMPUTER || !FILM_ID.test(f.id)) continue
+            // An existing dashboard keeps its listing regardless of which host answers first.
+            if (found.has(f.id) && before.get(f.id)?.host !== host) continue
             found.set(f.id, { id: f.id, title: f.title || 'Film', host, updated: Number(f.updated) || 0, waiting: Number(f.waiting) || 0 })
           }
         } catch (e) {
@@ -234,16 +250,29 @@ export class HostFilms {
         }
       })
     )
+    if (this.films !== before) return // stopped while the list was in flight
+    for (const [id, f] of found) if (!this.available(f)) found.delete(id)
     // a host that didn't answer this time keeps its films listed: a blip doesn't empty Home
-    for (const f of this.films.values()) if (!found.has(f.id) && !heard.has(f.host) && this.deps.hosts().includes(f.host) && this.deps.serves(f.host)) found.set(f.id, f)
-    const before = this.films
+    for (const f of before.values()) {
+      if (!heard.has(f.host) && this.available(f)) found.set(f.id, f)
+    }
     this.films = found
     let listChanged = before.size !== found.size
     for (const [id, f] of found) {
       const was = before.get(id)
+      if (was && was.host === f.host && f.updated < was.updated) {
+        found.set(id, was)
+        continue
+      }
       if (!was || was.title !== f.title || was.waiting !== f.waiting) listChanged = true
-      if (was && was.updated !== f.updated) {
-        listChanged = true
+      if (!was) continue
+      const changed = was.host !== f.host || was.updated !== f.updated
+      // Preserve identity across ordinary polls, never across a move or removal.
+      if (was.host === f.host) found.set(id, Object.assign(was, f))
+      else this.records.delete(id)
+      if (changed) listChanged = true
+      if (changed || (this.retry === was && heard.has(f.host))) {
+        if (this.retry === was) this.retry = null
         this.deps.changed(id)
       }
     }
@@ -252,28 +281,51 @@ export class HostFilms {
         this.records.delete(id)
         this.dropCache(id)
       }
-    if (this.shown && !found.has(this.shown)) this.shown = null
+    if (this.shown && !found.has(this.shown)) this.show(null)
     if (listChanged) this.deps.listChanged()
   }
 
-  private async record(id: string, fresh = false): Promise<Record_ | null> {
-    const f = this.films.get(id)
-    if (!f) return null
-    const had = this.records.get(id)
-    if (had && had.updated === f.updated && !fresh) return had.record
-    const link = this.deps.link(f.host)
-    if (!link?.isOpen()) return had?.record ?? null
-    const r = await link.http<{ film?: Record_ }>('GET', `${BASE}/studio/films/${encodeURIComponent(id)}`, undefined, 30_000)
-    if (!r.film) return null
-    this.records.set(id, { updated: Number(r.film.updated) || f.updated, record: r.film })
-    return r.film
+  private available(f: HostFilm): boolean {
+    return this.deps.hosts().includes(f.host) && this.deps.serves(f.host)
+  }
+
+  private current(f: HostFilm, link?: HermesLink): boolean {
+    return this.films.get(f.id) === f && this.available(f) && (!link || this.deps.link(f.host) === link)
+  }
+
+  private matches(f: HostFilm, record: Record_): boolean {
+    return record.computer === HOST_COMPUTER && (record.id ?? record.view?.id) === f.id &&
+      (record.view?.id === undefined || record.view.id === f.id)
+  }
+
+  /** A view read and an inbox poll may finish in either order, even within one host timestamp. */
+  private remember(f: HostFilm, record: Record_, order: number): boolean {
+    const view = record.view
+    if (!view || typeof view !== 'object' || Array.isArray(view) || !Object.keys(view).length) return false
+    const updated = Number(record.updated)
+    const last = this.records.get(f.id)
+    if (!Number.isFinite(updated) || updated < f.updated) return false
+    if (last && (updated < last.updated || (updated === last.updated && order < last.order))) return false
+    this.records.set(f.id, { updated, order, record })
+    if (this.retry === f) this.retry = null
+    return true
   }
 
   async view(id: string, files: string): Promise<StudioView | null> {
     const f = this.films.get(id)
-    if (!f) return null
-    const record = await this.record(id).catch(() => this.records.get(id)?.record ?? null)
-    return record ? hostView(f, record, files, this.deps.hostName(f.host)) : null
+    if (!f || !this.current(f)) return null
+    const had = this.records.get(id)
+    const link = this.deps.link(f.host)
+    if ((!had || had.updated < f.updated) && link?.isOpen()) {
+      const order = ++this.readOrder
+      const r = await link.http<{ film?: Record_ }>('GET', `${BASE}/studio/films/${encodeURIComponent(id)}`, undefined, 30_000).catch(() => null)
+      if (!this.current(f, link)) return null
+      if (r?.film && this.matches(f, r.film)) this.remember(f, r.film, order)
+    }
+    // A partial or late response cannot erase a good view or satisfy a newer listing.
+    const latest = this.records.get(id)
+    if (this.shown === id && (!latest || latest.updated < f.updated)) this.retry = f
+    return latest ? hostView(f, latest.record, files, this.deps.hostName(f.host)) : null
   }
 
   /** Home's card of a host film, read from its record the last time it was fetched. */
@@ -281,6 +333,7 @@ export class HostFilms {
     const f = this.films.get(id)
     if (!f) return null
     const v = await this.view(id, files).catch(() => null)
+    if (!this.current(f)) return null
     return {
       id,
       title: f.title,
@@ -377,11 +430,15 @@ export class HostFilms {
     const until = now() + SETTLE_MS
     while (now() < until) {
       await new Promise(r => setTimeout(r, SETTLE_POLL_MS))
+      if (!this.current(f, link)) return { waiting: true }
+      const order = ++this.readOrder
       const r = await link.http<{ film?: Record_ }>('GET', `${BASE}/studio/films/${encodeURIComponent(f.id)}`, undefined, 30_000).catch(() => null)
-      const e = r?.film?.inbox?.find(x => x.id === entry)
-      if (!r?.film || !e || e.state === 'waiting') continue
-      this.records.set(f.id, { updated: Number(r.film.updated) || f.updated, record: r.film })
-      this.deps.changed(f.id)
+      if (!this.current(f, link)) return { waiting: true }
+      if (!r?.film || !this.matches(f, r.film)) continue
+      const e = r.film.inbox?.find(x => x.id === entry)
+      if (!e || (e.state !== 'applied' && e.state !== 'refused')) continue
+      // A receipt can still answer this action even if its accompanying view is older.
+      if (this.remember(f, r.film, order)) this.deps.changed(f.id)
       if (e.state === 'refused') throw new Error(e.why || t('Studio on your Hermes host couldn’t do that.'))
       return null
     }
