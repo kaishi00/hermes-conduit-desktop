@@ -72914,6 +72914,21 @@
     "zh-Hans": "松开以转写",
     "zh-Hant": "放開以轉錄"
   },
+  "Choose a scroll count to replace “{word}”, then preview.": {
+    "de": "Ersetze „{word}“ durch eine Zahl für das Scrollen und prüfe dann die Vorschau.",
+    "es": "Sustituye «{word}» por un número de desplazamientos y revisa la vista previa.",
+    "fr": "Remplacez « {word} » par le nombre de défilements, puis vérifiez l’aperçu.",
+    "id": "Ganti “{word}” dengan jumlah guliran, lalu lihat pratinjau.",
+    "it": "Sostituisci “{word}” con il numero di scorrimenti, poi controlla l’anteprima.",
+    "ja": "「{word}」をスクロール回数に置き換えてから、プレビューで確認してください。",
+    "ko": "“{word}” 대신 스크롤 횟수를 선택한 다음 미리보기에서 확인하세요.",
+    "pl": "Zastąp „{word}” liczbą przewinięć, a następnie sprawdź podgląd.",
+    "pt-BR": "Substitua “{word}” pelo número de rolagens e confira a prévia.",
+    "ru": "Замените «{word}» числом прокруток и проверьте результат в предпросмотре.",
+    "tr": "“{word}” yerine kaydırma sayısını seçin, ardından önizlemeyi kontrol edin.",
+    "zh-Hans": "选择滚动次数来替换“{word}”，然后预览。",
+    "zh-Hant": "選擇捲動次數來取代「{word}」，然後預覽。"
+  },
   "Not an instant command. Paste it into Hermes chat to continue.": {
     "de": "Kein Sofortbefehl. Füge ihn im Hermes-Chat ein, um fortzufahren.",
     "es": "No es un comando instantáneo. Pégalo en el chat de Hermes para continuar.",

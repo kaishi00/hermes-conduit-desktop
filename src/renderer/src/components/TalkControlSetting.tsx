@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { canRunTalkPreview } from '../state/talkPreview'
 /** Local offline hold/release. Speech is a draft only, never an approval. */
 export function TalkControlSetting() {
   const [phase, setPhase] = useState<'idle' | 'opening' | 'listening' | 'transcribing'>('idle')
   const [command, setCommand] = useState('')
+  const countHint = useId()
+  const editor = useRef<HTMLTextAreaElement>(null)
   const [app, setApp] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState('')
@@ -89,9 +91,18 @@ export function TalkControlSetting() {
     const held = take.current
     if (held && held.phase !== 'transcribing' && (owner === undefined || held.owner === owner)) cancelTake()
   }
+  function editCommand(text: string) {
+    setCommand(text)
+    setPreview(null)
+    setResult('')
+  }
+  // This is a draft edit only. Never infer a number or change the command grammar.
+  const missingCount = !busy && phase === 'idle'
+    ? /^scroll (up|down) (to|for) (steps|times|pages)$/.exec(command.trim())
+    : null
   async function invoke(mode: 'dry-run' | 'live') {
     const input = { command: command.trim(), app: app.trim() }
-    if (!input.command || !input.app || active.current || take.current || phase !== 'idle') return
+    if (!input.command || !input.app || missingCount || active.current || take.current || phase !== 'idle') return
     if (mode === 'live' && (preview?.command !== input.command || preview?.app !== input.app)) return
     const ticket = Symbol()
     active.current = ticket
@@ -168,10 +179,26 @@ export function TalkControlSetting() {
         <p className="meta">{t('On macOS, try “click Play” with the exact app and button names. Conduit outlines the button and asks before clicking.')}</p>
         <label>
           {t('Command')}
-          <textarea maxLength={2100} value={command} disabled={busy || phase !== 'idle'}
-            onChange={event => { setCommand(event.target.value); setPreview(null) }} />
+          <textarea ref={editor} maxLength={2100} value={command} disabled={busy || phase !== 'idle'}
+            aria-describedby={missingCount ? countHint : undefined} onChange={event => editCommand(event.target.value)} />
         </label>
-        <button className="secondary" type="button" disabled={!app.trim() || !command.trim() || busy || phase !== 'idle'} onClick={() => void invoke('dry-run')}>{t('Preview')}</button>
+        {missingCount && <>
+          <p className="meta" id={countHint} aria-live="polite">
+            {t('Choose a scroll count to replace “{word}”, then preview.', { word: missingCount[2] })}
+          </p>
+          <div role="group" aria-labelledby={countHint} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {['one', 'two', 'three', 'four', 'five'].map((count, index) => {
+              const unit = missingCount[3]
+              const text = `scroll ${missingCount[1]} ${count} ${index === 0 ? unit.slice(0, -1) : unit}`
+              return <button key={count} type="button" className="secondary" title={text} onClick={() => {
+                if (take.current || active.current) return
+                editCommand(text)
+                editor.current?.focus()
+              }}>{index + 1}</button>
+            })}
+          </div>
+        </>}
+        <button className="secondary" type="button" disabled={!app.trim() || !command.trim() || !!missingCount || busy || phase !== 'idle'} onClick={() => void invoke('dry-run')}>{t('Preview')}</button>
         <button className="primary" type="button" disabled={!preview || busy || phase !== 'idle'} onClick={() => void invoke('live')}>{t('Run')}</button>
         {busy && <button className="secondary" type="button" onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>}
         <p className="meta" role="status">{result}</p>

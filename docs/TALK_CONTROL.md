@@ -6,8 +6,9 @@ and wait for the driver. Under **Talk, it clicks**:
 1. Enter a target application name (for example, Safari).
 2. Hold the button, wait for the microphone indicator, speak a short command
    such as “scroll down” or “scroll up by five,” then release. For a precise
-   scroll count, say one through five or type digits from 1 to 30. If the words
-   show “to” or “for” instead of a number, edit them before you preview.
+   scroll count, say one through five or type digits from 1 to 30. If you see
+   “scroll down to pages” or “scroll up for times,” choose a number from 1 to 5
+   or edit the words yourself. Choosing a number only changes the draft.
    Space or Enter also works while the button is focused.
 3. Review or edit the transcript, then select **Preview**. Preview posts no input.
 4. Select **Run** for a supported preview. A different command or application

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LocalTalkEvent, PcControlState } from '../src/shared/ipc'
 import { Executor, type DriverClient } from '../src/main/pcExecutor'
+import { expectAccessible } from './axe'
 import { runTalk } from '../src/main/talkClick'
 
 let host: HTMLElement
@@ -245,6 +246,75 @@ it.each(['app', 'profile', 'dashboard'])('invalidates a spoken scroll preview on
   else if (scope === 'profile') await mountPanel('https://first.invalid', 'work')
   else await mountPanel('https://second.invalid')
   expect(draft()).toBe(scope === 'app' ? 'scroll up by five' : '')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['scroll down to steps', '1', 'scroll down one step', 1],
+  ['scroll up for steps', '2', 'scroll up two steps', 2],
+  ['scroll down to pages', '3', 'scroll down three pages', 13],
+  ['scroll down for times', '4', 'scroll down four times', 4],
+  ['scroll up to times', '5', 'scroll up five times', 5]
+] as const)('offers an explicit edit for "%s" and waits for Preview', async (words, pick, corrected, amount) => {
+  const run = vi.fn(async () => ({ ok: true, app: 'Fixture app', width: 800, height: 600 }))
+  talk.mockImplementation(({ text, app, mode }) => runTalk(text, {
+    executor: { run }, session: 'fixture', platform: 'darwin', app, mode
+  }))
+  app('Fixture app')
+  const id = releaseTake()
+  act(() => report({ id, kind: 'words', text: words }))
+  expect(draft()).toBe(words)
+  expect(getButton('Run').disabled).toBe(true)
+  expect(getButton('Preview').disabled).toBe(true)
+  const choices = ['1', '2', '3', '4', '5'].map(getButton)
+  expect(choices.every(b => b.type === 'button' && !b.hasAttribute('aria-pressed'))).toBe(true)
+  expect(getButton(pick).title).toBe(corrected)
+  if (pick === '1') await expectAccessible(host)
+  act(() => getButton(pick).click())
+  expect(draft()).toBe(corrected)
+  expect(document.activeElement).toBe(host.querySelector('textarea'))
+  expect(getButton(pick)).toBeUndefined()
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).not.toHaveBeenCalled()
+  await act(async () => getButton('Preview').click())
+  expect(talk.mock.calls).toEqual([[{ text: corrected, app: 'Fixture app', mode: 'dry-run' }]])
+  expect(run.mock.calls).toEqual([['fixture', { action: 'capture', args: { mode: 'som', app: 'Fixture app' } }]])
+  expect(host.querySelector('[role=status]')?.textContent).toContain('scroll ' + words.split(' ')[1] + ' ' + amount)
+  expect(getButton('Run').disabled).toBe(false)
+})
+
+it('never suggests a count for unclear directions, targets, compound commands or valid input', () => {
+  app('Fixture app')
+  for (const text of [
+    'screw up by five', 'screw up one step', 'scroll down to inflict play', 'scroll down to and click play',
+    'scroll down to', 'scroll up for', 'scroll up to Settings', 'scroll down to pages in Mail',
+    'scroll up or down to steps', 'click scroll down to steps', 'scroll down to pages?', 'scroll up two steps',
+    'scroll down to steps\nclick Play', 'we scroll down to steps'
+  ]) {
+    editDraft(text)
+    expect(getButton('1')).toBeUndefined()
+    expect(getButton('Preview').disabled).toBe(false)
+  }
+  expect(talk).not.toHaveBeenCalled()
+})
+
+it('clears a stale preview on manual correction and drops the choices when recording or switching profiles', async () => {
+  app('Fixture app')
+  editDraft('scroll down')
+  await act(async () => getButton('Preview').click())
+  expect(getButton('Run').disabled).toBe(false)
+  editDraft('scroll up to pages')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(host.querySelector('[role=status]')?.textContent).not.toContain('Scroll down')
+  expect(getButton('1')).toBeTruthy()
+  const id = releaseTake()
+  expect(getButton('1')).toBeUndefined()
+  act(() => report({ id, kind: 'words', text: 'scroll up for times' }))
+  expect(getButton('1')).toBeTruthy()
+  await mountPanel('https://first.invalid', 'work')
+  expect(getButton('1')).toBeUndefined()
+  expect(draft()).toBe('')
   expect(getButton('Run').disabled).toBe(true)
   expect(talk).toHaveBeenCalledOnce()
 })
