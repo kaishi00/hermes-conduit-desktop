@@ -208,6 +208,71 @@ describe('the Shelf, drawn', () => {
     expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this as another take of shot 2' })
   })
 
+  describe('Use in the film', () => {
+    const entry = item({ id: 'mine', slot: 'Board', version: 2, approved: true, mine: true })
+    const shots = (ids: string[], plan = false) => {
+      const v = view([entry])
+      if (plan) {
+        v.cuts = {}
+        v.plan.scenes = ids.map(id => ({ id }))
+      } else v.cuts.working!.items = ids.map(id => ({ ...v.cuts.working!.items[0], id }))
+      draw(v)
+    }
+    const select = (label: string) => element.querySelector<HTMLSelectElement>(`.use-it select[aria-label="${label}"]`)!
+    const choose = (label: string, value: string) => act(() => {
+      const el = select(label)
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(el, value)
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const open = () => act(() => button('Use in the film…').click())
+    const add = () => button('Add to Your changes')
+
+    it.each(['take', 'after'])('follows the selected scene when shots move (%s)', async how => {
+      const plan = how === 'after'
+      shots(['a', 'b', 'c'], plan)
+      open()
+      choose('How to use it', how)
+      choose('Which shot', '2')
+      shots(['b', 'a', 'c'], plan)
+      expect(select('Which shot').value).toBe('1')
+      await act(async () => add().click())
+      expect(act$).toHaveBeenCalledTimes(1)
+      expect(act$).toHaveBeenCalledWith('p1', {
+        op: 'change', where: 'shelf', asset: 'mine',
+        text: how === 'after' ? 'Put this in after shot 1' : 'Use this as another take of shot 1'
+      })
+    })
+
+    it.each([['removed', ['a', 'c']], ['empty', []], ['ambiguous', ['a', 'b', 'b']]] as const)('requires a fresh choice when the scene is %s', async (_, ids) => {
+      shots(['a', 'b', 'c'])
+      open()
+      choose('Which shot', '2')
+      shots([...ids])
+      expect(add().disabled).toBe(true)
+      await act(async () => add().click())
+      shots(['c', 'b', 'a'])
+      expect(select('Which shot').value).toBe('')
+      expect(add().disabled).toBe(true)
+      expect(act$).not.toHaveBeenCalled()
+      choose('Which shot', '3')
+      await act(async () => add().click())
+      expect(act$).toHaveBeenCalledTimes(1)
+      expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this as another take of shot 3' })
+    })
+
+    it('tracks the initially shown scene across the first Working Cut and still allows a fresh untargeted request', async () => {
+      shots(['a', 'b'], true)
+      open()
+      shots(['b', 'a'])
+      expect(select('Which shot').value).toBe('2')
+      shots([])
+      act(() => button('Cancel', element.querySelector('.use-it')!).click())
+      expect(act$).not.toHaveBeenCalled()
+      await act(async () => button('Use in the film…').click())
+      expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this' })
+    })
+  })
+
   it('shows a clip’s frames at its own rate from 0, steps and goes to a frame, and asks for changes at that frame', async () => {
     draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })]))
     act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())

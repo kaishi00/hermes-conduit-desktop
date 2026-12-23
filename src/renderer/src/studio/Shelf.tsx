@@ -220,12 +220,29 @@ export function ClipStill({ v, e, className }: { v: StudioView; e: ShelfItem; cl
  */
 function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean }) {
   const [open, setOpen] = useState(false)
-  const [shot, setShot] = useState(1)
+  const [scene, setScene] = useState<string | null>(null)
   const [as, setAs] = useState<'take' | 'after'>('take')
   const [said, setSaid] = useState('')
   const clear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(clear.current), [])
-  const shots = v.cuts.working?.items.length ?? v.plan.scenes.length
+  // A shot number belongs to the current order. Keep the scene the person saw,
+  // including the default first choice, and resolve its number when adding.
+  const shots = v.cuts.working?.items ?? v.plan.scenes
+  const numbers = useMemo(() => {
+    const byId = new Map<string, number>()
+    if (open) shots.forEach(({ id }, i) => byId.set(id, byId.has(id) ? 0 : i + 1))
+    return byId
+  }, [open, shots])
+  const shot = scene ? numbers.get(scene) ?? 0 : 0
+  useEffect(() => {
+    // A missing or repeated ID needs a fresh choice, even if it later reappears.
+    if (open && scene && !shot) setScene('')
+  }, [open, scene, shot])
+  const choose = () => {
+    if (!shots.length) return void add(t('Use this'))
+    setScene(scene ?? shots[0].id)
+    setOpen(true)
+  }
   const add = async (text: string) => {
     const r = await host().act(v.id, { op: 'change', where: 'shelf', asset: e.id, text })
     if (r.error) return setSaid(r.error)
@@ -246,20 +263,21 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
   return (
     <span className="use-it">
       {said ? <span className="dim small">{said}</span> : null}
-      {open && shots ? (
+      {open ? (
         <>
           <select value={as} aria-label={t('How to use it')} onChange={x => setAs(x.target.value as 'take' | 'after')}>
             <option value="take">{t('as another take of')}</option>
             <option value="after">{t('after')}</option>
           </select>
-          <select value={shot} aria-label={t('Which shot')} onChange={x => setShot(+x.target.value)}>
-            {Array.from({ length: shots }, (_, i) => (
-              <option key={i} value={i + 1}>
+          <select value={shot || ''} aria-label={t('Which shot')} onChange={x => setScene(shots[+x.target.value - 1]?.id ?? '')}>
+            {!shot ? <option value="" disabled>{t('Choose…')}</option> : null}
+            {shots.map(({ id }, i) => (
+              <option key={i} value={i + 1} disabled={!id || !numbers.get(id)}>
                 {t('Shot {n}', { n: i + 1 })}
               </option>
             ))}
           </select>
-          <button className="on" onClick={() => void add(as === 'take' ? t('Use this as another take of shot {n}', { n: shot }) : t('Put this in after shot {n}', { n: shot }))}>
+          <button className="on" disabled={!shot} onClick={() => shot && void add(as === 'take' ? t('Use this as another take of shot {n}', { n: shot }) : t('Put this in after shot {n}', { n: shot }))}>
             {t('Add to Your changes')}
           </button>
           <button className="ghost" onClick={() => setOpen(false)}>
@@ -267,7 +285,7 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
           </button>
         </>
       ) : (
-        <button className="ghost" title={t('Add a change that uses this')} onClick={() => (shots ? setOpen(true) : void add(t('Use this')))}>
+        <button className="ghost" title={t('Add a change that uses this')} onClick={choose}>
           {t('Use in the film…')}
         </button>
       )}
