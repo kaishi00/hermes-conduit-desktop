@@ -1,7 +1,7 @@
 // The Plan's pages (Eric, 2026-12-13): the film written down in Markdown files a new agent reads to know what's going
 // on. Start here is handed to every agent that joins, with where the film stands kept on top by Studio; each page
 // keeps its earlier versions, and an edit made against an older page is refused rather than lost.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -111,6 +111,81 @@ describe('Plan pages on disk', () => {
     // an opener with no close, even in Start here, drops nothing
     pages.write('Start here', `# Film\n\n${FACTS_OPEN}\nthe rest`, 'Nahida')
     expect(pages.read('Start here')).toBe(`# Film\n\n${FACTS_OPEN}\nthe rest`)
+  })
+
+  it('uses the existing Start here.Md for reading, history, saves and facts refresh', () => {
+    const folder = tmp()
+    let at = 0
+    const pages = pagesIn(folder, () => ++at)
+    mkdirSync(pages.folder)
+    const file = join(pages.folder, 'Start here.Md')
+    const first = 'first\n'
+    const next = '\n    second  \n\n'
+    writeFileSync(file, first)
+    expect(pages.find('START HERE.md')).toBe('Start here')
+    expect(pages.view()[0]).toMatchObject({ name: 'Start here', text: first })
+    expect(pages.edited('Start here')).toBeGreaterThan(0)
+    expect(pages.notice()).toEqual(['Start here'])
+    expect(pages.write('start here.MD', next, 'you', { base: first, facts: ['one'] })).toEqual({ name: 'Start here', created: false })
+    expect(pages.refreshFacts(['two'])).toBe(true)
+    expect(readFileSync(file, 'utf8')).toBe(withFacts(next, ['two']))
+    expect(pages.read('Start here')).toBe(next)
+    expect(pages.refreshFacts(['two'])).toBe(false)
+    expect(pages.notice()).toEqual([])
+    expect(pages.versions('Start here').map(v => v.text)).toEqual([next, first])
+    expect(readdirSync(pages.folder)).toEqual(['Start here.Md'])
+  })
+
+  it('refuses a stale empty base on an existing mixed-case extension and keeps its outside edit', () => {
+    const pages = pagesIn(tmp())
+    mkdirSync(pages.folder)
+    const file = join(pages.folder, 'Script.MD')
+    writeFileSync(file, 'outside')
+    expect(() => pages.write('script', 'mine', 'you', { base: '' })).toThrow(PAGE_CHANGED)
+    expect(readFileSync(file, 'utf8')).toBe('outside')
+    expect(readdirSync(pages.folder)).toEqual(['Script.MD'])
+    pages.write('Script', 'mine', 'you', { base: 'outside' })
+    expect(pages.versions('Script').map(v => v.text)).toEqual(['mine', 'outside'])
+    expect(readFileSync(file, 'utf8')).toBe('mine')
+    expect(readdirSync(pages.folder)).toEqual(['Script.MD'])
+  })
+
+  it.each(['\n', '\r\n'])('removes only the facts block and its own separator (%j)', eol => {
+    const body = ['', '', '    first line  ', '\tsecond', '', ''].join(eol)
+    const header = withFacts('', ['one']).replace(/\n/g, eol)
+    expect(withoutFacts(header + body)).toBe(body)
+    expect(withoutFacts('  preface' + eol + header + body)).toBe('  preface' + eol + body)
+    expect(withoutFacts(withFacts(body, ['two']))).toBe(body)
+  })
+
+  it('preserves authored indentation, hard breaks and blank lines when appending', () => {
+    const pages = pagesIn(tmp())
+    const first = '    first  \n\n\n'
+    const next = '\tmore  \n\n'
+    pages.append('Start here', first, 'you', { facts: ['one'] })
+    pages.append('Start here', next, 'you', { facts: ['two'] })
+    expect(pages.read('Start here')).toBe(first + next)
+    expect(pages.versions('Start here').map(v => v.text)).toEqual([first + next, first])
+    pages.write('Script', 'ends in a hard break  ', 'you')
+    pages.append('Script', '    indented', 'you')
+    expect(pages.read('Script')).toBe('ends in a hard break  \n\n    indented\n')
+  })
+
+  it('leaves both files alone when two spellings share one history key', () => {
+    const pages = pagesIn(tmp())
+    mkdirSync(pages.folder)
+    const a = join(pages.folder, 'Start here.Md')
+    const b = join(pages.folder, 'Start here.md')
+    writeFileSync(a, 'first')
+    // Only case-sensitive filesystems can have both spellings.
+    if (existsSync(b)) return
+    writeFileSync(b, 'second')
+    expect(() => pages.write('Start here', 'replacement', 'you')).toThrow(PAGE_CHANGED)
+    expect(pages.refreshFacts(['update'])).toBe(false)
+    expect(pages.notice()).toEqual([])
+    expect(readFileSync(a, 'utf8')).toBe('first')
+    expect(readFileSync(b, 'utf8')).toBe('second')
+    expect(pages.versions('Start here')).toEqual([])
   })
 
   it('refuses names that can’t be file names', () => {

@@ -45,7 +45,8 @@ export function withoutFacts(text: string): string {
   const a = text.indexOf(FACTS_OPEN)
   const z = a < 0 ? -1 : text.indexOf(FACTS_CLOSE, a)
   if (z < 0) return text
-  return (text.slice(0, a) + text.slice(z + FACTS_CLOSE.length).replace(/^\s*\n/, '')).replace(/^\s+/, '')
+  // withFacts adds two line endings. Further blank lines and indentation belong to the author.
+  return text.slice(0, a) + text.slice(z + FACTS_CLOSE.length).replace(/^(?:\r?\n){1,2}/, '')
 }
 
 /** Start here as written to disk: the part Studio keeps on top, then the page. */
@@ -61,6 +62,8 @@ const slug = (name: string) => createHash('sha1').update(name.toLowerCase()).dig
 
 /** How a page's name is matched: trimmed, without a trailing .md, any case (Pages.find, and the mirror's local-page check). */
 export const pageNameKey = (name: string): string => name.trim().replace(/\.md$/i, '').toLowerCase()
+
+type PageFile = { name: string; file: string; ambiguous: boolean }
 
 /** A production's Plan folder: its pages on disk and their versions. */
 export class Pages {
@@ -79,24 +82,34 @@ export class Pages {
     return this.dir
   }
 
-  private file(name: string): string {
-    return join(this.dir, `${name}.md`)
-  }
-
-  /** The page names there now, Start here first, then the starters, then the rest by name. */
-  names(): string[] {
+  /** Keep the actual directory entry, including the spelling of its Markdown extension. */
+  private entries(writing = false): PageFile[] {
     let files: string[] = []
     try {
       files = readdirSync(this.dir).filter(f => f.toLowerCase().endsWith('.md') && !pageNameProblem(f.slice(0, -3)))
-    } catch {
+    } catch (error) {
+      if (writing && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return []
     }
-    const names = files.map(f => f.slice(0, -3)).slice(0, MAX_PAGES)
+    // Two files can share a case-insensitive name and history on a case-sensitive disk.
+    const counts = new Map<string, number>()
+    for (const f of files) {
+      const key = f.toLowerCase()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const pages = files.slice(0, MAX_PAGES).map(f => ({
+      name: f.slice(0, -3), file: join(this.dir, f), ambiguous: counts.get(f.toLowerCase()) !== 1
+    }))
     const rank = (n: string) => {
       const i = PAGE_STARTERS.findIndex(s => s.toLowerCase() === n.toLowerCase())
       return i < 0 ? PAGE_STARTERS.length : i
     }
-    return names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    return pages.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+  }
+
+  /** The page names there now, Start here first, then the starters, then the rest by name. */
+  names(): string[] {
+    return this.entries().map(p => p.name)
   }
 
   /** The name a page goes by here, matched without regard to case ("start here" is Start here). */
@@ -107,8 +120,13 @@ export class Pages {
 
   /** A page's text as it is on disk (the part Studio keeps left out), or null when there's no such page. */
   read(name: string): string | null {
+    const page = this.entries().find(p => p.name === name)
+    return page ? this.readFile(page) : null
+  }
+
+  private readFile({ name, file }: PageFile): string | null {
     try {
-      const text = readFileSync(this.file(name), 'utf8')
+      const text = readFileSync(file, 'utf8')
       // only Start here has a part Studio keeps; another page holding the markers keeps every word
       return isStart(name) ? withoutFacts(text) : text
     } catch {
@@ -117,8 +135,13 @@ export class Pages {
   }
 
   edited(name: string): number {
+    const page = this.entries().find(p => p.name === name)
+    return page ? this.modified(page.file) : 0
+  }
+
+  private modified(file: string): number {
     try {
-      return statSync(this.file(name)).mtimeMs
+      return statSync(file).mtimeMs
     } catch {
       return 0
     }
@@ -150,30 +173,35 @@ export class Pages {
    */
   write(rawName: string, text: string, by: string, o: { facts?: string[]; base?: string } = {}): { name: string; created: boolean } {
     if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
-    const name = this.find(rawName) ?? rawName.trim().replace(/\.md$/i, '')
+    const pages = this.entries(true)
+    const key = pageNameKey(rawName)
+    const page = pages.find(p => p.name.toLowerCase() === key)
+    if (page?.ambiguous) throw new Error(PAGE_CHANGED)
+    const name = page?.name ?? rawName.trim().replace(/\.md$/i, '')
     const problem = pageNameProblem(name)
     if (problem) throw new Error(problem)
     const body = isStart(name) ? withoutFacts(text.replace(/\r\n/g, '\n')) : text.replace(/\r\n/g, '\n')
     if (body.length > MAX_PAGE) throw new Error(`a page holds at most ${MAX_PAGE.toLocaleString('en')} characters; split it into pages`)
-    const existed = existsSync(this.file(name))
-    if (!existed && this.names().length >= MAX_PAGES) throw new Error(`the Plan holds at most ${MAX_PAGES} pages`)
-    const before = this.read(name)
+    if (!page && pages.length >= MAX_PAGES) throw new Error(`the Plan holds at most ${MAX_PAGES} pages`)
+    const before = page ? this.readFile(page) : null
+    if (page && before === null) throw new Error(PAGE_CHANGED)
     if (o.base !== undefined && (before ?? '') !== o.base) throw new Error(PAGE_CHANGED)
     // what was on disk before, changed outside Studio, is kept too, so going back can reach it
     if (before !== null && this.versions(name)[0]?.text !== before) this.keep(name, 'edited in the folder', before)
     mkdirSync(this.dir, { recursive: true })
-    const f = this.file(name)
+    const f = page?.file ?? join(this.dir, `${name}.md`)
     writeFileSync(f + '.tmp', isStart(name) && o.facts ? withFacts(body, o.facts) : body)
     renameSync(f + '.tmp', f)
     this.keep(name, by, body)
-    return { name, created: !existed }
+    return { name, created: !page }
   }
 
   /** Adds to the end of a page (made when there's none), as a new version. */
   append(rawName: string, text: string, by: string, o: { facts?: string[] } = {}): { name: string; created: boolean } {
     const name = this.find(rawName) ?? rawName.trim().replace(/\.md$/i, '')
     const now = this.read(name) ?? ''
-    return this.write(name, now ? `${now.trimEnd()}\n\n${text.trim()}\n` : `${text.trim()}\n`, by, o)
+    const gap = !now || /(?:\r?\n){2}$/.test(now) ? '' : now.endsWith('\n') ? '\n' : '\n\n'
+    return this.write(rawName, now + gap + text + (text.endsWith('\n') ? '' : '\n'), by, { ...o, base: now })
   }
 
   /**
@@ -182,8 +210,10 @@ export class Pages {
    */
   notice(): string[] {
     const kept: string[] = []
-    for (const name of this.names()) {
-      const now = this.read(name)
+    for (const page of this.entries()) {
+      if (page.ambiguous) continue
+      const { name } = page
+      const now = this.readFile(page)
       if (now === null) continue
       if (this.versions(name)[0]?.text !== now) {
         this.keep(name, 'edited in the folder', now)
@@ -195,9 +225,9 @@ export class Pages {
 
   /** Brings the part Studio keeps in Start here up to date, when there's a Start here and the part changed. */
   refreshFacts(facts: string[]): boolean {
-    const name = this.find(START_HERE)
-    if (!name) return false
-    const f = this.file(name)
+    const page = this.entries().find(p => isStart(p.name))
+    if (!page || page.ambiguous) return false
+    const f = page.file
     let now: string
     try {
       now = readFileSync(f, 'utf8')
@@ -213,9 +243,10 @@ export class Pages {
 
   /** What the window shows of each page. */
   view(): PlanPage[] {
-    return this.names().map(name => {
+    return this.entries().map(page => {
+      const { name } = page
       const versions = this.versions(name)
-      return { name, text: this.read(name) ?? '', edited: this.edited(name), by: versions[0]?.by, versions: versions.map(v => ({ at: v.at, by: v.by })) }
+      return { name, text: this.readFile(page) ?? '', edited: this.modified(page.file), by: versions[0]?.by, versions: versions.map(v => ({ at: v.at, by: v.by })) }
     })
   }
 }
