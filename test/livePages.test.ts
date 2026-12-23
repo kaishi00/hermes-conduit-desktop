@@ -36,8 +36,8 @@ describe('Live Pages as the plugin lists them', () => {
       ]
     })
     expect(pages).toEqual([
-      { id: 'budget', title: 'budget', description: 'Monthly', updatedAt: 30, current: 1, versionCount: 1 },
-      { id: 'habits', title: 'Habits', description: '', updatedAt: 10, current: 2, versionCount: 2 }
+      { id: 'budget', title: 'budget', description: 'Monthly', updatedAt: 30, current: 1, versionCount: 1, card: false },
+      { id: 'habits', title: 'Habits', description: '', updatedAt: 10, current: 2, versionCount: 2, card: false }
     ])
     expect(parsePages({ ok: false, error: 'x' })).toBeNull()
     expect(parsePages('<html>')).toBeNull()
