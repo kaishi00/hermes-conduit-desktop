@@ -27,6 +27,28 @@ describe('Talk, it clicks: the instant grammar', () => {
     expect(matchInstant('open the Downloads folder', mac)).toEqual({ kind: 'open', name: 'Downloads' })
   })
 
+  it.each([
+    ['scroll up one step', -1],
+    ['scroll down two steps', 2],
+    ['scroll up by three lines', -3],
+    ['scroll down four times', 4],
+    ['Please scroll up by five.', -5]
+  ] as const)('plans the spoken count in "%s" exactly like digits', (words, count) => {
+    const intent = matchInstant(words, mac)
+    expect(intent).toEqual({ kind: 'scroll', notches: count })
+    expect(intent).toEqual(matchInstant('scroll ' + (count < 0 ? 'up ' : 'down ') + Math.abs(count), mac))
+  })
+
+  it('does not guess counts from homophones, fractions or longer tasks', () => {
+    for (const text of ['scroll down to steps', 'scroll down for times', 'scroll up for',
+      'scroll down two and click Play', 'scroll down three times in Mail', 'scroll up one or two', 'scroll up by two?', 'scroll up one half',
+      'scroll down two step', 'scroll up zero', 'scroll up thirty one', 'scroll down 31', 'scroll down a']) {
+      expect(matchInstant(text, mac)).toBeNull()
+    }
+    expect(matchInstant('scroll down a little', mac)).toEqual({ kind: 'scroll', notches: 1 })
+    expect(matchInstant('scroll up by five screens', mac)).toEqual({ kind: 'scroll', notches: 0, pages: -5 })
+  })
+
   it('leaves anything that reads like a task to Hermes', () => {
     for (const text of ['type a reply to Anna', 'open the settings and turn on dark mode', 'find Jev in the directory', 'press the big red one', 'another', 'again'])
       expect(routeUtterance(text, mac)).toEqual({ route: 'hermes', prompt: text })

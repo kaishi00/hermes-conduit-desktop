@@ -5,8 +5,10 @@ and wait for the driver. Under **Talk, it clicks**:
 
 1. Enter a target application name (for example, Safari).
 2. Hold the button, wait for the microphone indicator, speak a short command
-   such as “scroll down,” then release. Space or Enter also works while the
-   button is focused. You can type the command instead.
+   such as “scroll down” or “scroll up by five,” then release. For a precise
+   scroll count, say one through five or type digits from 1 to 30. If the words
+   show “to” or “for” instead of a number, edit them before you preview.
+   Space or Enter also works while the button is focused.
 3. Review or edit the transcript, then select **Preview**. Preview posts no input.
 4. Select **Run** for a supported preview. A different command or application
    needs a new preview. The existing Control from Hermes stop bar remains in

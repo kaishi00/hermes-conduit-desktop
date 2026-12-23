@@ -226,6 +226,29 @@ it('keeps a take if only surrounding whitespace changed in the same target', asy
   expect(talk.mock.calls).toEqual([[{ text: 'scroll down', app: 'Fixture app', mode: 'dry-run' }]])
 })
 
+it.each(['app', 'profile', 'dashboard'])('invalidates a spoken scroll preview on %s change', async scope => {
+  const run = vi.fn(async () => ({ ok: true, app: 'Fixture app', width: 800, height: 600 }))
+  talk.mockImplementation(({ text, app, mode }) => runTalk(text, {
+    executor: { run }, session: 'fixture', platform: 'darwin', app, mode
+  }))
+  app('Fixture app')
+  const id = releaseTake()
+  act(() => report({ id, kind: 'words', text: 'scroll up by five' }))
+  expect(draft()).toBe('scroll up by five')
+  expect(talk).not.toHaveBeenCalled()
+  expect(getButton('Run').disabled).toBe(true)
+  await act(async () => getButton('Preview').click())
+  expect(run.mock.calls).toEqual([['fixture', { action: 'capture', args: { mode: 'som', app: 'Fixture app' } }]])
+  expect(host.querySelector('[role=status]')?.textContent).toContain('scroll up 5')
+  expect(getButton('Run').disabled).toBe(false)
+  if (scope === 'app') app('Another app')
+  else if (scope === 'profile') await mountPanel('https://first.invalid', 'work')
+  else await mountPanel('https://second.invalid')
+  expect(draft()).toBe(scope === 'app' ? 'scroll up by five' : '')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).toHaveBeenCalledOnce()
+})
+
 it('does not enable Run for an arbitrary pointer result', async () => {
   app('Fixture app')
   const id = releaseTake()

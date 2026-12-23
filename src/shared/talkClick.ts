@@ -59,6 +59,8 @@ const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
 const OPEN_NAME = /^[\w .'&+~/-]+$/
 const POLITE = /^(?:please\s+|hey\s+conduit[,\s]+|conduit[,\s]+|can you\s+|could you\s+)+/i
 const SCROLL = /^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
+// Offline speech returns words. Accept exact counts only, never homophones like “to” or “for”.
+const SPOKEN_SCROLL = /^scroll\s+(up|down)\s+(?:by\s+)?(?:(one)(?:\s+(?:time|notch|step|line))?|(two|three|four|five)(?:\s+(?:times|notches|steps|lines))?)$/i
 const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }
 const PAGE_SCROLL =
   /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
@@ -161,6 +163,12 @@ export function matchInstant(
       if (notches < 1 || notches > MAX_NOTCHES) return null
     } else if (m[3]) notches = m[3].includes('lot') ? 8 : m[3] === 'more' ? DEFAULT_NOTCHES : 1
     return { kind: 'scroll', notches: sign * notches }
+  }
+
+  m = SPOKEN_SCROLL.exec(low)
+  if (m) {
+    const count = NUM[m[2] ?? m[3]]
+    return { kind: 'scroll', notches: m[1] === 'down' ? count : -count }
   }
 
   m = PAGE_SCROLL.exec(low)
