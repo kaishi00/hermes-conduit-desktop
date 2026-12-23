@@ -1337,6 +1337,25 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
   }
   const button = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLButtonElement>('.ws-viewer-head button')].find(b => b.textContent === label)
 
+  it.each([false, true])('only offers a table for a complete artifact (truncated=%s)', async truncated => {
+    const text = 'Name,Amount\n"<img src=x>",=1+2'
+    const { host, root } = await draw([{ ...row('/r/data.csv', 5_000), kind: 'document' }], (_method, path) =>
+      path.includes('read-text') ? { text, truncated } : undefined
+    )
+    await openRow(host, 'data.csv')
+    if (truncated) {
+      expect(host.querySelector('table')).toBeNull()
+      expect(host.textContent).toContain('Only the start of this file is shown.')
+    } else {
+      expect(host.querySelector('tbody td')?.textContent).toBe('<img src=x>')
+      expect(host.querySelector('tbody img')).toBeNull()
+      expect(host.querySelector('tbody td:last-child')?.textContent).toBe('=1+2')
+      act(() => host.querySelector<HTMLButtonElement>('.dt-tools button')!.click())
+    }
+    expect(host.querySelector('pre.artifact-text')?.textContent).toBe(text)
+    act(() => root.unmount())
+  })
+
   it('closes a file left open when the panel moves to another chat, so its Edit can’t save it there', async () => {
     const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) =>
       path.includes('read-text') ? { text: '# Notes' } : undefined

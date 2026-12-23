@@ -97,6 +97,44 @@ const mount = async (file: { path: string; profile?: string }) => {
   return { host, root, button, closed, draw: async (profile?: string) => { draw(profile); await settle() } }
 }
 
+describe('a staged table opens from its bytes', () => {
+  it('pages, filters and shows the original source without sending or saving it', async () => {
+    const path = '../src/renderer/src/components/FileViewer.tsx'
+    const { FileViewer } = (await import(/* @vite-ignore */ path)) as { FileViewer: unknown }
+    const root = createRoot(document.createElement('div'))
+    const text = 'ID,Name\r\n' + Array.from({ length: 26 }, (_, i) => i + ',"Bay, ' + i + '"').join('\r\n')
+    const show = (base64: string) => {
+      const staged = { name: 'bays.CSV', mime: 'text/csv', base64 }
+      act(() => root.render(createElement(FileViewer as never, { file: { staged }, name: staged.name, onClose: vi.fn() } as never)))
+    }
+    show(btoa(text))
+    const numbers = () => [...document.querySelectorAll('tbody th')].map(cell => cell.textContent)
+    const click = (name: string) => act(() => [...document.querySelectorAll('button')].find(b => b.textContent === name)!.click())
+    expect(numbers()).toHaveLength(25)
+    click('Forward')
+    expect(numbers()).toEqual(['27'])
+    const input = document.querySelector<HTMLInputElement>('input[type=search]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'BAY, 14')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(numbers()).toEqual(['16'])
+    click('Source')
+    expect(document.querySelector('pre')?.textContent).toBe(text)
+    click('Table')
+    expect(numbers()).toEqual(['16'])
+    show(btoa('one,two\n3,4'))
+    expect(numbers()).toEqual(['2'])
+    act(() => document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+    expect(numbers()).toEqual(['1', '2'])
+    show('/w==')
+    expect(document.querySelector('table')).toBeNull()
+    expect(document.body.textContent).toContain("This file isn't text")
+    expect(state.saves).toHaveLength(0)
+    act(() => root.unmount())
+  })
+})
+
 describe('a text file the card opens, edited in the viewer (issue 1627)', () => {
   it('offers Edit beside Download, and saves the words through the plugin with the version it listed', async () => {
     const { button } = await mount({ path: '/r/notes.txt' })

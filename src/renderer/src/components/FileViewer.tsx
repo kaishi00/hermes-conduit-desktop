@@ -7,6 +7,7 @@ import { changePath, listPath, parseListing, parsePreview, readTextPath } from '
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, isConfiguration } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
+import { DelimitedPreview } from './DelimitedPreview'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
@@ -30,7 +31,7 @@ export function viewerKind(path: string): ViewerKind {
   return 'text'
 }
 
-type Shown = { url: string } | { text: string } | { error: string } | null
+type Shown = { url: string } | { text: string; truncated?: boolean } | { error: string } | null
 
 /** How a file staged in the composer is shown: by its name, or its type when its name doesn't say; a page as its text, since it isn't on the host to draw. */
 export function stagedViewerKind(staged: Pick<StagedAttachment, 'name' | 'mime'>): ViewerKind {
@@ -159,7 +160,7 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
         .http('GET', readTextPath(path, profile), undefined, 30_000)
         .then(raw => {
           const preview = parsePreview(raw)
-          show(preview.binary ? { error: t("This file isn't text, so it can't be shown here.") } : { text: preview.text })
+          show(preview.binary ? { error: t("This file isn't text, so it can't be shown here.") } : { text: preview.text, truncated: preview.truncated })
         })
         .catch(failed)
     } else {
@@ -278,8 +279,9 @@ export function FileViewer({ file, name, onClose }: { file: ViewedFile; name: st
           <Markdown text={shown.text} />
         </div>
       ) : (
-        // A long paste is prose to read, so its lines wrap; any other text keeps its lines, as code does.
-        <pre className={isPastedTextName(staged?.name ?? path) ? 'file-viewer-text file-viewer-paste' : 'ws-code file-viewer-text'}>{shown.text}</pre>
+        <DelimitedPreview path={staged?.name ?? path} text={shown.text} truncated={shown.truncated}>
+          <pre className={isPastedTextName(staged?.name ?? path) ? 'file-viewer-text file-viewer-paste' : 'ws-code file-viewer-text'}>{shown.text}</pre>
+        </DelimitedPreview>
       )
     switch (kind) {
       case 'page':

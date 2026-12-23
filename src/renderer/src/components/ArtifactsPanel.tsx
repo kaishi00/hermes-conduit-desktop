@@ -32,6 +32,7 @@ import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, isC
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
+import { DelimitedPreview } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
@@ -1325,7 +1326,14 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
               <Markdown text={viewer.text} />
             </div>
           ) : (
-            <pre className="ws-code artifact-text">{viewer.text}</pre>
+            <DelimitedPreview
+              key={viewer.item.id}
+              path={elsewhere(viewer.item) ? '' : openablePath(viewer.item) ?? ''}
+              text={viewer.text}
+              truncated={viewer.truncated}
+            >
+              <pre className="ws-code artifact-text">{viewer.text}</pre>
+            </DelimitedPreview>
           )}
           {/* A long file is read only in part, as in the Folder: say so rather than end mid-document. */}
           {viewer.truncated ? <p className="meta artifact-viewer-note">{t('Only the start of this file is shown.')}</p> : null}

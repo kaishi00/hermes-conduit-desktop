@@ -28,12 +28,14 @@ vi.mock('../src/renderer/src/gateway', () => ({
         return {
           entries: [
             { name: 'notes.md', path: '/r/notes.md', mtime: version },
-            { name: 'notes.txt', path: '/r/notes.txt', mtime: 1 }
+            { name: 'notes.txt', path: '/r/notes.txt', mtime: 1 },
+            { name: 'data.tsv', path: '/r/data.tsv', mtime: 1 }
           ]
         }
       if (url.pathname.endsWith('/read-text')) {
         const file = url.searchParams.get('path')!
         reads.push(file)
+        if (file === '/r/data.tsv') return { path: file, text: 'Name\tCost\nA\t3\nB\t2' }
         const text = `version ${version}`
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
         return { path: file, text }
@@ -399,6 +401,19 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     await type('after repair')
     await click(button('Save'))
     expect(saves[1]).toMatchObject({ content: 'after repair', expected_mtime: 5 })
+    act(() => root.unmount())
+  })
+
+  it('sorts in the Folder without changing the numbered source or the edit draft', async () => {
+    const { host, root, row, button, click } = await mountFolder()
+    await click(row('data.tsv'))
+    await click(host.querySelectorAll('thead button')[1])
+    expect(host.querySelector('tbody th')?.textContent).toBe('3')
+    await click(host.querySelector('.dt-tools button'))
+    expect(host.querySelectorAll('.ws-line')[1].textContent).toContain('A\t3')
+    await click(button('Edit'))
+    expect(host.querySelector('textarea')?.value).toBe('Name\tCost\nA\t3\nB\t2')
+    expect(saves).toHaveLength(0)
     act(() => root.unmount())
   })
 

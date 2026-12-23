@@ -30,6 +30,7 @@ import {
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
+import { DelimitedPreview } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -721,15 +722,9 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
             {open.preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
           </div>
         ) : (
-          <pre className="ws-code">
-            {open.preview.text.split('\n').map((line, index) => (
-              <div key={index} className="ws-line">
-                <span className="ws-num">{index + 1}</span>
-                <span>{line || ' '}</span>
-              </div>
-            ))}
-            {open.preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
-          </pre>
+          <DelimitedPreview path={open.entry.path} text={open.preview.text} truncated={open.preview.truncated}>
+            <SourceLines preview={open.preview} />
+          </DelimitedPreview>
         )
       ) : !open.error ? (
         <p className="meta">{t('Loading…')}</p>
@@ -908,5 +903,20 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         </div>
       ) : null}
     </aside>
+  )
+}
+
+// Defer building the numbered lines until the source is actually visible.
+function SourceLines({ preview }: { preview: FilePreview }) {
+  return (
+    <pre className="ws-code">
+      {preview.text.split('\n').map((line, index) => (
+        <div key={index} className="ws-line">
+          <span className="ws-num">{index + 1}</span>
+          <span>{line || ' '}</span>
+        </div>
+      ))}
+      {preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
+    </pre>
   )
 }
