@@ -98,7 +98,7 @@ export function TalkControlSetting() {
   }
   // This is a draft edit only. Never infer a number or change the command grammar.
   const missingCount = !busy && phase === 'idle'
-    ? /^scroll (up|down) (to|for) (steps|times|pages)$/.exec(command.trim())
+    ? /^scroll (up|down) (to|for) (steps|times|pages)[.!]?$/.exec(command.trim().toLowerCase())
     : null
   async function invoke(mode: 'dry-run' | 'live') {
     const input = { command: command.trim(), app: app.trim() }

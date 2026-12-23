@@ -255,7 +255,11 @@ it.each([
   ['scroll up for steps', '2', 'scroll up two steps', 2],
   ['scroll down to pages', '3', 'scroll down three pages', 13],
   ['scroll down for times', '4', 'scroll down four times', 4],
-  ['scroll up to times', '5', 'scroll up five times', 5]
+  ['scroll up to times', '5', 'scroll up five times', 5],
+  ['Scroll down to pages.', '2', 'scroll down two pages', 9],
+  ['SCROLL UP FOR STEPS!', '3', 'scroll up three steps', 3],
+  ['Scroll up to times', '4', 'scroll up four times', 4],
+  ['scroll down for steps.', '1', 'scroll down one step', 1]
 ] as const)('offers an explicit edit for "%s" and waits for Preview', async (words, pick, corrected, amount) => {
   const run = vi.fn(async () => ({ ok: true, app: 'Fixture app', width: 800, height: 600 }))
   talk.mockImplementation(({ text, app, mode }) => runTalk(text, {
@@ -280,7 +284,7 @@ it.each([
   await act(async () => getButton('Preview').click())
   expect(talk.mock.calls).toEqual([[{ text: corrected, app: 'Fixture app', mode: 'dry-run' }]])
   expect(run.mock.calls).toEqual([['fixture', { action: 'capture', args: { mode: 'som', app: 'Fixture app' } }]])
-  expect(host.querySelector('[role=status]')?.textContent).toContain('scroll ' + words.split(' ')[1] + ' ' + amount)
+  expect(host.querySelector('[role=status]')?.textContent).toContain('scroll ' + corrected.split(' ')[1] + ' ' + amount)
   expect(getButton('Run').disabled).toBe(false)
 })
 
@@ -290,7 +294,9 @@ it('never suggests a count for unclear directions, targets, compound commands or
     'screw up by five', 'screw up one step', 'scroll down to inflict play', 'scroll down to and click play',
     'scroll down to', 'scroll up for', 'scroll up to Settings', 'scroll down to pages in Mail',
     'scroll up or down to steps', 'click scroll down to steps', 'scroll down to pages?', 'scroll up two steps',
-    'scroll down to steps\nclick Play', 'we scroll down to steps'
+    'scroll down to steps\nclick Play', 'we scroll down to steps', 'Scroll up for steps?',
+    'Scroll down to pages..', 'Scroll up for steps!!', 'Scroll down to pages,', 'Do not scroll down to pages.',
+    'Scroll down to pages. Click Play', 'Scroll up for steps and scroll down.', 'Scroll up or down to pages.'
   ]) {
     editDraft(text)
     expect(getButton('1')).toBeUndefined()
@@ -304,13 +310,20 @@ it('clears a stale preview on manual correction and drops the choices when recor
   editDraft('scroll down')
   await act(async () => getButton('Preview').click())
   expect(getButton('Run').disabled).toBe(false)
-  editDraft('scroll up to pages')
+  editDraft('Scroll up to pages.')
   expect(getButton('Run').disabled).toBe(true)
   expect(host.querySelector('[role=status]')?.textContent).not.toContain('Scroll down')
   expect(getButton('1')).toBeTruthy()
   const id = releaseTake()
   expect(getButton('1')).toBeUndefined()
-  act(() => report({ id, kind: 'words', text: 'scroll up for times' }))
+  act(() => getButton('Cancel').click())
+  act(() => report({ id, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('Scroll up to pages.')
+  expect(getButton('1')).toBeTruthy()
+  expect(getButton('Run').disabled).toBe(true)
+  const next = releaseTake()
+  act(() => report({ id: next, kind: 'words', text: 'Scroll up for times!' }))
+  expect(draft()).toBe('Scroll up for times!')
   expect(getButton('1')).toBeTruthy()
   await mountPanel('https://first.invalid', 'work')
   expect(getButton('1')).toBeUndefined()
