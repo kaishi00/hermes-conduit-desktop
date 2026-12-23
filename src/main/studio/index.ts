@@ -915,7 +915,9 @@ function registerStudioIpc(): void {
     try {
       // A local save dialog belongs only to this window, never to mirrored or relayed acts.
       if (a.op === 'save-shot-list') {
-        const current = hostFilms?.has(id) ? hostFilms.cachedView(id) : view(id)
+        const hosted = hostFilms?.has(id)
+        const current = hosted ? hostFilms?.cachedView(id) ?? null : view(id)
+        const p = !hosted && a.format === 'frames' ? productions.get(id) : undefined
         const ok = await saveShotList(current, a, async (name, format) => {
           if (!studioWindow) return undefined
           const r = await dialog.showSaveDialog(studioWindow, {
@@ -924,7 +926,10 @@ function registerStudioIpc(): void {
             filters: [{ name: t('Shot list'), extensions: [format] }]
           })
           return r.canceled ? undefined : r.filePath
-        })
+        }, p && tools ? {
+          data: p.data, tools,
+          current: () => productions.get(id) === p && !hostFilms?.has(id) ? view(id) : null
+        } : undefined)
         return { ok }
       }
       return { ok: (await act(id, a)) ?? null }

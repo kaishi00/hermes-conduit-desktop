@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react'
 import type { Beat, ChangeKind, Need, ShelfItem, StudioView } from '@shared/studio'
 import { STUDIO_FPS, slotVersion, studioFileUrl } from '@shared/studio'
 import { t } from '@shared/i18n'
-import { shotListJSON, type ShotListFormat } from '@shared/shotList'
+import { MAX_SHOT_STILLS, shotListJSON, type ShotListFormat } from '@shared/shotList'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
@@ -111,11 +111,15 @@ function RowPicture({ v, r, w, h }: { v: StudioView; r: ShotRow; w: number; h: n
 
 /** The Working Cut can change while a native picker is open. Keep feedback with that film and Cut. */
 function SaveShots({ v }: { v: StudioView }) {
+  const cut = v.cuts.working
+  const local = !v.home && !!cut?.file && !v.problem
+  const label = 'HTML + ' + t('Frames')
   const [format, setFormat] = useState<ShotListFormat>('json')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null)
+  const unavailable = format === 'frames' && (!local || cut.items.length > MAX_SHOT_STILLS)
   const save = async () => {
-    if (busy) return
+    if (busy || unavailable) return
     const expected = shotListJSON(v)
     if (!expected) return setNotice({ text: t('Show the Cut you want to export first.'), failed: true })
     setBusy(true)
@@ -134,13 +138,16 @@ function SaveShots({ v }: { v: StudioView }) {
   return (
     <>
       <select aria-label={t('Format')} value={format} disabled={busy} onChange={e => {
-        setFormat(e.target.value === 'html' ? 'html' : 'json')
+        setFormat(e.target.value === 'frames' ? 'frames' : e.target.value === 'html' ? 'html' : 'json')
         setNotice(null)
       }}>
         <option value="json">JSON</option>
         <option value="html">HTML</option>
+        {!v.home && <option value="frames" disabled={!local || cut.items.length > MAX_SHOT_STILLS}>
+          {label} · ≤{MAX_SHOT_STILLS} {t('Shots')}
+        </option>}
       </select>
-      <button disabled={busy} onClick={() => void save()}>{t('Save')} · {t('Working Cut')} · {format.toUpperCase()}</button>
+      <button disabled={busy || unavailable} onClick={() => void save()}>{t('Save')} · {t('Working Cut')} · {format === 'frames' ? label : format.toUpperCase()}</button>
       {notice ? <span role={notice.failed ? 'alert' : 'status'} className="small" style={{ overflowWrap: 'anywhere' }}>{notice.text}</span> : null}
     </>
   )

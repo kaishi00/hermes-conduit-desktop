@@ -169,6 +169,26 @@ describe('saving the Working Cut shot list', () => {
     expect(el.textContent).toContain('Saved notes.json')
   })
 
+  it('offers frames only by explicit local selection and resets the choice on a new Cut', async () => {
+    show(film('selected'))
+    const format = () => el.querySelector<HTMLSelectElement>('.sl-head select')!
+    expect(format().value).toBe('json')
+    act(() => {
+      format().value = 'frames'
+      format().dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(acts).toHaveLength(0)
+    expect(save().textContent).toContain('HTML + Frames')
+    answer = () => ({ ok: { saved: 'frames.html' } })
+    act(() => save().click())
+    await flush()
+    expect(acts[0]).toMatchObject({ op: 'save-shot-list', format: 'frames', host: null })
+    draw(film('other'))
+    expect(format().value).toBe('json')
+    draw({ ...film('other'), home: { host: 'host', name: 'Hosted' } })
+    expect(format().querySelector('option[value=frames]')).toBeNull()
+  })
+
   it('defaults to JSON and saves HTML only after choosing it for this Cut', async () => {
     show(film('selected'))
     const format = () => el.querySelector<HTMLSelectElement>('.sl-head select[aria-label="Format"]')!

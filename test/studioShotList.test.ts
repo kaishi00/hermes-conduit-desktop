@@ -1,10 +1,12 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Window } from 'happy-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { saveShotList } from '../src/main/studio/saveShotList'
-import { shotListJSON, type SaveShotList } from '../src/shared/shotList'
+import { samples } from '../src/main/studio/shotStills'
+import { shotList, shotListJSON, type SaveShotList } from '../src/shared/shotList'
 import type { StudioView } from '../src/shared/studio'
 
 function parseSheet(html: string) {
@@ -177,3 +179,108 @@ it('refuses unsupported formats, changed approvals, zero-length shots and unsafe
   expect(choose).not.toHaveBeenCalled()
   expect(await readdir(dir)).toEqual(['existing.html'])
 })
+
+it('avoids dissolves where possible and identifies shots with no clear frame', () => {
+  const v = film()
+  expect(samples(shotList(v)!)).toEqual([
+    { frame: 9, overlap: false }, { frame: 33, overlap: false }, { frame: 54, overlap: false }
+  ])
+  const c = v.cuts.working!
+  c.items[1].out = 6
+  c.starts![2] = 24
+  c.frames = 48
+  expect(samples(shotList(v)!)[1]).toEqual({ frame: 21, overlap: true })
+})
+
+async function localFilm() {
+  const v = film()
+  const cut = v.cuts.working!
+  cut.key = 'ab1234567890'
+  await mkdir(join(dir, 'cuts'))
+  const file = join(dir, 'cuts', 'cut-' + cut.key + '.mp4')
+  cut.file = file
+  const local = { data: dir, tools: { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }, current: () => v }
+  const request = () => ({ ...select(v), format: 'frames' as const })
+  return { v, file, cut, local, request }
+}
+
+it('refuses hosted, mismatched, missing, oversized and replaced previews without falling back', async () => {
+  const { v, file, cut, local, request } = await localFilm()
+  const dest = join(dir, 'out.html')
+  const choose = vi.fn(async () => dest)
+  const save = () => saveShotList(v, request(), choose, local)
+  await expect(save()).rejects.toThrow()
+  await writeFile(file, 'fixture')
+  v.home = { host: 'elsewhere', name: 'Remote' }
+  await expect(save()).rejects.toThrow()
+  delete v.home
+  cut.file = join(dir, 'older.mp4')
+  await expect(save()).rejects.toThrow()
+  cut.file = file
+  const original = v.cuts.working
+  v.cuts.working = { ...cut, frames: 49, starts: Array.from({ length: 49 }, (_, i) => i),
+    items: Array.from({ length: 49 }, () => ({ ...cut.items[0], in: 0, out: 1 })) }
+  await expect(save()).rejects.toThrow()
+  v.cuts.working = original
+  expect(choose).not.toHaveBeenCalled()
+  await expect(saveShotList(v, request(), async () => undefined, local)).resolves.toBeNull()
+  await expect(saveShotList(v, request(), async () => {
+    await writeFile(file, 'different file')
+    return dest
+  }, local)).rejects.toThrow(/made again/)
+  await expect(saveShotList(v, request(), async () => {
+    v.scenes.station.approved = null
+    return dest
+  }, local)).rejects.toThrow(/made again/)
+  expect(await readdir(dir)).toEqual(['cuts'])
+})
+
+const available = (cmd: string) => {
+  try {
+    execFileSync(cmd, ['-version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+it.skipIf(!available('ffmpeg') || !available('ffprobe'))('saves the exact preview frames and refuses stale timing and overwrites', async () => {
+  const { v, file, cut, local, request } = await localFilm()
+  // The frame number is a binary barcode across eight vertical stripes.
+  const raw = Buffer.alloc(320 * 180 * 3 * 66)
+  for (let i = 0; i < 66; i++) for (let y = 0; y < 180; y++) for (let bit = 0; bit < 8; bit++) {
+    const start = ((i * 180 + y) * 320 + bit * 40) * 3
+    raw.fill(i & (1 << bit) ? 255 : 0, start, start + 120)
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '320x180', '-r', '24',
+    '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { input: raw })
+  const dest = join(dir, 'review.html')
+  const save = () => saveShotList(v, request(), async (name, format) => {
+    expect(format).toBe('html')
+    expect(name).toContain('Frames')
+    return dest
+  }, local)
+  cut.fps = 30
+  await expect(save()).rejects.toThrow(/Picture not available/)
+  cut.fps = 24
+  cut.frames = 65
+  cut.items[2].out--
+  await expect(save()).rejects.toThrow(/Picture not available/)
+  cut.frames = 66
+  cut.items[2].out++
+  await save()
+  const body = await readFile(dest, 'utf8')
+  expect(body).not.toMatch(/private prompt|not for export|films\/train|\.mp4|<script|https?:/)
+  expect(body).toContain('Frame 9 · 0.375 s')
+  const images = [...body.matchAll(/src="data:image\/jpeg;base64,([^"]+)"/g)]
+  expect(images.map(([, data]) => {
+    const gray = execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], { input: Buffer.from(data, 'base64') })
+    expect(gray.length).toBe(320 * 180)
+    let n = 0
+    for (let bit = 0; bit < 8; bit++) if (gray[90 * 320 + bit * 40 + 20] > 128) n |= 1 << bit
+    return n
+  })).toEqual([9, 33, 54])
+  await writeFile(dest, 'newer')
+  await expect(save()).rejects.toThrow(/New file name/)
+  expect(await readFile(dest, 'utf8')).toBe('newer')
+}, 30_000)

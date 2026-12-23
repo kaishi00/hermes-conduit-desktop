@@ -1,6 +1,7 @@
 import { STUDIO_FPS, type StudioView } from './studio'
 
-export type ShotListFormat = 'json' | 'html'
+export const MAX_SHOT_STILLS = 48
+export type ShotListFormat = 'json' | 'html' | 'frames'
 export type SaveShotList = { op: 'save-shot-list'; folder: string; host: string | null; expected: string; format?: ShotListFormat }
 
 /** Only what the Working Cut records. No paths, notes, prompts or guesses from the current plan.
