@@ -47,6 +47,7 @@ import { relativeTime } from '../state/pulseLook'
 import { CardView } from './BoardView'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { SlidePdf } from './SlideHandout'
 import { PageCard, PageFull } from './PagePreview'
 import { PageLoading } from './PageLoading'
 import { PictureProfile } from './Picture'
@@ -511,6 +512,7 @@ export function LivePageFull({
           ))}
         </Select>
       ) : null}
+      {deck && <SlidePdf html={deck} />}
       {deck && deckRead ? (
         <button className="secondary" onClick={() => void present(deck, deckRead)}>
           {t('Present slides')}

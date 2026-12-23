@@ -223,6 +223,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 export function PageFull({ live, url, name, onClose, children, storage, note, freezeAppearance }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return
       if (event.key === 'Escape' && !inSelectMenu(event)) {
         event.preventDefault()
         event.stopPropagation()

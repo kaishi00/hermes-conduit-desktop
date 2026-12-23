@@ -621,6 +621,7 @@ export interface ConduitApi {
   liveOpen(path: string, query?: Record<string, string>, host?: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
   /** A live call's socket opened with a single-use token the host mints at `path` (Gemini Live); the token stays in the main process. */
   /** A page Hermes drew, served on its own scheme for a sandboxed frame; null when it's too large. */
+  saveSlideHandout(snapshot: import('./slideHandout').SlideHandout): Promise<import('./slideHandout').HandoutResult>
   pageUrl(html: string, storage?: boolean): Promise<string | null>
   /** The key a workbench Browser tab's host page names the dashboard on screen by (hostPageUrl); null while signed out. */
   hostPageKey(): Promise<string | null>
@@ -1189,6 +1190,7 @@ export const IPC = {
   pluginRelease: 'conduit:plugin-release',
   liveOpen: 'conduit:live-open',
   liveOpenMinted: 'conduit:live-open-minted',
+  saveSlideHandout: 'conduit:save-slide-handout',
   pageUrl: 'conduit:page-url',
   hostPageKey: 'conduit:host-page-key',
   pageServed: 'conduit:page-served',

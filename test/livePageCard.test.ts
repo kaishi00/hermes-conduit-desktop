@@ -247,6 +247,44 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
   type PageUrl = (html: string, storage?: boolean) => Promise<string | null>
   const pageUrlOf = () => (window as unknown as { conduit: { pageUrl: PageUrl } }).conduit
 
+  it('reviews slide text before saving and keeps the page open after cancellation, collision and retry', async () => {
+    const m = hostWith({ html: () => DECK })
+    const calls: unknown[] = []
+    const results = ['cancelled', 'exists', 'saved']
+    Object.assign(pageUrlOf(), {
+      saveSlideHandout: async (copy: unknown) => {
+        calls.push(copy)
+        return results.shift()
+      }
+    })
+    const Card = await livePageCard()
+    const click = (label: string) => act(() => [...document.querySelectorAll('button')].find(button => button.textContent === label)!.click())
+    try {
+      await act(async () => m.root.render(renderer(Card, { id: 'deck', version: 1 })))
+      await settle()
+      click('Open full screen')
+      await settle()
+      const reader = document.querySelector('iframe')
+      click('PDF · Text only')
+      await settle()
+      expect([...document.querySelectorAll('dialog h2')].map(h => h.textContent)).toEqual(['One', 'Two'])
+      expect(calls).toEqual([])
+      click('Save a copy…')
+      await settle()
+      expect(document.querySelector('dialog[open]')).not.toBeNull()
+      click('Save a copy…')
+      await settle()
+      expect(document.querySelector('dialog [role=alert]')?.textContent).toContain('New file name')
+      click('Save a copy…')
+      await settle()
+      expect(document.querySelector('dialog[open]')).toBeNull()
+      expect(document.querySelector('iframe')).toBe(reader)
+      expect(calls).toHaveLength(3)
+      for (const copy of calls) expect(copy).toMatchObject({ slides: [['One'], ['Two']] })
+    } finally {
+      act(() => m.root.unmount())
+    }
+  })
   it('presents a marked deck without storage and returns to the storage-backed frame on Done', async () => {
     const m = hostWith({ html: () => DECK, data: () => ({ count: 7 }) })
     const calls: { html: string; storage: boolean }[] = []

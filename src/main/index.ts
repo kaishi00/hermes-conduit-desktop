@@ -51,6 +51,7 @@ import {
 } from '../shared/ipc'
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
+import { saveHandout } from './slideHandout'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
 import { browserKey } from '../shared/sharedBrowser'
@@ -2453,6 +2454,11 @@ function registerIpc(): void {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
+  })
+  ipcMain.handle(IPC.saveSlideHandout, (event, snapshot: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner || event.senderFrame !== event.sender.mainFrame) return 'failed'
+    return saveHandout(owner, snapshot)
   })
   ipcMain.handle(IPC.pageUrl, (_event, html: unknown, storage: unknown) => pageUrl(html, storage))
   // The asking window's own Hermes: a dashboard window's or a far chat window's, else the one on screen (issue 1823).

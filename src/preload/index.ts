@@ -252,6 +252,7 @@ const api: ConduitApi = {
   pluginRelease: () => ipcRenderer.invoke(IPC.pluginRelease),
   liveOpen: (path, query, host) => ipcRenderer.invoke(IPC.liveOpen, path, query, host),
   liveOpenMinted: path => ipcRenderer.invoke(IPC.liveOpenMinted, path),
+  saveSlideHandout: snapshot => ipcRenderer.invoke(IPC.saveSlideHandout, snapshot),
   pageUrl: (html, storage) => ipcRenderer.invoke(IPC.pageUrl, html, storage),
   hostPageKey: () => ipcRenderer.invoke(IPC.hostPageKey),
   pageServed: url => ipcRenderer.invoke(IPC.pageServed, url),
