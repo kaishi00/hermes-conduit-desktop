@@ -37,6 +37,14 @@ class Chat {
   start() { this.state = applyEvent(this.state, { type: 'message.start', payload: {} }) }
   send(text: string) { this.state = addPendingUser(this.state, text) }
   interim(text: string) { this.state = applyEvent(this.state, { type: 'message.interim', payload: { text } }) }
+  delta(text: string) { this.state = applyEvent(this.state, { type: 'message.delta', payload: { text } }) }
+  /** Stopped by its event alone: no "Stopped" notice is drawn. */
+  interrupt() {
+    this.state = applyEvent(this.state, { type: 'message.interrupted', payload: {} })
+    this.done++
+  }
+  /** The complete that can follow an interrupt. */
+  lateComplete(status?: string) { this.state = applyEvent(this.state, { type: 'message.complete', payload: status ? { status } : {} }) }
   finish(text: string, status = 'complete') {
     this.state = applyEvent(this.state, { type: 'message.complete', payload: { text, status } })
     this.done++
@@ -58,8 +66,8 @@ describe('which turns Hermes started itself', () => {
     c.start()
     c.interim('Reading what it found.')
     c.finish('The helper found it.')
-    expect(turns.end(c.state.items)).toBe('The helper found it.')
-    expect(turns.end(c.state.items)).toBeNull()
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: 'The helper found it.' })
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: null })
   })
 
   it('leaves out an answer to a message, steps on the way included', () => {
@@ -69,7 +77,7 @@ describe('which turns Hermes started itself', () => {
     c.start()
     c.interim('Checking.')
     c.finish('Rotated.')
-    expect(turns.end(c.state.items)).toBeNull()
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: false, reply: null })
   })
 
   it('tells a message typed meanwhile from the turn it ran in', () => {
@@ -78,10 +86,10 @@ describe('which turns Hermes started itself', () => {
     c.start()
     c.send('thanks')
     c.finish('The helper found it.')
-    expect(turns.end(c.state.items)).toBe('The helper found it.')
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: 'The helper found it.' })
     c.start()
     c.finish('Any time.')
-    expect(turns.end(c.state.items)).toBeNull()
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: false, reply: null })
   })
 
   it('leaves out a stopped or failed turn, one that says nothing, and one already running', () => {
@@ -90,25 +98,61 @@ describe('which turns Hermes started itself', () => {
       const turns = new SelfStartedTurns(c.state.items, false)
       c.start()
       c.finish('Half of it', status)
-      expect(turns.end(c.state.items)).toBeNull()
+      expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: null })
     }
     const quiet = chat()
     const turns = new SelfStartedTurns(quiet.state.items, false)
     quiet.start()
     quiet.interim('Looking.')
     quiet.finish('[SILENT]')
-    expect(turns.end(quiet.state.items)).toBeNull()
+    expect(turns.end(quiet.state.items, quiet.state.turnEnd)).toEqual({ self: true, reply: null })
     const joined = chat()
     joined.start()
     const late = new SelfStartedTurns(joined.state.items, true)
     joined.finish('The helper found it.')
-    expect(late.end(joined.state.items)).toBeNull()
+    expect(late.end(joined.state.items, joined.state.turnEnd)).toEqual({ self: false, reply: null })
   })
 
   it('stays quiet when the rows were read again', () => {
     const c = chat()
     const turns = new SelfStartedTurns(c.state.items, false)
-    expect(turns.end(c.state.items.map((item, i) => ({ ...item, key: `again-${i}` })))).toBeNull()
+    expect(turns.end(c.state.items.map((item, i) => ({ ...item, key: `again-${i}` })), 'finished')).toEqual({ self: false, reply: null })
+  })
+
+  it('leaves out a turn an interrupt stopped, and its late notice never silences the next one', () => {
+    for (const status of [undefined, 'interrupted']) {
+      const c = chat()
+      const turns = new SelfStartedTurns(c.state.items, false)
+      c.start()
+      c.delta('Half of')
+      c.interrupt()
+      expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: null })
+      c.lateComplete(status)
+      expect(c.state.turnEnd).toBe('cut')
+      turns.idle(c.state.items)
+      c.start()
+      c.finish('The helper found it.')
+      expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: 'The helper found it.' })
+    }
+  })
+
+  it('knows a request stopped before it drew anything as the user\'s', () => {
+    const c = chat()
+    const turns = new SelfStartedTurns(c.state.items, false)
+    c.send('and the logs?')
+    c.start()
+    c.interrupt()
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: false, reply: null })
+  })
+
+  it('goes on from rows read again between turns', () => {
+    const c = chat()
+    const turns = new SelfStartedTurns(c.state.items, false)
+    c.state = { ...c.state, items: c.state.items.map((item, i) => ({ ...item, key: `again-${i}` })) }
+    turns.idle(c.state.items)
+    c.start()
+    c.finish('The helper found it.')
+    expect(turns.end(c.state.items, c.state.turnEnd)).toEqual({ self: true, reply: 'The helper found it.' })
   })
 })
 
@@ -117,6 +161,8 @@ describe('a Classic call', () => {
   let host: HTMLElement
   let chat: Chat
   let home: Chat | null
+  let loading: boolean
+  const turns = (c: Chat) => ({ items: c.state.items, running: c.state.running, turnsDone: c.done, turnEnd: c.state.turnEnd, loading })
   const onSay = vi.fn()
   const draw = async () => {
     const path = '../src/renderer/src/components/VoiceCall.tsx'
@@ -125,8 +171,7 @@ describe('a Classic call', () => {
     await act(async () => {
       root.render(createElement(VoiceCall, {
         running: chat.state.running, turnsDone: chat.done, lastReply: last?.kind === 'assistant' ? last.text : null,
-        items: chat.state.items, onStop: vi.fn(), onSay, onEnd: vi.fn(),
-        ...(home ? { home: { items: home.state.items, running: home.state.running, turnsDone: home.done } } : {})
+        onStop: vi.fn(), onSay, onEnd: vi.fn(), home: turns(home ?? chat), side: home ? turns(chat) : undefined
       }))
     })
   }
@@ -141,6 +186,7 @@ describe('a Classic call', () => {
     vi.clearAllMocks()
     chat = new Chat()
     home = null
+    loading = false
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -223,7 +269,13 @@ describe('a Classic call', () => {
   })
 
   it('says one from the home chat while it talks in a side chat, and waits while muted', async () => {
-    home = new Chat()
+    // A home chat has a history, and its side chat starts after the call does.
+    chat.send('look into it')
+    chat.start()
+    chat.finish('A helper is on it.')
+    await draw()
+    home = chat
+    chat = new Chat()
     await draw()
     const mute = Array.from(host.querySelectorAll('button')).find(b => /mute/i.test(b.getAttribute('aria-label') ?? b.title ?? ''))!
     await act(async () => mute.click())
@@ -234,5 +286,57 @@ describe('a Classic call', () => {
     expect(said()).toEqual([])
     await act(async () => mute.click())
     expect(said()).toEqual(['W3 is done.'])
+  })
+
+  it('starts from the history once it has loaded', async () => {
+    loading = true
+    await draw()
+    chat.send('look into it')
+    chat.start()
+    chat.finish('A helper is on it.')
+    await draw()
+    loading = false
+    await draw()
+    expect(said()).toEqual([])
+    chat.start()
+    await draw()
+    chat.finish('The helper is done.')
+    await draw()
+    expect(said()).toEqual(['The helper is done.'])
+  })
+
+  it('says a reply whose end shows before it is counted', async () => {
+    await draw()
+    chat.start()
+    await draw()
+    chat.finish('The helper is done.')
+    chat.done--
+    await draw()
+    chat.done++
+    await draw()
+    expect(said()).toEqual(['The helper is done.'])
+  })
+
+  it('waits on for the answer when such a turn is stopped or says nothing', async () => {
+    for (const end of [(c: Chat) => { c.delta('Half of'); c.interrupt() }, (c: Chat) => c.finish('[SILENT]')]) {
+      let now = 1_000
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+      lines.length = 0
+      await draw()
+      talk(() => { now += 300 })
+      chat.start()
+      await draw()
+      await act(async () => { mic.level(0); now += 5_000; mic.level(0) })
+      chat.send('my request')
+      end(chat)
+      await draw()
+      expect(said()).toEqual([])
+      chat.start()
+      await draw()
+      chat.finish('Here is your answer.')
+      await draw()
+      expect(said()).toEqual(['Here is your answer.'])
+      await quiet()
+    }
   })
 })
