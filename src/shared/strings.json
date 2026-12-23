@@ -79640,5 +79640,20 @@
     "tr": "Yalnızca kararlı sürümler, Conduit'inizle gelen eklenti sürümünde kalır. Bu panodaki eklentinin önce bir kez güncellenmesi gerekir; o zamana kadar Hermes en yenisini yükler.",
     "zh-Hans": "“仅稳定版本”会停留在随你的 Conduit 发布的插件版本。此仪表板的插件需要先更新一次；在此之前 Hermes 会安装最新版本。",
     "zh-Hant": "「僅穩定版本」會停留在隨你的 Conduit 發布的外掛版本。此儀表板的外掛需要先更新一次；在此之前 Hermes 會安裝最新版本。"
+  },
+  "Hermes couldn’t say whether it got your voice message. Check the chat before you send it again.": {
+    "de": "Hermes konnte nicht sagen, ob deine Sprachnachricht angekommen ist. Sieh im Chat nach, bevor du sie erneut sendest.",
+    "es": "Hermes no pudo confirmar si recibió tu mensaje de voz. Revisa el chat antes de volver a enviarlo.",
+    "fr": "Hermes n’a pas pu dire s’il a reçu votre message vocal. Vérifiez la discussion avant de le renvoyer.",
+    "id": "Hermes tidak dapat memastikan apakah pesan suara Anda diterima. Periksa obrolan sebelum mengirimnya lagi.",
+    "it": "Hermes non ha potuto confermare di aver ricevuto il tuo messaggio vocale. Controlla la chat prima di inviarlo di nuovo.",
+    "ja": "ボイスメッセージが届いたかどうか、Hermesで確認できませんでした。もう一度送信する前にチャットを確認してください。",
+    "ko": "Hermes가 음성 메시지를 받았는지 확인할 수 없었습니다. 다시 보내기 전에 채팅을 확인하세요.",
+    "pl": "Hermes nie mógł potwierdzić, czy otrzymał Twoją wiadomość głosową. Sprawdź czat, zanim wyślesz ją ponownie.",
+    "pt-BR": "O Hermes não conseguiu confirmar se recebeu sua mensagem de voz. Confira o chat antes de enviá-la de novo.",
+    "ru": "Hermes не смог подтвердить, что получил голосовое сообщение. Проверьте чат, прежде чем отправлять его снова.",
+    "tr": "Hermes sesli mesajınızı alıp almadığını doğrulayamadı. Yeniden göndermeden önce sohbeti kontrol edin.",
+    "zh-Hans": "Hermes 无法确认是否收到了你的语音消息。再次发送前，请先查看聊天。",
+    "zh-Hant": "Hermes 無法確認是否收到了你的語音訊息。再次傳送前，請先查看聊天。"
   }
 }
