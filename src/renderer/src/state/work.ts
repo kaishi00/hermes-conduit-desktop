@@ -37,6 +37,8 @@ export interface WorkItem {
   ref: string
   kind: WorkKind
   status: string
+  assignmentState?: string
+  coordinatorRows?: import('./transcript').CoordinatorReceipt[]
   title: string
   goal: string
   sessionId: string
@@ -136,14 +138,28 @@ function modelLabel(value: unknown): string {
   return model ? (effort ? `${model} · ${effort}` : model) : ''
 }
 
+/** Which of the chat's rows Conduit wrote, as the host proved them: the coordinator's, and (a newer host's `note_rows`) other bots' answers and other workstreams' facts. */
+function noteReceipts(...lists: unknown[]): { coordinatorRows?: import('./transcript').CoordinatorReceipt[] } {
+  const kinds = [['start', 'send'], ['answer', 'peer']]
+  const rows = lists.flatMap((list, n) =>
+    Array.isArray(list) && list.length <= 129 &&
+    list.every(x => x && Number.isSafeInteger(x.row_id) && x.row_id > 0 && Number.isSafeInteger(x.bytes) && x.bytes > 0 && kinds[n]!.includes(x.kind))
+      ? (list as import('./transcript').CoordinatorReceipt[])
+      : []
+  )
+  return rows.length ? { coordinatorRows: rows } : {}
+}
+
 export function parseItem(row: Row): WorkItem | null {
   const ref = str(row.ref).trim()
   if (!ref) return null
   const approval = row.approval && typeof row.approval === 'object' ? (row.approval as Row) : null
   return {
     ref,
+    ...(row.kind === 'workstream' ? noteReceipts(row.coordinator_rows, row.note_rows) : {}),
     kind: KINDS.includes(row.kind as WorkKind) ? (row.kind as WorkKind) : 'workstream',
     status: str(row.status),
+    ...(row.kind === 'workstream' && str(row.assignment_state) ? { assignmentState: str(row.assignment_state) } : {}),
     title: str(row.title).trim(),
     goal: str(row.goal).trim(),
     sessionId: str(row.session_id),
@@ -381,7 +397,8 @@ export function shownTitle(item: WorkItem): string {
 
 /** What it's doing now: waiting for agents it started, else its checklist's step in progress, else the tool step it's on. */
 export function doing(item: WorkItem): string | null {
-  if (!isWorking(item) && item.status !== 'needs_you') return null
+  // Put away while it said it needed the user: nothing is going on in it.
+  if (item.closed || (!isWorking(item) && item.status !== 'needs_you')) return null
   if (isWorking(item) && item.agents > 0) return t('Waiting for {count} background agents', { count: item.agents })
   return item.checklist.find(step => step.state === 'doing')?.text ?? (item.step || null)
 }
@@ -424,6 +441,7 @@ export function statusWord(status: string): string {
 export function statusText(item: WorkItem): string {
   if (item.closed && ['needs_you', 'interrupted', 'starting', 'running', 'waiting'].includes(item.status)) return t('Resolved')
   if (item.kind === 'workstream' && !item.closed && item.screenAsk) return t('Needs you')
+  if (item.kind === 'workstream' && item.status === 'running' && (item.assignmentState === 'waiting' || item.assignmentState === 'recovering')) return statusWord('waiting')
   const other = item.bot || t('Another bot')
   if (item.kind === 'ask_out') {
     if (item.status === 'waiting') return item.delivered ? t('Waiting on {bot}', { bot: other }) : t('Not delivered to {bot} yet', { bot: other })
@@ -470,7 +488,7 @@ export function manageTitle(manage: WorkManage, botName: string): string {
     case 'unpin':
       return t('Unpin')
     case 'resolve':
-      return t('Resolve')
+      return t('Mark as resolved')
     case 'leave_alone':
       return t('Keep {bot} out of this', { bot: botName })
     case 'coordinate':

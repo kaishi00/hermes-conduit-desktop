@@ -50,7 +50,7 @@ interface Props {
   snapshot: WorkSnapshot | null
   error: string | null
   onReload: () => void
-  /** A question answered here: Needs you reads its list again, so its row goes now. */
+  /** A question answered here, or work put away or reopened: Needs you reads its list again, so its row goes now. */
   onAnswered?: () => void
   onOpenChat: (item: WorkItem) => void
   /** Reads a row's chat ahead as the pointer or focus reaches it, so opening it draws it at once (desktop#612). */
@@ -134,7 +134,9 @@ function WorkCard({
   const opensChat = item.kind === 'workstream' && !!item.sessionId
   const hasMenu = workMenuItems(item, botName).length > 0
   const handOver = item.manage.find(manage => manage === 'leave_alone' || manage === 'coordinate')
-  const rowManage = item.manage.filter(manage => manage !== handOver)
+  // Putting it away (or taking it back) shows on every card that allows it, opened or not: one tap, no status to pick.
+  const file = item.manage.find(manage => manage === 'resolve' || manage === 'reopen')
+  const rowManage = item.manage.filter(manage => manage !== handOver && manage !== file)
   const tone = workTone(item)
   // The mark follows the status, as the phone's BotWorkLook.symbol: a stopped card is grey with a stop mark, not a check.
   const mark =
@@ -330,6 +332,12 @@ function WorkCard({
             </div>
           ) : null}
         </div>
+      ) : null}
+      {file ? (
+        <button className="secondary work-file" disabled={busy} onClick={() => void act(file)}>
+          <Icon name={file === 'resolve' ? 'check' : 'undo'} />
+          {manageTitle(file, botName)}
+        </button>
       ) : null}
       {problem ? <div className="error-text" role="alert">{problem}</div> : null}
     </div>
@@ -586,6 +594,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     try {
       await gateway.http('POST', workPath(`${WORK}/${encodeURIComponent(ref)}/${action}`, profile), body)
       changed()
+      // One that needed the user isn't waiting on them any more, or is again.
+      if (action === 'resolve' || action === 'reopen') onAnswered?.()
       return true
     } catch (e) {
       refuse(ref, e, stamp)

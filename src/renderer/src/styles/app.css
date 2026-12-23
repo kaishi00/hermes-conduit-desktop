@@ -9806,7 +9806,7 @@ a.code-link code {
   background: var(--working);
 }
 
-/* Open chat with Pin and Resolve on one row (Eric 2026-11-20); Keep {bot} out of
+/* Open chat with Pin on one row (Eric 2026-11-20); Keep {bot} out of
    this on its own row under them (Eric 2026-11-21). */
 .work-buttons {
   display: flex;
@@ -9827,8 +9827,20 @@ a.code-link code {
   height: 15px;
 }
 
-/* Pin and Resolve go together: on Open chat's row when they fit, else both
-   on the next, never one left on a row of its own. */
+/* Mark as resolved (Reopen on the Resolved list), last on every card that allows it. */
+.work-file {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-file svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Pin: on Open chat's row when it fits, else on the next. */
 .work-manage {
   margin-left: auto;
   display: flex;
@@ -11407,6 +11419,11 @@ div.agent-tool {
 .cron-report-head .meta {
   font-size: 11px;
   white-space: nowrap;
+}
+.cron-report-head .work-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .brief-card {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
