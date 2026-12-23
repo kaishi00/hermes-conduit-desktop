@@ -22,18 +22,53 @@ export function attachStudio(o: StudioOpts) {
   const inStage = parent !== window
   const tell = (type: string, d: Record<string, unknown> = {}) => { if (inStage) parent.postMessage({ studio: type, ...d }, '*') }
   const frames = () => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  let t = 0, playing = false, t0 = 0, w0 = 0, busy = false
-  // only a real Promise is waited for: a GSAP timeline is thenable and settles when it completes
-  const show = async (x: number) => { const r = o.seek(x); if (r instanceof Promise) await r }
-  const seek = async (x: number) => { t = Math.max(0, Math.min(o.dur, x)); await show(t); await frames(); return t }
-  const loop = async () => {
-    if (!playing) return
-    if (!busy) {
-      busy = true
-      const x = t0 + (performance.now() - w0) / 1000
-      if (x >= o.dur) { playing = false; await seek(o.dur); tell('time', { t, playing: false, ended: true }) }
-      else { t = x; await show(t); tell('time', { t, playing: true }) }
-      busy = false
+  let t = 0, generation = 0
+  // A draw already in flight can still move the elements, even across a hook replacement.
+  // Wait for it, then let only the newest request draw. No need to queue the paint ticks.
+  let drawing: Promise<void> | undefined = w.__studioOff?.()
+  const show = async (x: number, turn: number) => {
+    if (drawing) await drawing
+    if (turn !== generation) return
+    // Only wait for a real Promise: a GSAP timeline is thenable and settles when it completes.
+    const r = o.seek(x)
+    if (r instanceof Promise) {
+      drawing = r.then(() => {}, () => {})
+      await r
+    }
+  }
+  const settle = async (x: number, turn: number) => {
+    t = Math.max(0, Math.min(o.dur, x))
+    await show(t, turn)
+    if (turn === generation) await frames()
+  }
+  const seek = async (x: number) => {
+    const turn = ++generation
+    await settle(x, turn)
+    if (turn !== generation) throw new Error('Studio seek superseded')
+    return t
+  }
+  const failed = (turn: number, error: unknown) => {
+    if (turn === generation) tell('error', { message: String(error) })
+  }
+  const play = (turn: number) => {
+    if (t >= o.dur) t = 0
+    const start = t
+    const clock = performance.now()
+    const loop = async () => {
+      if (turn !== generation) return
+      const x = start + (performance.now() - clock) / 1000
+      try {
+        if (x >= o.dur) {
+          await settle(o.dur, turn)
+          if (turn === generation) tell('time', { t, playing: false, ended: true })
+          return
+        }
+        t = x
+        await show(t, turn)
+        if (turn !== generation) return
+        tell('time', { t, playing: true })
+        requestAnimationFrame(loop)
+      } catch (error) { failed(turn, error) }
     }
     requestAnimationFrame(loop)
   }
@@ -51,19 +86,28 @@ export function attachStudio(o: StudioOpts) {
     return [...m.entries()].map(([el, k]) => { const b = el.getBoundingClientRect(); return { ...k, shown: shown(el, b), box: [b.x, b.y, b.width, b.height].map(Math.round) } })
       .filter(k => k.box[2] > 2 && k.box[3] > 2 && k.shown)
   }
-  if (w.__studioOff) w.__studioOff()
   const onMessage = async (e: MessageEvent) => {
     const m = e.data || {}
-    if (!m.studioCmd) return
-    if (m.studioCmd === 'seek') { playing = false; await seek(m.t); tell('time', { t, playing: false, id: m.id }) }
-    if (m.studioCmd === 'play') { if (t >= o.dur) t = 0; playing = true; t0 = t; w0 = performance.now(); requestAnimationFrame(loop) }
-    if (m.studioCmd === 'pause') { playing = false; tell('time', { t, playing: false }) }
-    if (m.studioCmd === 'objects') { playing = false; await seek(m.t ?? t); tell('objects', { list: objects(), t, id: m.id }) }
+    if (m.studioCmd === 'play') return play(++generation)
+    if (m.studioCmd === 'pause') { generation++; tell('time', { t, playing: false }); return }
+    if (m.studioCmd !== 'seek' && m.studioCmd !== 'objects') return
+    const turn = ++generation
+    try {
+      await settle(m.t ?? t, turn)
+      if (turn !== generation) return
+      if (m.studioCmd === 'objects') tell('objects', { list: objects(), t, id: m.id })
+      else tell('time', { t, playing: false, id: m.id })
+    } catch (error) { failed(turn, error) }
   }
   const onError = (e: ErrorEvent) => tell('error', { message: String(e.message) })
   addEventListener('message', onMessage)
   addEventListener('error', onError)
-  w.__studioOff = () => { removeEventListener('message', onMessage); removeEventListener('error', onError) }
+  w.__studioOff = () => {
+    generation++
+    removeEventListener('message', onMessage)
+    removeEventListener('error', onError)
+    return drawing
+  }
   w.__studio = { dur: o.dur, w: o.w || 1920, h: o.h || 1080, seek, time: () => t }
   tell('ready', { dur: o.dur, w: o.w || 1920, h: o.h || 1080 })
 }
