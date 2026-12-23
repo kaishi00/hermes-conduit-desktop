@@ -79100,5 +79100,20 @@
     "tr": "Diğer üyelerin yanıtları odada kalır. Onayları, soruları ve başarısız turları size yine bildirilir.",
     "zh-Hans": "其他成员的回复只留在群聊里。他们的批准请求、问题和失败的轮次仍会通知你。",
     "zh-Hant": "其他成員的回覆只留在群組中。他們的核准請求、問題和失敗的輪次仍會通知你。"
+  },
+  "Picture unavailable": {
+    "de": "Bild nicht verfügbar",
+    "es": "Imagen no disponible",
+    "fr": "Image non disponible",
+    "id": "Gambar tidak tersedia",
+    "it": "Immagine non disponibile",
+    "ja": "画像を利用できません",
+    "ko": "이미지를 볼 수 없음",
+    "pl": "Obraz niedostępny",
+    "pt-BR": "Imagem indisponível",
+    "ru": "Изображение недоступно",
+    "tr": "Görsel kullanılamıyor",
+    "zh-Hans": "图片不可用",
+    "zh-Hant": "圖片無法使用"
   }
 }
