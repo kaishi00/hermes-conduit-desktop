@@ -53609,6 +53609,36 @@
     "zh-Hans": "在默认浏览器中打开",
     "zh-Hant": "在預設瀏覽器中打開"
   },
+  "Open this link in {app}?": {
+    "de": "Diesen Link in {app} öffnen?",
+    "es": "¿Abrir este enlace en {app}?",
+    "fr": "Ouvrir ce lien dans {app} ?",
+    "id": "Buka tautan ini di {app}?",
+    "it": "Aprire questo link in {app}?",
+    "ja": "このリンクを{app}で開きますか？",
+    "ko": "이 링크를 {app}에서 열까요?",
+    "pl": "Otworzyć ten link w {app}?",
+    "pt-BR": "Abrir este link no {app}?",
+    "ru": "Открыть эту ссылку в {app}?",
+    "tr": "Bu bağlantı {app} uygulamasında açılsın mı?",
+    "zh-Hans": "要在 {app} 中打开此链接吗？",
+    "zh-Hant": "要在 {app} 中打開此連結嗎？"
+  },
+  "No app on this computer opens this link.": {
+    "de": "Keine App auf diesem Computer öffnet diesen Link.",
+    "es": "Ninguna app de este ordenador abre este enlace.",
+    "fr": "Aucune app sur cet ordinateur n’ouvre ce lien.",
+    "id": "Tidak ada aplikasi di komputer ini yang membuka tautan ini.",
+    "it": "Nessuna app su questo computer apre questo link.",
+    "ja": "このコンピューターには、このリンクを開くアプリがありません。",
+    "ko": "이 컴퓨터에는 이 링크를 여는 앱이 없습니다.",
+    "pl": "Żadna aplikacja na tym komputerze nie otwiera tego linku.",
+    "pt-BR": "Nenhum app neste computador abre este link.",
+    "ru": "На этом компьютере нет приложения, которое открывает эту ссылку.",
+    "tr": "Bu bilgisayarda bu bağlantıyı açan bir uygulama yok.",
+    "zh-Hans": "这台电脑上没有可以打开此链接的应用。",
+    "zh-Hant": "這部電腦上沒有可打開此連結的 App。"
+  },
   "Open links in": {
     "de": "Links öffnen in",
     "es": "Abrir enlaces en",
