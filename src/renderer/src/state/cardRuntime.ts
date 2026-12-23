@@ -135,7 +135,10 @@ const typedText = (words: string): string => words.replace(/\r\n?/g, '\n').repla
 /** The sizes card-schema.json gives a chart and a table. */
 const DATA_LIMITS = { points: 60, label: 24, value: 1e12, rows: 50, cell: 80 }
 
-const words = (value: unknown, most: number): string | null => (typeof value === 'string' ? cleanText(value).slice(0, most).trim() : null)
+/** The first `most` characters as the host counts them: an emoji is one, never half of one. */
+const cut = (words: string, most: number): string => [...words].slice(0, most).join('')
+
+const words = (value: unknown, most: number): string | null => (typeof value === 'string' ? cut(cleanText(value), most).trim() : null)
 
 /** A chart's bound labels or values as the runtime worked them out, the rest as it came: one value for each label, or the whole chart as it came. */
 function checkedChart(original: unknown, drawn: unknown, bound: Set<string>): unknown {
@@ -180,7 +183,7 @@ function checkedElement(original: Record<string, unknown>, drawn: unknown): Reco
       if (typeof value === 'string' && TONES.has(value)) out.tone = value
     } else if (key in LIMITS && typeof value === 'string') {
       const typing = key === 'value' && original.kind === 'field' && original.input === 'text'
-      const words = typing ? typedText(value).slice(0, LIMITS[key]) : cleanText(value).slice(0, LIMITS[key]).trim()
+      const words = typing ? cut(typedText(value), LIMITS[key]!) : cut(cleanText(value), LIMITS[key]!).trim()
       if (!words && key !== 'value') continue
       // A send's message and a tap's label are the user's own words: never a command, as the host checks.
       if (((key === 'target' && original.action === 'send') || (key === 'label' && original.action === 'tap')) && !plainMessage(words)) continue

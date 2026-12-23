@@ -97,6 +97,25 @@ describe("an interactive card's code on desktop", () => {
     expect(list(list(checkedCard(card, answer.card).sections)[0]!.items)[0]!.value).toBe('')
   })
 
+  it('cuts bound words between characters, as the host counts them', () => {
+    const card = {
+      type: 'composed',
+      code: '',
+      state: [{ name: 'n', number: 1 }],
+      sections: [
+        {
+          items: [
+            { kind: 'text', text: 'A', bind: [{ to: 'text', expr: "'😀'.repeat(600)" }] },
+            { kind: 'table', table: { columns: ['A'], rows: [['x']] }, bind: [{ to: 'rows', expr: "[['😀'.repeat(90)]]" }] }
+          ]
+        }
+      ]
+    } as Card
+    const items = list(list(checkedCard(card, ConduitCardRuntime.createCard(card).render().card).sections)[0]!.items)
+    expect(items[0]!.text).toBe('😀'.repeat(500))
+    expect((items[1]!.table as { rows: string[][] }).rows).toEqual([['😀'.repeat(80)]])
+  })
+
   it('takes only the half of a chart its code may set', () => {
     const chart = { kind: 'bar', labels: ['A', 'B'], series: [{ name: 'Sales', values: [1, 2] }] }
     const drawn = (...to: string[]) => {
