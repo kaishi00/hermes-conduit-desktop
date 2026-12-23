@@ -23,7 +23,7 @@ vi.mock('electron', () => ({ protocol: { handle: (_scheme: string, handler: type
 const { pageUrl, servePages } = await import('../src/main/pages')
 const { keptWritable } = await import('../src/main/keptHosts')
 
-const page = (id: string, updatedAt: number, more: Partial<PageSummary> = {}): PageSummary => ({ id, title: id, description: '', updatedAt, current: 1, versionCount: 1, ...more })
+const page = (id: string, updatedAt: number, more: Partial<PageSummary> = {}): PageSummary => ({ id, title: id, description: '', updatedAt, current: 1, versionCount: 1, card: false, ...more })
 
 describe('Live Pages as the plugin lists them', () => {
   it('reads the list newest first and passes over rows without a well-formed id', () => {

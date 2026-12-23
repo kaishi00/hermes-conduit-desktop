@@ -249,6 +249,10 @@ type KeptRead = { saved?: Record<string, unknown>; unread: boolean }
 async function readSaved(card: Card, chat: CardChat | null): Promise<KeptRead> {
   if (!chat?.states || stateTypes(card).length === 0) return { unread: false }
   try {
+    if (chat.page) {
+      const kept = await chat.page.read()
+      return { saved: kept === undefined ? undefined : savedState(kept), unread: false }
+    }
     const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: unknown } | null
     const states = answer?.states
     if (!states || typeof states !== 'object') return { unread: true }
@@ -261,6 +265,7 @@ async function readSaved(card: Card, chat: CardChat | null): Promise<KeptRead> {
 
 /** Saves one card's state on the chat's dashboard; false when it didn't reach the host. */
 async function save(card: Card, chat: CardChat, state: unknown): Promise<boolean> {
+  if (chat.page) return chat.page.save(stateEntries(card, state)).catch(() => false)
   const body = { sessions: chat.sessionIds.slice(0, 4), key: cardStateKey(card), title: text(card.title), state: stateEntries(card, state) }
   try {
     await shownHostHttp(chat.host)('POST', `${CARD_STATE_PATH}?${new URLSearchParams({ profile: chat.profile }).toString()}`, body)
