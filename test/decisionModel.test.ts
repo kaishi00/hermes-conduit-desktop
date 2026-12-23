@@ -59,7 +59,8 @@ afterEach(() => {
 
 async function show(settings: Json) {
   kept = settings
-  const { BotWorkSettings } = await import('../src/renderer/src/components/BotWorkSettings')
+  const path = '../src/renderer/src/components/BotWorkSettings.tsx'
+  const { BotWorkSettings } = await import(path)
   box = document.createElement('div')
   document.body.append(box)
   root = createRoot(box)
