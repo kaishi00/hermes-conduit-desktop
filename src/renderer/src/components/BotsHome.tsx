@@ -1294,6 +1294,7 @@ export function BotsHome({
       <BotSideWork
         key={`work:${tile.key}`}
         side={kids}
+        chats={workOf(tile)?.chats ?? []}
         botName={tile.bot.title}
         face={withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined}
         openIds={tileOpen(tile) ? (side.openIds ?? []) : []}

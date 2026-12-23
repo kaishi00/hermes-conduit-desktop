@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { contentRows, type ContentHit } from '../src/renderer/src/state/contentSearch'
 import { parseWork, sameBotWork } from '../src/renderer/src/state/work'
-import { SIDE_RECENT_MS, matchPlace, shortName, sideNames, sideWork, workChats, workNamed, workOfHit, type WorkBot } from '../src/renderer/src/state/workSide'
+import { SIDE_RECENT_MS, matchPlace, shortName, sideNames, sideWork, workChats, workNamed, workOfHit, workOnScreen, type WorkBot } from '../src/renderer/src/state/workSide'
 
 const NOW = 1_800_000_000_000
 /** A row as the plugin lists it, last changed `hours` ago. */
@@ -115,7 +115,23 @@ describe("a workstream's name in a narrow row", () => {
       W5: 'W5 · submit Conduit-chan for listed review',
       W6: 'Login bug'
     })
+    // One of the bot's with no row here could be taken for it too, so its name is the same without the other's row.
+    expect([...sideNames(alike.slice(0, 1), alike).entries()]).toEqual([['W1', 'W1 · Release notes']])
     expect([...sideNames(alike.slice(0, 1)).values()]).toEqual(['Release notes'])
+  })
+
+  it('knows the one on screen in another dashboard’s chat, a resolved one by its chat alone', () => {
+    const work = { chats: chats([row('W1', 'running')]), sessions: ['s-W1', 's-W9'] }
+    expect(workOnScreen(work, { id: 's-W1', title: 'Whatever' })).toBe(work.chats[0])
+    const resolved = workOnScreen(work, { id: 's-W9', title: 'Old job · 91065264efe7' })!
+    expect(resolved).toMatchObject({ ref: '', sessionId: 's-W9', title: 'Old job', tone: 'done', going: false })
+    // It has a row of its own under its bot, by its name.
+    const rows = sideWork(work.chats, { open: true, onScreen: resolved, now: NOW }).rows
+    expect(rows.map(chat => chat.sessionId)).toEqual(['s-W1', 's-W9'])
+    expect(sideNames(rows).get('')).toBe('Old job')
+    // Its Bot Chat, or a chat of a bot whose work isn't read, is no workstream.
+    expect(workOnScreen(work, { id: 'botchat', title: 'Bot Chat' })).toBeNull()
+    expect(workOnScreen(undefined, { id: 's-W1' })).toBeNull()
   })
 })
 

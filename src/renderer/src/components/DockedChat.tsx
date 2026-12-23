@@ -55,17 +55,6 @@ export async function tellDockedSidePanel(frame: DockedFrame | null): Promise<bo
   }
 }
 
-/** Opens the docked chat's Work list, as the Bots list's last row under its bot does here. False when the page isn't there. */
-export async function tellDockedWork(frame: DockedFrame | null): Promise<boolean> {
-  if (!frame) return false
-  try {
-    await frame.send(IPC.menu, 'show-work')
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
  * Another combined dashboard's chat opened in place (the phone's no-switch
  * open, stage 2): a far Chats row, a far bot's Bot Chat or a far wait opens

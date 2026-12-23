@@ -3,11 +3,12 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWork, type OtherBot } from '../src/renderer/src/state/keptHosts'
+import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWork, useListedOthers, type OtherBot, type OtherChatRow } from '../src/renderer/src/state/keptHosts'
 import { STATUS_PATH } from '../src/renderer/src/state/plugin'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
 import { useShownAgain } from '../src/renderer/src/state/keptScroll'
+import type { BotWork } from '../src/renderer/src/state/useWork'
 import type { KeptHost } from '../src/shared/ipc'
 
 const HOST = 'https://far.example'
@@ -57,6 +58,28 @@ describe("a kept host's synced room order (desktop#248)", () => {
     await settle()
     expect(order()).toBe(JSON.stringify(['kept']))
     second.unmount()
+  })
+})
+
+describe("another host's bots' workstreams, which aren't chats of its list (desktop#2436)", () => {
+  const rows = [
+    { id: 'plain', title: 'Plain', pinned: false, host: HOST, profile: 'mira' },
+    { id: 's-W1', title: 'Login bug · 6e69f0b9322f', pinned: false, host: HOST, profile: 'mira' }
+  ] as OtherChatRow[]
+  const work = (doing: string, sessions = ['s-W1']) => new Map([[keptWorkKey(HOST, 'mira'), { working: 1, needsYou: 0, doing, chats: [], sessions }]])
+
+  it('leave the same list however often the bot moves on, and stay out while its work is read again', () => {
+    const hook = renderHook(({ work }: { work: ReadonlyMap<string, BotWork> }) => useListedOthers(rows, work), { work: new Map() })
+    expect(hook.result().map(r => r.id)).toEqual(['plain', 's-W1'])
+    hook.rerender({ work: work('Reading') })
+    const listed = hook.result()
+    expect(listed.map(r => r.id)).toEqual(['plain'])
+    hook.rerender({ work: work('Testing') })
+    expect(hook.result()).toBe(listed)
+    // Chats was away: its bots' work is read again after its chats are.
+    hook.rerender({ work: new Map() })
+    expect(hook.result()).toBe(listed)
+    hook.unmount()
   })
 })
 

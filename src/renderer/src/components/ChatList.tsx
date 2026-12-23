@@ -264,6 +264,13 @@ function searchText(row: ChatRow): string {
 const sameProfile = (row: ChatRow, name: string) => (row.profile ?? 'default').toLowerCase() === name.toLowerCase()
 /** Workstreams a search lists by name before Show more, as the phone's. */
 const WORK_SHOWN_FIRST = 3
+/** The profiles a message search asks: the ones with chats listed, then the ones with only workstreams, which aren't. */
+function searchedProfiles(listed: Iterable<string>, atWork: readonly string[]): string[] {
+  const names = [...new Set(listed)].sort()
+  for (const name of [...atWork].sort()) if (!names.some(one => sameName(one, name))) names.push(name)
+  return names.slice(0, MAX_SEARCH_PROFILES)
+}
+
 const sameName = (a: string | undefined, b: string | undefined) => (a ?? 'default').toLowerCase() === (b ?? 'default').toLowerCase()
 
 export function ChatList({
@@ -796,26 +803,31 @@ export function ChatList({
   // profile alone, or in All every profile its listed chats come from, while All lists them.
   const searchTargets = useMemo<SearchTarget[]>(() => {
     if (otherProfile) return [{ host: otherProfile.host, profile: otherProfile.name, far: true }]
+    // A filter is about chats, and finds no workstream.
+    const atWork = work && !active.length ? work.bots.filter(bot => bot.chats.length || bot.sessions?.length) : []
     const own: SearchTarget[] = !rows || (chosenHosts.size > 0 && !chosenHosts.has(searchScope))
       ? []
       : (profile
           ? [profile]
-          : [...new Set(rows.filter(r => shownInAll(r.profile, botNames, allLeftOut)).map(r => r.profile || 'default'))].sort().slice(0, MAX_SEARCH_PROFILES)
+          : searchedProfiles(
+              rows.filter(r => shownInAll(r.profile, botNames, allLeftOut)).map(r => r.profile || 'default'),
+              atWork.filter(bot => !bot.host && shownInAll(bot.profile, botNames, allLeftOut)).map(bot => bot.profile)
+            )
         ).map(name => ({ host: searchScope, profile: name }))
     if (profile) return own
-    const far = new Map<string, Set<string>>()
-    for (const row of searchedOthers) {
-      const names = far.get(row.host) ?? new Set<string>()
-      names.add(row.profile || 'default')
-      far.set(row.host, names)
-    }
-    const others = [...far].flatMap(([host, names]) => [...names].sort().slice(0, MAX_SEARCH_PROFILES).map(name => ({ host, profile: name, far: true })))
+    const far = [...new Set([...searchedOthers.map(row => row.host), ...atWork.flatMap(bot => bot.host ?? [])])]
+    const others = far.flatMap(host =>
+      searchedProfiles(
+        searchedOthers.filter(row => row.host === host).map(row => row.profile || 'default'),
+        atWork.filter(bot => bot.host === host).map(bot => bot.profile)
+      ).map(name => ({ host, profile: name, far: true }))
+    )
     return [...own, ...others]
-  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers, chosenHosts])
+  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers, chosenHosts, active, work])
   const content = useContentSearch(knownId ? '' : query, searchTargets, searchHttp)
   // The workstreams found by name: the bots' this list shows chats of. A filter is about chats, and lists none.
   const [everyWork, setEveryWork] = useState(false)
-  useEffect(() => setEveryWork(false), [query])
+  useEffect(() => setEveryWork(false), [query, profile, otherProfile?.host, otherProfile?.name])
   const workFound = useMemo(() => {
     if (!work || exact || active.length || !query.trim()) return []
     const bots = work.bots.filter(bot =>

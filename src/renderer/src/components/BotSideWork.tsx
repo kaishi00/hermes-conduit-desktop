@@ -12,6 +12,7 @@ import { Icon } from './icons'
  */
 export function BotSideWork({
   side,
+  chats,
   botName,
   face,
   openIds,
@@ -19,6 +20,8 @@ export function BotSideWork({
   onAll
 }: {
   side: SideWork
+  /** All of the bot's, which a row's name has to be told from. */
+  chats: readonly WorkChat[]
   botName: string
   face?: ReactNode
   /** The chat on screen, by every id it goes by. */
@@ -29,7 +32,7 @@ export function BotSideWork({
 }) {
   const last = side.finished ? t('{count} finished', { count: side.finished }) : side.more ? t('{count} more', { count: side.more }) : null
   if (!side.rows.length && !last) return null
-  const names = sideNames(side.rows)
+  const names = sideNames(side.rows, chats)
   return (
     <div className={`bot-side-kids${face ? ' with-face' : ''}`} role="group" aria-label={t('{bot}’s work', { bot: botName })}>
       {side.rows.map(chat => (

@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const CODE = '6e69f0b9322f'
+/** Each search asked of Hermes, another dashboard's with its address. */
+const asked: string[] = []
+const MAC = 'https://mac.example'
 // Hermes' full-text search finds words said in a workstream the list names, in one it doesn't, in a resolved one and in a chat.
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (_method: string, path: string) =>
-      path.startsWith('/api/sessions/search')
+      path.startsWith('/api/sessions/search') && !!asked.push(path) && path.includes('profile=herta')
         ? {
             results: [
               { session_id: 's-W6', snippet: 'the >>>login<<< timing', title: `Login bug · ${CODE}` },
@@ -22,6 +25,12 @@ vi.mock('../src/renderer/src/gateway', () => ({
           }
         : { ok: true }
   },
+  keptGateway: (host: string) => ({
+    http: async (_method: string, path: string) =>
+      path.startsWith('/api/sessions/search') && !!asked.push(`${host} ${path}`)
+        ? { results: [{ session_id: 's-W4', snippet: 'the >>>login<<< words', title: `Login page · ${CODE}` }] }
+        : { ok: true, private_sessions: [] }
+  }),
   GatewayError: class extends Error {}
 }))
 
@@ -53,6 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
   opened.length = 0
+  asked.length = 0
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
     { platform: 'darwin' } as Record<string, unknown>,
     { get: (target, key: string) => (key in target ? target[key] : () => () => {}) }
@@ -160,6 +170,25 @@ describe('workstreams in the Chats search (Eric, 2026-12-23)', () => {
     await draw({ profile: 'herta', profiles: ['herta', 'raiden'] })
     await search('w9')
     expect(lines(group('Workstreams')).map(line => line[0])).toEqual(['Login page'])
+  })
+
+  it('start short again for another profile', async () => {
+    await draw({ profile: 'herta', profiles: ['herta', 'raiden'] })
+    await search('login')
+    act(() => (group('Workstreams')!.querySelector('.show-more') as HTMLElement).click())
+    expect(lines(group('Workstreams'))).toHaveLength(4)
+    await draw({ profile: null, profiles: ['herta', 'raiden'] })
+    expect(lines(group('Workstreams'))).toHaveLength(3)
+  })
+
+  it('have their bot’s messages searched, though no chat of its is listed, on every dashboard', async () => {
+    const far: WorkBot = { host: MAC, profile: 'atlas', botName: 'Atlas', chats: work([['W4', 'running', 'Login page', 1]]), sessions: ['s-W4'] }
+    const idle: WorkBot = { host: MAC, profile: 'nova', botName: 'Nova', chats: [], sessions: [] }
+    await draw({ profile: null, profiles: ['herta', 'raiden'], searchScope: 'https://own.example', work: { bots: [...BOTS, far, idle], onOpen: () => {} } })
+    await search('words')
+    const who = asked.map(path => `${path.startsWith(MAC) ? 'Mac ' : ''}${new URLSearchParams(path.split('?')[1]).get('profile') ?? 'default'}`)
+    expect(who.sort()).toEqual(['Mac atlas', 'default', 'herta', 'raiden'])
+    expect(lines(group('In messages'))).toContainEqual(['Login page', 'Atlas · W4', 'the login words'])
   })
 
   it('leave the search saying nothing matched only when nothing did', async () => {

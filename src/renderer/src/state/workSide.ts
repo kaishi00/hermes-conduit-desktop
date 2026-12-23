@@ -113,14 +113,21 @@ export function shortName(title: string): string {
 
 /**
  * Each row's name, by its ref. Two that start the same would look the same,
- * cut to the row, so their numbers go first ("W12 · Release notes").
+ * cut to the row, so their numbers go first ("W12 · Release notes"): with
+ * one of the bot's (`among`) that has no row here too, which it could be
+ * taken for, and so a name stays put as the other comes and goes.
  */
-export function sideNames(rows: readonly WorkChat[]): ReadonlyMap<string, string> {
+export function sideNames(rows: readonly WorkChat[], among: readonly WorkChat[] = []): ReadonlyMap<string, string> {
   const start = (name: string) => [...name].slice(0, LONG_NAME).join('').toLowerCase()
-  const short = rows.map(row => [row.ref, shortName(row.title)] as const)
+  const starts = new Map([...among, ...rows].map(row => [row.ref, start(shortName(row.title))]))
   const counts = new Map<string, number>()
-  for (const [, name] of short) counts.set(start(name), (counts.get(start(name)) ?? 0) + 1)
-  return new Map(short.map(([ref, name]) => [ref, counts.get(start(name))! > 1 ? `${ref} · ${name}` : name]))
+  for (const name of starts.values()) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return new Map(
+    rows.map(row => {
+      const name = shortName(row.title)
+      return [row.ref, row.ref && counts.get(start(name))! > 1 ? `${row.ref} · ${name}` : name]
+    })
+  )
 }
 
 /** The workstreams whose name or number holds the query, what's going first, then the last finished. */
@@ -180,6 +187,15 @@ export function workNamed(bots: readonly WorkBot[], query: string): WorkMatch[] 
 /** Whether one of `ids` is the chat of a workstream of this bot's, a resolved one's too. */
 export const isItsWork = (work: { chats?: readonly WorkChat[]; sessions?: readonly string[] } | undefined, ids: readonly (string | null | undefined)[]): boolean =>
   !!work && (!!work.chats?.some(chat => ids.includes(chat.sessionId)) || !!work.sessions?.some(id => ids.includes(id)))
+
+/** The workstream on screen, for its bot's rows: another dashboard's chat says only its id and title, and a resolved one has left `chats`. */
+export function workOnScreen(work: { chats?: readonly WorkChat[]; sessions?: readonly string[] } | undefined, chat: { id: string; title?: string }): WorkChat | null {
+  if (!isItsWork(work, [chat.id])) return null
+  return (
+    work?.chats?.find(one => one.sessionId === chat.id) ??
+    { ref: '', sessionId: chat.id, title: (chat.title ?? '').replace(CHAT_CODE, ''), tone: 'done', note: '', going: false, pinned: false, at: 0 }
+  )
+}
 
 /**
  * The workstream a message match was found in, or null for an ordinary
