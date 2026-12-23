@@ -216,6 +216,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   const [pending, setPending] = useState<PendingSend[]>([])
   const [whosWho, setWhosWho] = useState<{ roomId: string; people: Map<string, RoomPerson> } | null>(null)
   const cursor = useRef(0)
+  /** The room `events` is drawn for, by its dashboard. */
+  const drawn = useRef<string | null>(null)
   const ticket = useRef(0)
   /** Each approval's answer: on its way, sent, or failed with why; kept by the approval's id. */
   const [answers, setAnswers] = useState<Record<string, RoomApprovalAnswer>>({})
@@ -368,8 +370,11 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    // What the room had read shows at once, through a drop too, and the log is read over it.
-    setEvents(roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : [])
+    // What the room had read shows at once and the log is read over it. The room already drawn keeps all
+    // it has through a drop, which can be more than what's kept of a room that was left.
+    const key = `${dashboardHost()}\n${roomId ?? ''}`
+    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : [])
+    drawn.current = key
     setPending([])
     setError(null)
     setAnswers({})

@@ -183,6 +183,8 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
   const [error, setError] = useState<string | null>(null)
   const [you, setYou] = useState<string | undefined>(undefined)
   const cursor = useRef(0)
+  /** The room `events` is drawn for, by its dashboard. */
+  const drawn = useRef<string | null>(null)
   const ticket = useRef(0)
   const [outbox, setOutbox] = useState<CopyOutgoing[]>([])
   const [posts, setPosts] = useState<Record<string, RoomPost>>({})
@@ -218,8 +220,10 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    // As a hosted room's (useRoom): what it had shows at once, through a drop too.
-    setEvents(roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : [])
+    // As a hosted room's (useRoom): what it had shows at once, and the one already drawn keeps all of it through a drop.
+    const key = `${dashboardHost()}\n${roomId ?? ''}`
+    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : [])
+    drawn.current = key
     setError(null)
     setYou(undefined)
     setOutbox([])

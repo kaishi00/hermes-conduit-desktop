@@ -26,7 +26,7 @@ export function keepRoomLog(host: string, kind: 'room' | 'copy', id: string, eve
 }
 
 export function keptRoomLog(host: string, kind: 'room' | 'copy', id: string): RoomEvent[] {
-  return logs.get(keyOf(host, kind, id)) ?? []
+  return logs.get(keyOf(host, kind, id))?.slice() ?? []
 }
 
 /** The rooms kept for dashboards no longer saved go. */

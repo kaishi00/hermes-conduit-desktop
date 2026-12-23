@@ -2500,8 +2500,8 @@ function Shell({
         if (patch === null) forgetChatCategory(status.url ?? '', row, categoriesHttp)
         // And the copy kept on this computer.
         if (patch === null) for (const id of new Set([row.id, openedAs ?? row.id])) void forgetSavedTranscript(id, row.profile, status.url ?? '')
-        // The open chat's was kept under the profile it was opened with, which can differ from its row's.
-        if (patch === null && openedAs) void forgetSavedTranscript(openedAs, selected.profile, status.url ?? '')
+        // The open chat's was kept under the profile useChat was given, which can differ from its row's.
+        if (patch === null && openedAs) void forgetSavedTranscript(openedAs, selectedProfile, status.url ?? '')
         // And its saved Pinned place, here and in the combined order (desktop#1438).
         if (patch === null && row.pinned) dropFromSavedOrder(status.url ?? '', row, prefsHttp)
       } catch (e) {

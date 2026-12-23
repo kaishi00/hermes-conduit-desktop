@@ -78,6 +78,34 @@ describe('group chats while Hermes can’t be reached', () => {
     hook.unmount()
   })
 
+  it('keep all of a long room that is open, past what is kept of one that was left', async () => {
+    const long = Array.from({ length: KEPT_ROOM_EVENTS + 50 }, (_, n) => n + 1)
+    fake.logs = { r1: long, r2: [5], c1: long }
+    const hook = renderHook(({ id, connected }: { id: string; connected: boolean }) => useRoom(room(id), connected), { id: 'r1', connected: true })
+    await settle()
+    hook.rerender({ id: 'r1', connected: false })
+    expect(seqs(hook.result().events)).toEqual(long)
+    fake.logs.r1 = [...long, long.length + 1]
+    hook.rerender({ id: 'r1', connected: true })
+    expect(seqs(hook.result().events)).toEqual(long)
+    await settle()
+    expect(seqs(hook.result().events)).toEqual(fake.logs.r1)
+    // Left and opened again offline: its newest, and never the other room's.
+    hook.rerender({ id: 'r2', connected: false })
+    expect(seqs(hook.result().events)).toEqual([])
+    hook.rerender({ id: 'r1', connected: false })
+    expect(seqs(hook.result().events)).toEqual(fake.logs.r1.slice(-KEPT_ROOM_EVENTS))
+    hook.unmount()
+
+    const copy = { id: 'c1', roomId: 'c1', name: 'Theirs', members: [], activity: [], approvals: [] } as unknown as RoomCopy
+    const none = async () => undefined
+    const theirs = renderHook(({ connected }: { connected: boolean }) => useRoomCopy(copy, connected, none), { connected: true })
+    await act(async () => settle())
+    theirs.rerender({ connected: false })
+    expect(seqs(theirs.result().events)).toEqual(long)
+    theirs.unmount()
+  })
+
   it('keep the newest events of the last rooms, per dashboard', () => {
     keepRoomLog('https://b', 'room', 'r', [event(1)])
     for (let i = 0; i <= KEPT_ROOMS; i++) keepRoomLog(HOST, 'room', `r${i}`, Array.from({ length: KEPT_ROOM_EVENTS + 1 }, (_, n) => event(n + 1)))
