@@ -1,3 +1,5 @@
+import { dashboardHost } from './dashboardProfile'
+import { keepRoomLog, keptRoomLog } from './keptRoomLogs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { ROOM_POLL_MS, mergeEvents, type DriverStatus, type RoomEvent } from './groups'
@@ -216,7 +218,8 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    setEvents([])
+    // As a hosted room's (useRoom): what it had shows at once, through a drop too.
+    setEvents(roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : [])
     setError(null)
     setYou(undefined)
     setOutbox([])
@@ -244,6 +247,10 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
       void readPosts(roomId, mine).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, refreshCopies, readPosts])
+
+  useEffect(() => {
+    if (roomId) keepRoomLog(dashboardHost(), 'copy', roomId, events)
+  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A post the log now holds, at the seq the host gave it, is no longer waiting.
   useEffect(() => {

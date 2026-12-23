@@ -26,6 +26,7 @@ import { parsePeople, type RoomPerson } from './roomChoices'
 import { ROOM_PEOPLE_PATH } from './roomCopies'
 import { onOpenRoomPeopleRefresh } from './roomPeopleRefresh'
 import { dashboardHost } from './dashboardProfile'
+import { keepRoomLog, keptRoomLog } from './keptRoomLogs'
 import { t } from '../../../shared/i18n'
 import { everyWhileVisible } from './visibility'
 import { keepsFor } from './savedHosts'
@@ -367,7 +368,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    setEvents([])
+    // What the room had read shows at once, through a drop too, and the log is read over it.
+    setEvents(roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : [])
     setPending([])
     setError(null)
     setAnswers({})
@@ -390,6 +392,11 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
       void Promise.all([readLog(roomId, mine), readState(roomId, mine)]).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, readState, retryPeopleOnPoll])
+
+  // Kept as they come, under the room they were read for: `events` never holds another room's past the open above.
+  useEffect(() => {
+    if (roomId) keepRoomLog(dashboardHost(), 'room', roomId, events)
+  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reading an already-linked room on open, or a room that becomes linked on a poll, reads who's who.
   // Events already on hand are covered by that first read, so a roster trigger at the same time coalesces with it.
