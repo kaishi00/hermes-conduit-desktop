@@ -137,13 +137,14 @@ const DATA_LIMITS = { points: 60, label: 24, value: 1e12, rows: 50, cell: 80 }
 
 const words = (value: unknown, most: number): string | null => (typeof value === 'string' ? cleanText(value).slice(0, most).trim() : null)
 
-/** A bound chart's labels and values as the runtime worked them out: one value for each label, or the chart as it came. */
-function checkedChart(original: unknown, drawn: unknown): unknown {
+/** A chart's bound labels or values as the runtime worked them out, the rest as it came: one value for each label, or the whole chart as it came. */
+function checkedChart(original: unknown, drawn: unknown, bound: Set<string>): unknown {
   const chart = (original ?? {}) as Record<string, unknown>
   const answer = (drawn && typeof drawn === 'object' ? drawn : {}) as Record<string, unknown>
   const series = list(chart.series)
-  const lines = list(answer.series)
-  const labels = Array.isArray(answer.labels) ? answer.labels.map(label => words(label, DATA_LIMITS.label)) : []
+  const lines = bound.has('values') ? list(answer.series) : series
+  const given = bound.has('labels') ? answer.labels : chart.labels
+  const labels = Array.isArray(given) ? given.map(label => words(label, DATA_LIMITS.label)) : []
   if (!labels.length || labels.length > DATA_LIMITS.points || labels.includes(null) || lines.length !== series.length) return original
   const values = lines.map(line => (Array.isArray(line.values) ? (line.values as unknown[]) : []))
   if (!values.every(line => line.length === labels.length && line.every(value => finite(value) && Math.abs(value) <= DATA_LIMITS.value))) return original
@@ -170,7 +171,7 @@ function checkedElement(original: Record<string, unknown>, drawn: unknown): Reco
   for (const key of bound) {
     const value = answer[key]
     if (key === 'labels' || key === 'values') {
-      out.chart = checkedChart(original.chart, answer.chart)
+      out.chart = checkedChart(original.chart, answer.chart, bound)
     } else if (key === 'rows') {
       out.table = checkedTable(original.table, answer.table)
     } else if (key === 'progress') {

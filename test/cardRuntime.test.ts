@@ -97,6 +97,18 @@ describe("an interactive card's code on desktop", () => {
     expect(list(list(checkedCard(card, answer.card).sections)[0]!.items)[0]!.value).toBe('')
   })
 
+  it('takes only the half of a chart its code may set', () => {
+    const chart = { kind: 'bar', labels: ['A', 'B'], series: [{ name: 'Sales', values: [1, 2] }] }
+    const drawn = (...to: string[]) => {
+      const card = { type: 'composed', code: '', sections: [{ items: [{ kind: 'chart', chart, bind: to.map(key => ({ to: key, expr: 'x' })) }] }] } as Card
+      const answer = { sections: [{ items: [{ chart: { ...chart, labels: ['C', 'D'], series: [{ name: 'Other', values: [8, 9] }] } }] }] }
+      return list(list(checkedCard(card, answer).sections)[0]!.items)[0]!.chart
+    }
+    expect(drawn('labels')).toEqual({ ...chart, labels: ['C', 'D'] })
+    expect(drawn('values')).toEqual({ ...chart, series: [{ name: 'Sales', values: [8, 9] }] })
+    expect(drawn('labels', 'values')).toEqual({ ...chart, labels: ['C', 'D'], series: [{ name: 'Sales', values: [8, 9] }] })
+  })
+
   it('keeps the spaces and line breaks typed into a text field', () => {
     const field = (id: string, more = {}) => ({ kind: 'field', id, input: 'text', ...more })
     const card = {
