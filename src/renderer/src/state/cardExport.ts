@@ -54,6 +54,7 @@ export const exportName = (title: string | null | undefined, extension: string):
 const PICTURE_STYLE = `html,body{height:auto!important;min-height:0!important;overflow:visible!important}
 body{box-sizing:border-box;margin:0;padding:16px;background:var(--backdrop)}
 .shown-table{overflow:visible!important;mask-image:none!important}
+.shown-card-actions{display:none!important}
 *,*::before,*::after{animation:none!important;transition:none!important}`
 
 /** Every rule this window draws with, a theme's own among them. */
