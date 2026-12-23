@@ -102,6 +102,21 @@ describe("an interactive card's program", () => {
     hook.unmount()
   })
 
+  it("keeps a kept card's state on its page, never in a chat", async () => {
+    const saved: unknown[] = []
+    const page = { read: async () => [{ name: 'count', number: 7 }], save: async (state: unknown) => (saved.push(state), true) }
+    const kept: CardChat = { ...chat, sessionIds: [], canSend: false, page }
+    const hook = renderHook(() => useCardProgram(counter, kept), undefined)
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('7')
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(saved).toEqual([[{ name: 'count', number: 8 }]])
+    expect(http).not.toHaveBeenCalled()
+    hook.unmount()
+  })
+
   it('saves only state of the types the card declares, whatever its worker answers', async () => {
     const hook = renderHook(() => useCardProgram(counter, chat), undefined)
     await settle()
