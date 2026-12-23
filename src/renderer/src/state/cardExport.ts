@@ -49,7 +49,7 @@ export async function exportCard(post: ExportPost, profile: string, card: Card):
 /** A file's name from a card's, which may hold anything. */
 export const exportName = (title: string | null | undefined, extension: string): string =>
   // eslint-disable-next-line no-control-regex
-  `${(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim() || 'Card'}.${extension}`
+  `${[...(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim() || 'Card'}.${extension}`
 
 const PICTURE_STYLE = `html,body{height:auto!important;min-height:0!important;overflow:visible!important}
 body{box-sizing:border-box;margin:0;padding:16px;background:var(--backdrop)}
@@ -81,6 +81,10 @@ export function picturePageOf(drawn: HTMLElement, title: string | undefined): { 
       field.setAttribute('value', from.value)
       field.toggleAttribute('checked', (from as HTMLInputElement).checked)
     }
+  })
+  const picked = drawn.querySelectorAll('select')
+  copy.querySelectorAll('select').forEach((choice, index) => {
+    ;[...choice.options].forEach((option, at) => option.toggleAttribute('selected', at === picked[index]!.selectedIndex))
   })
   if (title && !copy.querySelector(':scope > h4')) {
     const heading = document.createElement('h4')

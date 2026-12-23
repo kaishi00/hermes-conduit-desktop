@@ -1,7 +1,7 @@
 /**
  * A card as a picture (hermes-conduit: Cards Hermes shows): the chat's window gives the card's HTML as it's drawn
  * there, and it's drawn again whole in a hidden window, however tall it is or little of it is on screen, and
- * captured at twice its size. That page is served once from the cards' own scheme (cardRuntime.ts), runs no script
+ * captured at twice its size (a very tall one at less). That page is served once from the cards' own scheme (cardRuntime.ts), runs no script
  * and loads nothing but pictures.
  */
 import { BrowserWindow } from 'electron'
@@ -10,14 +10,22 @@ import { randomUUID } from 'node:crypto'
 export const PICTURE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: https: conduit-file:; font-src data:; base-uri 'none'; form-action 'none'"
 
 const SCALE = 2
-/** Chromium draws no surface past 16,384 pixels: a card taller than that is cut there. */
-const MAX_HEIGHT = 16_384 / SCALE
+/** Chromium draws no surface past 16,384 pixels: a card taller than that is drawn smaller, whole. */
+const MAX_PIXELS = 16_384
+/** Any smaller and its words can't be read, so there's no picture. */
+const MIN_SCALE = 0.5
 const MAX_WIDTH = 2_000
 const MAX_HTML = 32 * 1024 * 1024
 /** A picture that doesn't come in this long leaves its place empty. */
 const PICTURES_MS = 5_000
 /** The whole of it: past this there's no picture. */
 const DRAW_MS = 15_000
+
+/** How large a card this tall is drawn, or null for one too tall to read once it fits. */
+export function pictureScale(height: number): number | null {
+  const scale = Math.min(SCALE, MAX_PIXELS / height)
+  return height > 0 && scale >= MIN_SCALE ? scale : null
+}
 
 /** Once the card's pictures are in: how tall it is. */
 const HEIGHT = `(async () => {
@@ -47,11 +55,12 @@ export async function cardPicture(address: string, html: unknown, width: unknown
     await page.loadURL(`${address}/${id}`)
     // The page is given its size here, not the window: a window is held to the screen's.
     page.debugger.attach()
-    const size = (height: number) => page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: wide, height, deviceScaleFactor: SCALE, mobile: false })
+    const size = (height: number, scale = SCALE) => page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: wide, height, deviceScaleFactor: scale, mobile: false })
     await size(600)
-    const height = Math.min(MAX_HEIGHT, Number(await page.executeJavaScript(HEIGHT)))
-    if (!(height > 0)) return null
-    await size(height)
+    const height = Number(await page.executeJavaScript(HEIGHT))
+    const scale = pictureScale(height)
+    if (scale === null) return null
+    await size(height, scale)
     const shot = (await page.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })) as { data: string }
     return Buffer.from(shot.data, 'base64')
   }
