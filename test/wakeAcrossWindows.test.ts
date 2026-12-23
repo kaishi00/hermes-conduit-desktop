@@ -121,7 +121,7 @@ const env = vi.hoisted(() => {
         throw new Error('no network in the test')
       }
     },
-    protocol: { handle: () => undefined }
+    protocol: { handle: vi.fn<(_scheme: string, serve: (request: Request) => Promise<Response>) => void>() }
   }
 
   return { state, windows, handles, events, sent, makeWindow, electronStub }
@@ -475,6 +475,42 @@ describe('whose phrase a heard index belongs to', () => {
 
 
 describe('Talk uses one local owner and installed models only', () => {
+  it('hands only the current archive view directly to the local model response', async () => {
+    const h = await harness()
+    h.mainWindow.focused = true
+    h.local(h.mainWindow, 'take', 'hold')
+    await vi.waitFor(() => expect(env.windows.filter(h.isListener)).toHaveLength(1))
+    const worker = env.windows.find(h.isListener)!
+    const url = await env.handles.get(h.IPC.wakeModelUrl)!({ sender: worker.webContents }) as string
+    const serve = env.electronStub.protocol.handle.mock.calls.at(-1)![1]
+    const { WakeModels } = await import('../src/main/wakeModels')
+    const bytes = Buffer.from('xabcdey').subarray(1, 6)
+    const read = vi.spyOn(WakeModels.prototype, 'read').mockResolvedValue(bytes)
+    let body: unknown
+    vi.stubGlobal('Response', class extends Response {
+      constructor(...args: ConstructorParameters<typeof Response>) {
+        super(...args)
+        body = args[0]
+      }
+    })
+    try {
+      expect((await serve(new Request(url.replace('.tar.gz', '-old.tar.gz')))).status).toBe(404)
+      expect(read).not.toHaveBeenCalled()
+      const result = await serve(new Request(url))
+      expect(result.status).toBe(200)
+      expect(result.headers.get('Content-Length')).toBe('5')
+      expect(result.headers.get('Content-Type')).toBe('application/gzip')
+      expect(result.headers.get('Cache-Control')).toBe('no-store')
+      expect(await result.text()).toBe('abcde')
+      // Response already snapshots its input. Avoid another model-sized copy before that.
+      expect(body).toBe(bytes)
+    } finally {
+      vi.unstubAllGlobals()
+      read.mockRestore()
+      h.local(h.mainWindow, 'take', 'cancel')
+    }
+  })
+
   it('never calls the catalog, opens the facade, or falls back when its archive is missing', async () => {
     const h = await harness()
     h.mainWindow.focused = true

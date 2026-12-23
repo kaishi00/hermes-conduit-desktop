@@ -176,7 +176,7 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     const key = wakeModelKeyOf(request.url)
     if (!key || key !== (await models.copyKey())) return new Response('Not found', { status: 404 })
     const bytes = await models.read()
-    return new Response(new Uint8Array(bytes), {
+    return new Response(bytes, {
       headers: { 'Content-Type': 'application/gzip', 'Content-Length': String(bytes.byteLength), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
     })
   })
