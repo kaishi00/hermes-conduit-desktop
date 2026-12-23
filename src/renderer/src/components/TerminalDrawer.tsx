@@ -30,7 +30,7 @@ import { PaneAway } from './KeptPane'
 import { joined, layout, leaves, prunePane, readOrder, replacePane, saveOrder, terminalScope, type Pane, type Axis, type Box } from '../state/terminalPanes'
 import { endTerminal, isTerminalEnding, subscribeTerminalEnds, takeTerminalEndRefusal, terminalEndKey } from '../state/terminalEnds'
 import { TerminalSessions } from './TerminalSessions'
-import { readSessions, saveSessions, updateSession, removeSession, singleLine, type SessionAction } from '../state/terminalSessions'
+import { readSessions, saveSessions, updateSession, removeSession, singleLine, type SessionAction, type Sessions } from '../state/terminalSessions'
 import { TerminalTabs } from './TerminalTabs'
 import { TerminalDivider } from './TerminalDivider'
 import { TabStrip } from './TabStrip'
@@ -96,7 +96,12 @@ export function TerminalDrawer({
   const [connected] = useState(() => new Map<string, (text: string) => boolean>())
   const saved = useRef({ sessions, windowChoices })
   saved.current = { sessions, windowChoices }
-  useEffect(() => saveSessions(scope, sessions), [scope, sessions])
+  const updateSessions = (update: (current: Sessions) => Sessions) => {
+    if (!drawer.current) return
+    // Keep this window's live views independent of other windows' visibility.
+    setSessions(update)
+    saveSessions(scope, update)
+  }
   const selection = useRef(0)
   const rememberChoice = (id: string) => {
     if (!windowChoices || !scope || windowChoices.get(scope) === id) return
@@ -108,7 +113,7 @@ export function TerminalDrawer({
     if (action === 'visit') rememberChoice(id)
     else if ((action === 'hide' || action === 'close') && scope && windowChoices?.get(scope) === id) windowChoices.delete(scope)
     selection.current++
-    setSessions(current => updateSession(current, id, action))
+    updateSessions(current => updateSession(current, id, action))
   }
   const [order, setOrder] = useState(() => readOrder(scope))
   const [splits, setGroups] = useState<Pane[]>([])
@@ -284,7 +289,7 @@ export function TerminalDrawer({
     }
     if (!result.ok) return
     endedKeys.current.set(key, revision.current)
-    setSessions(current => removeSession(current, row.id))
+    updateSessions(current => removeSession(current, row.id))
     gone(row.id)
     void read()
   }

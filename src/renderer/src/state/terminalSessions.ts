@@ -31,10 +31,15 @@ export function readSessions(scope: string | null): Sessions {
   }
 }
 
-export function saveSessions(scope: string | null, sessions: Sessions) {
+// Apply just this intent to the latest saved workspace. Another Code window
+// may have changed unrelated pins or closed tabs since this drawer mounted.
+export function saveSessions(scope: string | null, update: (current: Sessions) => Sessions) {
   if (!scope) return
   try {
     const all = saved()
+    const current = clean(all[scope])
+    const sessions = update(current)
+    if (sessions === current) return
     delete all[scope]
     if (fields.some(key => sessions[key].length)) all[scope] = clean(sessions)
     localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-30))))

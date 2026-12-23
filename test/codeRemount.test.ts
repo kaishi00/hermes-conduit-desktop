@@ -192,3 +192,36 @@ it('discards a late Resume before it can change the next visit to the same folde
     expect(d.send).not.toHaveBeenCalled()
   } finally { d.dispose() }
 })
+
+it.each(['pin', 'hide', 'close'])('a tab visit in an older window preserves another window’s %s after remount', async action => {
+  const a = await drawer()
+  const b = await drawer()
+  try {
+    const rows = list('saved', 'visited', 'other')
+    await a.mount(rows)
+    await b.mount(rows)
+    if (action === 'close') a.click('.ws-tab-close')
+    else {
+      a.click('.terminal-sessions button')
+      const group = a.host.querySelector('.session-title[title="saved"]')!.parentElement!
+      const label = action === 'pin' ? 'Pin' : 'Hide terminal'
+      act(() => [...group.querySelectorAll('button')].find(button => button.textContent === label)!.click())
+    }
+    a.leave()
+    // This window already had its own views. Visiting one must not undo a
+    // preference saved in the other or close any viewer under the user.
+    act(() => b.host.querySelectorAll<HTMLButtonElement>('[role=tab]')[1]!.click())
+    expect(b.selected()).toBe('visited')
+    expect(b.host.querySelectorAll('[role=tab]')).toHaveLength(3)
+    b.leave()
+    b.open.mockClear()
+    await b.mount(rows)
+    expect(b.open.mock.calls.map(([, query]) => query.id)).toEqual(
+      action === 'pin' ? ['saved', 'visited', 'other'] : ['visited', 'other'])
+    b.click('.terminal-sessions button')
+    const group = b.host.querySelector('.session-title[title="saved"]')!.parentElement!
+    expect(group.textContent).toContain(action === 'pin' ? 'Unpin' : action === 'hide' ? 'Restore terminal' : 'Reopen')
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET', 'GET'])
+    expect(b.send).not.toHaveBeenCalled()
+  } finally { a.dispose(); b.dispose() }
+})

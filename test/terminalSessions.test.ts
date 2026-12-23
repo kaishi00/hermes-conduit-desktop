@@ -22,7 +22,7 @@ describe('local Code sessions', () => {
     state = updateSession(state, 'a', 'pin')
     state = updateSession(state, 'b', 'close')
     state = updateSession(state, 'a', 'hide')
-    saveSessions(scope, state)
+    saveSessions(scope, () => state)
     expect(readSessions(scope)).toEqual({ recent: ['b', 'a'], pinned: ['a'], hidden: ['a'], closed: ['b'] })
     for (const key of other) expect(readSessions(key)).toEqual(readSessions(null))
     expect(localStorage.getItem('conduit.codeSessions')).not.toMatch(/password|secret/)
@@ -35,6 +35,17 @@ describe('local Code sessions', () => {
     expect(recentFolders('https://fixture.invalid/dashboard', 'work')).toEqual(['/one'])
     expect(recentFolders('https://fixture.invalid/dashboard', 'dev')).toEqual([])
     expect(recentFolders('https://other.invalid/dashboard', 'work')).toEqual([])
+  })
+  it('does not revive forgotten entries or erase other workspace changes on a later End', () => {
+    const elsewhere = other[2]!
+    saveSessions(scope, current => updateSession(current, 'old', 'pin'))
+    saveSessions(elsewhere, current => updateSession(current, 'old', 'hide'))
+    saveSessions(scope, current => updateSession(current, 'old', 'unpin'))
+    saveSessions(scope, current => updateSession(current, 'kept', 'pin'))
+    saveSessions(scope, current => updateSession(current, 'ended', 'visit'))
+    saveSessions(scope, current => removeSession(current, 'ended'))
+    expect(readSessions(scope)).toEqual({ pinned: ['kept'], recent: [], hidden: [], closed: [] })
+    expect(readSessions(elsewhere).hidden).toEqual(['old'])
   })
   it('only builds a named tmux command from a plain identifier', () => {
     expect(tmuxCommand('project-1')).toEqual('tmux new-session -A -s project-1')
