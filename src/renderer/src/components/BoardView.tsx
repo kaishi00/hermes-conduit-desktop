@@ -60,12 +60,13 @@ export function BoardFollowUps({ next, onFollowUp }: { next: string[]; onFollowU
   )
 }
 
-function CardView({ card, titled }: { card: Card; titled: boolean }) {
+/** One card. `growing`: a card a reply is still writing, whose values stay the user's as the rest of it arrives (ReplyCard). */
+export function CardView({ card, titled, growing }: { card: Card; titled: boolean; growing?: boolean }) {
   return (
     <section className={`shown-card kind-${card.type}`}>
       {titled && card.title ? <h4>{card.title}</h4> : null}
       {card.type === 'composed' ? (
-        <Composed card={card} />
+        <Composed card={card} growing={growing} />
       ) : (
         <>
           <CardBody card={card} />
@@ -85,8 +86,8 @@ const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
  * own buttons at its foot. The fields' values are kept for the chat while the window is open, so a board's tab
  * switched back to keeps what was typed (a changed card starts over).
  */
-function Composed({ card }: { card: Card }) {
-  return runsCode(card) ? <ComposedWithCode card={card} /> : <ComposedPlain card={card} />
+function Composed({ card, growing }: { card: Card; growing?: boolean }) {
+  return runsCode(card) ? <ComposedWithCode card={card} growing={growing} /> : <ComposedPlain card={card} />
 }
 
 /** A composed card with no code: its fields keep what the user put in them for the chat, while the window is open. */
@@ -109,16 +110,16 @@ function ComposedPlain({ card }: { card: Card }) {
  * user put in it until the code has answered that change; a run button calls the code. Stopped code leaves the card
  * as it came, its run buttons off, and says so.
  */
-function ComposedWithCode({ card }: { card: Card }) {
+function ComposedWithCode({ card, growing = false }: { card: Card; growing?: boolean }) {
   const context = useContext(CardChatContext)
-  const program = useCardProgram(card, context)
+  const program = useCardProgram(card, context, growing)
   const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
   const count = useRef(0)
   // A new card starts its code again, so what was typed into the old one goes with it.
   const [typedFor, setTypedFor] = useState(card)
   if (typedFor !== card) {
     setTypedFor(card)
-    setTyped({})
+    if (!growing) setTyped({})
   }
   const shown = program.drawn ?? card
   const values = Object.fromEntries(Object.entries(typed).map(([id, entry]) => [id, entry.value]))
