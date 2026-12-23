@@ -18,6 +18,8 @@ export const ASK_GAP_MS = 150
 export const CODE_AFTER_MS = 5000
 /** When a whole block's ask that failed goes again. */
 const AGAIN_MS = [1000, 4000, 15_000]
+/** How many asks in a row go unanswered before the code shows, until one is. */
+export const MISSES_ALLOWED = 3
 const KEPT = 200
 
 /** A block's card and its Markdown, or null when nothing in it draws. */
@@ -48,14 +50,17 @@ async function compile(host: string, profile: string, markup: string, final: boo
 export const askable = (markup: string, final: boolean): string => (final ? markup : markup.slice(0, markup.lastIndexOf('>') + 1))
 
 /**
- * A block's card as it's written: undefined until the plugin has answered, null when nothing in it draws. The card
+ * A block's card as it's written, and whether its last few asks went unanswered. `shown` is undefined until the plugin has answered, null when nothing in it draws. The card
  * is a new object only when it changed, so its code isn't started again for an answer that says the same.
  */
-export function useReplyCard(place: { host: string; profile: string } | null, markup: string, final: boolean): ReplyCard | undefined {
+export function useReplyCard(place: { host: string; profile: string } | null, markup: string, final: boolean): { shown: ReplyCard | undefined; unreachable: boolean } {
   const asked = askable(markup, final)
   const host = place?.host
   const profile = place?.profile ?? 'default'
   const [shown, setShown] = useState<ReplyCard | undefined>(() => (host !== undefined && final ? kept.get(keptKey(host, asked)) : undefined))
+  const [unreachable, setUnreachable] = useState(false)
+  // Counts the whole cards shown from what was kept: an ask sent before one is out of date when it answers.
+  const settled = useRef(0)
   const wanted = useRef<{ markup: string; final: boolean } | null>(null)
   const pump = useRef<() => void>(() => undefined)
 
@@ -73,23 +78,28 @@ export function useReplyCard(place: { host: string; profile: string } | null, ma
       }, ms)
     }
     let failures = 0
+    let misses = 0
     const ask = () => {
       const next = wanted.current
       if (!live || busy || !next) return
       wanted.current = null
       busy = true
+      const sentAt = settled.current
       void compile(host, profile, next.markup, next.final)
         .then(
           card => {
             failures = 0
+            misses = 0
             if (next.final) keep(keptKey(host, next.markup), card)
-            if (!live) return
+            if (!live || settled.current !== sentAt) return
+            setUnreachable(false)
             // Part of a block that draws nothing yet leaves what's shown.
             if (card || next.final) setShown(current => (JSON.stringify(current) === JSON.stringify(card) ? current : card))
           },
           () => {
+            if (live && settled.current === sentAt) setUnreachable(++misses >= MISSES_ALLOWED)
             // A part's next one asks again anyway; a whole block has no next one.
-            if (next.final && !wanted.current && failures < AGAIN_MS.length) {
+            if (next.final && !wanted.current && settled.current === sentAt && failures < AGAIN_MS.length) {
               wanted.current = next
               busy = false
               if (live) wait(AGAIN_MS[failures++]!)
@@ -120,6 +130,8 @@ export function useReplyCard(place: { host: string; profile: string } | null, ma
     const known = final ? kept.get(keptKey(host, asked)) : undefined
     if (known !== undefined) {
       wanted.current = null
+      settled.current++
+      setUnreachable(false)
       setShown(current => (JSON.stringify(current) === JSON.stringify(known) ? current : known))
       return
     }
@@ -127,5 +139,5 @@ export function useReplyCard(place: { host: string; profile: string } | null, ma
     pump.current()
   }, [host, profile, asked, final])
 
-  return shown
+  return { shown, unreachable }
 }

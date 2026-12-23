@@ -13,16 +13,17 @@ import { Markdown } from './Markdown'
  */
 export function ReplyCardView({ markup, complete }: { markup: string; complete: boolean }) {
   const chat = useContext(CardChatContext)
-  const shown = useReplyCard(chat?.written ? chat : null, markup, complete)
+  const { shown, unreachable } = useReplyCard(chat?.written ? chat : null, markup, complete)
   const [late, setLate] = useState(false)
   // Still being written, or asked for: a moment's quiet before the code shows.
-  const waiting = !!chat && chat.written !== false && shown === undefined
+  const waiting = !!chat && chat.written !== false && shown === undefined && !unreachable
   useEffect(() => {
     if (!complete || !waiting) return
     const timer = window.setTimeout(() => setLate(true), CODE_AFTER_MS)
     return () => window.clearTimeout(timer)
   }, [complete, waiting])
-  if (shown) {
+  // A whole block whose end never came back isn't shown as if it were all there.
+  if (shown && !(complete && unreachable)) {
     return (
       <div className="shown">
         {drawnCard(shown.card) ? (

@@ -239,4 +239,24 @@ describe("the runtime frame's start", () => {
     expect(reads()).toBe(2)
     hook.unmount()
   })
+
+  it('hears again what it had not answered as the card grows, and saves it once', async () => {
+    const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true), { card: counter })
+    await settle()
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    let answered = false
+    void hook.result().run('actions.0').then(() => (answered = true))
+    const more = { ...counter, sections: [...(counter.sections as object[]), { items: [{ kind: 'text', text: 'More' }] }] } as Card
+    hook.rerender({ card: more })
+    await settle()
+    await settle()
+    expect(answered).toBe(true)
+    expect(shownText(hook.result().drawn)).toBe('6')
+    const saves = () => http.mock.calls.filter(call => call[1] === 'POST').map(call => (call[3] as { state: { number: number }[] }).state[0]!.number)
+    expect(saves()).toEqual([])
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(saves()).toEqual([6])
+    hook.unmount()
+  })
 })

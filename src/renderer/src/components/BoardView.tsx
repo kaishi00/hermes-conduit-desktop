@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
@@ -87,11 +87,15 @@ const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
  * switched back to keeps what was typed (a changed card starts over).
  */
 function Composed({ card, growing }: { card: Card; growing?: boolean }) {
-  return runsCode(card) ? <ComposedWithCode card={card} growing={growing} /> : <ComposedPlain card={card} />
+  // What's put in a growing card's fields before its code is written, for that code to hear once it is.
+  const early = useRef<EarlyChanges>({})
+  return runsCode(card) ? <ComposedWithCode card={card} growing={growing} early={early} /> : <ComposedPlain card={card} early={growing ? early : undefined} />
 }
 
+type EarlyChanges = Record<string, { path: string; value: string }>
+
 /** A composed card with no code: its fields keep what the user put in them for the chat, while the window is open. */
-function ComposedPlain({ card }: { card: Card }) {
+function ComposedPlain({ card, early }: { card: Card; early?: RefObject<EarlyChanges> }) {
   const chat = useContext(CardChatContext)?.chat ?? null
   const [values, setValues] = useState<Record<string, string>>(() => keptFieldValues(card, chat) ?? {})
   // Another chat's card in this place starts from that chat's values.
@@ -101,7 +105,10 @@ function ComposedPlain({ card }: { card: Card }) {
     setValues(keptFieldValues(card, chat) ?? {})
   }
   useEffect(() => keepFieldValues(card, chat, values), [card, chat, values])
-  const set = (_path: string, id: string, value: string) => setValues(current => ({ ...current, [id]: value }))
+  const set = (path: string, id: string, value: string) => {
+    if (early) early.current[id] = { path, value }
+    setValues(current => ({ ...current, [id]: value }))
+  }
   return <ComposedLayout card={card} values={values} set={set} />
 }
 
@@ -110,7 +117,7 @@ function ComposedPlain({ card }: { card: Card }) {
  * user put in it until the code has answered that change; a run button calls the code. Stopped code leaves the card
  * as it came, its run buttons off, and says so.
  */
-function ComposedWithCode({ card, growing = false }: { card: Card; growing?: boolean }) {
+function ComposedWithCode({ card, growing = false, early }: { card: Card; growing?: boolean; early: RefObject<EarlyChanges> }) {
   const context = useContext(CardChatContext)
   const program = useCardProgram(card, context, growing)
   const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
@@ -135,6 +142,13 @@ function ComposedWithCode({ card, growing = false }: { card: Card; growing?: boo
       })
     )
   }
+  useEffect(() => {
+    const changes = Object.entries(early.current)
+    early.current = {}
+    for (const [id, { path, value }] of changes) set(path, id, value)
+    // Once, as the card gets its code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const run = program.stopped || !program.drawn ? undefined : (path: string) => void program.run(path)
   return (
     <>
