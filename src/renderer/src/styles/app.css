@@ -8242,6 +8242,13 @@ a.code-link code {
   gap: 8px;
 }
 
+.shown-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
 .shown-tabs {
   flex-wrap: wrap;
 }

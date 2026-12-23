@@ -45,6 +45,7 @@ import {
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { relativeTime } from '../state/pulseLook'
 import { CardView } from './BoardView'
+import { ExportableCard } from './ExportCard'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { PageCard, PageFull } from './PagePreview'
@@ -340,7 +341,13 @@ function KeptCardView({ kept, failed, store, data, readOnly }: { kept: KeptCard;
   return (
     <PictureProfile.Provider value={store.profile}>
       <CardChatContext.Provider value={place}>
-        {drawnCard(kept.card) ? <CardView card={kept.card} titled={false} growing filled={kept.filled} /> : <Markdown text={kept.markdown} />}
+        {drawnCard(kept.card) ? (
+          <ExportableCard card={kept.card} profile={store.profile} post={httpFor(store)}>
+            <CardView card={kept.card} titled={false} growing filled={kept.filled} />
+          </ExportableCard>
+        ) : (
+          <Markdown text={kept.markdown} />
+        )}
       </CardChatContext.Provider>
       {kept.problems.length || (failed && kept.filled.length) ? <div className="meta">{t('Some values couldn’t be updated, so they show as they last were.')}</div> : null}
     </PictureProfile.Provider>
