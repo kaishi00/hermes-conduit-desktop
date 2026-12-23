@@ -31,6 +31,11 @@ describe('what a bot did to keep its work in step', () => {
     expect(items[0]!.at).toBe(at * 1000)
     expect(items[2]!.why[0]!.at).toBe(at * 1000)
   })
+  it('names only the workstream when nothing says what it may affect, and keeps a time already in milliseconds', () => {
+    const [item] = parseCoordination([{ id: 'E1', kind: 'flag', ref: 'W1', text: 'x', at: at * 1000, why: [{ ref: 'W1', kind: 'found', text: 'y', at: at * 1000 }] }])
+    expect(coordinationHeadline(item!)).toBe('Noticed about W1')
+    expect([item!.at, item!.why[0]!.at]).toEqual([at * 1000, at * 1000])
+  })
   it('is empty for a plugin that sends no list, or a damaged one', () => {
     expect(parseWork({}).coordination).toEqual([])
     expect(parseWork({ coordination: { mode: 'auto', items: 'no' } }).coordination).toEqual([])

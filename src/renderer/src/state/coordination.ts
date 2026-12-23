@@ -13,7 +13,9 @@ const strings = (v: unknown) => list(v).filter((x): x is string => typeof x === 
 
 const KINDS = ['flag', 'sent', 'passed', 'proposal'] as const
 
-/** The plugin's times are in seconds; these are in milliseconds, as the app's are. */
+/** The plugin's times are in seconds, and the app's in milliseconds; one already in those is kept, as for the panel's questions. */
+const millis = (at: number) => (at > 0 && at < 1e11 ? at * 1000 : at)
+
 export interface CoordinationLine {
   ref: string
   kind: string
@@ -60,7 +62,7 @@ function parseItem(row: Row): CoordinationItem | null {
     refs: refs.length ? refs : strings([row.ref]),
     title: str(row.title),
     text: str(row.text),
-    at: row.at * 1000,
+    at: millis(row.at),
     with: strings(row.with),
     woke: row.woke !== false,
     state: str(row.state),
@@ -73,7 +75,7 @@ function parseItem(row: Row): CoordinationItem | null {
     goingAhead: row.going_ahead === true,
     why: list(row.why).flatMap(line =>
       line && typeof line === 'object' && str((line as Row).text) && typeof (line as Row).at === 'number'
-        ? [{ ref: str((line as Row).ref), kind: str((line as Row).kind), text: str((line as Row).text), at: ((line as Row).at as number) * 1000 }]
+        ? [{ ref: str((line as Row).ref), kind: str((line as Row).kind), text: str((line as Row).text), at: millis((line as Row).at as number) }]
         : []
     )
   }
@@ -91,6 +93,7 @@ export function parseCoordination(raw: unknown): CoordinationItem[] {
 
 /** What happened, in a line. */
 export function coordinationHeadline(item: CoordinationItem): string {
+  if (item.kind === 'flag' && !item.with.length) return t('Noticed about {ref}', { ref: item.ref })
   if (item.kind === 'flag') return t('{ref} may affect {others}', { ref: item.ref, others: item.with.join(', ') })
   if (item.kind === 'sent') return t('Sent to {ref}', { ref: item.ref })
   if (item.kind === 'passed') return t('Passed from {from} to {ref}', { from: item.from, ref: item.ref })

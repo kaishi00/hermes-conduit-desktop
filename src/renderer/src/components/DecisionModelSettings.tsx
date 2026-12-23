@@ -61,6 +61,8 @@ export function DecisionModelSettings({ bot, decision, providers, http, disabled
         const note = typeof answer.confirm_message === 'string' && answer.confirm_message ? answer.confirm_message : t('Use This Model?')
         if (!(await ask(note, { signal: leaving.current?.signal }))) return
         answer = (await http('POST', path, { ...full, confirm_expensive_model: true })) as typeof answer
+        // Asked again: it wasn't saved, so say so and keep what was typed.
+        if (answer?.confirm_required === true) throw new Error(note)
       }
       setKey('')
       setByHand(false)

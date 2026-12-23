@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
 import { decisionEntryProblem, decisionTestResult, parseWorkSettings } from '../src/renderer/src/state/workSettings'
+import * as dialogs from '../src/renderer/src/state/dialogs'
 import { settle } from './hookHarness'
 
 type Json = Record<string, unknown>
@@ -80,6 +81,25 @@ const type = async (input: HTMLInputElement, value: string) =>
   })
 
 describe('the decision model', () => {
+  it('says so when Hermes asks again after a yes, and keeps what was typed', async () => {
+    const usual = httpMock.getMockImplementation()!
+    httpMock.mockImplementation(async (method: string, path: string, body?: Json) => {
+      if (!path.startsWith('/api/model/set')) return usual(method, path, body)
+      posts.push({ path, body: body ?? {} })
+      return { confirm_required: true, confirm_message: 'This one is dear.' }
+    })
+    vi.spyOn(dialogs, 'ask').mockResolvedValue(true)
+    await show(base())
+    await click('Enter One by Hand')
+    const [model, endpoint] = [...box.querySelectorAll<HTMLInputElement>('.decision-model-form input')]
+    await type(model!, 'gpt-6-luna')
+    await type(endpoint!, 'https://api.openai.com/v1/decisions')
+    await click('Save')
+    expect(posts.map(p => p.body.confirm_expensive_model)).toEqual([undefined, true])
+    expect(box.querySelector('.error-text')!.textContent).toContain('This one is dear.')
+    expect(box.querySelector<HTMLInputElement>('.decision-model-form input')!.value).toBe('gpt-6-luna')
+  })
+
   it('says Hermes chooses when nothing is picked, and that can be tested', async () => {
     await show(base({ decision_model: { provider: '', model: '', endpoint: '', format: '', has_key: false, automatic: true } }))
     expect(box.textContent).toContain('Automatic')
