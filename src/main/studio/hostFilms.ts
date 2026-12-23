@@ -201,6 +201,14 @@ export class HostFilms {
     return this.films.has(id)
   }
 
+  /** The already loaded snapshot for a local document export. Never fetch or send a host action. */
+  cachedView(id: string): StudioView | null {
+    const film = this.films.get(id)
+    const cached = this.records.get(id)
+    if (!film || !cached || cached.updated !== film.updated) return null
+    return hostView(film, cached.record, '', this.deps.hostName(film.host))
+  }
+
   list(): HostFilm[] {
     return [...this.films.values()].sort((a, b) => b.updated - a.updated)
   }

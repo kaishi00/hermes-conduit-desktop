@@ -30,6 +30,8 @@ import { bringHere, sendToHost, type MoveSizes } from './move'
 import { sizeWords } from './hermes'
 import { Films } from './films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
+import type { SaveShotList } from '../../shared/shotList'
+import { saveShotList } from './saveShotList'
 import { requestCutExport } from './exportSelection'
 import { LooksCache, type HostLooks } from './looks'
 import { bridgeEntry, findNode } from './bridgeLaunch'
@@ -908,9 +910,23 @@ function registerStudioIpc(): void {
     hostFilms?.show(null)
     return view(id)
   })
-  ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
+  ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act | SaveShotList) => {
     if (!live(e)) return { error: 'no' }
     try {
+      // A local save dialog belongs only to this window, never to mirrored or relayed acts.
+      if (a.op === 'save-shot-list') {
+        const current = hostFilms?.has(id) ? hostFilms.cachedView(id) : view(id)
+        const ok = await saveShotList(current, a, async name => {
+          if (!studioWindow) return undefined
+          const r = await dialog.showSaveDialog(studioWindow, {
+            title: t('New file name'),
+            defaultPath: join(videosDir(), name),
+            filters: [{ name: t('Shot list'), extensions: ['json'] }]
+          })
+          return r.canceled ? undefined : r.filePath
+        })
+        return { ok }
+      }
       return { ok: (await act(id, a)) ?? null }
     } catch (err) {
       return { error: String((err as Error).message) }

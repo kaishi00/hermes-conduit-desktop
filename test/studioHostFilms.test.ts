@@ -105,6 +105,19 @@ function hostFilms(link = new FakeHost(), serves = (_h: string) => true) {
 }
 
 describe('a film whose home is the Hermes host', () => {
+  it('reads a shot list snapshot only from the current record, without a host request', async () => {
+    const { films, link } = hostFilms()
+    await films.refresh()
+    expect(films.cachedView(FILM)).toBeNull()
+    await films.view(FILM, 'http://127.0.0.1:9/h/x/file')
+    const calls = link.calls.length
+    expect(films.cachedView(FILM)?.cuts.working?.items[0].id).toBe('s1')
+    expect(link.calls).toHaveLength(calls)
+    link.films[0].updated = 200
+    await films.refresh()
+    expect(films.cachedView(FILM)).toBeNull()
+  })
+
   it('names its files under a folder of its own, so the window plays them through Studio’s server', () => {
     const folder = hostFolder(FILM)
     const v = rooted(record().view, folder) as { cuts: { working: { file: string } }; notes: { text: string; frame: string }[]; shelf: { file: string }[] }

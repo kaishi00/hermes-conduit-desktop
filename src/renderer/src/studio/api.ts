@@ -1,8 +1,10 @@
 /** What the Studio window's preload offers (src/preload/studio.ts), and small helpers its parts share. */
 import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionCard, StudioView, Track } from '@shared/studio'
 import type { BrowserPlace } from '@shared/sharedBrowser'
+import type { SaveShotList } from '@shared/shotList'
 
 export type Act =
+  | SaveShotList
   | { op: 'configure'; title?: string; sceneUrl?: string }
   | { op: 'plan'; plan: Plan }
   | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }

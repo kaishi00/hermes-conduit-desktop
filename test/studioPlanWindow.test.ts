@@ -12,7 +12,8 @@ import type { StudioView } from '../src/shared/studio'
 let root: Root
 let el: HTMLElement
 let acts: { op: string; [k: string]: unknown }[]
-let answer: (a: { op: string }) => { ok?: unknown; error?: string }
+type Reply = { ok?: unknown; error?: string }
+let answer: (a: { op: string }) => Reply | Promise<Reply>
 const PLAN = '../src/renderer/src/studio/Plan'
 const { Plan } = (await import(/* @vite-ignore */ PLAN)) as {
   Plan: (p: { v: StudioView; to?: string; focus?: { seq: number; beat: string } | null; onFocused?: () => void; onScene: (s: string) => void }) => null
@@ -139,6 +140,54 @@ describe('the Plan tab', () => {
     act(() => root.render(createElement(Plan, { v, focus: null, onFocused: () => done++, onScene: () => {} })))
     expect(done).toBe(2)
     expect(el.querySelector('.pg-facts')).not.toBeNull()
+  })
+})
+
+describe('saving the Working Cut shot list', () => {
+  const film = (key: string) => view({
+    cuts: { working: {
+      key, file: '/films/anime/working.mp4', frames: 24, fps: 24, at: 0, starts: [0], missing: [],
+      items: [{ id: 'platform', version: 2, hash: 'take2', in: 12, out: 36, xfadeIn: 0 }]
+    } }
+  })
+  const show = (v: StudioView) => {
+    draw(v)
+    act(() => button('Shot list1').click())
+  }
+  const save = () => el.querySelector<HTMLButtonElement>('.sl-head button')!
+
+  it('requests only the displayed cut, reports the selected file and never edits the film', async () => {
+    show(film('selected'))
+    expect(save()?.textContent).toContain('Working Cut')
+    expect(save().textContent).toContain('JSON')
+    answer = () => ({ ok: { saved: 'notes.json' } })
+    act(() => save().click())
+    await flush()
+    expect(acts).toHaveLength(1)
+    expect(acts[0]).toMatchObject({ op: 'save-shot-list', folder: '/films/anime', host: null })
+    expect(JSON.parse(String(acts[0].expected))).toMatchObject({ workingCut: { key: 'selected' }, shots: [{ sceneId: 'platform', renderVersion: 2 }] })
+    expect(el.textContent).toContain('Saved notes.json')
+  })
+
+  it('keeps a late picker response out of another Cut and allows retry after cancellation or error', async () => {
+    show(film('first'))
+    let finish!: (result: Reply) => void
+    answer = () => new Promise<Reply>(resolve => { finish = resolve })
+    act(() => save().click())
+    expect(save().disabled).toBe(true)
+    draw(film('next'))
+    await act(async () => finish({ ok: { saved: 'previous.json' } }))
+    expect(el.textContent).not.toContain('previous.json')
+    expect(save().disabled).toBe(false)
+    answer = () => ({ error: 'Try a new file name' })
+    act(() => save().click())
+    await flush()
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Try a new file name')
+    answer = () => ({ ok: null })
+    act(() => save().click())
+    await flush()
+    expect(el.textContent).not.toContain('Try a new file name')
+    expect(save().disabled).toBe(false)
   })
 })
 

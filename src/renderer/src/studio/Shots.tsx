@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react'
 import type { Beat, ChangeKind, Need, ShelfItem, StudioView } from '@shared/studio'
 import { STUDIO_FPS, slotVersion, studioFileUrl } from '@shared/studio'
 import { t } from '@shared/i18n'
+import { shotListJSON } from '@shared/shotList'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
@@ -108,6 +109,35 @@ function RowPicture({ v, r, w, h }: { v: StudioView; r: ShotRow; w: number; h: n
   return <span className={'sl-pic empty' + (r.state === 'waiting' ? ' needed' : '')}>{r.state === 'waiting' ? t('needed@@studio picture') : ''}</span>
 }
 
+/** The Working Cut can change while a native picker is open. Keep feedback with that film and Cut. */
+function SaveShots({ v }: { v: StudioView }) {
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null)
+  const save = async () => {
+    if (busy) return
+    const expected = shotListJSON(v)
+    if (!expected) return setNotice({ text: t('Show the Cut you want to export first.'), failed: true })
+    setBusy(true)
+    setNotice(null)
+    try {
+      const result = await host().act(v.id, { op: 'save-shot-list', folder: v.folder, host: v.home?.host ?? null, expected })
+      const saved = (result.ok as { saved?: string } | null)?.saved
+      if (result.error) setNotice({ text: result.error, failed: true })
+      else if (saved) setNotice({ text: t('Saved {file}', { file: saved }) })
+    } catch {
+      setNotice({ text: t("Couldn't save the file. Try again."), failed: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button disabled={busy} onClick={() => void save()}>{t('Save')} · {t('Working Cut')} · JSON</button>
+      {notice ? <span role={notice.failed ? 'alert' : 'status'} className="small" style={{ overflowWrap: 'anywhere' }}>{notice.text}</span> : null}
+    </>
+  )
+}
+
 export function ShotList({ v, onOpen }: { v: StudioView; onOpen: (key: string) => void }) {
   const rows = useMemo(() => shotRows(v), [v])
   const count = (s: ShotState) => rows.filter(r => r.state === s).length
@@ -124,6 +154,9 @@ export function ShotList({ v, onOpen }: { v: StudioView; onOpen: (key: string) =
         {v.idea ? <span className="dim">{v.idea}</span> : null}
         <span className="grow" />
         <span className="dim">{tally.filter(([n]) => n > 0).map(([, w]) => w).join(' · ')}</span>
+        {v.cuts.working?.key && v.cuts.working.items.length ? (
+          <SaveShots key={JSON.stringify([v.id, v.folder, v.home?.host, v.cuts.working.key])} v={v} />
+        ) : null}
       </div>
       {!v.board.length ? <p className="dim">{rows.length ? t('No shots planned yet, so the film’s own shots stand in. Ask an agent to lay out the shot list (studio_board) when you want to plan before making.') : t('No shots yet. Ask an agent to lay out the shot list, each shot with how it’s shot, how long it runs and the prompts it’s made from.')}</p> : null}
       {rows.length ? (
