@@ -23,6 +23,8 @@ import { ChatList, type MoveTarget } from './components/ChatList'
 import { IPhoneAppCard, IPhoneAppPanel, SignInYourIphone } from './components/IPhoneApp'
 import { useOfferIphone } from './state/useOfferIphone'
 import { PROFILE_COLUMN_WIDTH } from './components/ProfileColumn'
+import { ProfileSwitchSetting } from './components/ProfileMenu'
+import { useProfileSwitch } from './state/profileColumn'
 import { SettingsProfilePicker, settingsProfileTile } from './components/SettingsProfile'
 import { forgetBotBackground, showBackgroundOf } from './state/background'
 import { SettingsBack, SettingsBackShown } from './components/SettingsBack'
@@ -106,6 +108,7 @@ import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
+import { $petsRoam } from './state/petRoam'
 import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
@@ -2119,7 +2122,8 @@ function Shell({
   // The chat list's profile column, beside the list's own width: the list gives way to it before the chat does.
   // The same tiles ChatList draws (profileTiles below): none until this host's roster is read, other dashboards' once it has an address.
   const columnTiles = orderedRoster ? orderedRoster.length + (status.url ? otherBots.length : 0) : 0
-  const columnShown = section === 'chats' && !listHidden && !projectsOpen && !botsSideShown && columnTiles > 1
+  const profileSwitch = useProfileSwitch()
+  const columnShown = section === 'chats' && profileSwitch === 'column' && !listHidden && !projectsOpen && !botsSideShown && columnTiles > 1
   const listColumn = columnShown ? PROFILE_COLUMN_WIDTH : 0
   const listWidth = shownListWidth(listLive ?? listStored, windowWidth - listColumn)
   const listTaken = (section === 'chats' || section === 'room' || section === 'bots') && listHidden ? 0 : (listWidth ?? Math.min(320, Math.max(240, windowWidth * 0.28))) + listColumn
@@ -3302,6 +3306,7 @@ function Shell({
   // Pets popped out on the desktop show their bots' work, lines and replies while the window is hidden too.
   const petsOut = usePetStore($petsOut)
   const petsShown = usePetStore($petsShown)
+  const petsRoam = usePetStore($petsRoam)
   const petsSayReplies = usePetStore($petReplies)
   const petsOutHere = petsShown && petsOut.length > 0
   // Their bots' work and replies, read from their own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
@@ -3523,9 +3528,10 @@ function Shell({
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length, workstream: shownWorkstream },
         working: petsWorking,
-        said: petSaidOut
+        said: petSaidOut,
+        roams: petsRoam
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut, petsRoam]
   )
   const petsSent = useRef('')
   useEffect(() => { petsSent.current = '' }, [status.url])
@@ -6472,6 +6478,7 @@ function Settings({
     return (
       frame(<>
         <AppearancePage host={status.url ?? ''} bot={pulseBots.find(b => b.name === profile) ?? null} bots={pulseBots} onBack={() => setPage('main')} onOpensOn={onOpensOn} opensHere={opensHere} personPicture={personPicture}>
+          <ProfileSwitchSetting />
           <section className="pset-section">
             <h2 data-setting="appearance.language">{t('Language')}</h2>
             <Select
