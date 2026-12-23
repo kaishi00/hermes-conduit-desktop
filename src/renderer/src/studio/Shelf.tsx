@@ -275,6 +275,80 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
   )
 }
 
+/** A read-only wipe for the two pictures already on display. Keep the review (including marks and draft)
+ * mounted underneath. Remount the viewer if a refresh replaces either take, even under the same id. */
+function PictureComparison({ v, a, b }: { v: StudioView; a: ShelfItem; b: ShelfItem }) {
+  if (a.version === b.version || a.sha === b.sha || !(a.bytes > 0 && b.bytes > 0)) return null
+  const [before, after] = a.version < b.version ? [a, b] : [b, a]
+  const left = studioFileUrl(v, before.file)
+  const right = studioFileUrl(v, after.file)
+  if (!left || !right || left === right) return null
+  const identity = (e: ShelfItem) => [e.slot, e.id, e.version, e.sha, e.file]
+  return <PictureWipe key={JSON.stringify([v.id, v.folder, identity(before), identity(after)])} before={before} after={after} left={left} right={right} />
+}
+
+type PicturePair = { before: ShelfItem; after: ShelfItem; left: string; right: string }
+
+function PictureWipe(pair: PicturePair) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
+  const label = t('Compare before and after')
+  const show = () => {
+    dialog.current?.showModal()
+    setOpen(true)
+  }
+  return (
+    <>
+      <button aria-haspopup="dialog" onClick={show}>{label}</button>
+      <dialog ref={dialog} className="picture-wipe" aria-label={label} onClose={x => !x.currentTarget.open && setOpen(false)}>
+        <div className="bar">
+          <b className="grow">{pair.before.slot}</b>
+          <button onClick={() => dialog.current?.close()}>{t('Close')}</button>
+        </div>
+        {open ? <Reveal key={JSON.stringify([pair.left, pair.right])} {...pair} /> : null}
+      </dialog>
+    </>
+  )
+}
+
+function Reveal({ before, after, left, right }: PicturePair) {
+  const [position, setPosition] = useState(50)
+  const [loaded, setLoaded] = useState({ left: false, right: false })
+  const [failed, setFailed] = useState(false)
+  const ready = loaded.left && loaded.right
+  const visibility = ready ? 'visible' : 'hidden'
+  if (failed) return <div role="alert">{t('No preview')}</div>
+  return (
+    <>
+      <div className="wipe-labels" dir="ltr">
+        <span>{`v${before.version} · ${stateWord(before)}`}</span>
+        <span>{`v${after.version} · ${stateWord(after)}`}</span>
+      </div>
+      <div className="wipe-view" dir="ltr">
+        {/* Clip both sides so transparent areas and letterboxing never show the other take. */}
+        <img src={left} alt={before.title} draggable={false} style={{ visibility, clipPath: `inset(0 ${100 - position}% 0 0)` }}
+          onLoad={() => setLoaded(s => ({ ...s, left: true }))} onError={() => setFailed(true)} />
+        <img src={right} alt={after.title} draggable={false} style={{ visibility, clipPath: `inset(0 0 0 ${position}%)` }}
+          onLoad={() => setLoaded(s => ({ ...s, right: true }))} onError={() => setFailed(true)} />
+        {ready ? (
+          <>
+            <span aria-hidden="true" className="wipe-divider" style={{ left: `${position}%` }} />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={position}
+              onChange={x => setPosition(x.currentTarget.valueAsNumber)}
+              aria-label={t('Compare before and after')}
+              aria-valuetext={`v${before.version} ${position}% · v${after.version} ${100 - position}%`}
+            />
+          </>
+        ) : <span role="status">{t('Loading…')}</span>}
+      </div>
+    </>
+  )
+}
+
 /** A mark drawn for a note on the shelf: its number, and on a clip the moment (and frame) it was drawn at. */
 type Drawn = { n: number; mark: FrameMark; t?: number; f?: number }
 
@@ -454,6 +528,7 @@ function Review({
             </select>
           </label>
         ) : null}
+        {picture && other && PICTURE.test(other.kind) ? <PictureComparison v={v} a={e} b={other} /> : null}
       </div>
       <div className={'review-media' + (other ? ' two' : '')}>
         <figure>

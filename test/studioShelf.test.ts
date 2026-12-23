@@ -75,6 +75,136 @@ const button = (name: string, scope: ParentNode = element): HTMLButtonElement =>
 }
 const cards = () => [...element.querySelectorAll('.shelf-card')].map(c => [c.querySelector('b')?.textContent, c.querySelector('.chip')?.textContent])
 
+describe('comparing Shelf pictures', () => {
+  const pair = shelf.slice(0, 2)
+  const select = (id: string) => act(() => {
+    const menu = element.querySelector<HTMLSelectElement>('.review-bar select')!
+    menu.value = id
+    menu.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const open = () => {
+    act(() => button('Compare before and after').click())
+    return element.querySelector<HTMLDialogElement>('dialog[open]')!
+  }
+  const loaded = (img: HTMLImageElement) => act(() => void img.dispatchEvent(new Event('load')))
+  const slide = (range: HTMLInputElement, value: number) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(range, String(value))
+    range.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
+  it('reveals two loaded takes from older to newer even when reviewing the newer one', () => {
+    draw(view(pair))
+    act(() => button('v2', element.querySelector('.versions')!).click())
+    select('sky1')
+    expect(element.querySelectorAll('.review-media.two img')).toHaveLength(2)
+    expect(element.querySelector('dialog img')).toBeNull()
+    const dialog = open()
+    const [before, after] = dialog.querySelectorAll('img')
+    expect(before.src).toMatch(/\/sky1\.png$/)
+    expect(after.src).toMatch(/\/sky2\.png$/)
+    expect(dialog.textContent).toContain('v1 · Approved')
+    expect(dialog.textContent).toContain('v2 · Waiting for you')
+    loaded(after)
+    expect(dialog.querySelector('input')).toBeNull()
+    expect(after.style.visibility).toBe('hidden')
+    loaded(before)
+    const range = dialog.querySelector<HTMLInputElement>('input[type="range"]')!
+    expect(range.value).toBe('50')
+    expect(before.style.visibility).toBe('visible')
+    expect(after.style.visibility).toBe('visible')
+    for (const p of [0, 34, 100]) {
+      slide(range, p)
+      expect(before.style.clipPath).toBe(`inset(0 ${100 - p}% 0 0)`)
+      expect(after.style.clipPath).toBe(`inset(0 0 0 ${p}%)`)
+      expect(range.getAttribute('aria-valuetext')).toBe(`v1 ${p}% · v2 ${100 - p}%`)
+    }
+    expect(dialog.querySelectorAll('button')).toHaveLength(1)
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('keeps the review and draft intact and starts each comparison centered', () => {
+    draw(view(pair))
+    select('sky2')
+    act(() => button('Ask for changes').click())
+    const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'Keep the horizon')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const dialog = open()
+    dialog.querySelectorAll('img').forEach(loaded)
+    slide(dialog.querySelector('input')!, 75)
+    act(() => button('Close', dialog).click())
+    expect(element.querySelector('dialog[open]')).toBeNull()
+    expect(element.querySelector('.review .ask textarea')).toBe(ta)
+    expect(ta.value).toBe('Keep the horizon')
+    const again = open()
+    again.querySelectorAll('img').forEach(loaded)
+    expect(again.querySelector('input')!.value).toBe('50')
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('drops the open comparison if a take is replaced or removed and ignores late loads', () => {
+    draw(view(pair))
+    select('sky2')
+    const prev = open()
+    const old = prev.querySelector('img')!
+    draw(view([pair[0], { ...pair[1], file: pair[1].file + '.png', sha: 'replacement' }]))
+    loaded(old)
+    expect(element.querySelector('dialog[open]')).toBeNull()
+    open()
+    draw(view([pair[0]]))
+    expect(element.querySelector('dialog[open]')).toBeNull()
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('preserves the split across a refresh but closes on a new film or changed version', () => {
+    draw(view(pair))
+    select('sky2')
+    const dialog = open()
+    dialog.querySelectorAll('img').forEach(loaded)
+    slide(dialog.querySelector('input')!, 24)
+    draw(view(pair.map(e => ({ ...e }))))
+    expect(dialog.isConnected).toBe(true)
+    expect(dialog.querySelector('input')!.value).toBe('24')
+    draw(view([{ ...pair[0], version: 3 }, pair[1]]))
+    expect(element.querySelector('dialog[open]')).toBeNull()
+    // After a replacement, explicitly pick the new take and its counterpart.
+    act(() => element.querySelector<HTMLButtonElement>('.shelf-card')!.click())
+    select('sky2')
+    open()
+    draw({ ...view([{ ...pair[0], version: 3 }, pair[1]]), id: 'another-film' })
+    expect(element.querySelector('dialog[open]')).toBeNull()
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('shows no partial comparison if a picture fails and lets the reviewer retry', () => {
+    draw(view(pair))
+    select('sky2')
+    const dialog = open()
+    const [a, b] = dialog.querySelectorAll('img')
+    loaded(a)
+    act(() => void b.dispatchEvent(new Event('error')))
+    expect(dialog.textContent).toContain('No preview')
+    expect(dialog.querySelector('input, img')).toBeNull()
+    act(() => button('Close', dialog).click())
+    const retry = open()
+    retry.querySelectorAll('img').forEach(loaded)
+    expect(retry.querySelector('input')).toBeTruthy()
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('leaves the original comparison alone for video, empty and unavailable versions', () => {
+    for (const change of [{ kind: 'mp4' }, { bytes: 0 }, { file: '/other/film/a.png' }, { version: 1 }, { sha: pair[0].sha }]) {
+      draw(view([pair[0], { ...pair[1], ...change }]))
+      select('sky2')
+      expect(element.querySelector('.review-media.two')).toBeTruthy()
+      expect(element.querySelector('.review-bar [aria-haspopup="dialog"]')).toBeNull()
+    }
+    expect(act$).not.toHaveBeenCalled()
+  })
+})
+
 describe('clip frames', () => {
   it('reads a frame start rounded to a microsecond as that frame, at every rate', () => {
     expect(clipFrame(1.633333, 30)).toBe(49)

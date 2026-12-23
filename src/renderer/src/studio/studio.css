@@ -3654,6 +3654,76 @@ figcaption.st-new {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.picture-wipe {
+  width: 94vw;
+  padding: 12px 18px 18px;
+  border: 1px solid var(--hair-2);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.picture-wipe::backdrop {
+  background: var(--overlay);
+}
+.wipe-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0 10px;
+  color: var(--ink-2);
+}
+.wipe-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 72vh;
+  background: var(--screen);
+  overflow: hidden;
+  border-radius: 8px;
+}
+.wipe-view img,
+.wipe-view input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* The whole image is the range control. The divider shows its value, the ring shows keyboard focus. */
+.wipe-view input {
+  margin: 0;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.wipe-view:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.wipe-divider {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--gold);
+  box-shadow: 0 0 4px var(--screen);
+}
+.wipe-divider::after {
+  content: '↔';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-size: 18px;
+}
 .review-media {
   display: grid;
   grid-template-columns: 1fr;
