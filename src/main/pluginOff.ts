@@ -34,6 +34,8 @@ const NOTED_ELSEWHERE: PluginAsk = { off: () => undefined, on: () => undefined }
 
 export class PluginOff {
   private host = ''
+  /** What was heard since a read went out: its late answer says nothing about a bot turned on, or a dashboard left, meanwhile. */
+  private heardAt = 0
   private known = new Map<string, { misses: number; dueAt: number }>()
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -45,6 +47,7 @@ export class PluginOff {
   ask(host: string, path: string, read: boolean): PluginAsk | null {
     if (host !== this.host) {
       this.host = host
+      this.heardAt++
       this.known.clear()
     }
     const profile = this.profileOf(path)
@@ -57,13 +60,15 @@ export class PluginOff {
       entry.dueAt = this.now() + PROBE_MS
       probe = true
     }
-    const same = () => this.host === host
+    const heardAt = this.heardAt
+    const before = entry?.misses
+    const same = () => this.heardAt === heardAt
     return {
       off: () => {
         if (!same()) return
         const was = this.known.get(profile)
-        // Reads that were out together when the first 404 came count once.
-        if (was && !probe) return
+        // Reads that were out together count once.
+        if (was && (!probe || was.misses !== before)) return
         const misses = (was?.misses ?? 0) + 1
         this.known.set(profile, { misses, dueAt: this.now() + askAgainAfterMs(misses) })
       },
@@ -78,7 +83,9 @@ export class PluginOff {
     if (host !== this.host || path.split('?', 1)[0] !== TURN_ON) return
     if (!answer || typeof answer !== 'object' || (answer as { on?: unknown }).on !== true) return
     const named = (sent as { name?: unknown } | null | undefined)?.name ?? new URLSearchParams(path.split('?')[1] ?? '').get('name')
-    if (typeof named === 'string') this.known.delete(named)
+    if (typeof named !== 'string') return
+    this.heardAt++
+    this.known.delete(named)
   }
 
   /** The dashboard was reached again (it may have restarted with the plugin on): each profile is due one ask. */
@@ -86,10 +93,14 @@ export class PluginOff {
     for (const entry of this.known.values()) entry.dueAt = 0
   }
 
-  /** The other profile a plugin request goes to; null for the dashboard's own, which is one profile and always asked. */
+  /**
+   * The other profile a plugin request goes to, by either name it goes under (state/dashboardProfile.ts; the plugin
+   * answers `conduit_profile` in Hermes' words); null for the dashboard's own, which is one profile and always asked.
+   */
   private profileOf(path: string): string | null {
     if (!path.startsWith(PLUGIN)) return null
-    const profile = new URLSearchParams(path.split('?')[1] ?? '').get('profile')
+    const query = new URLSearchParams(path.split('?')[1] ?? '')
+    const profile = query.get('profile') || query.get('conduit_profile')
     return profile && profile !== 'default' ? profile : null
   }
 }

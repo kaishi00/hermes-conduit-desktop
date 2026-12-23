@@ -87,6 +87,39 @@ describe('bots whose Conduit plugin is off (issue 2429)', () => {
     expect(known.ask(HOST, WAITING, true)).not.toBeNull()
   })
 
+  it('counts two asks out together once, though the first outlived its turn', () => {
+    const { known, later } = setup()
+    known.ask(HOST, WAITING, true)!.off()
+    later(FIRST_WAIT_MS)
+    const slow = known.ask(HOST, WAITING, true)!
+    later(PROBE_MS)
+    known.ask(HOST, WAITING, true)!.off()
+    slow.off()
+    later(askAgainAfterMs(2))
+    expect(known.ask(HOST, WAITING, true)).not.toBeNull()
+  })
+
+  it('takes no late answer from before Turn On, nor from before the dashboard was left and come back to', () => {
+    const { known } = setup()
+    const before = known.ask(HOST, WAITING, true)!
+    known.heard(HOST, `${PLUGIN}/profiles/plugin`, { name: 'sleepy' }, { on: true })
+    before.off()
+    expect(known.ask(HOST, WAITING, true)).not.toBeNull()
+    const left = known.ask(HOST, WAITING, true)!
+    known.ask('https://other.example', WAITING, true)
+    known.ask(HOST, RINGS, false)
+    left.off()
+    expect(known.ask(HOST, WAITING, true)).not.toBeNull()
+  })
+
+  it('knows the bot by either name its reads go under', () => {
+    const { known } = setup()
+    known.ask(HOST, `${PLUGIN}/workstreams?conduit_profile=sleepy`, true)!.off()
+    expect(known.ask(HOST, WAITING, true)).toBeNull()
+    expect(known.ask(HOST, `${PLUGIN}/workstreams?conduit_profile=sleepy`, true)).toBeNull()
+    expect(known.ask(HOST, `${PLUGIN}/workstreams?conduit_profile=awake`, true)).not.toBeNull()
+  })
+
   it('asks each bot once when the dashboard is reached again', () => {
     const { known } = setup()
     known.ask(HOST, WAITING, true)!.off()

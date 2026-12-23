@@ -1032,12 +1032,12 @@ export class Connection {
    * password sign-in whose session ran out signs in again once.
    */
   async http<T>(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<T> {
-    const deadline = requestSignal(signal, timeoutMs)
     const saved = this.saved
     const generation = this.generation
     const host = saved?.url ?? ''
     const plugin = this.pluginOff.ask(host, path, method === 'GET' || method === 'HEAD' || dashboardRead(method, path, body))
     if (!plugin) throw Object.assign(new Error(PLUGIN_OFF), { code: 404 })
+    const deadline = requestSignal(signal, timeoutMs)
     // Only the original API fetch and its successful body can earn a retry.
     // Never restart a 401 exchange, token probe, redirect hop or native renewal.
     const current = () => this.saved === saved && generation === this.generation
