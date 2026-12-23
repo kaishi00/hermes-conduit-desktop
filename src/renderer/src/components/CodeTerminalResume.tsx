@@ -17,7 +17,10 @@ type ResumeScreen =
   | { kind: 'loading' }
   | { kind: 'list'; rows: TerminalRow[] }
   | { kind: 'notice'; text: string }
-  | { kind: 'terminal'; row: TerminalRow; status: 'active' | 'disconnected' | 'ended' }
+  | { kind: 'terminal'; row: TerminalRow; status: 'active' | 'disconnected' | 'refused' | 'ended' }
+
+const disconnected = (screen: ResumeScreen) =>
+  screen.kind === 'terminal' && (screen.status === 'disconnected' || screen.status === 'refused')
 
 /** A folder-independent view of the already running shells on the selected profile.
  * Keyed by dashboard and profile by Code; neither its selections nor its sockets
@@ -105,9 +108,8 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     reread.current = false
     void read(undefined, true)
   }, [connected, read])
-  // The dashboard connection returned while a resumed shell was disconnected:
-  // open its socket again from the last drawn byte, in the same viewer (as
-  // folder Code and the phone's resumed page do).
+  // Recover transient disconnects from the last drawn byte. A dashboard reconnect
+  // alone does not clear an authentication or permission refusal.
   useEffect(() => {
     const back = connected && !wasConnected.current
     wasConnected.current = connected
@@ -212,7 +214,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     node.addEventListener('keydown', keys, true)
     return () => node.removeEventListener('keydown', keys, true)
   }, [searching, terminalID, clients, takeAction])
-  const terminalStatus = (status: 'disconnected' | 'ended') => setScreen(current =>
+  const terminalStatus = (status: 'disconnected' | 'refused' | 'ended') => setScreen(current =>
     current.kind === 'terminal' && terminal?.row.id === current.row.id ? { ...current, status } : current)
 
   return (
@@ -257,17 +259,17 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
                 <button className="terminal-action" aria-label={t('Search')} title={t('Search') + ' · ' + mod + 'F'} onClick={() => setSearching(true)}><Icon name="search" /></button>
               </>
             )}
-            {terminal.status === 'disconnected' ? <button className="secondary small" disabled={!connected} onClick={() => {
-              setScreen(current => current.kind === 'terminal' && current.status === 'disconnected' ? { ...current, status: 'active' } : current)
+            {disconnected(terminal) ? <button className="secondary small" disabled={!connected} onClick={() => {
+              setScreen(current => disconnected(current) ? { ...current, status: 'active' } : current)
               setReopenKey(key => key + 1)
             }}>{t('Reconnect')}</button> : null}
           </div>
-          {terminal.status === 'disconnected' ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
+          {disconnected(terminal) ? <p className="bench-note" role="status">{t('Terminal disconnected.')}</p> : null}
           <div className="bench-drawer code-resume-terminal" ref={pane}>
             <TerminalView code row={terminal.row} profile={profile} dashboard={host} shown focused clients={clients} font={font}
               reopenKey={reopenKey}
               onFocus={() => {}}
-              onDisconnected={() => terminalStatus('disconnected')}
+              onDisconnected={terminalStatus}
               onEnded={() => terminalStatus('ended')}
               onGone={() => setScreen({ kind: 'notice', text: t('That terminal is no longer running.') })}
               onLive={value => { if (value) liveSockets.current.add(terminal.row.id); else liveSockets.current.delete(terminal.row.id) }} />

@@ -7,6 +7,8 @@ import type { LiveSocketEvent } from '@shared/ipc'
 import { gateway, shownHostHttp } from '../gateway'
 import {
   CLOSE_GONE,
+  CLOSE_REFUSED,
+  CLOSE_UNAUTHORIZED,
   Drawn,
   TERMINALS_RETRY_MS,
   TERMINALS_SOCKET,
@@ -385,6 +387,8 @@ export function TerminalDrawer({
   )
 }
 
+const disconnectReason = (code: number) => code === CLOSE_UNAUTHORIZED || code === CLOSE_REFUSED ? 'refused' : 'disconnected'
+
 /** The terminal's colors, from the app's own. */
 function theme(): Record<string, string> {
   const css = getComputedStyle(document.documentElement)
@@ -427,8 +431,8 @@ export function TerminalView({
   onFocus: () => void
   onEnded: (code: number | null) => void
   onGone: () => void
-  /** A resumed shell waits for the person to reconnect rather than retrying. */
-  onDisconnected?: () => void
+  /** A refused socket needs an explicit Reconnect even if the dashboard comes back. */
+  onDisconnected?: (reason: 'disconnected' | 'refused') => void
   /** Bumped to open a stopped view's socket again from the last drawn byte (the connection returned). */
   reopenKey?: number
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
@@ -463,10 +467,10 @@ export function TerminalView({
     // Main can deliver the initial replay before the Electron invoke resolves.
     // Buffer only during that small interval and only within bounded memory.
     // The host retains a 256 KiB replay, under 512 KiB encoded.
-    let early: Map<string, { events: LiveSocketEvent[]; size: number; lost: boolean }> | null = null
-    // Socket ids the per-window cap turned away: only this view's own id means
-    // its replay was dropped; other views' sockets never fail this connection.
-    let dropped: Set<string> | null = null
+    let early: Map<string, { events: LiveSocketEvent[]; size: number }> | null = null
+    // Remember the reason per socket when either the window or replay limit is reached.
+    // Another viewer's overflow or refusal must not affect this one.
+    let dropped: Map<string, 'disconnected' | 'refused'> | null = null
     let exited = false
     let attempt = 0
     let retry = 0
@@ -480,7 +484,7 @@ export function TerminalView({
       if (opening) return
       opening = true
       early = new Map()
-      dropped = new Set()
+      dropped = new Map()
       const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
         .catch(() => ({ ok: false } as const))
       opening = false
@@ -489,19 +493,20 @@ export function TerminalView({
         return
       }
       const pending = opened.ok ? early?.get(opened.id) : undefined
-      const ownDropped = opened.ok && dropped?.has(opened.id) === true
+      const lost = opened.ok ? dropped?.get(opened.id) : undefined
       early = null
       dropped = null
       if (!opened.ok) return later()
-      if (pending?.lost || ownDropped) {
+      if (lost) {
         window.conduit.liveClose(opened.id)
+        if (lost === 'refused') return callbacks.current.onDisconnected?.(lost)
         return later()
       }
       socket = opened.id
       for (const event of pending?.events ?? []) handle(event)
     }
     const later = () => {
-      if (callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
+      if (callbacks.current.onDisconnected) return callbacks.current.onDisconnected('disconnected')
       window.clearTimeout(retry)
       retry = window.setTimeout(() => !disposed && void open(), reconnectDelayMs(attempt++))
     }
@@ -533,7 +538,7 @@ export function TerminalView({
         socket = null
         callbacks.current.onLive(false)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
-        if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
+        if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected(disconnectReason(event.code))
         if (reconnects(event.code, exited)) later()
       }
     }
@@ -542,18 +547,20 @@ export function TerminalView({
         // Every pending view receives every socket's IPC events. One reader's
         // large replay must not make another reader discard its own frames.
         let frames = early.get(event.id)
-        if (!frames) {
-          if (early.size >= 12) {
-            dropped?.add(event.id)
-            return
-          }
-          frames = { events: [], size: 0, lost: false }
+        if (!frames && early.size < 12) {
+          frames = { events: [], size: 0 }
           early.set(event.id, frames)
         }
-        if (!frames.lost) {
+        if (frames && !dropped?.has(event.id)) {
           frames.size += event.type === 'message' ? event.data.length : 0
-          if (frames.events.length < 512 && frames.size <= 1024 * 1024) frames.events.push(event)
-          else frames.lost = true
+          if (frames.events.length < 512 && frames.size <= 1024 * 1024) {
+            frames.events.push(event)
+            return
+          }
+        }
+        // Losing replay must not lose a refusal received before liveOpen identifies our socket.
+        if (dropped?.get(event.id) !== 'refused') {
+          dropped?.set(event.id, event.type === 'close' ? disconnectReason(event.code) : 'disconnected')
         }
         return
       }

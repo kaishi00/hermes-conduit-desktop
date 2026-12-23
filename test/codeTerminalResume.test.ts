@@ -7,12 +7,13 @@ import { TERMINALS_RETRY_MS } from '../src/renderer/src/state/terminals'
 import { TERMINAL_MENU_ACTIONS } from '../src/renderer/src/state/terminalMenu'
 import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/src/state/terminalEnds'
 
+const send = vi.fn()
 const http = vi.fn()
 const write = vi.fn()
 const pages = vi.fn()
 const shellInput = vi.fn()
 const focusTerminal = vi.fn()
-type MockTerminal = { buffer: { active: { type: 'normal' | 'alternate' } }; options: { fontSize: number } }
+type MockTerminal = { type: (data: string) => void; buffer: { active: { type: 'normal' | 'alternate' } }; options: { fontSize: number } }
 let terminals: MockTerminal[] = []
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: vi.fn() },
@@ -32,7 +33,11 @@ vi.mock('@xterm/xterm', () => ({
     write(data: unknown) { write(data) }
     focus() { focusTerminal() }
     dispose() {}
-    onData() { return { dispose() {} } }
+    type: (data: string) => void = () => {}
+    onData(fn: (data: string) => void) {
+      this.type = fn
+      return { dispose: () => { this.type = () => {} } }
+    }
     onResize() { return { dispose() {} } }
   }
 }))
@@ -47,6 +52,7 @@ const connected = new Set<(event: unknown) => void>()
 const notify = (event: unknown) => connected.forEach(fn => fn(event))
 beforeEach(() => {
   resetTerminalEnds()
+  send.mockClear()
   http.mockReset()
   write.mockClear()
   pages.mockReset()
@@ -60,7 +66,7 @@ beforeEach(() => {
   ;(window as unknown as { conduit: unknown }).conduit = {
     liveOpen: open,
     liveClose: close,
-    liveSend: () => {},
+    liveSend: send,
     onLive: (fn: (event: unknown) => void) => { connected.add(fn); return () => connected.delete(fn) }
   }
 })
@@ -296,6 +302,63 @@ describe('Code terminal handoff', () => {
     expect(div.textContent).toContain('That terminal is no longer running.')
     expect(open).not.toHaveBeenCalled()
     expect(http.mock.calls.every(call => call[1] === 'GET')).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it.each([4401, 4403])('waits for explicit Reconnect after a %i refusal and keeps the same scrollback', async code => {
+    http.mockResolvedValue(list(row('chosen'), row('other', '/elsewhere')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => {
+      notify({ id: 'socket-1', type: 'open' })
+      notify({ id: 'socket-1', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) })
+      notify({ id: 'socket-1', type: 'close', code })
+    })
+    send.mockClear()
+    await render(studio, 'dev', false)
+    await render()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(div.textContent).toContain('Terminal disconnected.')
+    act(() => terminals[0].type('x'))
+    expect(send).not.toHaveBeenCalled()
+    click(div, 'Reconnect')
+    await settle()
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(open).toHaveBeenLastCalledWith(socket, { id: 'chosen', profile: 'dev', since: '2' }, studio)
+    act(() => {
+      notify({ id: 'socket-2', type: 'open' })
+      notify({ id: 'socket-2', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) })
+      terminals[0].type('y')
+    })
+    expect(terminals).toHaveLength(1)
+    expect(write).toHaveBeenCalledExactlyOnceWith(hello)
+    expect(send.mock.calls.filter(([, data]) => JSON.parse(data).type === 'input')).toEqual([
+      ['socket-2', JSON.stringify({ type: 'input', data: 'y' })]
+    ])
+    act(() => root.unmount())
+  })
+
+  it('keeps a refusal specific to the opening socket even when its early replay was dropped', async () => {
+    http.mockResolvedValue(list(row('chosen')))
+    const delayed = deferred<{ ok: true; id: string }>()
+    open.mockReturnValueOnce(delayed.promise)
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => {
+      for (let i = 0; i < 12; i++) notify({ id: 'other-' + i, type: 'open' })
+      notify({ id: 'chosen-socket', type: 'close', code: 4403 })
+    })
+    await act(async () => delayed.resolve({ ok: true, id: 'chosen-socket' }))
+    await render(studio, 'dev', false)
+    await render()
+    expect(open).toHaveBeenCalledTimes(1)
+    click(div, 'Reconnect')
+    await settle()
+    expect(open).toHaveBeenCalledTimes(2)
     act(() => root.unmount())
   })
 
