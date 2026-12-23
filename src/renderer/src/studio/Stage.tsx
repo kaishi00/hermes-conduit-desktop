@@ -81,7 +81,7 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [mode, setMode] = useState<'follow' | 'hold'>('follow')
-  const [held, setHeld] = useState<{ url: string | null; version: number | undefined } | null>(null)
+  const [held, setHeld] = useState<{ url: string; version: number } | null>(null)
   const [readyAt, setReadyAt] = useState(0)
   const [broken, setBroken] = useState<string | null>(null)
   // a page that hasn't answered in a few seconds is likely not being served
@@ -113,20 +113,53 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
     return () => ro.disconnect()
   }, [size.w, size.h])
 
+  // Two holds may even be at the same time. Invalidate the old picture and
+  // targets together, and consume each object reply only once.
+  const capture = useRef(0)
+  const scrubbed = useRef(false)
+  const waiting = useRef<number | null>(null)
+  const clearCapture = useCallback(() => {
+    capture.current++
+    waiting.current = null
+    scrubbed.current = false
+    setHeld(null)
+    setObjects([])
+    setSel(null)
+    setDrag(null)
+    setHint('')
+  }, [])
+  useLayoutEffect(clearCapture, [clearCapture, v.id, v.stageScene])
+  // A reload can leave a completed still on screen with the Go live button,
+  // but a pending request can no longer identify that page's picture or objects.
+  useLayoutEffect(() => {
+    setHint('')
+    return () => {
+      capture.current++
+      waiting.current = null
+    }
+  }, [v.sceneUrl, version])
+
   const hold = useCallback(
     async (at: number) => {
       cmd('pause')
       setPlaying(false)
       playingRef.current = false
+      modeRef.current = 'hold'
       setMode('hold')
-      setHeld(h => h ?? { url: null, version })
-      const r = await host().act(v.id, { op: 'hold', t: at })
-      const f = r.ok as { frame: string; version: number | undefined } | undefined
-      if (modeRef.current !== 'hold') return
-      setHeld({ url: studioFileUrl(v, f?.frame), version: f?.version ?? version })
-      cmd('objects', { t: at })
+      clearCapture()
+      const id = capture.current
+      setHint(t('Loading…'))
+      const r = await host().act(v.id, { op: 'hold', t: at }).catch(() => null)
+      if (capture.current !== id) return
+      const f = r?.ok as { frame: string; version: number | undefined } | undefined
+      const url = typeof f?.frame === 'string' ? studioFileUrl(v, f.frame) : null
+      if (!url) return setHint(t('Picture unavailable'))
+      setHint('')
+      setHeld({ url, version: f?.version ?? version })
+      waiting.current = id
+      cmd('objects', { t: at, id })
     },
-    [cmd, v, version]
+    [clearCapture, cmd, v, version]
   )
 
   // every new address is a new load: wait for its page to answer before showing it, whatever the last one did
@@ -142,7 +175,7 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
-      const m = (e.data || {}) as { studio?: string; t?: number; playing?: boolean; ended?: boolean; dur?: number; w?: number; h?: number; message?: string; list?: SceneObject[] }
+      const m = (e.data || {}) as { studio?: string; t?: number; playing?: boolean; ended?: boolean; dur?: number; w?: number; h?: number; message?: string; list?: SceneObject[]; id?: number }
       if (!m.studio) return
       if (m.studio === 'ready') {
         setSize(s => ({ w: m.w || s.w, h: m.h || s.h, dur: m.dur ?? s.dur }))
@@ -170,22 +203,28 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
         }
       }
       if (m.studio === 'error') setBroken(m.message || t('Scene broken'))
-      if (m.studio === 'objects') setObjects(m.list ?? [])
+      if (m.studio === 'objects' && waiting.current !== null && m.id === waiting.current && m.t === timeRef.current && Array.isArray(m.list)) {
+        waiting.current = null
+        setObjects(m.list)
+      }
     }
     addEventListener('message', onMessage)
     return () => removeEventListener('message', onMessage)
   }, [cmd, v.id])
 
+  const finishScrub = () => {
+    if (scrubbed.current) void hold(timeRef.current)
+  }
+
   const follow = useCallback(() => {
+    modeRef.current = 'follow'
     setMode('follow')
-    setHeld(null)
-    setSel(null)
-    setObjects([])
+    clearCapture()
     cmd('seek', { t: timeRef.current })
     cmd('play')
     playingRef.current = true
     setPlaying(true)
-  }, [cmd])
+  }, [clearCapture, cmd])
 
   const holdRef = useRef(hold)
   holdRef.current = hold
@@ -241,22 +280,25 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
       .map(o => ({ object: o.sel, moves: o.moves }))
 
   const add = async (now: boolean) => {
+    if (busy || !held?.url) return
+    const id = capture.current
     if (kind === 'change' && !text.trim()) return setHint(t('Write what should change'))
     if (now && !to) return setHint(t('No agent to send it to yet'))
     setBusy(true)
-    const r = await host().act(v.id, { op: 'change', where: 'stage', kind, t: timeRef.current, text, object: sel?.object ?? null, box: sel?.box ?? null, moves: sel?.moves ?? null, inside: sel?.inside ?? null, now, to })
+    const r = await host().act(v.id, { op: 'change', where: 'stage', kind, t: timeRef.current, text, object: sel?.object ?? null, box: sel?.box ?? null, moves: sel?.moves ?? null, inside: sel?.inside ?? null, now, to }).catch((e: unknown) => ({ error: String(e) }))
     setBusy(false)
+    if (id !== capture.current) return
     if (r.error) return setHint(r.error)
-    setText('')
-    setSel(null)
+    // Keep the held picture's objects. The live page may already be a newer version.
+    setText(current => current === text ? '' : current)
+    setSel(current => current === sel ? null : current)
     setHint('')
-    cmd('objects', { t: timeRef.current })
   }
 
   const codePage = !!v.page && v.sceneUrl.startsWith(v.page)
   const ago = readyAt ? Math.round((Date.now() - readyAt) / 1000) : null
   const sceneIds = [...new Set([v.stageScene, ...v.plan.scenes.map(s => s.id)].filter((x): x is string => !!x))]
-  const what = sel?.object
+  const what = !held ? t('Picture unavailable') : sel?.object
     ? `${sel.object}${sel.moves?.length ? ' · ' + t('moves at {times}', { times: sel.moves.map(m => `${m[0]}–${m[1]} s`).join(', ') }) : ''}`
     : sel?.box
       ? `${t('Region {w}×{h}', { w: sel.box[2], h: sel.box[3] })}${sel.inside?.length ? ' · ' + sel.inside.map(i => i.object).join(', ') : ''}`
@@ -274,7 +316,7 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
             style={{ width: size.w, height: size.h, transform: `scale(${scale})`, visibility: readyAt || broken ? 'visible' : 'hidden' }}
           />
           {mode === 'hold' && held?.url ? <img className="held" src={held.url} alt="" /> : null}
-          {mode === 'hold' ? (
+          {mode === 'hold' && held?.url ? (
             <div
               className="over"
               onPointerDown={e => {
@@ -371,6 +413,7 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
         </div>
         <input
           className="scrub"
+          aria-label={t('Time')}
           type="range"
           min={0}
           max={1000}
@@ -382,9 +425,13 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
             if (mode === 'follow') {
               cmd('pause')
               cmd('seek', { t: at })
+            } else {
+              clearCapture()
+              scrubbed.current = true
             }
           }}
-          onPointerUp={() => mode === 'hold' && void hold(timeRef.current)}
+          onKeyUp={finishScrub}
+          onPointerUp={finishScrub}
         />
         <Timecode frame={time * fpsOf(v.plan)} fps={fpsOf(v.plan)} of={size.dur * fpsOf(v.plan)} />
         <span className={'chip' + (broken ? ' bad' : readyAt ? ' live' : '')}>
@@ -402,10 +449,10 @@ function LivePage({ v, to, focus, toggle }: { v: StudioView; to: string | undefi
             onChange={e => setText(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && void add(e.ctrlKey || e.metaKey)}
           />
-          <button className="on" disabled={busy} onClick={() => void add(false)}>
+          <button className="on" disabled={busy || !held?.url} onClick={() => void add(false)}>
             {t('Add')}
           </button>
-          <button disabled={busy} title={t('Ctrl+Enter: the agent gets it right away')} onClick={() => void add(true)}>
+          <button disabled={busy || !held?.url} title={t('Ctrl+Enter: the agent gets it right away')} onClick={() => void add(true)}>
             {t('Send now')}
           </button>
         </div>
