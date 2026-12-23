@@ -8684,6 +8684,16 @@ a.code-link code {
   justify-content: flex-start;
 }
 
+.decision-model-form {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.decision-model-endpoint {
+  overflow-wrap: anywhere;
+}
+
 .watch-budget-field {
   display: flex;
   align-items: center;
