@@ -1,14 +1,20 @@
 // Studio's own editing operations (Eric, 2026-12-11: Studio owns speed, freezes, moves, shake, stills, layers
 // with alpha and audio levels; everything else belongs to tools). Each frame is worked out exactly, so a change
 // of one number gives the same frames every time. The FFmpeg part needs FFmpeg.
-import { execFileSync } from 'node:child_process'
+import { ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { PassThrough } from 'node:stream'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { compose, crop, dip, draw, ease, flip, frameMap, shakeAt, valueAt } from '../src/main/studio/compose'
-import { conform, encodeArgs, FF_SLOTS, ffSlot, probeFrames, type Tools } from '../src/main/studio/media'
+import { conform, encodeArgs, FF_SLOTS, ffSlot, probeFrames, probeSeconds, type Tools } from '../src/main/studio/media'
 import type { PlanScene } from '../src/shared/studio'
+
+vi.mock('node:child_process', async original => {
+  const actual = await original<typeof import('node:child_process')>()
+  return { ...actual, spawn: vi.fn(actual.spawn) }
+})
 
 const s = (v: number) => ({ value: v, rate: 1 })
 const none = { scale: 1, x: 0, y: 0, rotate: 0, anchorX: 0, anchorY: 0, opacity: 1 }
@@ -175,6 +181,42 @@ const frameNo = (file: string, n: number) => Math.round(rgbOf(file, n)[0] / 8)
 
 describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('composing a scene', () => {
   const stage = { w: 64, h: 36 }
+
+  it('waits for encoder startup before reporting the first buffered frame and allows a retry', async () => {
+    // Reverse preloads the source, so a small frame can reach stdin before Node reports spawn failure.
+    const base = counter('startup.mp4', 6, 24)
+    const out = join(dir, 'startup-back.mp4')
+    const events: ('spawn' | number)[] = []
+    const scene: PlanScene = { id: 'a', file: 'startup.mp4', ops: [{ op: 'reverse' }] }
+    const opts = { base, scene, files: {}, stage, fps: 24, onProgress: (p: number) => events.push(p) }
+    let fail = true
+    const real = (await vi.importActual<typeof import('node:child_process')>('node:child_process')).spawn
+    const spy = vi.mocked(spawn).mockImplementation((cmd, args, options) => {
+      if (args[args.indexOf('-i') + 1] !== '-') return real(cmd, args, options)
+      if (fail) {
+        const child = Object.assign(new ChildProcess(), { stdin: new PassThrough() })
+        setImmediate(() => child.emit('error', new Error('encoder unavailable')))
+        return child
+      }
+      const child = real(cmd, args, options)
+      child.once('spawn', () => events.push('spawn'))
+      return child
+    })
+    try {
+      await expect(compose(tools, out, { ...opts, encoder: 'h264_nvenc' })).rejects.toMatchObject({
+        message: 'encoder unavailable', encoder: 'h264_nvenc'
+      })
+      expect(events).toEqual([])
+      fail = false
+      expect(await compose(tools, out, opts)).toBe(6)
+      expect(events).toEqual(['spawn', 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1])
+      expect(await probeFrames(tools, out)).toBe(6)
+      expect(await probeSeconds(tools, out)).toBeCloseTo(0.25)
+      expect([frameNo(out, 0), frameNo(out, 5)]).toEqual([5, 0])
+    } finally {
+      spy.mockReset()
+    }
+  })
 
   it('retimes a clip on the exact source frames', async () => {
     const src = counter('count.mp4', 30, 30)

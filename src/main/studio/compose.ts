@@ -402,22 +402,39 @@ function rawEncoder(tools: Tools, out: string, size: { w: number; h: number }, f
   )
   let err = ''
   p.stderr?.on('data', d => (err += String(d)))
+  const stdin = p.stdin as Writable
+  let started = false
+  let finishing = false
+  let failure: Error | undefined
+  const opened = new Promise<void>(resolve => p.once('spawn', () => {
+    started = true
+    resolve()
+  }))
   const done = new Promise<void>((resolve, reject) => {
-    p.on('error', reject)
-    p.on('close', code => (code === 0 ? resolve() : reject(new Error(`FFmpeg stopped (${code}): ${err.slice(-400).trim()}`))))
-  }).catch(e => {
-    // this run was encoding with `enc`: a failure here is the encoder's, not a decode's
-    throw Object.assign(e as Error, { encoder: enc })
+    const fail = (e: Error) => {
+      // Keep the first failure, including which encoder the caller can retry on CPU.
+      failure ??= Object.assign(e, { encoder: enc })
+      reject(failure)
+    }
+    p.on('error', fail)
+    stdin?.on('error', fail)
+    p.on('close', code => {
+      if (finishing && code === 0) resolve()
+      else fail(new Error(`FFmpeg stopped (${code}): ${err.slice(-400).trim()}`))
+    })
   })
   done.catch(() => {})
-  const stdin = p.stdin as Writable
-  stdin.on('error', () => {})
   return {
     async frame(b: Uint8Array) {
-      // a dead FFmpeg never drains: its exit fails the frame, so the compose stops and gives its slot back
+      // A preloaded frame can fit in the pipe before Node confirms that FFmpeg started.
+      if (!started) await Promise.race([opened, done])
+      if (failure) throw failure
+      // A dead FFmpeg never drains. A late drain must not acknowledge a failed write.
       if (!stdin.write(b)) await Promise.race([new Promise(r => stdin.once('drain', r)), done])
+      if (failure) throw failure
     },
     async finish() {
+      finishing = true
       stdin.end()
       await done
     },
