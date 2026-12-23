@@ -20,7 +20,8 @@ const BOTTOM = 24
 /** app.css's --chart-1 to --chart-8, in that order; a slice past them is drawn in the neutral one. */
 const COLORS = 8
 
-const written = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 4 })
+/** Four decimals, or three digits where they'd all be zeros. */
+const written = (value: number) => value.toLocaleString(undefined, value !== 0 && Math.abs(value) < 0.0001 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 4 })
 const axis = (value: number, most: number) =>
   most >= 10_000 ? value.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 }) : value.toLocaleString(undefined, { maximumFractionDigits: 6 })
 const color = (at: number) => (at < COLORS ? `var(--chart-${at + 1})` : 'var(--chart-rest)')
@@ -379,7 +380,9 @@ function Heatmap({ chart, label }: { chart: Chart; label?: string }) {
   const all = series.flatMap(line => line.values)
   const [low, high] = [Math.min(...all), Math.max(...all)]
   const row = Math.min(28, Math.max(16, 200 / series.length))
-  const left = series.some(line => line.name) ? 72 : 4
+  // Rows told apart by their place where they have no name; one alone needs none.
+  const names = series.map((line, index) => line.name || (series.length > 1 ? String(index + 1) : ''))
+  const left = series.some(line => line.name) ? 72 : series.length > 1 ? 24 : 4
   const cell = (WIDTH - left - 4) / labels.length
   const height = row * series.length + 20
   const every = Math.ceil(labels.length / 12)
@@ -392,12 +395,12 @@ function Heatmap({ chart, label }: { chart: Chart; label?: string }) {
           <g key={r}>
             {left > 4 ? (
               <text className="shown-chart-label" textAnchor="end" x={left - 6} y={r * row + row / 2 + 3}>
-                {fitted(line.name, left - 6)}
+                {fitted(names[r]!, left - 6)}
               </text>
             ) : null}
             {line.values.map((value, index) => (
               <rect key={index} x={left + index * cell + 1} y={r * row + 1} width={Math.max(1, cell - 2)} height={row - 2} rx={3} fill="var(--accent)" fillOpacity={strength(value)}>
-                <title>{`${line.name ? `${line.name}, ` : ''}${labels[index]}: ${written(value)}${unit ? ` ${unit}` : ''}`}</title>
+                <title>{`${names[r] ? `${names[r]}, ` : ''}${labels[index]}: ${written(value)}${unit ? ` ${unit}` : ''}`}</title>
               </rect>
             ))}
           </g>
