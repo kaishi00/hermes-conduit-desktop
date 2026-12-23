@@ -523,6 +523,71 @@ describe('Code terminal handoff', () => {
     act(() => root.unmount())
   })
 
+  it.each(['pending', 'ended', 'refused'])('does not attach a stale selection when End is %s during the Resume check', async outcome => {
+    const rows = list(row('chosen'), row('other', '/work/web'))
+    const check = deferred<typeof rows>()
+    http.mockResolvedValueOnce(rows).mockReturnValueOnce(check.promise)
+      .mockResolvedValue(outcome === 'ended' ? list(row('other', '/work/web')) : rows)
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    expect(http).toHaveBeenCalledTimes(2)
+
+    const answer = deferred<void>()
+    const key = terminalEndKey(studio, 'dev', 'chosen')
+    let ending!: ReturnType<typeof endTerminal>
+    await act(async () => {
+      ending = endTerminal(key, async () => {
+        await answer.promise
+        if (outcome !== 'ended') throw new Error('End refused')
+      })
+      if (outcome !== 'pending') {
+        answer.resolve()
+        await ending
+      }
+    })
+    await act(async () => check.resolve(rows))
+    await settle()
+    expect(open).not.toHaveBeenCalled()
+    expect(terminals).toHaveLength(0)
+    expect(div.textContent).toContain('other')
+    if (outcome !== 'refused') expect(div.textContent).not.toContain('chosen')
+
+    if (outcome === 'pending') {
+      await act(async () => { answer.resolve(); await ending })
+    }
+    if (outcome !== 'ended') {
+      expect(div.textContent).toContain('End refused')
+      expect(open).not.toHaveBeenCalled()
+      click(div, 'chosen')
+      await settle()
+      expect(open).toHaveBeenCalledExactlyOnceWith(socket, { id: 'chosen', profile: 'dev', since: '0' }, studio)
+    }
+    act(() => root.unmount())
+  })
+
+  it('cancels a checked Resume if End wins before the viewer mounts', async () => {
+    const rows = list(row('chosen'), row('other'))
+    const check = deferred<typeof rows>()
+    http.mockResolvedValueOnce(rows).mockReturnValueOnce(check.promise).mockResolvedValue(list(row('other')))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    await act(async () => {
+      check.resolve(rows)
+      // Let the read queue the viewer, then End in the same React batch.
+      await check.promise
+      await endTerminal(terminalEndKey(studio, 'dev', 'chosen'), async () => {})
+    })
+    await settle()
+    expect(open).not.toHaveBeenCalled()
+    expect(div.textContent).not.toContain('chosen')
+    expect(div.textContent).toContain('other')
+    act(() => root.unmount())
+  })
+
   it('keeps a shell whose End settles while the resume list read is held off the list', async () => {
     let resolveFirst!: (value: ReturnType<typeof list>) => void
     const firstGet = new Promise<ReturnType<typeof list>>(done => { resolveFirst = done })

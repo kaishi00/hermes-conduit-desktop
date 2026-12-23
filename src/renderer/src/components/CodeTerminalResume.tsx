@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
@@ -38,6 +38,12 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const [font, setFont] = useState(12.5)
   const [searching, setSearching] = useState(false)
   const request = useRef(0)
+  // A matching End can cancel a selection until the viewer mounts, including
+  // after the GET has queued its result. An already open viewer keeps its history.
+  const checking = useRef<{ key: string; rows: TerminalRow[] } | null>(null)
+  useLayoutEffect(() => {
+    if (screen.kind !== 'loading') checking.current = null
+  }, [screen])
   const page = useRef<HTMLElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   // Rows whose socket is open now; paging a fullscreen program needs one.
@@ -62,7 +68,10 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
   const read = useCallback(async (resume?: TerminalRow, keep = false) => {
+    const key = resume && endKey(resume.id)
+    if (key && (isTerminalEnding(key) || ended.current.has(key))) return
     const revision = ++request.current
+    checking.current = key ? { key, rows: listedRows.current ?? [] } : null
     setRetrying(false)
     setScreen(current => keep && (current.kind === 'notice' || current.kind === 'list') ? current : { kind: 'loading' })
     try {
@@ -91,7 +100,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         ? t('Update the Conduit plugin on this host to open terminals here.')
         : t('Couldn’t read the terminals: {reason}', { reason: error instanceof Error ? error.message : String(error) }) })
     }
-  }, [http, profile])
+  }, [http, profile, endKey])
   useEffect(() => () => {
     reread.current = true
     request.current++
@@ -129,6 +138,14 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   useEffect(() => subscribeTerminalEnds(change => {
     gateChanged()
     if (!change) return
+    if (change.state === 'ending' && checking.current?.key === change.key) {
+      // Restore the picker. A refusal may show the row again, but only a fresh
+      // choice can attach it. Ignore any late answer from the cancelled GET.
+      request.current++
+      setScreen({ kind: 'list', rows: checking.current.rows })
+      checking.current = null
+      return
+    }
     if (change.state === 'ended') {
       ended.current.set(change.key, request.current)
       // A shown terminal keeps its view; the next list read after the settle clears it.
