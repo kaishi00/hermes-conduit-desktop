@@ -33,7 +33,9 @@ export function readChart(value: unknown): Chart | null {
     const values = Array.isArray(line.values) ? line.values : []
     return { name: text(line.name), values: labels.map((_, index) => number(values[index]) ?? 0) }
   })
-  return labels.length && series.length ? { kind: text(chart.kind), labels, series, unit: text(chart.unit) } : null
+  // A scatter needs an x and a y; one series alone is drawn as bars.
+  const kind = chart.kind === 'scatter' && series.length < 2 ? 'bar' : text(chart.kind)
+  return labels.length && series.length ? { kind, labels, series, unit: text(chart.unit) } : null
 }
 
 /** Round numbers across a span, zero among them when the span holds it: 0, 50, 100. */

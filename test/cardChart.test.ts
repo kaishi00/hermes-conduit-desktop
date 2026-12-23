@@ -40,6 +40,7 @@ describe('a chart Hermes shows', () => {
       ['histogram', [[1, 4, 2]], 'path', 3],
       ['range', [[1, 2, 3], [4, 5, 6]], 'rect', 3],
       ['scatter', [[1, 2, 3], [4, 5, 6], [7, 8, 9]], 'circle', 6],
+      ['scatter', [[1, 2, 3]], 'path', 3],
       ['pie', [[1, 2, 0]], 'path', 2],
       ['donut', [[7, 0, 0]], 'path', 1],
       ['a kind to come', [[1, 2, 3]], 'path', 3]
