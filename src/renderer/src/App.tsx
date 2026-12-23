@@ -3358,7 +3358,7 @@ function Shell({
     for (const name of botNames) {
       const work = workByBot.get(name)
       const needsYou = profileWaits(waiting.rows, name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats })
+      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [botNames, workByBot, waiting.rows])
@@ -3368,16 +3368,19 @@ function Shell({
       const key = keptWorkKey(host, bot.name)
       const work = otherWork.get(key)
       const needsYou = profileWaits(keptWaiting.filter(row => row.host === host), bot.name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats })
+      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [otherBots, otherWork, keptWaiting])
   // Every bot's workstreams, for the Chats search: by name, and by what was said in them (workSide.ts).
   const workBots = useMemo<WorkBot[]>(
-    () => [
-      ...(roster.bots ?? []).map(bot => ({ profile: bot.name, botName: bot.title, chats: workByBot.get(bot.name)?.chats ?? [] })),
-      ...otherBots.map(({ host, bot }) => ({ host, profile: bot.name, botName: bot.title, chats: otherWork.get(keptWorkKey(host, bot.name))?.chats ?? [] }))
-    ],
+    () => {
+      const found = (work: BotWork | undefined) => ({ chats: work?.chats ?? [], sessions: work?.sessions })
+      return [
+        ...(roster.bots ?? []).map(bot => ({ profile: bot.name, botName: bot.title, ...found(workByBot.get(bot.name)) })),
+        ...otherBots.map(({ host, bot }) => ({ host, profile: bot.name, botName: bot.title, ...found(otherWork.get(keptWorkKey(host, bot.name))) }))
+      ]
+    },
     [roster.bots, workByBot, otherBots, otherWork]
   )
   const savedHosts = status.hosts
@@ -3954,8 +3957,8 @@ function Shell({
   )
   // From the Chats search the chat list, and its results, stay.
   const workSearch = useMemo(
-    () => ({ bots: workBots, sessions: workSessions, onOpen: (match: WorkMatch) => openWork(match, false) }),
-    [workBots, workSessions, openWork]
+    () => ({ bots: workBots, onOpen: (match: WorkMatch) => openWork(match, false) }),
+    [workBots, openWork]
   )
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked

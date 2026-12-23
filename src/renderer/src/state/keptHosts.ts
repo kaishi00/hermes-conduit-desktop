@@ -905,7 +905,7 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
                 }).catch(() => undefined)
                 if (stopped || result === undefined) return
                 const answer = parseWork(result)
-                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items) })
+                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
               })
           )
         })

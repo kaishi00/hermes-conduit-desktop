@@ -111,17 +111,16 @@ export function shortName(title: string): string {
   return head.includes(' ') || [...head].length >= 10 ? head : whole
 }
 
-/** Each row's name, by its ref. Two that would read the same keep their titles. */
+/**
+ * Each row's name, by its ref. Two that start the same would look the same,
+ * cut to the row, so their numbers go first ("W12 · Release notes").
+ */
 export function sideNames(rows: readonly WorkChat[]): ReadonlyMap<string, string> {
+  const start = (name: string) => [...name].slice(0, LONG_NAME).join('').toLowerCase()
+  const short = rows.map(row => [row.ref, shortName(row.title)] as const)
   const counts = new Map<string, number>()
-  for (const row of rows) {
-    const name = shortName(row.title).toLowerCase()
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  return new Map(rows.map(row => {
-    const name = shortName(row.title)
-    return [row.ref, (counts.get(name.toLowerCase()) ?? 0) > 1 ? row.title : name] as const
-  }))
+  for (const [, name] of short) counts.set(start(name), (counts.get(start(name)) ?? 0) + 1)
+  return new Map(short.map(([ref, name]) => [ref, counts.get(start(name))! > 1 ? `${ref} · ${name}` : name]))
 }
 
 /** The workstreams whose name or number holds the query, what's going first, then the last finished. */
@@ -156,6 +155,8 @@ export interface WorkBot {
   profile: string
   botName: string
   chats: readonly WorkChat[]
+  /** The chats of every workstream it ever had: a resolved one has left `chats`. */
+  sessions?: readonly string[]
 }
 
 const matchOf = (bot: WorkBot, chat: WorkChat): WorkMatch => ({
@@ -169,27 +170,33 @@ const matchOf = (bot: WorkBot, chat: WorkChat): WorkMatch => ({
   note: chat.note || statusWord('done')
 })
 
-/** The workstreams a search finds by name among `bots`, each bot's in its order. */
-export const workNamed = (bots: readonly WorkBot[], query: string): WorkMatch[] =>
-  bots.flatMap(bot => namedWork(bot.chats, query).map(chat => matchOf(bot, chat)))
+/** The workstreams a search finds by name among `bots`: what's going on any of them, then the last finished. */
+export function workNamed(bots: readonly WorkBot[], query: string): WorkMatch[] {
+  const found = bots.flatMap(bot => namedWork(bot.chats, query).map(chat => ({ chat, match: matchOf(bot, chat) })))
+  const finished = found.filter(one => !one.chat.going).sort((a, b) => b.chat.at - a.chat.at)
+  return [...found.filter(one => one.chat.going), ...finished].map(one => one.match)
+}
+
+/** Whether one of `ids` is the chat of a workstream of this bot's, a resolved one's too. */
+export const isItsWork = (work: { chats?: readonly WorkChat[]; sessions?: readonly string[] } | undefined, ids: readonly (string | null | undefined)[]): boolean =>
+  !!work && (!!work.chats?.some(chat => ids.includes(chat.sessionId)) || !!work.sessions?.some(id => ids.includes(id)))
 
 /**
  * The workstream a message match was found in, or null for an ordinary
- * chat's. A resolved one has left its bot's list, so this dashboard's go by
- * `sessions`, every workstream's chat its bots ever had, and another
- * dashboard's by the name Hermes keeps for such a chat.
+ * chat's. Its own bot's only, since two can hold a chat of the same id. A
+ * resolved one has left its bot's list, and is known only by its chat.
  */
-export function workOfHit(hit: ContentHit, bots: readonly WorkBot[], sessions: ReadonlySet<string>): WorkMatch | null {
+export function workOfHit(hit: ContentHit, bots: readonly WorkBot[]): WorkMatch | null {
   const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])]
   const bot = bots.find(one => (one.host ?? '') === (hit.host ?? '') && one.profile.toLowerCase() === hit.profile.toLowerCase())
-  const chat = bot?.chats.find(one => ids.includes(one.sessionId))
-  if (bot && chat) return matchOf(bot, chat)
-  if (hit.host ? !CHAT_CODE.test(hit.title) : !ids.some(id => sessions.has(id))) return null
+  if (!bot || !isItsWork(bot, ids)) return null
+  const chat = bot.chats.find(one => ids.includes(one.sessionId))
+  if (chat) return matchOf(bot, chat)
   return {
     key: `${hit.host ?? ''}\u0000${hit.profile.toLowerCase()}\u0000${hit.sessionId}`,
     ...(hit.host ? { host: hit.host } : {}),
     profile: hit.profile,
-    botName: bot?.botName ?? hit.profile,
+    botName: bot.botName,
     sessionId: hit.sessionId,
     title: hit.title.replace(CHAT_CODE, ''),
     ref: '',

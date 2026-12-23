@@ -523,6 +523,8 @@ export function sameBotWork(a: ReadonlyMap<string, BotWork>, b: ReadonlyMap<stri
     const other = b.get(bot)
     if (!other || other.working !== work.working || other.needsYou !== work.needsYou || (other.doing ?? null) !== (work.doing ?? null)) return false
     if (!sameWorkChats(work.chats, other.chats)) return false
+    const [ids, otherIds] = [work.sessions ?? [], other.sessions ?? []]
+    if (ids.length !== otherIds.length || ids.some((id, i) => id !== otherIds[i])) return false
   }
   return true
 }

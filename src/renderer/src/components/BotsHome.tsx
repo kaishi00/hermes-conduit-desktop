@@ -40,7 +40,7 @@ import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type Col
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableBlock, SortableButton, nearestPlace, onlyVertical } from "./Sortable";
 import { BotSideWork } from "./BotSideWork";
-import { SIDE_MOST, namedWork, sideWork, type SideWork, type WorkChat } from "../state/workSide";
+import { SIDE_MOST, isItsWork, namedWork, sideWork, type SideWork, type WorkChat } from "../state/workSide";
 import { AvatarShapeTip, BotsGesturesTip } from "./Tips";
 import { retireTip } from "../state/tips";
 import { categoryNamesOf, categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
@@ -472,8 +472,9 @@ export function BotsHome({
   const [botQuery, setBotQuery] = useState("");
   const searching = !!botQuery.trim();
   const workOf = (tile: MixedTile) => (tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)));
-  /** A search finds a bot by its name, or by one of its workstreams'. */
-  const foundWork = (tile: MixedTile) => (searching && onOpenWork ? namedWork(workOf(tile)?.chats ?? [], botQuery) : []);
+  /** A search finds a bot by its name, or by one of its workstreams': each bot's found ones. */
+  const found = new Map(searching && onOpenWork ? tiles.map((tile) => [tile.key, namedWork(workOf(tile)?.chats ?? [], botQuery)] as const) : []);
+  const foundWork = (tile: MixedTile) => found.get(tile.key) ?? [];
   const foundTile = (tile: MixedTile) => matchesBot(tile.bot.name, tile.bot.title, botQuery) || foundWork(tile).length > 0;
   const foundTiles = tiles.filter(foundTile);
   const foundHidden = (hidden ?? []).filter((bot) => matchesBot(bot.name, bot.title, botQuery));
@@ -1283,8 +1284,8 @@ export function BotsHome({
   const sideOf = (tile: MixedTile): SideWork | null => {
     if (!onOpenWork || draft) return null;
     const chats = workOf(tile)?.chats ?? [];
-    const found = foundWork(tile);
-    if (found.length) return { rows: found.slice(0, SIDE_MOST), finished: 0, more: Math.max(0, found.length - SIDE_MOST) };
+    const named = foundWork(tile);
+    if (named.length) return { rows: named.slice(0, SIDE_MOST), finished: 0, more: Math.max(0, named.length - SIDE_MOST) };
     const open = tileOpen(tile);
     return sideWork(chats, { open, onScreen: open ? side.openWork : null });
   };
@@ -1306,8 +1307,8 @@ export function BotsHome({
     const { bot } = tile;
 
     const kids = sideOf(tile);
-    // On one of its workstreams, that one's row is marked, not the bot's, whose row is its Bot Chat.
-    const onWork = tileOpen(tile) && !!kids?.rows.some((chat) => side.openIds?.includes(chat.sessionId));
+    // On one of its workstreams, that one's row is marked, not the bot's, whose row is its Bot Chat; neither while a search leaves it out.
+    const onWork = tileOpen(tile) && !!onOpenWork && (!!side.openWork || isItsWork(workOf(tile), side.openIds ?? []));
     const open = tileOpen(tile) && !onWork;
     const picked = tile.own ? (draft?.members.includes(bot.name) ?? false) : draftFar.some((m) => m.key === tile.key);
     const pill = workPill(workOf(tile));

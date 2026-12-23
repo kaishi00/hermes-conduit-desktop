@@ -83,6 +83,10 @@ describe("a bot's workstreams under it in the Bots list", () => {
     expect(sameBotWork(read([row('W1', 'running', 5)]), read([row('W1', 'running', 0)]))).toBe(true)
     expect(sameBotWork(read([row('W1', 'running')]), read([row('W1', 'ready')]))).toBe(false)
     expect(sameBotWork(read([row('W1', 'running')]), read([row('W1', 'running'), row('W2', 'running')]))).toBe(false)
+    // One that was resolved before it was ever listed here: its chat is the only sign of it.
+    const known = (...sessions: string[]) => new Map([['herta', { working: 0, needsYou: 0, sessions }]])
+    expect(sameBotWork(known('s-W1'), known('s-W1'))).toBe(true)
+    expect(sameBotWork(known('s-W1'), known('s-W1', 's-W2'))).toBe(false)
   })
 })
 
@@ -96,33 +100,50 @@ describe("a workstream's name in a narrow row", () => {
     expect(shortName('Submit Conduit-chan for unlisted Devvit review')).toBe('Submit Conduit-chan for unlisted Devvit review')
   })
 
-  it('stays whole when two would read the same', () => {
-    const pair = chats([row('W1', 'done', 0, { title: 'Release notes: the iPhone app this week' }), row('W2', 'done', 0, { title: 'Release notes: the computer app' })])
-    expect([...sideNames(pair).values()]).toEqual(['Release notes: the iPhone app this week', 'Release notes: the computer app'])
-    expect([...sideNames(pair.slice(0, 1)).values()]).toEqual(['Release notes'])
+  it('goes by number when two would look the same, cut to the row', () => {
+    const alike = chats([
+      row('W1', 'done', 0, { title: 'Release notes: the iPhone app this week' }),
+      row('W2', 'done', 0, { title: 'Release notes: the computer app this week' }),
+      row('W4', 'done', 0, { title: 'Submit Conduit-chan for unlisted Devvit review' }),
+      row('W5', 'done', 0, { title: 'submit Conduit-chan for listed review' }),
+      row('W6', 'done', 0, { title: 'Login bug' })
+    ])
+    expect(Object.fromEntries(sideNames(alike))).toEqual({
+      W1: 'W1 · Release notes',
+      W2: 'W2 · Release notes',
+      W4: 'W4 · Submit Conduit-chan for unlisted Devvit review',
+      W5: 'W5 · submit Conduit-chan for listed review',
+      W6: 'Login bug'
+    })
+    expect([...sideNames(alike.slice(0, 1)).values()]).toEqual(['Release notes'])
   })
 })
 
 describe('workstreams in the Chats search', () => {
-  const herta: WorkBot = { profile: 'herta', botName: 'Herta', chats: chats([row('W1', 'done', 2, { title: 'Login notes' }), row('W12', 'running', 0, { title: 'Café login' })]) }
-  const far: WorkBot = { host: 'https://mac.example', profile: 'herta', botName: 'Herta on Mac', chats: chats([row('W3', 'ready', 1, { title: 'Login page' })]) }
+  const herta: WorkBot = { profile: 'herta', botName: 'Herta', chats: chats([row('W1', 'done', 2, { title: 'Login notes' }), row('W12', 'running', 0, { title: 'Café login' })]), sessions: ['s-W1', 's-W12', 's-W9'] }
+  const far: WorkBot = { host: 'https://mac.example', profile: 'herta', botName: 'Herta on Mac', chats: chats([row('W3', 'ready', 1, { title: 'Login page' })]), sessions: ['s-W3', 's-W2'] }
   const hit = (id: string, title: string, more: Partial<ContentHit> = {}): ContentHit => ({ sessionId: id, title, snippet: [{ text: 'said', match: true }], archived: false, profile: 'herta', ...more })
 
   it('are found by name or number, without accents, on every dashboard', () => {
-    expect(workNamed([herta, far], 'login').map(matchPlace)).toEqual(['Herta · W12', 'Herta · W1', 'Herta on Mac · W3'])
+    // What's going first, then the last finished, whoever's.
+    expect(workNamed([herta, far], 'login').map(matchPlace)).toEqual(['Herta · W12', 'Herta on Mac · W3', 'Herta · W1'])
+    expect(workNamed([far, herta], 'login').map(matchPlace)).toEqual(['Herta · W12', 'Herta on Mac · W3', 'Herta · W1'])
     expect(workNamed([herta], 'cafe').map(match => match.title)).toEqual(['Café login'])
     expect(workNamed([herta, far], 'w3').map(match => match.host)).toEqual(['https://mac.example'])
     expect(workNamed([herta], '  ')).toEqual([])
   })
 
   it('are found by what was said in them, a resolved one too, and stay out of a filtered list', () => {
-    const sessions = new Set(['s-W1', 's-W12', 's-W9'])
-    const workOf = (one: ContentHit) => workOfHit(one, [herta, far], sessions)
+    const workOf = (one: ContentHit) => workOfHit(one, [herta, far])
     expect(workOf(hit('tip', 'Login notes · 6e69f0b9322f', { lineageRoot: 's-W1' }))).toMatchObject({ sessionId: 's-W1', title: 'Login notes', ref: 'W1' })
-    // Resolved ones have left their bot's list: known by their chat, on another dashboard by its name.
+    // Resolved ones have left their bot's list, and are known by their chat.
     expect(workOf(hit('s-W9', 'Old job · 91065264efe7'))).toMatchObject({ sessionId: 's-W9', title: 'Old job', botName: 'Herta', ref: '' })
-    expect(workOf(hit('x', 'Old job · 91065264efe7', { host: 'https://mac.example' }))).toMatchObject({ title: 'Old job', botName: 'Herta on Mac' })
-    expect(workOf(hit('plain', 'A chat · part two'))).toBeNull()
+    expect(workOf(hit('s-W2', 'Old job · 91065264efe7', { host: 'https://mac.example' }))).toMatchObject({ title: 'Old job', botName: 'Herta on Mac' })
+    // Not by a name that ends like one, and not by another bot's or another dashboard's chat of the same id.
+    expect(workOf(hit('plain', 'A chat · 91065264efe7'))).toBeNull()
+    expect(workOf(hit('x', 'A chat · 91065264efe7', { host: 'https://mac.example' }))).toBeNull()
+    expect(workOf(hit('s-W1', 'A chat', { profile: 'raiden' }))).toBeNull()
+    expect(workOf(hit('s-W9', 'A chat', { host: 'https://mac.example' }))).toBeNull()
     const hits = [hit('s-W1', 'Login notes · 6e69f0b9322f'), hit('plain', 'A chat')]
     expect(contentRows(hits, [], [], undefined, workOf).map(found => found.work?.title ?? found.row.title)).toEqual(['Login notes', 'A chat'])
     expect(contentRows(hits, [], [], [{ id: 'plain', title: 'A chat', pinned: false, profile: 'herta' }], workOf).map(found => found.row.title)).toEqual(['A chat'])

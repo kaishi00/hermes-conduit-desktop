@@ -10,7 +10,7 @@ import { workChat, workChats } from '../src/renderer/src/state/workSide'
 const FAR = 'https://far.example'
 const now = Date.now() / 1000
 const row = (ref: string, status: string, title: string, minutes = 0) => ({ ref, kind: 'workstream', status, title, session_id: `s-${ref}`, updated_at: now - minutes * 60 })
-const read = (rows: unknown[]) => ({ working: 1, needsYou: 0, chats: workChats(parseWork({ work: rows }).items) })
+const read = (rows: { session_id: string }[], ...resolved: string[]) => ({ working: 1, needsYou: 0, chats: workChats(parseWork({ work: rows }).items), sessions: [...rows.map(one => one.session_id), ...resolved] })
 const bot = (name: string, title: string, more: object = {}) => ({ name, title, hasAvatar: false, face: 0, pinned: false, hidden: false, isDefault: false, meta: {}, ...more })
 
 const herta = read([row('W1', 'running', 'Login bug'), ...[2, 3, 4, 5].map(n => row(`W${n}`, 'done', `Old job ${n}`, n))])
@@ -57,6 +57,14 @@ const block = (key: string) => host.querySelector<HTMLElement>(`[data-motion-key
 const names = (inside: Element = host) => [...inside.querySelectorAll('.bot-side-kid-name')].map(el => el.textContent)
 const kid = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.bot-side-kid')].find(el => el.textContent!.includes(name))!
 const current = () => [...host.querySelectorAll('[aria-current="true"]')].map(el => el.querySelector('.bot-side-kid-name, .row-title')?.textContent?.trim())
+const search = async (text: string) => {
+  const field = host.querySelector<HTMLInputElement>('.bot-side-search input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await settle()
+}
 const click = async (el: HTMLElement) => {
   act(() => el.click())
   await settle()
@@ -89,6 +97,13 @@ describe("a bot's workstreams in the Bots list", () => {
     const openWork = workChat(parseWork({ work: [{ ...row('W20', 'done', 'Older still', 9000), closed: true }] }).items[0]!)
     await draw({ side: { openProfile: 'herta', openIds: ['s-W20'], openWork } })
     expect(current()).toEqual(['Older still'])
+    // Searched away, or on another dashboard known only by its chat: its bot's row still isn't it.
+    await search('old job 3')
+    expect(names()).toEqual(['Old job 3'])
+    expect(current()).toEqual([])
+    await search('')
+    await draw({ work: new Map([['herta', read([row('W1', 'running', 'Login bug')], 's-W30')]]), side: { openProfile: 'herta', openIds: ['s-W30'] } })
+    expect(current()).toEqual([])
   })
 
   it('say what waits on you once: by name under the bot, whose own line is its last message', async () => {
@@ -108,21 +123,13 @@ describe("a bot's workstreams in the Bots list", () => {
 
   it('are found by the search with their bot, whatever the bot is called', async () => {
     await draw()
-    const field = host.querySelector<HTMLInputElement>('.bot-side-search input')!
-    const type = async (text: string) => {
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
-        field.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-      await settle()
-    }
-    await type('old job 5')
+    await search('old job 5')
     expect(block('raiden')).toBeNull()
     expect(names()).toEqual(['Old job 5'])
-    await type('raiden')
+    await search('raiden')
     expect(block('herta')).toBeNull()
     expect(names()).toEqual(['iPad build'])
-    await type('nothing here')
+    await search('nothing here')
     expect(host.textContent).toContain('No bots match')
   })
 

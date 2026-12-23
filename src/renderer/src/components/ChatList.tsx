@@ -203,7 +203,7 @@ interface Props {
    * The bots' workstreams, which the list leaves to their bots and the search finds (Eric, 2026-12-23): by name in a
    * section of their own, and by what was said in them. `sessions`: every workstream's chat on this dashboard.
    */
-  work?: { bots: readonly WorkBot[]; sessions: ReadonlySet<string>; onOpen: (match: WorkMatch) => void }
+  work?: { bots: readonly WorkBot[]; onOpen: (match: WorkMatch) => void }
   /** Opens every pinned reply; left out while there are none. */
   onPinnedReplies?: () => void
   /** Move to Project: the projects a chat can move into (its profile's, each with its folder), read when asked. */
@@ -827,18 +827,20 @@ export function ChatList({
     )
     return workNamed(bots, query)
   }, [work, exact, active, query, profile, otherProfile, botNames, allLeftOut])
+  // One still behind Show more isn't drawn by name yet, so a message found in it shows below.
+  const workDrawn = useMemo(() => (everyWork ? workFound : workFound.slice(0, WORK_SHOWN_FIRST)), [everyWork, workFound])
   const contentMatches = useMemo(
     () =>
       !knownId && content.hits.length
         ? contentRows(
             content.hits.filter(hit => hit.host || !(hiddenSearchIds?.has(hit.sessionId) || (hit.lineageRoot && hiddenSearchIds?.has(hit.lineageRoot)))),
             [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed,
-            work ? hit => workOfHit(hit, work.bots, work.sessions) : undefined
-          ).filter(m => !m.work || !workFound.some(found => found.key === m.work!.key)).filter(m =>
+            work ? hit => workOfHit(hit, work.bots) : undefined
+          ).filter(m => !m.work || !workDrawn.some(found => found.key === m.work!.key)).filter(m =>
             isOther(m.row) ? !otherProfile || (m.row.host === otherProfile.host && sameProfile(m.row, otherProfile.name)) : !otherProfile && (!profile || sameProfile(m.row, profile))
           )
         : [],
-    [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile, work, workFound]
+    [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile, work, workDrawn]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
   const showColumn = !!onProfile && tiles.length > 1
@@ -1243,10 +1245,10 @@ export function ChatList({
           // Over the chats, which can run long, and a few until asked for: neither buries the other.
           <div role="group" aria-label={t('Workstreams')}>
             <div className="sect">{t('Workstreams')}</div>
-            {(everyWork ? workFound : workFound.slice(0, WORK_SHOWN_FIRST)).map(match => workRow(match))}
-            {!everyWork && workFound.length > WORK_SHOWN_FIRST ? (
+            {workDrawn.map(match => workRow(match))}
+            {workFound.length > workDrawn.length ? (
               <button className="row show-more" onClick={() => setEveryWork(true)}>
-                {t('Show {count} more', { count: workFound.length - WORK_SHOWN_FIRST })}
+                {t('Show {count} more', { count: workFound.length - workDrawn.length })}
               </button>
             ) : null}
           </div>

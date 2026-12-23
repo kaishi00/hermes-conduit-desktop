@@ -16,6 +16,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
               { session_id: 's-W6', snippet: 'the >>>login<<< timing', title: `Login bug · ${CODE}` },
               { session_id: 's-W3', snippet: 'after >>>login<<< it stalls', title: `Faster startup · ${CODE}` },
               { session_id: 's-W1', snippet: 'an old >>>login<<< page', title: `Website words · ${CODE}` },
+              { session_id: 's-W7', snippet: 'the >>>login<<< link expired', title: `Login emails · ${CODE}` },
               { session_id: 'old', snippet: '>>>login<<< again', title: 'Old chat' }
             ]
           }
@@ -38,9 +39,10 @@ const BOTS: WorkBot[] = [
   {
     profile: 'herta',
     botName: 'Herta',
-    chats: work([['W3', 'running', 'Faster startup', 3], ['W6', 'running', 'Login bug', 6], ['W7', 'done', 'Login emails', 7], ['W8', 'done', 'Login words', 8], ['W9', 'done', 'Login page', 9]])
+    chats: work([['W3', 'running', 'Faster startup', 3], ['W6', 'running', 'Login bug', 6], ['W7', 'done', 'Login emails', 7], ['W8', 'done', 'Login words', 8], ['W9', 'done', 'Login page', 9]]),
+    sessions: ['s-W1', 's-W3', 's-W6', 's-W7', 's-W8', 's-W9']
   },
-  { profile: 'raiden', botName: 'Raiden', chats: work([['W2', 'done', 'iPad login', 2]]) }
+  { profile: 'raiden', botName: 'Raiden', chats: work([['W2', 'done', 'iPad login', 2]]), sessions: ['s-W2'] }
 ]
 
 let root: Root
@@ -83,7 +85,7 @@ async function draw(props: Record<string, unknown> = {}) {
         onPin: async () => true,
         onRename: async () => true,
         onArchive: async () => true,
-        work: { bots: BOTS, sessions: new Set(['s-W1', 's-W2', 's-W3', 's-W6', 's-W7', 's-W8', 's-W9']), onOpen: (match: WorkMatch) => opened.push(match) },
+        work: { bots: BOTS, onOpen: (match: WorkMatch) => opened.push(match) },
         ...props
       } as never)
     )
@@ -133,10 +135,11 @@ describe('workstreams in the Chats search (Eric, 2026-12-23)', () => {
     await draw({ profile: 'herta' })
     await search('login')
     const said = lines(group('In messages'))
-    // W6 is in the section above by its name.
+    // W6 is in the section above by its name. W7 is behind its Show more, so what was said in it is the only sign of it.
     expect(said).toEqual([
       ['Faster startup', 'Herta · W3', 'after login it stalls'],
       ['Website words', 'Herta', 'an old login page'],
+      ['Login emails', 'Herta · W7', 'the login link expired'],
       ['Old chat', undefined, 'login again']
     ])
     const first = group('In messages')!.querySelector('.row-wrap') as HTMLElement
@@ -144,6 +147,10 @@ describe('workstreams in the Chats search (Eric, 2026-12-23)', () => {
     expect(first.querySelector('.row-more')).toBeNull()
     act(() => (first.querySelector('.row') as HTMLElement).click())
     expect(opened.map(match => match.sessionId)).toEqual(['s-W3'])
+    // Named up there, it isn't repeated here.
+    act(() => (group('Workstreams')!.querySelector('.show-more') as HTMLElement).click())
+    expect(lines(group('Workstreams')).map(line => line[0])).toContain('Login emails')
+    expect(lines(group('In messages')).map(line => line[0])).toEqual(['Faster startup', 'Website words', 'Old chat'])
   })
 
   it('are only the shown profile’s, by number too', async () => {
