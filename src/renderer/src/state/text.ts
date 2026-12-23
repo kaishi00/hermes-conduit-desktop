@@ -431,7 +431,7 @@ export function cleanTitle(title: string): string {
 }
 
 /** A card a reply writes, as a line of the chat list or a notification names it. */
-const cardSaid = (title: string | null) => `🗂 ${title ?? t('Card')}`
+export const cardSaid = (title: string | null) => `🗂 ${title ?? t('Card')}`
 
 /** Markdown down to a line a notification can show. */
 export function plainLine(text: string, max = 180): string {
