@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { drawnCard } from '../state/boards'
 import { CardChatContext } from '../state/cardActions'
-import { CODE_AFTER_MS, useReplyCard } from '../state/replyCards'
+import { CODE_AFTER_MS, keptReplyCard, useReplyCard } from '../state/replyCards'
 import { CardView } from './BoardView'
 import { Markdown } from './Markdown'
 
@@ -13,7 +13,9 @@ import { Markdown } from './Markdown'
  */
 export function ReplyCardView({ markup, complete }: { markup: string; complete: boolean }) {
   const chat = useContext(CardChatContext)
-  const { shown, unreachable } = useReplyCard(chat?.written ? chat : null, markup, complete)
+  const { shown: compiled, unreachable } = useReplyCard(chat?.written ? chat : null, markup, complete)
+  // Away from its dashboard, or before the plugin has said what it does, a card made here before still shows.
+  const shown = compiled ?? (chat?.written === null && complete ? keptReplyCard(chat.host, markup) : undefined)
   const [late, setLate] = useState(false)
   // Still being written, or asked for: a moment's quiet before the code shows.
   const waiting = !!chat && chat.written !== false && shown === undefined && !unreachable
@@ -37,5 +39,7 @@ export function ReplyCardView({ markup, complete }: { markup: string; complete: 
     )
   }
   if (waiting && !late) return <div className="meta">{t('Loading…')}</div>
-  return <Markdown text={`~~~~ui\n${markup}\n~~~~`} />
+  // A fence no line of the markup closes.
+  const fence = '~'.repeat(Math.max(3, ...(markup.match(/~+/g) ?? []).map(run => run.length)) + 1)
+  return <Markdown text={`${fence}ui\n${markup}\n${fence}`} />
 }

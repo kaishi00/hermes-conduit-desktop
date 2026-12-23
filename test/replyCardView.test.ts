@@ -25,7 +25,7 @@ const root = () => {
   const made = createRoot(host)
   const draw = (context: CardChat | null, complete = true) =>
     act(() => made.render(createElement(CardChatContext.Provider, { value: context }, createElement(ReplyCardView, { markup: '<Text>Hi</Text>', complete }))))
-  return { host, draw, done: () => act(() => made.unmount()) }
+  return { host, made, draw, done: () => act(() => made.unmount()) }
 }
 
 beforeEach(() => {
@@ -49,6 +49,26 @@ describe('a card where the reply writes it', () => {
       expect(plain.host.textContent).toContain('<Text>Hi</Text>')
       plain.done()
     }
+  })
+
+  it('shows a card made before while its dashboard is away', async () => {
+    const first = root()
+    first.draw(chat)
+    await settle()
+    first.done()
+    const again = root()
+    again.draw({ ...chat, written: null })
+    expect(again.host.querySelector('.shown-card h4')?.textContent).toBe('Bagels')
+    expect(http).toHaveBeenCalledTimes(1)
+    again.done()
+  })
+
+  it('shows markup with tildes of its own whole as code', () => {
+    const markup = '<Text>\n~~~~~\n</Text>'
+    const view = root()
+    act(() => view.made.render(createElement(CardChatContext.Provider, { value: null }, createElement(ReplyCardView, { markup, complete: true }))))
+    expect(view.host.querySelector('code')?.textContent?.trim()).toBe(markup)
+    view.done()
   })
 
   it('waits quietly for the card, then shows the code when none comes', async () => {

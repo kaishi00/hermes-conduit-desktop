@@ -33,6 +33,8 @@ function keep(key: string, card: ReplyCard) {
   kept.set(key, card)
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!)
 }
+/** A whole block's card as this window last compiled it: undefined when it hasn't. */
+export const keptReplyCard = (host: string, markup: string): ReplyCard | undefined => kept.get(keptKey(host, markup))
 /** Tests start with nothing compiled. */
 export const forgetReplyCards = () => kept.clear()
 
