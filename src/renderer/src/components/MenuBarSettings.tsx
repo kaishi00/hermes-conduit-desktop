@@ -35,7 +35,9 @@ export function MenuBarSettings() {
         </label>
         <p className="meta">
           {icon
-            ? t('Conduit stays in the menu bar, with Quick Ask and notifications. The Dock icon comes back when a window opens.')
+            ? hidesDock
+              ? t('Conduit stays in the menu bar, with Quick Ask and notifications. The Dock icon comes back when a window opens.')
+              : t('Conduit stays in the menu bar, with Quick Ask and notifications.')
             : hidesDock
               ? t('With the window closed, Conduit shows no icon at all. It keeps running, with Quick Ask and notifications. Open it again from Applications or Spotlight.')
               : t('With the window closed, Conduit keeps running, with Quick Ask and notifications. Its Dock icon opens it again.')}

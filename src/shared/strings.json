@@ -48419,6 +48419,21 @@
     "zh-Hans": "窗口关闭时在程序坞中隐藏",
     "zh-Hant": "視窗關閉時從 Dock 隱藏"
   },
+  "Conduit stays in the menu bar, with Quick Ask and notifications.": {
+    "de": "Conduit bleibt in der Menüleiste, mit Schnellfrage und Mitteilungen.",
+    "es": "Conduit sigue en la barra de menús, con Pregunta rápida y las notificaciones.",
+    "fr": "Conduit reste dans la barre des menus, avec Question rapide et les notifications.",
+    "id": "Conduit tetap di bar menu, dengan Tanya cepat dan notifikasi.",
+    "it": "Conduit resta nella barra dei menu, con Domanda veloce e le notifiche.",
+    "ja": "Conduit はメニューバーに残り、クイック質問 と通知も使えます。",
+    "ko": "Conduit는 메뉴 막대에 남아 빠른 질문와 알림을 계속 사용할 수 있습니다.",
+    "pl": "Conduit zostaje na pasku menu, z Szybkie pytanie i powiadomieniami.",
+    "pt-BR": "O Conduit continua na barra de menus, com o Pergunta rápida e as notificações.",
+    "ru": "Conduit остаётся в строке меню, с Быстрый вопрос и уведомлениями.",
+    "tr": "Conduit, Hızlı soru ve bildirimlerle menü çubuğunda kalır.",
+    "zh-Hans": "Conduit 留在菜单栏中，快速提问和通知照常可用。",
+    "zh-Hant": "Conduit 會留在選單列，快速提問 和通知照常可用。"
+  },
   "Conduit stays in the menu bar, with Quick Ask and notifications. The Dock icon comes back when a window opens.": {
     "de": "Conduit bleibt in der Menüleiste, mit Schnellfrage und Mitteilungen. Das Dock-Symbol kommt zurück, sobald ein Fenster geöffnet wird.",
     "es": "Conduit sigue en la barra de menús, con Pregunta rápida y las notificaciones. El icono del Dock vuelve cuando se abre una ventana.",

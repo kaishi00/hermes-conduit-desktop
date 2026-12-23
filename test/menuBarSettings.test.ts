@@ -36,6 +36,7 @@ describe('Settings › Menu Bar on the Mac (desktop issue 2135)', () => {
   it('turns the menu bar icon off, and says how to open Conduit again', async () => {
     const { element, conduit, switches } = await shown(false, true)
     expect(switches().map(input => input.checked)).toEqual([true, false])
+    expect(element.textContent).not.toContain('The Dock icon comes back')
     await act(async () => switches()[0].click())
     expect(conduit.setMenuBarIcon).toHaveBeenCalledWith(false)
     expect(element.textContent).toContain('Its Dock icon opens it again.')
