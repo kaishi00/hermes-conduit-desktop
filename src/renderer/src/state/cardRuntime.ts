@@ -371,6 +371,10 @@ interface PendingEvent {
   done: () => void
 }
 
+/** These state values as the card starts them, written out: a tool's answers, for telling a new one. */
+const startsOf = (card: Card, names: string[]): Record<string, string> =>
+  Object.fromEntries(list(card.state).flatMap(entry => (names.includes(text(entry.name)) ? [[text(entry.name), JSON.stringify(entry)]] : [])))
+
 /** A state without the values of these names. */
 const without = (state: Record<string, unknown>, names: string[]): Record<string, unknown> =>
   Object.fromEntries(Object.entries(state).filter(([name]) => !names.includes(name)))
@@ -407,7 +411,7 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
   const worker = useRef<CardWorker | null>(null)
   const saver = useRef<CardStateSaver | null>(null)
   // What the card last drew, for the card it grows into.
-  const held = useRef<{ chatKey: string | null; names: string; unread: boolean; drawn: Card; state: Record<string, unknown> } | null>(null)
+  const held = useRef<{ chatKey: string | null; names: string; unread: boolean; drawn: Card; state: Record<string, unknown>; gives: Record<string, string> } | null>(null)
   const chatKey = chat ? `${chat.chat}\u0000${chat.states}` : null
   const pending = useRef<{ chatKey: string | null; events: PendingEvent[] }>({ chatKey, events: [] })
   const drawing = useRef(card)
@@ -438,13 +442,16 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
       saver.current = null
     }
     let unread = false
+    // A tool's answer wins over what the card held when it came, and over what the host kept; not over what the user set since.
+    const gives = startsOf(card, filled)
+    const given = filled.filter(name => !before || before.gives[name] === undefined || before.gives[name] !== gives[name])
     // The load is asked first, so a change made while the saved state is read waits for it.
     // A card that grew with the same values has what the host kept already.
     const read = before && before.names === names ? Promise.resolve<KeptRead>({ unread: before.unread }) : readSaved(card, chat)
     const loading = read.then(kept => {
       unread = kept.unread
       if (!before) return { op: 'load', card, saved: kept.saved && without(kept.saved, filled) }
-      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: without({ ...kept.saved, ...before.state }, filled) }
+      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: { ...without(kept.saved ?? {}, filled), ...without(before.state, given) } }
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
@@ -453,7 +460,7 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
         return failed()
       }
       const shown = checkedCard(card, answer.card)
-      held.current = { chatKey, names, unread, drawn: shown, state: answer.state as Record<string, unknown> }
+      held.current = { chatKey, names, unread, drawn: shown, state: answer.state as Record<string, unknown>, gives }
       setDrawn(shown)
       // The values it starts with are kept already, or the card's own: only the user's changes are saved. A save
       // replaces the card's whole state on the host, so a card whose kept state couldn't be read saves nothing:
