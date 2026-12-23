@@ -4,6 +4,7 @@
  * profile, followed by ref (W1, W2). The plugin's /workstreams routes list
  * them and take the user's own actions, which skip the Bot Chat's model.
  */
+import { parseCoordination, type CoordinationItem } from './coordination'
 import { t } from '../../../shared/i18n'
 import { dashboardProfilePath } from './dashboardProfile'
 import { reasoningLabel, reasoningWord } from './models'
@@ -89,6 +90,8 @@ export interface WorkSnapshot {
   /** What the bot asked the user and waits on past its turn (work_propose, and clarify questions kept after
    *  they ran out): its Bot Chat's, and its other chats'. */
   questions: WorkQuestion[]
+  /** What the bot did over the last day to keep the work in step. */
+  coordination: CoordinationItem[]
 }
 
 /** An open question the bot asked, as the plugin's question_card draws it (notifier 0.189.0). */
@@ -362,7 +365,8 @@ export function parseWork(raw: unknown): WorkSnapshot {
     background: Math.max(0, num(counts.background)),
     resolvedCount: num(o.resolved_count),
     sessionIds: (Array.isArray(o.workstream_sessions) ? o.workstream_sessions : []).filter((id): id is string => typeof id === 'string' && !!id),
-    questions: parseQuestions(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined)
+    questions: parseQuestions(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined),
+    coordination: parseCoordination(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined)
   }
 }
 

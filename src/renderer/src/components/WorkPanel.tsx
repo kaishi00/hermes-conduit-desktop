@@ -30,6 +30,7 @@ import {
   type WorkManage,
   type WorkSnapshot
 } from '../state/work'
+import { CoordinationList } from './CoordinationList'
 import { Markdown } from './Markdown'
 import { Icon } from './icons'
 import { timeLabel } from '../state/chats'
@@ -506,6 +507,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
   const [allRecent, setAllRecent] = useState(false)
   const [resolved, setResolved] = useState<WorkItem[] | null>(null)
   const [resolvedError, setResolvedError] = useState<string | null>(null)
+  const [coordinating, setCoordinating] = useState(false)
   const panelRef = useRef<HTMLElement>(null)
   const movingFocus = useRef<string | null>(null)
   // Pinning moves the focused card between sections, replacing its DOM button.
@@ -688,7 +690,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     <aside ref={panelRef} className="ws-panel work-panel" style={hidden ? { display: 'none' } : undefined} aria-hidden={hidden || undefined} aria-label={t('{bot}’s work', { bot: botName })}>
       {tabs}
       <div className="ws-head">
-        {resolved ? (
+        {resolved || coordinating ? (
           <button
             className="staged-remove"
             aria-label={t('Back')}
@@ -696,12 +698,13 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
             onClick={() => {
               setMenu(null)
               setResolved(null)
+              setCoordinating(false)
             }}
           >
             <Icon name="back" />
           </button>
         ) : null}
-        <span className="ws-title">{resolved ? t('Resolved') : t('{bot}’s work', { bot: botName })}</span>
+        <span className="ws-title">{resolved ? t('Resolved') : coordinating ? t('Coordination') : t('{bot}’s work', { bot: botName })}</span>
         <span className="spacer" />
         <button className="staged-remove" aria-label={t('Refresh')} title={t('Refresh')} onClick={changed}>
           ↻
@@ -716,6 +719,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
             {resolvedError ? <p className="error-text">{resolvedError}</p> : null}
             {resolved.length ? resolved.map(card) : <p className="meta">{t('Nothing resolved yet.')}</p>}
           </>
+        ) : coordinating && snapshot ? (
+          <CoordinationList items={snapshot.coordination} botName={botName} />
         ) : !snapshot ? (
           error ? (
             <div className="work-empty">
@@ -794,6 +799,19 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                   </button>
                 ) : null}
               </section>
+            ) : null}
+            {snapshot.coordination.length ? (
+              <button
+                className="pset-link"
+                onClick={() => {
+                  setMenu(null)
+                  setCoordinating(true)
+                }}
+              >
+                <span>{t('Coordination')}</span>
+                <span className="meta">{snapshot.coordination.length}</span>
+                <Icon name="chevron" />
+              </button>
             ) : null}
             {snapshot.resolvedCount > 0 ? (
               <button className="pset-link" onClick={() => void showResolved()}>
