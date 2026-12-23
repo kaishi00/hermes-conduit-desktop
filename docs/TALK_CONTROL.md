@@ -24,8 +24,9 @@ Talk uses the offline speech model installed in **Wake phrase**. Install the mod
 there separately if you don't have one; Wake phrase listening does not have to
 be enabled. Talk doesn't download a model or fall back to Hermes dictation.
 The microphone opens only for a ready hold; release closes it before the local
-recognizer finishes the text. A hold that ends while the model is still opening
-produces no transcript. Cancelling, changing the target, leaving the panel,
+recognizer finishes the text. Keep holding until **Listening** appears before
+speaking. Releasing while the model opens shows a retry hint and leaves
+the previous draft in place. Cancelling, changing the target, leaving the panel,
 locking or suspending the computer, or reaching the 20-second hold limit
 discards the take. A failed, canceled or silent take leaves your command
 unchanged. Only new words replace it. Starting a hold always clears the

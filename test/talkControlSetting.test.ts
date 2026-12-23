@@ -427,3 +427,45 @@ it.each(['approve', 'decline', 'new front window', 'late Stop'] as const)(
     )
   }
 )
+
+it('explains a short hold before listening, preserves the draft and announces a fresh retry', async () => {
+  const status = () => host.querySelector('[role=status]')?.textContent
+  app('Safari')
+  editDraft('scroll up')
+  await act(async () => getButton('Preview').click())
+  expect(getButton('Run').disabled).toBe(false)
+  talk.mockClear()
+  const mic = getButton('Hold to talk')
+  sendKey(mic, 'keydown')
+  const first = speech.mock.calls.at(-1)![0]
+  sendKey(mic, 'keyup')
+  expect(speech.mock.calls.at(-1)).toEqual([first, 'cancel'])
+  act(() => report({ id: first, kind: 'listening' }))
+  act(() => report({ id: first, kind: 'words', text: 'late' }))
+  expect(status()).toBe('Released too early. Hold until “Listening” appears, then speak.')
+  expect(draft()).toBe('scroll up')
+  expect(getButton('Run').disabled).toBe(true)
+  sendKey(mic, 'keydown', 'Enter')
+  const next = speech.mock.calls.at(-1)![0]
+  expect(status()).toBe('')
+  act(() => report({ id: next, kind: 'listening' }))
+  expect(status()).toBe('Listening')
+  sendKey(mic, 'keyup', 'Enter')
+  expect(status()).toBe('')
+  act(() => report({ id: next, kind: 'words', text: 'scroll down' }))
+  expect(draft()).toBe('scroll down')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).not.toHaveBeenCalled()
+})
+
+it('keeps explicit cancellation and silent audio distinct from premature release', () => {
+  const mic = getButton('Hold to talk')
+  sendKey(mic, 'keydown')
+  sendKey(mic, 'keydown', 'Escape')
+  sendKey(mic, 'keyup')
+  expect(host.querySelector('[role=status]')?.textContent).toBe('')
+  const id = releaseTake()
+  act(() => report({ id, kind: 'words', text: '' }))
+  expect(host.querySelector('[role=status]')?.textContent).toBe('No words heard. Hold to talk again.')
+  expect(talk).not.toHaveBeenCalled()
+})

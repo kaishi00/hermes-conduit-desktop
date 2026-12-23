@@ -73154,6 +73154,21 @@
     "zh-Hans": "正在启动本地语音识别…",
     "zh-Hant": "正在啟動本機語音辨識…"
   },
+  "Released too early. Hold until “{listening}” appears, then speak.": {
+    "de": "Zu früh losgelassen. Halte die Taste gedrückt, bis „{listening}“ erscheint, und sprich dann.",
+    "es": "Soltaste demasiado pronto. Mantén pulsado hasta que aparezca «{listening}» y luego habla.",
+    "fr": "Vous avez relâché trop tôt. Maintenez le bouton enfoncé jusqu’à ce que « {listening} » apparaisse, puis parlez.",
+    "id": "Terlalu cepat dilepas. Tahan hingga “{listening}” muncul, lalu bicara.",
+    "it": "Hai rilasciato troppo presto. Tieni premuto finché non appare “{listening}”, poi parla.",
+    "ja": "ボタンを離すのが早すぎました。「{listening}」と表示されるまで押し続けてから話してください。",
+    "ko": "너무 일찍 놓았습니다. “{listening}”이 표시될 때까지 누른 후 말씀하세요.",
+    "pl": "Zbyt wcześnie zwolniono przycisk. Przytrzymaj go, aż pojawi się „{listening}”, a potem zacznij mówić.",
+    "pt-BR": "Você soltou cedo demais. Mantenha pressionado até aparecer “{listening}” e depois fale.",
+    "ru": "Вы отпустили кнопку слишком рано. Удерживайте её до появления надписи «{listening}», затем говорите.",
+    "tr": "Çok erken bıraktınız. “{listening}” görünene kadar basılı tutun, ardından konuşun.",
+    "zh-Hans": "松开得太早了。请按住直到出现“{listening}”，然后说话。",
+    "zh-Hant": "放開得太早了。請按住直到出現「{listening}」，然後說話。"
+  },
   "Say click followed by one exact button name. Sensitive buttons must be clicked manually.": {
     "de": "Sage „click“ und den genauen Namen einer Schaltfläche. Sensible Schaltflächen musst du selbst anklicken.",
     "es": "Di «click» seguido del nombre exacto de un botón. Haz clic manualmente en los botones de acciones delicadas.",

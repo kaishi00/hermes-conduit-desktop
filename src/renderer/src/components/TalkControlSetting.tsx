@@ -82,7 +82,11 @@ export function TalkControlSetting() {
   function release(owner: number | string) {
     const held = take.current
     if (!held || held.owner !== owner || held.phase === 'transcribing') return
-    if (held.phase === 'opening') { cancelTake(); return }
+    if (held.phase === 'opening') {
+      cancelTake()
+      setResult(t('Released too early. Hold until “{listening}” appears, then speak.', { listening: t('Listening') }))
+      return
+    }
     held.phase = 'transcribing'
     setPhase('transcribing')
     window.conduit.wake.localTalk(held.id, 'release')
@@ -201,7 +205,7 @@ export function TalkControlSetting() {
         <button className="secondary" type="button" disabled={!app.trim() || !command.trim() || !!missingCount || busy || phase !== 'idle'} onClick={() => void invoke('dry-run')}>{t('Preview')}</button>
         <button className="primary" type="button" disabled={!preview || busy || phase !== 'idle'} onClick={() => void invoke('live')}>{t('Run')}</button>
         {busy && <button className="secondary" type="button" onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>}
-        <p className="meta" role="status">{result}</p>
+        <p className="meta" role="status">{phase === 'listening' ? t('Listening') : result}</p>
       </dd>
     </>
   )
