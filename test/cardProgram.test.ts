@@ -274,7 +274,10 @@ describe("the runtime frame's start", () => {
     hook.rerender({ card: { ...mine, state: card(50).state } as Card })
     await settle()
     expect(shownText(hook.result().drawn)).toBe('50/9')
+    // What was still to be saved takes the answer's value.
     hook.unmount()
+    const posts = http.mock.calls.filter(call => call[1] === 'POST')
+    expect((posts.at(-1)![3] as { state: unknown }).state).toEqual([{ name: 'count', number: 50 }, { name: 'mine', number: 9 }])
   })
 
   it('hears again what it had not answered as the card grows, and saves it once', async () => {
