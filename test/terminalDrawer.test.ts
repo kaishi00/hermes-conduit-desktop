@@ -616,8 +616,14 @@ describe('Code terminal controls', () => {
     const answer = deferred<void>()
     http.mockResolvedValueOnce(list('one')).mockReturnValueOnce(answer.promise)
     const first = await mount(true, 'https://studio.example')
-    act(() => first.host.querySelector<HTMLButtonElement>('.ws-tab-close')!.click())
-    act(() => buttons(first.host, 'End terminal')[0]!.click())
+    act(() => control(first.host, 'Terminal actions').click())
+    const menu = first.host.querySelector<HTMLElement>('[role="group"][aria-label="Terminal actions"]')!
+    // Where closing a tab only hides it, End has its own menu item.
+    const end = buttons(menu, 'End terminal')[0] ?? buttons(menu, 'Close Tab')[0]!
+    act(() => end.click())
+    const confirm = first.host.querySelector<HTMLElement>('[role="alertdialog"][aria-label="End terminal"]')!
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET'])
+    act(() => buttons(confirm, 'End terminal')[0]!.click())
     await settle()
     expect(http.mock.calls.at(-1)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
     act(() => first.root.unmount())
