@@ -10,7 +10,7 @@
  * confirm, never runs a deny, and stops at the first action that fails or when
  * `stillCurrent` says a Stop came in.
  */
-import { sameTalkButton, type Box, type Executor, type PcAction, type PcResult } from './pcExecutor'
+import { permissionRefusal, sameTalkButton, type Box, type Executor, type PcAction, type PcResult } from './pcExecutor'
 import { t } from '../shared/i18n'
 import { describeAction, gate, InstantError, namedClickText, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
@@ -35,6 +35,8 @@ export interface TalkRun {
   steps: TalkStep[]
   ok: boolean
   message: string
+  /** Why the driver refused, when it said (pcExecutor's codes). */
+  code?: string
 }
 
 /** What a session remembers between requests: the last scroll, for "again" and "a little more". */
@@ -60,7 +62,17 @@ export interface TalkDeps {
 
 export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
   const label = namedClickText(text)
-  if (label !== undefined) return runNamedButton(label, deps)
+  if (label !== undefined) {
+    try {
+      return await runNamedButton(label, deps)
+    } catch (error) {
+      const refusal = permissionRefusal(error)
+      if (!refusal) throw error
+      const scope = { route: 'instant' as const, mode: deps.mode, app: deps.app, steps: [], ok: false }
+      if (deps.stillCurrent?.() === false) return { ...scope, message: t('Stopped.') }
+      return { ...scope, message: refusal.message, code: refusal.code }
+    }
+  }
   const now = deps.now ?? Date.now
   const memory = deps.memory ?? { lastScroll: null }
   const routed = routeUtterance(text, { lastScroll: memory.lastScroll, now: now(), platform: deps.platform })
@@ -74,7 +86,7 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
   if (intent.kind !== 'open') {
     // A read of the window: what to act on, its size and its elements. Nothing is posted.
     const capture = await deps.executor.run(deps.session, { action: 'capture', args: { mode: 'som', app: deps.app } })
-    if (!capture.ok) return { route: 'instant', mode: deps.mode, steps: [], ok: false, message: capture.message ?? t('Couldn’t capture the window.') }
+    if (!capture.ok) return { route: 'instant', mode: deps.mode, steps: [], ok: false, message: capture.message ?? t('Couldn’t capture the window.'), ...(capture.code ? { code: capture.code } : {}) }
     frame = { width: capture.width ?? 0, height: capture.height ?? 0 }
     app = capture.app ?? app
   }
@@ -114,7 +126,7 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
     }
     step.ran = true
     step.result = await deps.executor.run(deps.session, { action: step.action.action, args: step.action.args })
-    if (!step.result.ok) return { route: 'instant', mode: 'live', app, steps, ok: false, message: step.result.message ?? t('The action failed.') }
+    if (!step.result.ok) return { route: 'instant', mode: 'live', app, steps, ok: false, message: step.result.message ?? t('The action failed.'), ...(step.result.code ? { code: step.result.code } : {}) }
     if (step.action.action === 'scroll') {
       const sign = step.action.args.direction === 'up' ? -1 : 1
       memory.lastScroll = { at: now(), notches: sign * Number(step.action.args.amount) }

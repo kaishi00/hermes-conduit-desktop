@@ -262,6 +262,19 @@ function done(result: ToolResult, fallback: string): PcResult {
       : { ok: true, message: text || fallback, ...verdict }
 }
 
+/** The code of an action refused because macOS hasn't granted the driver Accessibility and Screen Recording. */
+export const NEEDS_PERMISSION = 'needs_permission'
+class PermissionsPending extends Error {}
+
+/** Use the same typed refusal for ordinary actions and Talk’s named access path. */
+export function permissionRefusal(error: unknown): (PcResult & { message: string; code: typeof NEEDS_PERMISSION }) | undefined {
+  if (!(error instanceof PermissionsPending)) return undefined
+  return { ok: false,
+    message: 'macOS hasn’t let Cua Driver, which runs these actions, see and control this Mac yet, so nothing was done. Ask the user to turn on Cua Driver under Accessibility and Screen Recording in System Settings › Privacy & Security on that Mac (its own window there shows the steps), then try again.',
+    code: NEEDS_PERMISSION
+  }
+}
+
 export class Executor {
   private targets = new Map<string, Target>()
 
@@ -276,10 +289,23 @@ export class Executor {
   outline: Outline | null = null
 
 
+  private readonly client: DriverClient
+
   constructor(
-    private readonly client: DriverClient,
+    client: DriverClient,
     private readonly platform: NodeJS.Platform = process.platform
-  ) {}
+  ) {
+    // Until macOS has granted the driver its permissions, it refuses every tool: said once here, or a
+    // window list it refused would read as no window being open (desktop issue 2401).
+    this.client = {
+      callTool: async (...call) => {
+        const result = await client.callTool(...call)
+        const refusal = (result.structuredContent?.refusal ?? {}) as Record<string, unknown>
+        if (refusal.code === 'permissions_pending') throw new PermissionsPending()
+        return result
+      }
+    }
+  }
 
   forget(session?: string) {
     if (session) this.targets.delete(session)
@@ -287,6 +313,16 @@ export class Executor {
   }
 
   async run(session: string, request: PcAction, confirmClick?: ConfirmClick): Promise<PcResult> {
+    try {
+      return await this.act(session, request, confirmClick)
+    } catch (error) {
+      const result = permissionRefusal(error)
+      if (!result) throw error
+      return result
+    }
+  }
+
+  private async act(session: string, request: PcAction, confirmClick?: ConfirmClick): Promise<PcResult> {
     const a = request.args ?? {}
     const target = this.targets.get(session)
     const where = (t: Target) => ({ pid: t.pid, window_id: t.windowId })
@@ -519,18 +555,25 @@ export class Executor {
 
   /** Talk's one exactly named, top visible window; never pick an ambiguous ordering. */
   private async topTalkWindow(session: string, app: string): Promise<Record<string, unknown> | null> {
-    if (this.platform !== 'darwin' || !app.trim() || /^screen$/i.test(app.trim())) return null
-    const result = await this.client.callTool('list_windows', { app: app.trim(), on_screen_only: true, session })
+    const target = app.trim()
+    if (this.platform !== 'darwin' || !target || /^screen$/i.test(target)) return null
+    const result = await this.client.callTool('list_windows', { app: target, on_screen_only: true, session })
     if (result.isError || !Array.isArray(result.structuredContent?.windows)) return null
-    const windows = (result.structuredContent.windows as Record<string, unknown>[]).filter(w =>
-      w && w.is_on_screen === true && w.minimized !== true && w.on_current_space !== false &&
-      str(w.app_name).toLowerCase() === app.trim().toLowerCase() &&
-      !OWN_TITLES.includes(str(w.title))
-    )
-    if (!windows.length || windows.some(w => num(w.z_index) === null)) return null
-    windows.sort((a, b) => num(b.z_index)! - num(a.z_index)!)
-    const top = windows[0]!
-    return windows[1]?.z_index === top.z_index ? null : top
+    const wanted = target.toLowerCase()
+    let highest = -Infinity
+    let top: Record<string, unknown> | null = null
+    for (const w of result.structuredContent.windows as Record<string, unknown>[]) {
+      if (!w || w.is_on_screen !== true || w.minimized === true || w.on_current_space === false ||
+        str(w.app_name).toLowerCase() !== wanted || OWN_TITLES.includes(str(w.title))) continue
+      const rank = num(w.z_index)
+      if (rank === null) return null
+      // A tie stays ambiguous unless a strictly higher window appears.
+      if (rank > highest) {
+        highest = rank
+        top = w
+      } else if (rank === highest) top = null
+    }
+    return top
   }
 
   /**
@@ -556,11 +599,14 @@ export class Executor {
     // to a value or identifier. Count all same-name buttons, even the disabled entries.
     const normalize = (s: string) => s.normalize('NFC').trim().replace(/ +/g, ' ').toLowerCase()
     const name = (row: Record<string, unknown>) => str(row.title) || str(row.description)
-    const matches = (tree.elements as Record<string, unknown>[]).filter(row =>
-      row && row.role === 'AXButton' && normalize(name(row)) === normalize(label)
-    )
-    if (matches.length !== 1) return null
-    const row = matches[0]!
+    const wanted = normalize(label)
+    let row: Record<string, unknown> | null = null
+    for (const candidate of tree.elements as Record<string, unknown>[]) {
+      if (candidate?.role !== 'AXButton' || normalize(name(candidate)) !== wanted) continue
+      if (row) return null
+      row = candidate
+    }
+    if (!row) return null
     const box = boxOf(row.frame), index = num(row.element_index)
     const token = str(row.element_token), found = name(row)
     if (index === null || !Number.isSafeInteger(index) || index < 0 || token !== snapshot + ':' + index ||

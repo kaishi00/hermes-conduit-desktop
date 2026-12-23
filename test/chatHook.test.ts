@@ -33,7 +33,8 @@ let resumeLive: string | undefined
 beforeEach(() => {
   failures = []
   resumeLive = undefined
-  forgetTranscripts()
+  // Kept through a drop now, so an earlier test's chats go by hand.
+  for (const host of ['', 'h1', 'h2']) forgetTranscripts(host)
   forgetChatLengths()
   listeners = []
   resumes = {}
@@ -292,7 +293,7 @@ describe("the transcript cache's wiring (desktop#218)", () => {
   it.each([
     ['with a chat open', 'b' as string | null],
     ['with none open', null]
-  ])('forgets every kept transcript when the connection drops, %s', async (_label, open) => {
+  ])('still draws a kept transcript after the connection drops, %s (mcchung52, 2026-12-22)', async (_label, open) => {
     resumes.a = { messages: history('one') }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
     await settle()
@@ -303,7 +304,7 @@ describe("the transcript cache's wiring (desktop#218)", () => {
     await settle()
     holdResumes = true
     hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
-    expect(hook.result().transcript.items).toEqual([])
+    expect(words(hook.result().transcript)).toEqual(['one', 're: one'])
   })
 
   it("keeps each dashboard's transcripts apart, and the old one's for coming back", async () => {
@@ -1354,6 +1355,39 @@ describe('/reload-skills (hermes-conduit issue 3695)', () => {
       await hook.result().command('/reload-skills', [])
     })
     expect(catalogChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('a chat Hermes says it hasn’t got (hermes-conduit 5227)', () => {
+  const refusing = (times: number) => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    const asked = { resumes: 0 }
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'session.resume' && ++asked.resumes <= times) {
+        return Promise.resolve({ ok: false, error: 'session.resume (not_found)', code: 4001, reason: 'not_found' })
+      }
+      return base(method, params)
+    }
+    return asked
+  }
+
+  it('is asked for once more, and opens when it’s there', async () => {
+    const asked = refusing(1)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await vi.waitFor(() => expect(hook.result().chat.liveId).toBe('live-a'), { timeout: 3_000 })
+    expect(asked.resumes).toBe(2)
+  })
+
+  it('stays refused when it isn’t there the second time', async () => {
+    const asked = refusing(99)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await vi.waitFor(() => expect(asked.resumes).toBe(2), { timeout: 3_000 })
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1_500))
+    })
+    expect(asked.resumes).toBe(2)
+    expect(hook.result().chat.liveId).toBeFalsy()
   })
 })
 

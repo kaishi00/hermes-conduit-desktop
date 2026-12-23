@@ -20,7 +20,7 @@ import { randomBytes } from 'node:crypto'
 import { t } from '../shared/i18n'
 import type { PcControlSettings, PcControlState, PcRequest } from '../shared/ipc'
 import { artifactFor, deleteDriver, driver, driverPath, installDriver, stopDriver } from './pcDriver'
-import { Executor, OWN_TITLES, type Box } from './pcExecutor'
+import { Executor, NEEDS_PERMISSION, OWN_TITLES, type Box } from './pcExecutor'
 import { askPlace, outlineWhileAsking, screenOutline } from './pcPoint'
 import { choosePcControl, pcControlSettings } from './settings'
 import { adoptBareBots, pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../shared/pcControl'
@@ -149,11 +149,13 @@ export async function installPcDriver(): Promise<PcControlState> {
   return pcControlState()
 }
 
-export function deletePcDriver(): PcControlState {
+export async function deletePcDriver(): Promise<PcControlState> {
   executor = null
-  deleteDriver()
+  await deleteDriver()
   downloading = null
   failed = false
+  // Turned on again while it was being deleted: it needs the driver after all.
+  if (pcControlSettings().on) void installPcDriver()
   changed()
   deviceFactsChanged()
   return pcControlState()
@@ -178,11 +180,16 @@ export function showScreenBar(botName: string, host: string) {
 export function endScreenBar(stopped = false) {
   screenUses = Math.max(0, screenUses - 1)
   if (screenUses || !bar) return
-  if (stopped && !running) {
-    active = null
-    hideBar()
-    changed()
-  } else holdBar()
+  if (stopped) dropBar()
+  else holdBar()
+}
+
+/** Takes the bar away at once, unless an action or a screen command still holds it. */
+function dropBar() {
+  if (running || screenUses) return holdBar()
+  active = null
+  hideBar()
+  changed()
 }
 
 const ASK_URL = 'conduit-ask://'
@@ -341,7 +348,7 @@ export async function confirmClick(request: PcRequest, box: Box | null, what: st
   // An outline that can't be drawn still leaves the ask, so the hold above always ends.
   let unoutline = () => {}
   try {
-    unoutline = outlineWhileAsking(box)
+    unoutline = outlineWhileAsking(box).clear
   } catch {
     // Asked without the outline.
   }
@@ -428,7 +435,7 @@ export function closePcAsk(session: string) {
 const stopLabel = () => (process.platform === 'darwin' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S')
 
 /** Refusal codes for an action that didn't act on the screen. */
-const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action', 'no_frame'])
+const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action', 'no_frame', NEEDS_PERMISSION])
 
 /** Runs one action the plugin handed over. The renderer asked first (askPc, and the phone) when it needed asking. */
 export async function runPcRequest(request: PcRequest): Promise<Record<string, unknown>> {
@@ -448,6 +455,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   const grant: 'allowed' | undefined = request.needs_ok ? 'allowed' : undefined
   // Counted from here, with no wait since the asks were checked, so no ask shows mid-action.
   running++
+  // Whether the driver started and could act: a bar saying a bot is in control mustn't outlive one that couldn't (desktop issue 2401).
+  let ready = false
   try {
     try {
       showBar(request.bot, request.hostName, request.chat)
@@ -462,6 +471,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     // Show me where: the outline, and a click's ask naming this request's bot.
     executor.outline = screenOutline
+    ready = true
     // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
     const key = pcAllowKey(request.host, request.profile)
     const before = controlUsed.get(key)
@@ -470,6 +480,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} }, (box, what, app) =>
       confirmClick(request, box, what, app, stopsAtStart)
     )
+    if (result.code === NEEDS_PERMISSION) ready = false
     // Refused without acting on the screen (no capture yet, a stale element, an action this computer lacks): not
     // counted, unless another action for this bot marked it meanwhile.
     if (!result.ok && LOCAL_REFUSALS.has(String(result.code)) && controlUsed.get(key) === stamped) {
@@ -480,11 +491,14 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   } catch (error) {
     // A driver that died starts again at the next action.
     executor = null
+    // Stopped meanwhile, which can end a start: not a driver failure, and what stopped it already saw to the driver.
+    if (stops !== stopsAtStart) return { ok: false, ...(grant ? { grant } : {}), code: 'stopped' }
     stopDriver()
     return { ok: false, ...(grant ? { grant } : {}), code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
     running--
-    holdBar()
+    if (ready) holdBar()
+    else dropBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []
@@ -520,6 +534,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   const close = () => command.abort()
   window.once('closed', close)
   running++
+  let ready = false
   try {
     if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     if (mode === 'live') {
@@ -532,14 +547,15 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
     executor ??= new Executor(await driver())
     if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
-    return await runTalk(text, {
+    ready = true
+    const run = await runTalk(text, {
       executor,
       session: TALK_SESSION,
       app,
       mode,
       confirm: async (step, target, box) => {
         if (!current()) return false
-        const clear = box ? outlineWhileAsking(box) : undefined
+        const outline = box ? outlineWhileAsking(box) : undefined
         try {
           const answer = await dialog.showMessageBox(window, {
             type: 'warning', title: t('Talk, it clicks'), message: step.description,
@@ -547,16 +563,19 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
             buttons: [t('Cancel'), t('Run')], defaultId: 0, cancelId: 0,
             noLink: true, signal: command.signal
           })
-          return answer.response === 1 && current()
+          return answer.response === 1 && current() && (!outline || outline.isCurrent())
         } finally {
-          clear?.()
+          outline?.clear()
         }
       },
       stillCurrent: current,
       memory: talkMemory
     })
+    if (run.code === NEEDS_PERMISSION) ready = false
+    return run
   } catch (error) {
     executor = null
+    if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     stopDriver()
     return { ok: false, code: 'driver', message: t('The driver failed: {message}', { message: (error as Error).message }) }
   } finally {
@@ -565,7 +584,8 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
     talkInFlight = null
     running--
     // Always: a dry run ending last re-arms the timer for a bar another action left up.
-    holdBar()
+    if (ready || mode !== 'live') holdBar()
+    else dropBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []

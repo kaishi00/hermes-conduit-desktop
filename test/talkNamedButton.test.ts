@@ -11,6 +11,7 @@ class Driver implements DriverClient {
   rows: Record<string, unknown>[] = [{ ...button }]
   truncated = false
   position: number | null = 200
+  windowList?: Record<string, unknown>[]
   snapshots = 0
   refused = false
   missingTitle = false
@@ -18,15 +19,17 @@ class Driver implements DriverClient {
   promoteDuringSecondSnapshot = false
   newTopVisible = false
   onWindowRead?: (count: number) => void
+  refusePermissionOnCall = 0
   calls: { name: string; args: Record<string, unknown> }[] = []
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     this.calls.push({ name, args })
+    if (this.calls.length === this.refusePermissionOnCall) return { structuredContent: { status: 'refused', refusal: { code: 'permissions_pending' } } }
     if (name === 'list_windows') {
       this.windowsRead++
       this.onWindowRead?.(this.windowsRead)
       const windows = [{ ...this.window, z_index: this.position }]
       if (this.newTopVisible) windows.push({ ...this.window, window_id: 73, title: 'New front window', z_index: 201 })
-      return { structuredContent: { windows } }
+      return { structuredContent: { windows: this.windowList ?? windows } }
     }
     if (name === 'get_window_state') {
       const snapshot = 's' + String(++this.snapshots).padStart(8, '0')
@@ -50,6 +53,18 @@ const deps = (driver: Driver, mode: 'dry-run' | 'live' = 'live', overrides: Part
 const input = 'click Play preview'
 
 describe('local named buttons from Talk', () => {
+  it.each([1, 2, 3, 4, 5])('reports a macOS permission refusal on named read %i without pressing', async call => {
+    const driver = new Driver()
+    driver.refusePermissionOnCall = call
+    const confirm = vi.fn(async () => true)
+    const run = await runTalk(input, deps(driver, 'live', { confirm }))
+    expect(run).toMatchObject({ ok: false, code: 'needs_permission' })
+    expect(run.message).toContain('nothing was done')
+    expect(confirm).toHaveBeenCalledTimes(call > 2 ? 1 : 0)
+    expect(driver.inputs()).toEqual([])
+    expect(driver.calls).toHaveLength(call)
+  })
+
   it('previews one exact named button using only a window list and an AX read', async () => {
     const driver = new Driver()
     const run = await runTalk(input, deps(driver, 'dry-run'))
@@ -59,6 +74,45 @@ describe('local named buttons from Talk', () => {
     expect(driver.calls.map(x => x.name)).toEqual(['list_windows', 'get_window_state'])
     expect(driver.calls[1]?.args).toMatchObject({ include_screenshot: false, tree_format: 'elements', pid: 43, window_id: 72 })
     expect(JSON.stringify(run)).not.toMatch(/s00000001:7/)
+  })
+
+  it('reads each eligible window rank once and accepts a later unique leader after a lower tie', async () => {
+    const driver = new Driver()
+    let reads = 0
+    const ranked = (window_id: number, rank: number) => ({
+      ...window, window_id, get z_index() { reads++; return rank }
+    })
+    driver.windowList = [
+      { ...window, app_name: 'Other', z_index: null },
+      { ...window, minimized: true, z_index: null },
+      ranked(73, -4), ranked(74, -4), ranked(72, -1), ranked(75, -3)
+    ]
+    const run = await runTalk(input, deps(driver, 'dry-run'))
+    expect(run.ok).toBe(true)
+    expect(reads).toBe(4)
+    expect(driver.calls[1]?.args).toMatchObject({ window_id: 72, include_screenshot: false })
+    expect(driver.inputs()).toEqual([])
+  })
+
+  it.each([200, null, NaN])('rejects a late tie or unknown rank (%s) at final verification', async rank => {
+    const driver = new Driver()
+    driver.onWindowRead = count => {
+      if (count === 3) driver.windowList = [window, { ...window, window_id: 73, z_index: rank }, { ...window, window_id: 74, z_index: 1 }]
+    }
+    const confirm = vi.fn(async () => true)
+    const run = await runTalk(input, deps(driver, 'live', { confirm }))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(driver.snapshots).toBe(2)
+    expect(run).toMatchObject({ ok: false, steps: [{ ran: false }] })
+    expect(driver.inputs()).toEqual([])
+  })
+
+  it('counts a disabled, normalized description as a second matching button', async () => {
+    const driver = new Driver()
+    driver.rows.push({ ...button, element_index: 8, enabled: false, title: '', description: ' PLAY    preview ' })
+    const run = await runTalk(input, deps(driver, 'dry-run'))
+    expect(run).toMatchObject({ ok: false, steps: [] })
+    expect(driver.inputs()).toEqual([])
   })
 
   it('always asks and sends exactly the freshly recaptured native token, without coordinates, screenshot, or retry', async () => {
