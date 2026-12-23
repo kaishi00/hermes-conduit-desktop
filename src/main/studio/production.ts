@@ -4815,7 +4815,7 @@ export class Production extends EventEmitter {
         await poster(tools, f, 15, out, 30).catch(() => poster(tools, f, 0, out, 30))
         return out
       })
-      .catch(() => null)
+      .catch(e => (this.log(`no still of ${rel}: ${(e as Error).message.slice(0, 160)}`), null))
       .finally(() => this.stills.delete(out))
     this.stills.set(out, made)
     this.stillRun = made

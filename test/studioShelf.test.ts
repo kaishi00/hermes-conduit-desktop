@@ -124,6 +124,11 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector('.review-bar .title')?.textContent).toContain('sea')
     draw(here([clip('sea', 2), clip('sky', 1), clip('rain', 3)]))
     expect(element.querySelector('.review-bar .title')?.textContent).toContain('sea')
+    // a filter shows its own first slot, and nothing when it holds none
+    act(() => button('Approved').click())
+    expect(element.querySelector('.review-bar')).toBeNull()
+    act(() => button('All').click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('rain')
     // a film on the Hermes host has no stills here: its cards show the icon, still with no player of their own
     draw({ ...view([clip('sea', 2), clip('sky', 1)]), files: 'http://127.0.0.1:1/h/p1/file?k=key' } as StudioView)
     expect(element.querySelectorAll('.shelf-card video, .shelf-card img')).toHaveLength(0)

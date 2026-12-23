@@ -134,7 +134,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
         <div className="shelf-list">
           <div className="seg shelf-filter" role="tablist" aria-label={t('Which to show')}>
             {(['all', 'waiting', 'approved', 'declined'] as const).map(k => (
-              <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
+              <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => (setFilter(k), setPick(null))}>
                 {k === 'all' ? t('All') : k === 'waiting' ? t('Waiting') : k === 'approved' ? t('Approved') : t('Turned down')}
                 {counts[k] ? <span className="n">{counts[k]}</span> : null}
               </button>
