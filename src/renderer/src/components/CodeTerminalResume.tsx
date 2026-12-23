@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
 import { shownHostHttp } from '../gateway'
@@ -14,7 +14,7 @@ import { Icon } from './icons'
 const clampFont = (value: number) => Math.max(9, Math.min(32, value))
 
 type ResumeScreen =
-  | { kind: 'loading' }
+  | { kind: 'loading'; checked?: { row: TerminalRow; revision: number } }
   | { kind: 'list'; rows: TerminalRow[] }
   | { kind: 'notice'; text: string }
   | { kind: 'terminal'; row: TerminalRow; status: 'active' | 'disconnected' | 'ended' }
@@ -58,6 +58,18 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   const screenNow = useRef(screen)
   screenNow.current = screen
   const wasConnected = useRef(connected)
+  // Losing the dashboard invalidates list replies and pending choices, never
+  // the viewer already on screen. The next connection reads its own list.
+  useLayoutEffect(() => {
+    if (!connected) request.current++
+  }, [connected])
+  // A successful check and a disconnect may land in the same React commit.
+  // Mount the viewer only after the connection has survived that commit.
+  useLayoutEffect(() => {
+    if (screen.kind !== 'loading' || !screen.checked) return
+    const { row, revision } = screen.checked
+    if (connected && revision === request.current) setScreen({ kind: 'terminal', row, status: 'active' })
+  }, [connected, screen])
   const http = useMemo(() => shownHostHttp(host), [host])
   // One GET for the selected profile without root: no need to know the chat or
   // directory. Do not offer stopped or ambiguous entries even on a bad response.
@@ -81,7 +93,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         return
       }
       const row = rows.find(candidate => candidate.id === resume.id && candidate.root === resume.root)
-      setScreen(row ? { kind: 'terminal', row, status: 'active' } : { kind: 'notice', text: t('That terminal is no longer running.') })
+      setScreen(row ? { kind: 'loading', checked: { row, revision } } : { kind: 'notice', text: t('That terminal is no longer running.') })
     } catch (error) {
       if (revision !== request.current) return
       const missing = (error as { code?: unknown }).code === 404
@@ -132,7 +144,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
     if (change.state === 'ended') {
       ended.current.set(change.key, request.current)
       // A shown terminal keeps its view; the next list read after the settle clears it.
-      if (screenKind.current === 'list') void read(undefined, true)
+      if (screenKind.current === 'list' && wasConnected.current) void read(undefined, true)
       return
     }
     if (change.state !== 'refused') return
@@ -221,11 +233,12 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         <button className="secondary small" onClick={onBack}>{backLabel}</button>
         <span className="meta">{hostLabel} · {profile || 'default'}</span>
         <span className="spacer" />
-        <button className="secondary small" onClick={() => { setFailed(null); void read() }} disabled={!terminal && (!connected || screen.kind === 'loading')}>
+        <button className="secondary small" onClick={() => { setFailed(null); void read() }} disabled={!connected || screen.kind === 'loading'}>
           {terminal ? t('Running terminals') : t('Refresh')}
         </button>
       </div>
-      {screen.kind === 'loading' ? <p className="bench-note" role="status">{t('Loading…')}</p> : null}
+      {!connected && !terminal ? <p className="bench-note" role="status">{t('Connecting…')}</p> : null}
+      {connected && screen.kind === 'loading' ? <p className="bench-note" role="status">{t('Loading…')}</p> : null}
       {screen.kind === 'notice' ? <p className="bench-note" role="status">{screen.text}</p> : null}
       {failed ? <p className="bench-note" role="alert">{failed}</p> : null}
       {screen.kind === 'list' ? (

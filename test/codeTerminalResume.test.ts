@@ -80,11 +80,13 @@ async function mount() {
   const div = document.createElement('div')
   const root = createRoot(div)
   const leave = vi.fn(() => { root.unmount() })
-  const render = async (host = studio, profile = 'dev', connected = true) => {
-    act(() => root.render(createElement(CodeTerminalResume, { key: JSON.stringify([host, profile]), host, profile, connected, hostLabel: host === studio ? 'Studio' : 'Air', onBack: leave, backLabel: 'Code' })))
+  const show = (host = studio, profile = 'dev', connected = true, account = 'user') =>
+    root.render(createElement(CodeTerminalResume, { key: JSON.stringify([host, account, profile]), host, profile, connected, hostLabel: host === studio ? 'Studio' : 'Air', onBack: leave, backLabel: 'Code' }))
+  const render = async (host = studio, profile = 'dev', connected = true, account = 'user') => {
+    act(() => show(host, profile, connected, account))
     await settle()
   }
-  return { div, root, render, leave }
+  return { div, root, render, show, leave }
 }
 const url = '/api/plugins/conduit_push/terminals'
 const socket = url + '/socket'
@@ -284,6 +286,81 @@ describe('Code terminal handoff', () => {
     act(() => {
       expect(pane.dispatchEvent(new CustomEvent('terminal-menu', { detail: 'new-chat', cancelable: true }))).toBe(true)
     })
+    act(() => root.unmount())
+  })
+
+  it('keeps the viewer and its replay offset while the dashboard is reconnecting', async () => {
+    http.mockResolvedValueOnce(list(row('chosen'))).mockResolvedValueOnce(list(row('chosen')))
+      .mockRejectedValue(new Error('Offline'))
+    const { div, root, render } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    act(() => notify({ id: 'socket-1', type: 'message', data: JSON.stringify({ type: 'output', b64: 'aGk=', end: 2 }) }))
+    const viewer = div.querySelector('.bench-terminal')
+    expect(viewer).not.toBeNull()
+    await render(studio, 'dev', false)
+    click(div, 'Running terminals')
+    await settle()
+    expect(div.querySelector('.bench-terminal')).toBe(viewer)
+    expect(close).not.toHaveBeenCalled()
+    expect(http).toHaveBeenCalledTimes(2)
+    act(() => notify({ id: 'socket-1', type: 'close', code: 1006 }))
+    await render()
+    expect(open.mock.calls[1]).toEqual([socket, { id: 'chosen', profile: 'dev', since: '2' }, studio])
+    expect(terminals).toHaveLength(1)
+    http.mockResolvedValueOnce(list(row('other')))
+    click(div, 'Running terminals')
+    await settle()
+    expect(div.textContent).toContain('other')
+    expect(close).toHaveBeenCalledWith('socket-2')
+    act(() => root.unmount())
+  })
+
+  it.each(['late', 'queued'])('cancels a %s Resume check if the connection drops before mount', async timing => {
+    const rows = list(row('chosen'))
+    const check = deferred<typeof rows>()
+    http.mockResolvedValueOnce(rows).mockReturnValueOnce(check.promise).mockResolvedValue(rows)
+    const { div, root, render, show } = await mount()
+    await render()
+    click(div, 'chosen')
+    await settle()
+    expect(http).toHaveBeenCalledTimes(2)
+    if (timing === 'late') await render(studio, 'dev', false)
+    await act(async () => {
+      check.resolve(rows)
+      await check.promise
+      if (timing === 'queued') show(studio, 'dev', false)
+    })
+    await settle()
+    expect(open).not.toHaveBeenCalled()
+    expect(terminals).toHaveLength(0)
+    await render()
+    expect(http).toHaveBeenCalledTimes(3)
+    expect(open).not.toHaveBeenCalled()
+    click(div, 'chosen')
+    await settle()
+    expect(open).toHaveBeenCalledExactlyOnceWith(socket, { id: 'chosen', profile: 'dev', since: '0' }, studio)
+    act(() => root.unmount())
+  })
+
+  it('waits to refresh an offline list after an offline End and drops it on account change', async () => {
+    http.mockResolvedValueOnce(list(row('chosen'), row('other'))).mockResolvedValue(list(row('new-account')))
+    const { div, root, render } = await mount()
+    await render()
+    await render(studio, 'dev', false)
+    await act(async () => { await endTerminal(terminalEndKey(studio, 'dev', 'chosen'), async () => {}) })
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(div.textContent).not.toContain('chosen')
+    expect(div.textContent).toContain('other')
+    click(div, 'other')
+    expect(http).toHaveBeenCalledTimes(1)
+    await render(studio, 'dev', false, 'second')
+    expect(div.textContent).not.toContain('other')
+    expect(div.textContent).toContain('Connecting…')
+    await render(studio, 'dev', true, 'second')
+    expect(div.textContent).toContain('new-account')
+    expect(open).not.toHaveBeenCalled()
     act(() => root.unmount())
   })
 
