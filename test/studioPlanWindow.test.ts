@@ -169,6 +169,29 @@ describe('saving the Working Cut shot list', () => {
     expect(el.textContent).toContain('Saved notes.json')
   })
 
+  it('defaults to JSON and saves HTML only after choosing it for this Cut', async () => {
+    show(film('selected'))
+    const format = () => el.querySelector<HTMLSelectElement>('.sl-head select[aria-label="Format"]')!
+    expect(format().value).toBe('json')
+    act(() => {
+      format().value = 'html'
+      format().dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(acts).toHaveLength(0)
+    expect(save().textContent).toContain('HTML')
+    answer = () => ({ ok: { saved: 'sheet.html' } })
+    act(() => save().click())
+    expect(format().disabled).toBe(true)
+    await flush()
+    expect(acts).toHaveLength(1)
+    expect(acts[0]).toMatchObject({ op: 'save-shot-list', format: 'html', folder: '/films/anime', host: null })
+    expect(JSON.parse(String(acts[0].expected)).workingCut.key).toBe('selected')
+    expect(el.textContent).toContain('Saved sheet.html')
+    draw(film('other'))
+    expect(format().value).toBe('json')
+    expect(el.textContent).not.toContain('sheet.html')
+  })
+
   it('keeps a late picker response out of another Cut and allows retry after cancellation or error', async () => {
     show(film('first'))
     let finish!: (result: Reply) => void

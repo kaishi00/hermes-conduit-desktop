@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react'
 import type { Beat, ChangeKind, Need, ShelfItem, StudioView } from '@shared/studio'
 import { STUDIO_FPS, slotVersion, studioFileUrl } from '@shared/studio'
 import { t } from '@shared/i18n'
-import { shotListJSON } from '@shared/shotList'
+import { shotListJSON, type ShotListFormat } from '@shared/shotList'
 import { host } from './api'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
@@ -111,6 +111,7 @@ function RowPicture({ v, r, w, h }: { v: StudioView; r: ShotRow; w: number; h: n
 
 /** The Working Cut can change while a native picker is open. Keep feedback with that film and Cut. */
 function SaveShots({ v }: { v: StudioView }) {
+  const [format, setFormat] = useState<ShotListFormat>('json')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null)
   const save = async () => {
@@ -120,7 +121,7 @@ function SaveShots({ v }: { v: StudioView }) {
     setBusy(true)
     setNotice(null)
     try {
-      const result = await host().act(v.id, { op: 'save-shot-list', folder: v.folder, host: v.home?.host ?? null, expected })
+      const result = await host().act(v.id, { op: 'save-shot-list', format, folder: v.folder, host: v.home?.host ?? null, expected })
       const saved = (result.ok as { saved?: string } | null)?.saved
       if (result.error) setNotice({ text: result.error, failed: true })
       else if (saved) setNotice({ text: t('Saved {file}', { file: saved }) })
@@ -132,7 +133,14 @@ function SaveShots({ v }: { v: StudioView }) {
   }
   return (
     <>
-      <button disabled={busy} onClick={() => void save()}>{t('Save')} · {t('Working Cut')} · JSON</button>
+      <select aria-label={t('Format')} value={format} disabled={busy} onChange={e => {
+        setFormat(e.target.value === 'html' ? 'html' : 'json')
+        setNotice(null)
+      }}>
+        <option value="json">JSON</option>
+        <option value="html">HTML</option>
+      </select>
+      <button disabled={busy} onClick={() => void save()}>{t('Save')} · {t('Working Cut')} · {format.toUpperCase()}</button>
       {notice ? <span role={notice.failed ? 'alert' : 'status'} className="small" style={{ overflowWrap: 'anywhere' }}>{notice.text}</span> : null}
     </>
   )

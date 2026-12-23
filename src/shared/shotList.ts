@@ -1,10 +1,11 @@
 import { STUDIO_FPS, type StudioView } from './studio'
 
-export type SaveShotList = { op: 'save-shot-list'; folder: string; host: string | null; expected: string }
+export type ShotListFormat = 'json' | 'html'
+export type SaveShotList = { op: 'save-shot-list'; folder: string; host: string | null; expected: string; format?: ShotListFormat }
 
 /** Only what the Working Cut records. No paths, notes, prompts or guesses from the current plan.
  * Repeated scenes get one row per occurrence. Frame ranges are zero-based and half-open. */
-export function shotListJSON(v: StudioView): string | null {
+export function shotList(v: StudioView) {
   const c = v.cuts.working
   if (!c || !text(c.key) || !Array.isArray(c.items) || !c.items.length || !Array.isArray(c.starts) || c.starts.length !== c.items.length) return null
   const fps = c.fps ?? STUDIO_FPS
@@ -39,11 +40,22 @@ export function shotListJSON(v: StudioView): string | null {
     })
   }
   if (end !== c.frames || !text(v.id) || !text(v.title)) return null
-  return JSON.stringify({
+  return {
     film: { id: v.id, title: v.title },
-    workingCut: { key: c.key, fps, frames: end, missingScenes: c.missing },
+    workingCut: { key: c.key, fps, frames: end, missingScenes: [...c.missing] },
     shots
-  }, null, 2) + '\n'
+  }
+}
+
+export type ShotListSnapshot = NonNullable<ReturnType<typeof shotList>>
+
+export function shotListJSON(v: StudioView): string | null {
+  const snapshot = shotList(v)
+  return snapshot && serializeShotList(snapshot)
+}
+
+export function serializeShotList(snapshot: ShotListSnapshot): string {
+  return JSON.stringify(snapshot, null, 2) + '\n'
 }
 
 const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim()
