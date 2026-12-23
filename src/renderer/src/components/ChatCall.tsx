@@ -885,6 +885,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         running={side ? sideRunning : running}
         turnsDone={side ? sideTurnsDone : turnsDone}
         lastReply={lastReply}
+        items={side ? sideItems : items}
+        home={side ? { items, running, turnsDone } : undefined}
         lastFailure={lastFailure}
         onStop={side ? () => sideData?.stop() : onStop}
         onEnd={end}
