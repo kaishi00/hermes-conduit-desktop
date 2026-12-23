@@ -9,7 +9,7 @@ describe('the shared terminal End gate', () => {
     let fail!: (reason: unknown) => void
     const send = vi.fn(() => new Promise<void>((_, reject) => { fail = reject }))
     const changes = vi.fn()
-    const off = subscribeTerminalEnds(changes)
+    const off = subscribeTerminalEnds('https://studio.example', 'dev', changes)
     const first = endTerminal(key, send)
     expect(isTerminalEnding(key)).toBe(true)
     expect(first).toBeInstanceOf(Promise)
@@ -37,6 +37,21 @@ describe('the shared terminal End gate', () => {
   it('keeps another dashboard or profile apart from the same shell id', () => {
     expect(terminalEndKey('a', 'dev', 't1')).not.toBe(terminalEndKey('b', 'dev', 't1'))
     expect(terminalEndKey('a', 'dev', 't1')).not.toBe(terminalEndKey('a', 'work', 't1'))
-    expect(terminalEndKey(null, undefined, 't1')).toBe('|default|t1')
+    expect(terminalEndKey(null, undefined, 't1')).toBe(terminalEndKey(undefined, 'default', 't1'))
+    expect(terminalEndKey(null, '', 't1')).toBe(terminalEndKey(null, 'default', 't1'))
+  })
+
+  it('keeps delimiter-bearing fields distinct for pending Ends, notifications and refusals', async () => {
+    const first = terminalEndKey('https://studio.example/base|lab', 'dev', 'one')
+    const second = terminalEndKey('https://studio.example/base', 'lab|dev', 'one')
+    const changes = vi.fn()
+    const off = subscribeTerminalEnds('https://studio.example/base', 'lab|dev', changes)
+    const result = endTerminal(first, async () => { throw new Error('Refused') })
+    expect(isTerminalEnding(second)).toBe(false)
+    await result
+    expect(changes).not.toHaveBeenCalled()
+    expect(takeTerminalEndRefusal(second)).toBeNull()
+    expect(takeTerminalEndRefusal(first)).toBe('Refused')
+    off()
   })
 })

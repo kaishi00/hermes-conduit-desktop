@@ -126,7 +126,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
   // A shell whose End is out (started on another Code page) stays off the list
   // until the host answers; a success keeps it off until a fresh read lands and
   // reads again, and a refusal is shown once and the shell stays.
-  useEffect(() => subscribeTerminalEnds(change => {
+  useEffect(() => subscribeTerminalEnds(host, profile, change => {
     gateChanged()
     if (!change) return
     if (change.state === 'ended') {
@@ -144,7 +144,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
         setFailed(refusal)
       }
     }
-  }), [endKey, read])
+  }), [host, profile, endKey, read])
   useEffect(() => {
     if (screen.kind !== 'list') return
     for (const row of screen.rows) {

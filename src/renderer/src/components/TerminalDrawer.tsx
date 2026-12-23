@@ -149,7 +149,7 @@ export function TerminalDrawer({
   // of the list (no live reattach), a settled End is kept out until a fresh
   // read lands and reads the list again, and a refusal is shown once here or on
   // the next drawer that shows the shell.
-  useEffect(() => subscribeTerminalEnds(change => {
+  useEffect(() => subscribeTerminalEnds(hostKey, profile, change => {
     gateChanged()
     if (!change) return
     if (change.state === 'ended') {
@@ -166,7 +166,7 @@ export function TerminalDrawer({
         setFailed(refusal)
       }
     }
-  }), [endKey, read])
+  }), [hostKey, profile, endKey, read])
   useEffect(() => {
     for (const row of rowsRef.current) {
       const key = endKey(row.id)
@@ -242,7 +242,8 @@ export function TerminalDrawer({
       closing.current = null
       setChanging(false)
     }
-    if (!result.ok) return
+    // A replacement drawer handles its own refresh through the shared gate.
+    if (!result.ok || !drawer.current) return
     endedKeys.current.set(key, revision.current)
     gone(row.id)
     void read()

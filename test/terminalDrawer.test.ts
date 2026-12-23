@@ -17,6 +17,7 @@ let terminals: MockTerminal[] = []
 const sent = vi.fn<(id: string, data: string) => void>()
 let liveListeners: Set<(event: {type: 'open' | 'close' | 'message'; id: string; code?: number; data?: string}) => void>
 vi.mock('../src/renderer/src/gateway', () => ({
+  shownHostHttp: () => http,
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
 }))
@@ -87,7 +88,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mount(code = false) {
+async function mount(code = false, hostKey?: string) {
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = (await import(/* @vite-ignore */ path)) as { TerminalDrawer: (props: unknown) => null }
   const panePath = '../src/renderer/src/components/KeptPane.tsx'
@@ -95,7 +96,7 @@ async function mount(code = false) {
   const host = document.createElement('div')
   const root = createRoot(host)
   const render = (code: boolean, folded = false, away = false) => {
-    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
+    const children = createElement(TerminalDrawer as never, { root: '/r', hostKey, profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
     act(() => root.render(createElement(KeptPane, { away, children })))
   }
   render(code)
@@ -609,6 +610,29 @@ describe('Code terminal controls', () => {
     expect(host.querySelector('input[type=search]')).not.toBeNull()
     expect(focus).not.toHaveBeenCalled()
     act(() => root.unmount())
+  })
+
+  it('leaves the new dashboard and its same-id socket alone when an old drawer finishes End', async () => {
+    const answer = deferred<void>()
+    http.mockResolvedValueOnce(list('one')).mockReturnValueOnce(answer.promise)
+    const first = await mount(true, 'https://studio.example')
+    act(() => first.host.querySelector<HTMLButtonElement>('.ws-tab-close')!.click())
+    act(() => buttons(first.host, 'End terminal')[0]!.click())
+    await settle()
+    expect(http.mock.calls.at(-1)).toEqual(['DELETE', '/api/plugins/conduit_push/terminals?id=one&profile=dev'])
+    act(() => first.root.unmount())
+
+    // An unsolicited refresh during a connection change could discard the new viewer.
+    http.mockResolvedValueOnce(list('one')).mockResolvedValue(list())
+    const second = await mount(true, 'https://air.example')
+    const viewer = second.host.querySelector('.bench-terminal')
+    expect(viewer).not.toBeNull()
+    await act(async () => { answer.resolve() })
+    await settle()
+    expect(second.host.querySelector('.bench-terminal')).toBe(viewer)
+    expect(closed).toEqual(['socket-1'])
+    expect(http.mock.calls.slice(2)).toEqual([['GET', '/api/plugins/conduit_push/terminals?root=%2Fr&profile=dev']])
+    act(() => second.root.unmount())
   })
 
   it('keeps a confirmed End refusal when its drawer goes away and shows it once on the next drawer', async () => {

@@ -14,8 +14,13 @@ export type TerminalEndChange = { key: string; state: 'ending' | 'ended' | 'refu
 const entries = new Map<string, Entry>()
 const listeners = new Set<(change?: TerminalEndChange) => void>()
 
-export const terminalEndKey = (host: string | null | undefined, profile: string | null | undefined, id: string) =>
-  `${host ?? ''}|${profile ?? 'default'}|${id}`
+// Match the DELETE route across all pages showing that shell. Encode both
+// fields together so a separator inside a field cannot alias another scope.
+type ScopeField = string | null | undefined
+const scopePrefix = (host: ScopeField, profile: ScopeField) => JSON.stringify([host ?? '', profile || 'default']) + ':'
+
+export const terminalEndKey = (host: ScopeField, profile: ScopeField, id: string) =>
+  scopePrefix(host, profile) + id
 
 function emit(change?: TerminalEndChange): void {
   for (const listener of [...listeners]) listener(change)
@@ -35,9 +40,13 @@ export function takeTerminalEndRefusal(key: string): string | null {
   return refusal
 }
 
-export function subscribeTerminalEnds(listener: (change?: TerminalEndChange) => void): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+export function subscribeTerminalEnds(host: ScopeField, profile: ScopeField, listener: (change?: TerminalEndChange) => void): () => void {
+  const prefix = scopePrefix(host, profile)
+  const receive = (change?: TerminalEndChange) => {
+    if (!change || change.key.startsWith(prefix)) listener(change)
+  }
+  listeners.add(receive)
+  return () => { listeners.delete(receive) }
 }
 
 /** Sends the DELETE once. An already-gone 404 counts as done; a refusal stays for the next page showing the shell. */

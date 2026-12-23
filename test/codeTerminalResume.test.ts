@@ -461,6 +461,24 @@ describe('Code terminal handoff', () => {
     }
   })
 
+  it.each([[air, 'dev'], [studio, 'work']])('ignores a late End after switching to %s / %s with the same id', async (host, profile) => {
+    http.mockResolvedValueOnce(list(row('chosen'))).mockResolvedValueOnce(list(row('chosen', '/work/web')))
+      .mockRejectedValue(new Error('Unexpected refresh'))
+    const { div, root, render } = await mount()
+    await render()
+    const answer = deferred<void>()
+    let ending!: ReturnType<typeof endTerminal>
+    act(() => { ending = endTerminal(terminalEndKey(studio, 'dev', 'chosen'), () => answer.promise) })
+    await render(host, profile)
+    expect(div.textContent).toContain('/work/web')
+    await act(async () => { answer.resolve(); await ending })
+    await settle()
+    expect(div.textContent).toContain('/work/web')
+    expect(http).toHaveBeenCalledTimes(2)
+    expect(open).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
   it('leaves a shell whose End is out off the resume list until the host answers, then shows its refusal once', async () => {
     const key = terminalEndKey(studio, 'dev', 'chosen')
     let rejectDelete!: (reason: unknown) => void
