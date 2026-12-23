@@ -15,6 +15,12 @@ export function closesFence(line: string, opened: string): boolean {
 /** Whether a reply may hold a `ui` block, before its lines are read. */
 export const mayHoldReplyCard = (text: string): boolean => /^ {0,3}(?:`{3,}|~{3,})[ \t]*ui[ \t]*\r?$/im.test(text)
 
+/** A block's markup in a fence no line of it closes, as Copy puts it and as it shows when its card can't be drawn. */
+export function fencedCard(markup: string): string {
+  const fence = '`'.repeat(Math.max(2, ...(markup.match(/`+/g) ?? []).map(run => run.length)) + 1)
+  return `${fence}ui\n${markup}\n${fence}`
+}
+
 /** The title a block gives its card, for where a card can only be named. */
 export function replyCardTitle(markup: string): string | null {
   const match = /<Card\b[^>]*?\btitle=(?:"([^"\n]{1,120})"|'([^'\n]{1,120})')/i.exec(markup)

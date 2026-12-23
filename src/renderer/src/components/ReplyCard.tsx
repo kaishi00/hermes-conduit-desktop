@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { drawnCard } from '../state/boards'
 import { CardChatContext } from '../state/cardActions'
+import { fencedCard } from '../state/replyCardBlocks'
 import { CODE_AFTER_MS, keptReplyCard, useReplyCard } from '../state/replyCards'
 import { CardView } from './BoardView'
 import { Markdown } from './Markdown'
@@ -39,7 +40,5 @@ export function ReplyCardView({ markup, complete }: { markup: string; complete: 
     )
   }
   if (waiting && !late) return <div className="meta">{t('Loading…')}</div>
-  // A fence no line of the markup closes.
-  const fence = '~'.repeat(Math.max(3, ...(markup.match(/~+/g) ?? []).map(run => run.length)) + 1)
-  return <Markdown text={`${fence}ui\n${markup}\n${fence}`} />
+  return <Markdown text={fencedCard(markup)} />
 }
