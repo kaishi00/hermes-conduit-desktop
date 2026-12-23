@@ -466,7 +466,9 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
       // replaces the card's whole state on the host, so a card whose kept state couldn't be read saves nothing:
       // its first change would put every untouched field back to its default.
       if (unread) saver.current = null
-      else if (chat?.states && !saver.current) {
+      // A change still on its way to the host goes with this card's values, so one a tool has since given isn't set back.
+      else if (saver.current) saver.current.want(answer.state, JSON.stringify(stateEntries(card, answer.state)))
+      else if (chat?.states) {
         saver.current = new CardStateSaver(state => save(drawing.current, chat, state), JSON.stringify(stateEntries(card, answer.state)))
       }
     }, failed)
