@@ -6852,7 +6852,7 @@ function Settings({
     return (
       frame(<>
         <SettingsSubpage title={t('Browser & this computer')} onBack={() => setPage('main')}>
-          <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} />
+          <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} profile={profile} />
           <ThisComputerSetting bots={bots} host={status.url ?? ''} />
           <StudioSetting on={studioOn} onChange={onStudioOn} />
           <WorkbenchSetting on={workbenchOn} onChange={onWorkbenchOn} />

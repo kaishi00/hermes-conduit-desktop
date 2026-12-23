@@ -10,7 +10,12 @@ import { TalkControlSetting } from './TalkControlSetting'
  * bots ticked here can ask; each chat asks first; Stop is on the bar and
  * here. Turning it off can delete the driver too.
  */
-export function PcControlSetting({ state, bots, host }: { state: PcControlState | null; bots: readonly { name: string; title: string }[]; host: string }) {
+export function PcControlSetting({ state, bots, host, profile }: {
+  state: PcControlState | null
+  bots: readonly { name: string; title: string }[]
+  host: string
+  profile: string
+}) {
   if (!state) return null
   // Where cua-driver has no build, the section still shows and says so, rather than
   // vanishing from under the Settings search that finds its rows (desktop issue 1394).
@@ -98,7 +103,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
             </dd>
           </>
         )}
-        {state.on && state.driver === 'ready' && <TalkControlSetting key={host} />}
+        {state.on && state.driver === 'ready' && <TalkControlSetting key={JSON.stringify([host, profile])} />}
       </dl>
     </section>
   )

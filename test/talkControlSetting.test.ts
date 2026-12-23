@@ -10,7 +10,7 @@ let host: HTMLElement
 let root: Root
 let report: (event: LocalTalkEvent) => void
 let stopped: () => void
-let mountPanel: (address?: string) => Promise<void>
+let mountPanel: (address?: string, profile?: string) => Promise<void>
 const speech = vi.fn<(id: string, action: string, scope?: string, keep?: boolean) => void>()
 const talk = vi.fn()
 const getButton = (label: string) => [...host.querySelectorAll('button')].find(button => button.textContent === label)!
@@ -40,7 +40,7 @@ beforeEach(async () => {
   const path = '../src/renderer/src/components/PcControlSetting'
   const { PcControlSetting } = await import(/* @vite-ignore */ path)
   const state: PcControlState = { id: 'fixture', on: true, driver: 'ready', platform: 'mac', active: null, progress: 0, name: '', shownName: 'Fixture', bots: [], stopKeys: '', stops: 0 }
-  mountPanel = (address = 'https://first.invalid') => act(async () => root.render(createElement(PcControlSetting, { state, bots: [], host: address })))
+  mountPanel = (address = 'https://first.invalid', profile = 'default') => act(async () => root.render(createElement(PcControlSetting, { state, bots: [], host: address, profile })))
   await mountPanel()
 })
 afterEach(() => {
@@ -124,10 +124,66 @@ function releaseTake() {
   return id
 }
 
+function editDraft(text: string) {
+  const field = host.querySelector('textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+it.each(['early release', 'missing model', 'interruption', 'cancel', 'silence', 'Stop', 'success'])(
+  'keeps an edit until fresh words arrive and never restores a previous Preview on %s',
+  async outcome => {
+    app('Fixture app')
+    const edit = '  scroll up  '
+    editDraft(edit)
+    await act(async () => getButton('Preview').click())
+    expect(getButton('Run').disabled).toBe(false)
+    talk.mockClear()
+
+    const mic = getButton('Hold to talk')
+    sendKey(mic, 'keydown')
+    const id = speech.mock.calls[0][0]
+    expect(getButton('Run').disabled).toBe(true)
+    expect(getButton('Preview').disabled).toBe(true)
+    if (outcome === 'early release') sendKey(mic, 'keyup')
+    else if (outcome === 'missing model') act(() => report({ id, kind: 'ended', reason: 'missing' }))
+    else {
+      act(() => report({ id, kind: 'listening' }))
+      sendKey(mic, 'keyup')
+      if (outcome === 'cancel') act(() => getButton('Cancel').click())
+      else if (outcome === 'Stop') act(() => stopped())
+      else if (outcome === 'interruption') act(() => report({ id, kind: 'ended', reason: 'interrupted' }))
+      else act(() => report({ id, kind: 'words', text: outcome === 'silence' ? '   ' : 'scroll down' }))
+    }
+    act(() => report({ id, kind: 'words', text: 'late result' }))
+    expect(host.querySelector('textarea')!.disabled).toBe(false)
+    expect(getButton('Run').disabled).toBe(true)
+    expect(talk).not.toHaveBeenCalled()
+    expect(draft()).toBe(outcome === 'success' ? 'scroll down' : edit)
+  }
+)
+
+it('drops both the draft and the pending take when the profile changes on the same dashboard', async () => {
+  app('Fixture app')
+  editDraft('scroll up')
+  const id = releaseTake()
+  const previous = report
+  await mountPanel('https://first.invalid', 'work')
+  expect(speech.mock.calls.at(-1)).toEqual([id, 'cancel'])
+  act(() => previous({ id, kind: 'words', text: 'old words' }))
+  act(() => report({ id, kind: 'words', text: 'old words' }))
+  expect(draft()).toBe('')
+  expect(getButton('Run').disabled).toBe(true)
+  expect(talk).not.toHaveBeenCalled()
+})
+
 it('drops a pending local take and its warm scope on host switch and ignores the old result on the replacement panel', async () => {
   app('Fixture app')
   const toggle = host.querySelector<HTMLInputElement>('input[type=checkbox]:not([role=switch])')!
   act(() => toggle.click())
+  editDraft('scroll up')
   const id = releaseTake()
   const scope = speech.mock.calls.find(c => c[0] === id && c[1] === 'hold')![2]!
   const previousReceiver = report

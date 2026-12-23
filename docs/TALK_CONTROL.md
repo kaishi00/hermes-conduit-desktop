@@ -24,7 +24,10 @@ The microphone opens only for a ready hold; release closes it before the local
 recognizer finishes the text. A hold that ends while the model is still opening
 produces no transcript. Cancelling, changing the target, leaving the panel,
 locking or suspending the computer, or reaching the 20-second hold limit
-discards the take. Only the final text is shown. No recording is kept.
+discards the take. A failed, canceled or silent take leaves your command
+unchanged. Only new words replace it. Starting a hold always clears the
+previous preview. Switching dashboards or profiles clears the draft and
+cancels any pending take. No recording is kept.
 
 The optional model-ready checkbox is off by default. When enabled in this
 panel, a successfully finished hold keeps only the local model in memory for

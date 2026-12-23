@@ -73,7 +73,7 @@ export function TalkControlSetting() {
     setPhase('opening')
     setResult('')
     setPreview(null)
-    setCommand('')
+    // Only fresh, nonempty words replace the draft. A new hold still invalidates Preview.
     modelMayBeReady.current = keepModel
     window.conduit.wake.localTalk(id, 'hold', scope, keepModel)
   }
