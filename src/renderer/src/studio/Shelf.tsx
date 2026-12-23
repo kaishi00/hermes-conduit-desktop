@@ -40,14 +40,45 @@ export function stateWord(e: ShelfItem): string {
   return s === 'approved' ? t('Approved') : s === 'declined' ? t('Turned down') : s === 'said' ? t('Approved in chat') : t('Waiting for you')
 }
 
-/** The shot numbers in the Working Cut that use a slot, as the plan names it (a shelf clip's slot, or its file). */
-function shotsUsing(v: StudioView, all: ShelfItem[]): { n: number; scene: string }[] {
-  // the plan names a shelf clip by its file, relative with forward slashes; the shelf's are absolute, Windows' with backslashes
-  const slash = (f: string) => '/' + f.replace(/\\/g, '/').replace(/^\/+/, '')
-  const files = all.map(e => slash(e.file))
-  const scenes = v.plan.scenes.filter(s => s.file && files.some(f => f.endsWith(slash(s.file!))))
-  const items = v.cuts.working?.items ?? []
-  return scenes.map(s => ({ n: items.findIndex(x => x.id === s.id) + 1, scene: s.id })).filter(x => x.n > 0)
+/** Follow the plan's picture and layer files, never whichever version happens to be approved.
+ * Shot-list references belong to the whole slot and don't imply a particular take was rendered. */
+function shelfUsage(v: StudioView, all: ShelfItem[]) {
+  const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(v.folder)
+  const path = (file: string) => (windows ? file.replace(/\\/g, '/') : file)
+  const root = path(v.folder).replace(/\/$/, '') + '/'
+  const versions = all.map(asset => ({ asset, shots: [] as { scene: string; n: number }[], planned: [] as string[] }))
+  const files = new Map(versions.map(row => [path(row.asset.file), row]))
+  const version = (file: string) => {
+    const f = path(file)
+    return files.get(/^(\/|[a-z]:\/)/i.test(f) ? f : root + f.replace(/^(\.\/)+/, ''))
+  }
+
+  // Film seeks by scene id. A repeated id, a stale render or a missing start isn't a jump target.
+  const cut = v.cuts.working
+  const numbers = new Map<string, number>()
+  cut?.items.forEach((item, i) => {
+    const current = cut.file && item.id && !item.behind && !item.broken && item.hash && item.hash === v.scenes?.[item.id]?.hash
+    const start = cut.starts?.[i] ?? -1
+    numbers.set(item.id, !numbers.has(item.id) && current && Number.isInteger(start) && start >= 0 ? i + 1 : 0)
+  })
+  const ids = new Set<string>()
+  for (const scene of v.plan.scenes) {
+    if (ids.has(scene.id)) numbers.set(scene.id, 0)
+    ids.add(scene.id)
+  }
+  for (const scene of v.plan.scenes) {
+    const used = new Set([scene.file ? version(scene.file) : undefined])
+    for (const op of scene.ops ?? []) if (op.op === 'layer') used.add(version(op.file))
+    const n = numbers.get(scene.id)
+    for (const row of used) {
+      if (!row) continue
+      if (n) row.shots.push({ scene: scene.id, n })
+      else row.planned.push(scene.id)
+    }
+  }
+  for (const row of versions) row.shots.sort((a, b) => a.n - b.n)
+  const refs = v.board?.filter(beat => beat.refs?.includes(all[0].slot)) ?? []
+  return { versions: versions.filter(row => row.shots.length || row.planned.length), refs }
 }
 
 export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: ShelfFocus | null; drafts: { current: Map<string, ShelfDraft> }; onStage: (scene: string) => void }) {
@@ -323,7 +354,7 @@ function Review({
   const vid2 = useRef<HTMLVideoElement>(null)
   const url = studioFileUrl(v, e.file) ?? ''
   const other = compare && compare !== e.id ? all.find(x => x.id === compare) : undefined
-  const used = shotsUsing(v, all)
+  const usage = useMemo(() => shelfUsage(v, all), [v, all])
   const maker = v.agents.find(a => a.id === e.agent) ?? v.agents.find(a => a.name === e.by)
   const notes = v.notes.filter(n => n.asset && all.some(x => x.id === n.asset!.id))
   const picture = PICTURE.test(e.kind)
@@ -583,15 +614,28 @@ function Review({
         </div>
       ) : null}
       {e.prompt ? <PromptBox prompt={e.prompt} tool={e.tool} label={e.mine ? t('Made from the prompt asked for') : undefined} /> : null}
-      {used.length ? (
-        <div className="used dim small">
-          {t('Used in the film:')}
-          {used.map(u => (
-            <button key={u.scene} className="anchor" onClick={() => onStage(u.scene)}>
+      {usage.versions.map(({ asset, shots, planned }) => (
+        <div key={asset.id} className="used dim small" role="group" aria-label={t('Version {number}', { number: asset.version })}>
+          {asset.id === e.id ? (
+            <strong aria-current="true">{`v${asset.version}`}</strong>
+          ) : (
+            <button className="anchor" onClick={() => onLook({ seq: Date.now(), id: asset.id })} title={stateWord(asset)}>
+              {`v${asset.version}`}
+            </button>
+          )}
+          {shots.length ? <span title={t('Working Cut')}>{t('Used in the film:')}</span> : null}
+          {shots.map(({ scene, n }) => (
+            <button key={scene} className="anchor" title={t('Open shot {n} on the Stage', { n })} onClick={() => onStage(scene)}>
               <Ic n="film" s={11} />
-              {t('Shot {n}', { n: u.n })}
+              {t('Shot {n}', { n })}
             </button>
           ))}
+          {planned.length ? <span>{t('Plan')} · {planned.join(' · ')}</span> : null}
+        </div>
+      ))}
+      {usage.refs.length ? (
+        <div className="used dim small">
+          {t('Shot list')} · {t('Reference')} · {usage.refs.map(beat => beat.title).join(' · ')}
         </div>
       ) : null}
       {asking ? (

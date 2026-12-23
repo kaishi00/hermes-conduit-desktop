@@ -51,7 +51,8 @@ const view = (shelf: ShelfItem[]): StudioView =>
     folder: '/films/opening',
     files: 'http://127.0.0.1:1/f/p1/',
     plan: { scenes: [{ id: 's3', file: '.conduit-studio/shelf/sky2.png' }] },
-    cuts: { working: { items: [{ id: 's1' }, { id: 's2' }, { id: 's3' }], missing: [], at: 0 } },
+    scenes: { s3: { hash: 'current' } },
+    cuts: { working: { file: 'working.mp4', starts: [0, 24, 48], items: [{ id: 's1' }, { id: 's2' }, { id: 's3', hash: 'current' }], missing: [], at: 0 } },
     passes: [],
     notes: [],
     changes: [],
@@ -168,7 +169,7 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector('.review-bar .title')?.textContent).toContain('v2')
     expect(element.querySelector('.review .ask')).toBeNull()
     // v2 is the clip the plan's third scene uses
-    expect(element.querySelector('.used')?.textContent).toContain('3')
+    expect(element.querySelector('.used')?.textContent).toContain('Shot 3')
     // the compare list never offers the version shown
     expect([...element.querySelectorAll('.review-bar select option')].map(o => o.textContent)).toEqual(['Compare with…', 'v1 · Approved'])
     act(() => button('Turn down').click())
@@ -612,9 +613,114 @@ describe('the Shelf, drawn', () => {
 
   it('links the shots that use a version when the shelf is on Windows', () => {
     const win = shelf.map(e => ({ ...e, file: `C:\\films\\opening\\.conduit-studio\\shelf\\${e.id}.png` }))
-    draw(view(win))
+    draw({ ...view(win), folder: 'C:\\films\\opening' })
     act(() => (element.querySelectorAll('.shelf-card')[1] as HTMLButtonElement).click())
     act(() => button('v2', element.querySelector('.versions')!).click())
-    expect(element.querySelector('.used')?.textContent).toContain('3')
+    expect(element.querySelector('.used')?.textContent).toContain('Shot 3')
+  })
+})
+
+describe('Shelf dependencies', () => {
+  const file = (n: number) => '.conduit-studio/shelf/sky' + n + '.png'
+  const film = (): StudioView => {
+    const v = view(shelf.slice(0, 2))
+    const ids = ['open', 'middle', 'close']
+    v.scenes = Object.fromEntries(ids.map(id => [id, { id, hash: id, version: 1, renders: [], approved: null, error: null, versionAt: 0 }]))
+    v.cuts.working = {
+      file: v.folder + '/.conduit-studio/cuts/current.mp4', starts: [0, 24, 48], at: 1, missing: [],
+      items: ids.map(id => ({ id, hash: id, version: 1, in: 0, out: 24, xfadeIn: 0 }))
+    }
+    v.plan.scenes = [{ id: 'close', file: file(2) }, { id: 'open', file: file(1) }, { id: 'middle', file: 'sky2.png' }]
+    return v
+  }
+  const links = () => [...element.querySelectorAll('.used button')].map(b => b.textContent?.trim())
+  const mount = (v: StudioView, onStage = vi.fn()) => act(() => root.render(createElement(Shelf, { v, focus: null, drafts, onStage })))
+
+  it('does not attribute an unrelated file with the same suffix to the Shelf', () => {
+    const v = film()
+    v.plan.scenes = [{ id: 'middle', file: 'sky2.png' }, { id: 'open', file: '/another/film/' + file(1) }]
+    mount(v)
+    expect(links()).toEqual([])
+  })
+
+  it('identifies the version each shot uses, including repeated layers, in Working Cut order', () => {
+    const v = film()
+    const stage = vi.fn()
+    const layer = { op: 'layer' as const, file: v.shelf[1].file }
+    v.plan.scenes[2].ops = [layer, layer]
+    mount(v, stage)
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v1')
+    const row = (version: number) => [...element.querySelectorAll('.used')].find(el => el.textContent?.includes('v' + version))!
+    expect(row(1).textContent).toContain('Shot 1')
+    expect(row(1).textContent).not.toContain('Shot 3')
+    expect(row(2).textContent?.match(/Shot \d/g)).toEqual(['Shot 2', 'Shot 3'])
+    act(() => button('v2', row(2)).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v2')
+    expect(stage).not.toHaveBeenCalled()
+    act(() => button('Shot 2', row(2)).click())
+    expect(stage.mock.calls).toEqual([['middle']])
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('keeps shot list references at slot level and unrendered scenes out of the Working Cut', () => {
+    const v = film()
+    v.board = [{ id: 'a', title: 'Daybreak', refs: ['Sky'] }, { id: 'b', title: 'Dusk', refs: ['Elsewhere'] }]
+    v.cuts.working!.items[0].behind = true
+    v.scenes.close.hash = 'changed'
+    v.plan.scenes.push({ id: 'future', file: file(2) })
+    mount(v)
+    expect(links().some(s => s?.includes('Shot '))).toBe(false)
+    const rows = [...element.querySelectorAll('.used')].map(el => el.textContent)
+    expect(rows.find(s => s?.includes('Daybreak'))).toContain('Reference')
+    expect(rows.find(s => s?.includes('Daybreak'))).not.toMatch(/v[12]|Dusk/)
+    expect(rows.join(' ')).toContain('future')
+    expect(rows.join(' ')).not.toContain('Used in the film:')
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('updates shot numbers on reorder and removes stale or ambiguous jumps', () => {
+    const v = film()
+    const stage = vi.fn()
+    mount(v, stage)
+    const cut = v.cuts.working!
+    const redraw = () => mount({ ...v, cuts: { working: { ...cut, items: [...cut.items] } } }, stage)
+    cut.items.reverse()
+    redraw()
+    act(() => button('Shot 1', element.querySelector('.used')!).click())
+    expect(stage.mock.calls).toEqual([['close']])
+    cut.items.pop()
+    cut.items.push(cut.items[0])
+    redraw()
+    expect(links().some(s => s?.includes('Shot '))).toBe(false)
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('keeps review text with its own version when following the usage links', () => {
+    mount(film())
+    act(() => button('Ask for changes').click())
+    const draft = () => element.querySelector<HTMLTextAreaElement>('.review .ask textarea')
+    act(() => {
+      const ta = draft()!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'Warm the shadows')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const pick = (n: number) => act(() => button('v' + n, element.querySelector(`.used[aria-label="Version ${n}"]`)!).click())
+    pick(2)
+    expect(draft()).toBeNull()
+    pick(1)
+    expect(draft()?.value).toBe('Warm the shadows')
+    expect(act$).not.toHaveBeenCalled()
+  })
+
+  it('lists plan dependencies without jumping to an unknown frame, duplicate scene or missing Cut', () => {
+    const v = film()
+    v.plan.scenes.push({ id: 'open', file: 'other.png' })
+    v.cuts.working!.starts = [0, 24]
+    mount(v)
+    expect(element.querySelector('.used button[title*="Stage"]')).toBeNull()
+    expect(element.querySelector('.used')?.textContent).toContain('Plan')
+    mount({ ...v, cuts: {} })
+    expect(links()).toEqual(['v2'])
+    expect(act$).not.toHaveBeenCalled()
   })
 })
