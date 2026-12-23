@@ -79101,6 +79101,51 @@
     "zh-Hans": "其他成员的回复只留在群聊里。他们的批准请求、问题和失败的轮次仍会通知你。",
     "zh-Hant": "其他成員的回覆只留在群組中。他們的核准請求、問題和失敗的輪次仍會通知你。"
   },
+  "{count} finished": {
+    "de": "{count} abgeschlossen",
+    "es": "{count} terminados",
+    "fr": "{count} terminés",
+    "id": "{count} selesai",
+    "it": "{count} completati",
+    "ja": "完了{count}件",
+    "ko": "완료 {count}개",
+    "pl": "Zakończone: {count}",
+    "pt-BR": "{count} concluídos",
+    "ru": "Завершено: {count}",
+    "tr": "{count} tamamlandı",
+    "zh-Hans": "已完成 {count} 项",
+    "zh-Hant": "已完成 {count} 項"
+  },
+  "Workstreams": {
+    "de": "Workstreams",
+    "es": "Flujos de trabajo",
+    "fr": "Flux de travail",
+    "id": "Alur kerja",
+    "it": "Flussi di lavoro",
+    "ja": "ワークストリーム",
+    "ko": "작업 스트림",
+    "pl": "Wątki pracy",
+    "pt-BR": "Fluxos de trabalho",
+    "ru": "Рабочие потоки",
+    "tr": "İş akışları",
+    "zh-Hans": "工作流",
+    "zh-Hant": "工作流程"
+  },
+  "Step {step} of {count}": {
+    "de": "Schritt {step} von {count}",
+    "es": "Paso {step} de {count}",
+    "fr": "Étape {step} sur {count}",
+    "id": "Langkah {step} dari {count}",
+    "it": "Passaggio {step} di {count}",
+    "ja": "ステップ{step}/{count}",
+    "ko": "{count}단계 중 {step}단계",
+    "pl": "Krok {step} z {count}",
+    "pt-BR": "Etapa {step} de {count}",
+    "ru": "Шаг {step} из {count}",
+    "tr": "Adım {step}/{count}",
+    "zh-Hans": "第 {step} 步，共 {count} 步",
+    "zh-Hant": "第 {step} 步，共 {count} 步"
+  },
   "Picture unavailable": {
     "de": "Bild nicht verfügbar",
     "es": "Imagen no disponible",
@@ -79250,6 +79295,21 @@
     "tr": "Conduit söylediğini göndermeden önce düşünmek için ne kadar duraklayabileceğin: yaklaşık 1 saniye, 3,5 veya 5. Bir sonraki aramadan itibaren, bu bilgisayarda geçerlidir.",
     "zh-Hans": "你可以停顿思考多久，Conduit 才会发送你说的话：约 1 秒、3.5 秒或 5 秒。从下次通话起在这台电脑上生效。",
     "zh-Hant": "你可以停頓思考多久，Conduit 才會送出你說的話：約 1 秒、3.5 秒或 5 秒。從下次通話起在這部電腦上生效。"
+  },
+  "For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default.": {
+    "de": "Für ein Modell, das vor der Antwort nachdenkt. Mit „Aus“ beginnt es am schnellsten zu sprechen, höhere Stufen denken länger. Wenn der Server deines Modells die Einstellung ablehnt, lass „Modellstandard“ ausgewählt.",
+    "es": "Para un modelo que piensa antes de responder. Con Desactivado empieza a hablar antes, y los niveles más altos piensan más tiempo. Si el servidor de tu modelo rechaza el ajuste, deja Predeterminado del modelo.",
+    "fr": "Pour un modèle qui réfléchit avant de répondre. Désactivé commence à parler le plus tôt, et les niveaux plus élevés réfléchissent plus longtemps. Si le serveur de votre modèle refuse ce réglage, gardez Par défaut du modèle.",
+    "id": "Untuk model yang berpikir sebelum menjawab. Mati paling cepat mulai berbicara, dan tingkat yang lebih tinggi berpikir lebih lama. Jika server model Anda menolak pengaturan ini, biarkan Default model.",
+    "it": "Per un modello che riflette prima di rispondere. Con Disattivato inizia a parlare prima, e i livelli più alti riflettono più a lungo. Se il server del tuo modello rifiuta l’impostazione, lascia Predefinito del modello.",
+    "ja": "回答の前に考えるモデル向けの設定です。オフが最も早く話し始め、レベルが高いほど長く考えます。モデルのサーバーがこの設定を受け付けない場合は、「モデルのデフォルト」のままにしてください。",
+    "ko": "답하기 전에 생각하는 모델을 위한 설정입니다. 끔이 가장 빨리 말하기 시작하고, 수준이 높을수록 더 오래 생각합니다. 모델의 서버가 이 설정을 거부하면 모델 기본값으로 두세요.",
+    "pl": "Dla modelu, który myśli przed odpowiedzią. Wyłączone zaczyna mówić najszybciej, a wyższe poziomy myślą dłużej. Jeśli serwer Twojego modelu odrzuca to ustawienie, zostaw Według modelu.",
+    "pt-BR": "Para um modelo que pensa antes de responder. Desativado começa a falar mais cedo, e níveis mais altos pensam por mais tempo. Se o servidor do seu modelo recusar o ajuste, mantenha Padrão do modelo.",
+    "ru": "Для модели, которая думает перед ответом. «Выкл.» начинает говорить раньше всего, а более высокие уровни думают дольше. Если сервер вашей модели не принимает эту настройку, оставьте «Как у модели».",
+    "tr": "Yanıtlamadan önce düşünen bir model için. Kapalı en erken konuşmaya başlar, yüksek düzeyler daha uzun düşünür. Modelinizin sunucusu bu ayarı kabul etmezse Model varsayılanı seçili kalsın.",
+    "zh-Hans": "适用于回答前会思考的模型。“关闭”最快开始说话，级别越高思考越久。如果模型的服务器不接受此设置，请保留“模型默认”。",
+    "zh-Hant": "適用於回答前會思考的模型。「關閉」最快開始說話，等級越高思考越久。如果模型的伺服器不接受此設定，請保留「模型預設」。"
   },
   "A shell can outlive Conduit. A Hermes restart can end it.": {
     "de": "Eine Shell kann nach dem Schließen von Conduit weiterlaufen. Ein Hermes-Neustart kann sie beenden.",
