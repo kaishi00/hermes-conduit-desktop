@@ -1,8 +1,9 @@
 import { memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
-import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
+import { dialable, drawnImage, hostImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { GatewayPicture } from './Picture'
 import { CardButtons, CardField } from './CardActions'
 import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
 import { runsCode, useCardProgram } from '../state/cardRuntime'
@@ -279,8 +280,19 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
       )
     case 'badge':
       return <span className={['shown-composed-badge', tone].filter(Boolean).join(' ')}>{text(element.text)}</span>
-    case 'image':
+    case 'image': {
+      const path = hostImage(element.url)
+      if (path) {
+        const name = text(element.label) || path.split(/[\\/]/).pop()!
+        const waiting = (
+          <span className="shown-composed-image waiting" role="img" aria-label={text(element.label) || undefined}>
+            <Icon name="image" />
+          </span>
+        )
+        return <GatewayPicture path={path} name={name} className="shown-composed-image" fallback={waiting} />
+      }
       return drawnImage(element.url) ? <img className="shown-composed-image" src={text(element.url)} alt={text(element.label)} referrerPolicy="no-referrer" /> : null
+    }
     case 'progress':
       return (
         <div className="shown-progress">
