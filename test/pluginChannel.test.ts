@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stableFromChannels } from '../src/main/pluginRelease'
 import { keptWritable } from '../src/main/keptHosts'
 import { heldVersion, offeredVersion, outcomeAfterStall, pluginStatus, selfUpdatePath, updateAvailable, type PluginStatus } from '../src/renderer/src/state/plugin'
-import { channelChange, pickChannel, pickedChannel, shownChannel, stableVersion, syncPluginChannel } from '../src/renderer/src/state/pluginChannel'
+import { channelChange, pickChannel, pickedChannel, shownChannel, stableVersion, syncPluginChannel, untilThrough } from '../src/renderer/src/state/pluginChannel'
 import { settledOutcome } from '../src/renderer/src/state/pluginUpdate'
 
 vi.mock('electron', () => ({ net: { fetch: vi.fn() } }))
@@ -91,6 +91,26 @@ describe('which plugin versions a dashboard installs (issue 5289)', () => {
     expect(await syncPluginChannel(HOST, held, http, '0.341.0')).toBeNull()
     expect(sent).toEqual([])
     expect(await syncPluginChannel('https://work.example', held, http, '0.341.0')).toEqual({ channel: 'latest' })
+  })
+
+  it("asks again a dashboard that couldn't be reached, until it is or the connection goes", async () => {
+    vi.useFakeTimers()
+    try {
+      const answers = [false, false, true]
+      const check = vi.fn(async () => answers.shift() ?? true)
+      untilThrough(check, [10, 20, 30])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(check).toHaveBeenCalledTimes(3)
+
+      const away = vi.fn(async () => Promise.reject(new Error('away')))
+      const stop = untilThrough(away, [10, 20, 30])
+      await vi.advanceTimersByTimeAsync(15)
+      stop()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(away).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('leaves a plugin that keeps no choice, and a managed host, alone', async () => {

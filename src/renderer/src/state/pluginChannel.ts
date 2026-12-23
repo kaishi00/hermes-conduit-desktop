@@ -113,13 +113,39 @@ export function onChannelTold(listener: (host: string) => void): () => void {
   }
 }
 
-/** Reads `host`'s plugin and tells it which versions to install; `own` is the dashboard on screen. */
-export async function checkPluginChannel(host: string, own: string): Promise<void> {
+/** Reads `host`'s plugin and tells it which versions to install; `own` is the dashboard on screen. False when it couldn't be asked or told. */
+export async function checkPluginChannel(host: string, own: string): Promise<boolean> {
   const http: ChannelHttp = host === own ? shownHostHttp(host) : keptGateway(host).http
   const status = await readStatus(http)
-  if (status.state !== 'reported' || !status.channel) return
+  if (status.state !== 'reported' || !status.channel) return status.state !== 'unknown'
   const release = await window.conduit.pluginRelease().catch(() => null)
-  if (await syncPluginChannel(host, status, http, stableVersion(release?.stable ?? null))) for (const told of [...toldListeners]) told(host)
+  let taken = true
+  const tell: ChannelHttp = (method, path, body) =>
+    http(method, path, body).catch((error: unknown) => {
+      taken = false
+      throw error
+    })
+  if (await syncPluginChannel(host, status, tell, stableVersion(release?.stable ?? null))) for (const told of [...toldListeners]) told(host)
+  return taken
+}
+
+/** The waits before a dashboard that couldn't be asked or told is tried again while it stays connected. */
+export const RETRY_WAITS_MS = [30_000, 120_000, 600_000]
+
+/** Runs `check` until it says it got through, or the waits run out. Returns what stops it. */
+export function untilThrough(check: () => Promise<boolean>, waits: readonly number[] = RETRY_WAITS_MS): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const run = async (tried: number) => {
+    const through = await check().catch(() => false)
+    if (stopped || through || tried >= waits.length) return
+    timer = setTimeout(() => void run(tried + 1), waits[tried])
+  }
+  void run(0)
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
 }
 
 /** Every dashboard this window is connected to, told as it connects and after a choice made in any window. */
@@ -143,10 +169,12 @@ export function usePluginChannelSync(phase: string | undefined, url: string | nu
     }
   }, [])
   useEffect(() => {
-    if (phase === 'open' && own) void checkPluginChannel(own, own)
+    if (phase === 'open' && own) return untilThrough(() => checkPluginChannel(own, own))
+    return undefined
   }, [phase, own, pick])
   useEffect(() => {
-    for (const host of live ? live.split('\n') : []) void checkPluginChannel(host, own)
+    const stops = (live ? live.split('\n') : []).map(host => untilThrough(() => checkPluginChannel(host, own)))
+    return () => stops.forEach(stop => stop())
   }, [live, own, pick])
 }
 

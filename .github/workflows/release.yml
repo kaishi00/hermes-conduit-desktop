@@ -66,7 +66,7 @@ jobs:
       - name: Read the Conduit plugin's version
         id: plugin
         run: |
-          version=$(curl -fsSL --retry 3 https://raw.githubusercontent.com/kaishi00/hermes-conduit-notifier/main/plugin.yaml | sed -n 's/^version: *\([0-9][0-9.]*\) *$/\1/p')
+          version=$(curl -fsSL --retry 3 --max-time 30 https://raw.githubusercontent.com/kaishi00/hermes-conduit-notifier/main/plugin.yaml | sed -nE "s/^version:[[:space:]]*[\"']?([0-9][0-9A-Za-z.+-]*)[\"']?[[:space:]]*$/\1/p")
           if [ -z "$version" ]; then
             echo "::error::Couldn't read the plugin's version, which Stable versions only needs."
             exit 1

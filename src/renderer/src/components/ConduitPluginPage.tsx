@@ -353,13 +353,14 @@ function PluginUpdates({ status, managed }: { status: PluginStatus; managed: boo
   useEffect(() => setPicked(null), [status])
   const held = heldVersion(status)
   const channel = status.state === 'reported' ? status.channel?.channel : null
+  const shown = picked ?? shownChannel(status)
   return (
     <section className="pset-section">
       <h2>{t('Plugin updates')}</h2>
       <div className="pset-row">
         <span data-setting="plugin.updates">{t('Versions to install')}</span>
         <Select
-          value={picked ?? shownChannel(status)}
+          value={shown}
           onChange={next => {
             setPicked(next as ChannelChoice)
             pickChannelHere(next as ChannelChoice)
@@ -370,15 +371,15 @@ function PluginUpdates({ status, managed }: { status: PluginStatus; managed: boo
           <option value="latest">{t('Every new version')}</option>
         </Select>
       </div>
-      <p className="meta">
+      {status.state !== 'unknown' && <p className="meta">
         {managed
           ? t("This dashboard's host keeps the plugin up to date, so this choice is for your other dashboards.")
           : held
             ? t("On this dashboard, Hermes' own nightly plugin update stops at {version} until you update Conduit.", { version: held })
-            : channel === 'latest'
+            : channel === 'latest' || shown === 'latest'
               ? t("On this dashboard, Hermes' own nightly plugin update brings the newest version.")
               : t("Stable versions only stays on the plugin version that came with your Conduit. This dashboard's plugin needs one update first; until then Hermes installs the newest.")}
-      </p>
+      </p>}
     </section>
   )
 }
