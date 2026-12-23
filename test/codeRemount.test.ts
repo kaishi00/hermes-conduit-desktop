@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+import { settle } from './hookHarness'
+
+const http = vi.hoisted(() => vi.fn())
+vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http }, shownHostHttp: () => http }))
+// Keep real xterm inputs. Only layout measurement needs a stand-in.
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { activate() {} fit() {} dispose() {} } }))
+
+const row = (id: string, root = '/fixture') => ({ id, root, title: id, end: 0 })
+const list = (...ids: string[]) => ({ available: true, terminals: ids.map(id => row(id)) })
+const frame = async () => { await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) }) }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+async function drawer(windowChoices = new Map<string, string>()) {
+  http.mockReset()
+  const open = vi.fn(async (_path: string, query: { id: string }, _host: string) => ({ ok: true, id: 'socket-' + query.id }))
+  const send = vi.fn()
+  vi.stubGlobal('conduit', {
+    platform: 'linux', liveOpen: open, liveClose: vi.fn(), liveSend: send, onLive: () => () => {}
+  })
+  const path = '../src/renderer/src/components/TerminalDrawer.tsx'
+  const { TerminalDrawer } = await import(/* @vite-ignore */ path) as { TerminalDrawer: (props: Record<string, unknown>) => null }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const tree = createRoot(host)
+  const mount = async (rows: ReturnType<typeof list>, root = '/fixture', profile = 'dev', hostKey = 'https://example.invalid') => {
+    http.mockResolvedValueOnce(rows)
+    act(() => tree.render(createElement(TerminalDrawer, {
+      key: JSON.stringify([hostKey, profile, root]), code: true, root, profile, hostKey, windowChoices,
+      folded: false, onFold: () => {}, shells: true, steps: [], at: null, botTurn: 0
+    })))
+    await settle()
+    await frame()
+  }
+  const click = (selector: string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click())
+  return {
+    mount, click, host, send, open,
+    leave: () => act(() => tree.render(null)),
+    selected: () => host.querySelector('[role=tab][aria-selected=true]')?.textContent,
+    input: () => host.querySelector('.bench-terminal:not([hidden]) textarea'),
+    resume: () => click('button[title^="Resume last terminal"]'),
+    dispose: () => { act(() => tree.unmount()); host.remove() }
+  }
+}
+
+it('restores a still-listed choice after a folder round trip and focuses that input', async () => {
+  const d = await drawer()
+  try {
+    await d.mount(list('chosen', 'later'))
+    d.click('[role=tab]')
+    expect(d.selected()).toBe('chosen')
+    await d.mount(list(), '/elsewhere')
+    expect(d.input()).toBeNull()
+    await d.mount(list('later', 'chosen', 'newest'))
+    expect(d.selected()).toBe('chosen')
+    expect(d.input()).toBeTruthy()
+    expect(document.activeElement).toBe(d.input())
+    expect(d.send).not.toHaveBeenCalled()
+  } finally { d.dispose() }
+})
+
+it.each(['missing', 'exited', 'other folder', 'duplicate', 'unavailable', 'disabled', 'offline'])(
+  'does not substitute a new shell when Resume after remount finds the target %s', async kind => {
+    const d = await drawer()
+    try {
+      await d.mount(list('original'))
+      d.click('.ws-tab-close')
+      d.leave()
+      await d.mount(list('original'))
+      expect(d.input()).toBeNull()
+      d.open.mockClear()
+      const target = row('original')
+      const previous = kind === 'unavailable' || kind === 'disabled' ? [target]
+        : kind === 'exited' ? [{ ...target, exited: true }]
+        : kind === 'other folder' ? [row('original', '/elsewhere')]
+        : kind === 'duplicate' ? [target, target] : []
+      if (kind === 'offline') http.mockRejectedValueOnce(new Error('offline'))
+      else http.mockResolvedValueOnce({ available: kind !== 'unavailable', enabled: kind !== 'disabled', terminals: [...previous, row('replacement')] })
+      d.resume()
+      await settle()
+      await frame()
+      expect(d.open).not.toHaveBeenCalled()
+      expect(d.input()).toBeNull()
+      expect(d.host.querySelector('[role=alert]')).toBeTruthy()
+
+      http.mockResolvedValueOnce(list('original', 'replacement'))
+      d.resume()
+      await settle()
+      await frame()
+      expect(d.selected()).toBe('original')
+      expect(d.open.mock.calls.map(([, query]) => query.id)).toEqual(['original'])
+      expect(document.activeElement).toBe(d.input())
+      expect(d.host.querySelector('[role=alert]')).toBeNull()
+      expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET', 'GET', 'GET'])
+      expect(d.send).not.toHaveBeenCalled()
+    } finally { d.dispose() }
+  }
+)
+
+it.each(['account', 'dashboard', 'profile', 'folder', 'selection'])('ignores an old Resume list after changing %s', async kind => {
+  const d = await drawer()
+  try {
+    await d.mount(list('requested', 'active'))
+    d.click('.terminal-sessions button')
+    let complete!: (rows: ReturnType<typeof list>) => void
+    http.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+    d.click('.session-title[title="requested"]')
+    expect(http).toHaveBeenCalledTimes(2)
+    // A sign-out tears down the whole Shell, even on the same dashboard.
+    if (kind === 'account') d.leave()
+    if (kind === 'selection') d.click('[role=tab][aria-selected=true]')
+    else if (kind === 'folder') await d.mount({ available: true, terminals: [row('active', '/new')] }, '/new')
+    else await d.mount(list('active'), '/fixture', kind === 'profile' ? 'qa' : 'dev',
+      kind === 'dashboard' ? 'https://other.invalid' : undefined)
+    const active = d.input()
+    d.open.mockClear()
+    await act(async () => complete(list('requested', 'replacement')))
+    await frame()
+    expect(d.open).not.toHaveBeenCalled()
+    expect(d.selected()).toBe('active')
+    expect(d.input()).toBe(active)
+    expect(d.send).not.toHaveBeenCalled()
+  } finally { d.dispose() }
+})
+
+it('keeps each window’s own selection when a folder remounts after another window picked a tab', async () => {
+  const a = await drawer()
+  const b = await drawer()
+  try {
+    await a.mount(list('a', 'b', 'newest'))
+    a.click('[role=tab]')
+    expect(a.selected()).toBe('a')
+    a.leave()
+    await b.mount(list('a', 'b', 'newest'))
+    act(() => b.host.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click())
+    expect(b.selected()).toBe('b')
+    await a.mount(list('a', 'b', 'newest'))
+    expect(a.selected()).toBe('a')
+    expect(document.activeElement).toBe(a.input())
+    expect(b.selected()).toBe('b')
+
+    // A different scope cannot inherit the window override.
+    a.leave()
+    await a.mount(list('a', 'b', 'newest'), '/fixture', 'other')
+    expect(a.selected()).toBe('newest')
+    await a.mount(list('a', 'b', 'newest'), '/fixture', 'dev', 'https://other.invalid')
+    expect(a.selected()).toBe('newest')
+    await a.mount({ available: true, terminals: ['a', 'b', 'newest'].map(id => row(id, '/other')) }, '/other')
+    expect(a.selected()).toBe('newest')
+    a.leave()
+    await a.mount(list('b', 'newest'))
+    expect(a.selected()).not.toBe('a')
+    expect(b.send).not.toHaveBeenCalled()
+  } finally { a.dispose(); b.dispose() }
+})
+
+it.each(['unavailable', 'disabled'])('ignores leftover rows when returning to a terminal service that is %s', async kind => {
+  const d = await drawer()
+  try {
+    await d.mount(list('chosen', 'newest'))
+    d.click('[role=tab]')
+    d.leave()
+    d.open.mockClear()
+    const stale = { ...list('chosen', 'newest'), available: kind !== 'unavailable', enabled: kind !== 'disabled' }
+    await d.mount(stale)
+    expect(d.open).not.toHaveBeenCalled()
+    expect(d.input()).toBeNull()
+  } finally { d.dispose() }
+})
+
+it('discards a late Resume before it can change the next visit to the same folder', async () => {
+  const d = await drawer()
+  try {
+    await d.mount(list('old', 'wanted', 'newest'))
+    act(() => d.host.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click())
+    d.click('.terminal-sessions button')
+    let complete!: (rows: ReturnType<typeof list>) => void
+    http.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+    d.click('.session-title[title="old"]')
+    d.leave()
+    await act(async () => complete(list('old', 'wanted')))
+    await d.mount(list('old', 'wanted', 'newest'))
+    expect(d.selected()).toBe('wanted')
+    expect(document.activeElement).toBe(d.input())
+    expect(d.send).not.toHaveBeenCalled()
+  } finally { d.dispose() }
+})

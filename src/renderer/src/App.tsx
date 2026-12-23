@@ -702,6 +702,9 @@ function Shell({
   // Before any picture is read for this host: its pictures are kept under it.
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
+  // One window and one open connection snapshot. A fresh status discards
+  // these choices even on the same URL, without inferring an account from it.
+  const windowChoices = useMemo(() => status.phase === 'open' && status.url ? new Map<string, string>() : undefined, [status])
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
   /** Files dropped on the floating pet, for the chat's composer to attach (FloatingPet's onFiles). */
   const [petFiles, setPetFiles] = useState<{ id: number; files: File[] } | null>(null)
@@ -5439,6 +5442,7 @@ function Shell({
               {workspaceRoot ? (
                 <Workbench
                   root={workspaceRoot}
+                  windowChoices={windowChoices}
                   codeHost={codeRoot ? hostName(status.url ?? '') : undefined}
                   onResumeTerminal={codeRoot && resumeHost ? () => setResumeCode(true) : undefined}
                   waiting={benchWaiting}

@@ -32,6 +32,7 @@ import { Icon } from './icons'
 export function Workbench({
   root,
   codeHost,
+  windowChoices,
   profile,
   host,
   refreshKey,
@@ -46,6 +47,7 @@ export function Workbench({
   root: string
   /** In Code, the same drawer takes the whole pane. Name the host above the shell. */
   codeHost?: string
+  windowChoices?: Map<string, string>
   /** Another chat is opening and its folder isn't known yet: the bench keeps its place, its contents faded. */
   waiting?: boolean
   profile?: string
@@ -352,6 +354,7 @@ export function Workbench({
             <TerminalDrawer
               key={JSON.stringify([host, profile, root])}
               hostKey={host}
+              windowChoices={windowChoices}
               root={root}
               profile={profile}
               code={code}

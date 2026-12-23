@@ -53,6 +53,7 @@ type Listed = { available: boolean; reason: string | null; terminals: TerminalRo
 export function TerminalDrawer({
   root,
   hostKey,
+  windowChoices,
   profile,
   onFold,
   folded,
@@ -64,6 +65,7 @@ export function TerminalDrawer({
 }: {
   root: string
   hostKey?: string | null
+  windowChoices?: Map<string, string>
   profile?: string
   /** Folds the drawer to its tab row (its terminals keep running). */
   onFold: () => void
@@ -92,11 +94,19 @@ export function TerminalDrawer({
   const scope = terminalScope(hostKey, profile, root)
   const [sessions, setSessions] = useState(() => readSessions(scope))
   const [connected] = useState(() => new Map<string, (text: string) => boolean>())
-  const saved = useRef(sessions)
-  saved.current = sessions
+  const saved = useRef({ sessions, windowChoices })
+  saved.current = { sessions, windowChoices }
   useEffect(() => saveSessions(scope, sessions), [scope, sessions])
   const selection = useRef(0)
+  const rememberChoice = (id: string) => {
+    if (!windowChoices || !scope || windowChoices.get(scope) === id) return
+    windowChoices.delete(scope)
+    windowChoices.set(scope, id)
+    if (windowChoices.size > 30) windowChoices.delete(windowChoices.keys().next().value!)
+  }
   const change = (id: string, action: SessionAction) => {
+    if (action === 'visit') rememberChoice(id)
+    else if ((action === 'hide' || action === 'close') && scope && windowChoices?.get(scope) === id) windowChoices.delete(scope)
     selection.current++
     setSessions(current => updateSession(current, id, action))
   }
@@ -124,6 +134,8 @@ export function TerminalDrawer({
       const list = parseList(await http('GET', listPath(root, profile)))
       if (request !== revision.current) return
       for (const [key, at] of endedKeys.current) if (at < request) endedKeys.current.delete(key)
+      list.available = list.available && list.enabled
+      if (!list.available) list.terminals = []
       const seen = new Set<string>()
       const ambiguous = new Set<string>()
       for (const { id } of list.terminals) {
@@ -134,10 +146,11 @@ export function TerminalDrawer({
       setListed(list)
       setReadFailed(null)
       const ids = list.terminals.filter(row => !row.exited).map(row => row.id)
-      const { recent, hidden, closed } = saved.current
-      const last = recent.find(id => ids.includes(id) && !hidden.includes(id) && !closed.includes(id))
+      const { recent, hidden, closed } = saved.current.sessions
+      const choice = scope && saved.current.windowChoices?.get(scope)
+      const visible = (id: string) => ids.includes(id) && !hidden.includes(id) && !closed.includes(id)
+      const last = choice && visible(choice) ? choice : recent.find(visible)
       setActive(current => current ?? last ?? ids.at(-1) ?? null)
-      return list
     } catch (e) {
       if (request !== revision.current) return
       // An older plugin has no terminals route: that stays until the plugin is updated.
@@ -152,11 +165,13 @@ export function TerminalDrawer({
       setListed(current => (current !== 'loading' && !('error' in current) ? current : { error: why, retry: true }))
       setReadFailed(why)
     }
-  }, [root, profile, http])
+  }, [root, profile, http, scope])
   useEffect(() => {
     if (!shells) return
     setListed('loading')
     void read()
+    // A late reply from this drawer must not change a later visit.
+    return () => { revision.current++ }
   }, [read, shells])
   useEffect(() => {
     if (botTurn) setActive(BOT_TAB)
@@ -205,11 +220,12 @@ export function TerminalDrawer({
   const start = async (axis?: Axis) => {
     if (writing.current || !available) return
     writing.current = true
-    revision.current++
+    const request = ++revision.current
     setStarting(true)
     setFailed(null)
     try {
       const answer = (await http('POST', createPath(profile), { root, cols: 100, rows: 24 })) as { terminal?: unknown }
+      if (request !== revision.current) return
       const row = parseRow(answer?.terminal)
       if (!row || row.root !== root) throw new Error(t("The terminal didn't start."))
       setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: [...current.terminals, row] } : current))
@@ -318,7 +334,10 @@ export function TerminalDrawer({
     if (!code || !shownId) return
     // Even an already-recent pane takes precedence over a pending resume.
     if (visit && sessions.recent[0] !== shownId) change(shownId, 'visit')
-    else selection.current++
+    else {
+      if (visit) rememberChoice(shownId)
+      selection.current++
+    }
   }
   const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
   const panes = group ? leaves(group) : shownId ? [shownId] : []
@@ -329,12 +348,30 @@ export function TerminalDrawer({
     setActive(id)
   }
   const resume = async (id: string) => {
+    if (writing.current) return
+    // Resume validates one choice. Publishing this GET as a drawer refresh
+    // could attach and focus an unrelated new shell even when the choice failed.
+    const request = ++revision.current
     const token = ++selection.current
     const previous = shownRef.current
-    const list = await read()
-    if (!list?.available || token !== selection.current || previous !== shownRef.current) return
-    if (isTerminalEnding(endKey(id)) || endedKeys.current.has(endKey(id)) || !list.terminals.some(row => row.id === id && !row.exited && row.root === root)) {
-      setFailed(t('This terminal is no longer running.'))
+    const current = () => request === revision.current && token === selection.current &&
+      previous === shownRef.current && saved.current.windowChoices === windowChoices
+    try {
+      const list = parseList(await http('GET', listPath(root, profile)))
+      if (!current()) return
+      if (!list.available || !list.enabled) {
+        setFailed(list.reason ?? t('Terminals aren’t available on this Hermes.'))
+        return
+      }
+      const matches = list.terminals.filter(row => row.id === id)
+      const key = endKey(id)
+      if (matches.length !== 1 || matches[0].root !== root || matches[0].exited ||
+        !rowsRef.current.some(row => row.id === id && !row.exited) || isTerminalEnding(key) || endedKeys.current.has(key)) {
+        setFailed(t('This terminal is no longer running.'))
+        return
+      }
+    } catch (e) {
+      if (current()) setFailed(t('Couldn’t read the terminals: {reason}', { reason: message(e) }))
       return
     }
     setFailed(null)
