@@ -36,6 +36,10 @@ describe('what a bot did to keep its work in step', () => {
     expect(coordinationHeadline(item!)).toBe('Noticed about W1')
     expect([item!.at, item!.why[0]!.at]).toEqual([at * 1000, at * 1000])
   })
+  it('says less rather than leave a gap when a passed-on line names no sender', () => {
+    const [item] = parseCoordination([{ id: 'E2', kind: 'passed', ref: 'W2', text: 'x', at, by: 'worker' }])
+    expect([coordinationHeadline(item!), coordinationCaption(item!, 'Herta')]).toEqual(['Sent to W2', null])
+  })
   it('is empty for a plugin that sends no list, or a damaged one', () => {
     expect(parseWork({}).coordination).toEqual([])
     expect(parseWork({ coordination: { mode: 'auto', items: 'no' } }).coordination).toEqual([])

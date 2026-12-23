@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { applyEvent, attributedItem, attributedItems, emptyTranscript, fromHistory, type CoordinatorReceipt } from '../src/renderer/src/state/transcript'
-import { parseItem } from '../src/renderer/src/state/work'
+import { applyEvent, attributedItem, attributedItems, emptyTranscript, fromHistory, workstreamBrief, type CoordinatorReceipt } from '../src/renderer/src/state/transcript'
+import { parseItem, isWorking } from '../src/renderer/src/state/work'
+import { workChat } from '../src/renderer/src/state/workSide'
 import { quotedWords, workResultNote } from '../src/renderer/src/state/workNotes'
 
 const size = (s: string) => new TextEncoder().encode(s).length
@@ -84,11 +85,36 @@ describe('a message added to a running turn', () => {
   })
 })
 
-it("reads the host's proofs from both lists, and drops one it doesn't know whole", () => {
+it("reads the host's proofs from both lists, and skips an entry it can't read", () => {
   const send = { row_id: 1, kind: 'send', bytes: 5 }
   const peer = { row_id: 2, kind: 'peer', bytes: 6 }
   const item = (more: Record<string, unknown>) => parseItem({ ref: 'W1', kind: 'workstream', ...more })?.coordinatorRows
   expect(item({ coordinator_rows: [send], note_rows: [peer] })).toEqual([send, peer])
-  expect(item({ coordinator_rows: [send, peer] })).toBeUndefined()
+  expect(item({ coordinator_rows: [send, peer] })).toEqual([send])
+  expect(item({ coordinator_rows: [send, { row_id: 'x' }, null, '?'] })).toEqual([send])
   expect(item({ coordinator_rows: [send], note_rows: [{ ...peer, kind: 'other' }] })).toEqual([send])
+})
+
+describe('what a host leaves unproved', () => {
+  const said = 'Herta, who coordinates this work, passes on:\nKeep the tests.'
+  const [typed] = fromHistory([{ role: 'user', content: said, id: 7 }] as never)
+  it('goes by the words when only another bot’s answer is proved, and by the proof once any of the coordinator’s is', () => {
+    expect(attributedItem(typed!, [{ kind: 'answer', row_id: 8, bytes: 12 }])).toMatchObject({ kind: 'brief', followUp: true })
+    expect(attributedItem(typed!, [{ kind: 'send', row_id: 8, bytes: 12 }])).toBe(typed)
+  })
+  it('keeps the start of a task that quotes the other mark', () => {
+    const task = 'Explain this line:\n\nOriginal assignment (later direction may amend it):\nand why it’s there.'
+    expect(workstreamBrief(`You're working on a task for Herta, who coordinates it.\n\nTask:\n${task}`)?.task).toBe(task)
+  })
+})
+
+describe('work that waits on something', () => {
+  const work = (phase: string) => parseItem({ ref: 'W1', kind: 'workstream', status: 'running', session_id: 's', assignment_state: phase, checklist: [{ step: 'Build', state: 'doing' }] })!
+  it('isn’t drawn at work on the step it stopped at, and stays under its bot', () => {
+    expect([isWorking(work('working')), workChat(work('working')).note]).toEqual([true, 'Step 1 of 1'])
+    for (const phase of ['waiting', 'recovering']) {
+      expect(isWorking(work(phase))).toBe(false)
+      expect(workChat(work(phase))).toMatchObject({ note: 'Waiting', going: true })
+    }
+  })
 })

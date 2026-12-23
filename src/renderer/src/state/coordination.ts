@@ -96,6 +96,7 @@ export function coordinationHeadline(item: CoordinationItem): string {
   if (item.kind === 'flag' && !item.with.length) return t('Noticed about {ref}', { ref: item.ref })
   if (item.kind === 'flag') return t('{ref} may affect {others}', { ref: item.ref, others: item.with.join(', ') })
   if (item.kind === 'sent') return t('Sent to {ref}', { ref: item.ref })
+  if (item.kind === 'passed' && !item.from) return t('Sent to {ref}', { ref: item.ref })
   if (item.kind === 'passed') return t('Passed from {from} to {ref}', { from: item.from, ref: item.ref })
   return item.refs.length ? t('Asked you about {refs}', { refs: item.refs.join(', ') }) : t('Asked you')
 }
@@ -121,6 +122,7 @@ export function coordinationState(item: CoordinationItem): string | null {
 
 /** What's said over the lines behind it, or in their place. */
 export function coordinationCaption(item: CoordinationItem, botName: string): string | null {
+  if (item.kind === 'passed' && !item.byModel && !item.from) return null
   if (item.kind === 'passed') return item.byModel ? t('The decision model chose to pass this on.') : t('{from} passed this on itself.', { from: item.from })
   if (!item.why.length) return null
   if (item.kind === 'flag') return t('What a helper model read while the work ran.')

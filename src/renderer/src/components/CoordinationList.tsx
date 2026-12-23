@@ -27,7 +27,7 @@ export function CoordinationList({ items, botName }: { items: CoordinationItem[]
             </button>
             {shown ? (
               <div className="coord-why">
-                {item.title ? <p className="meta">{`${item.ref} · ${item.title}`}</p> : null}
+                {item.title ? <p className="meta">{[item.ref, item.title].filter(Boolean).join(' · ')}</p> : null}
                 {caption ? <p className="meta">{caption}</p> : null}
                 {item.why.map((line, n) => (
                   <div key={n} className="coord-line">

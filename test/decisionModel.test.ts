@@ -145,7 +145,7 @@ describe('the decision model', () => {
   it('tests the saved model and says what happened', async () => {
     await show(base())
     await click('Test')
-    expect(posts.map(p => p.path.split('?')[0])).toEqual(['/api/plugins/conduit_push/workstreams/settings/test-model'])
+    expect(posts.map(p => p.path.split('?')[0])).toEqual(['/api/plugins/conduit_push/workstreams/test-model'])
     expect(box.querySelector('[role=status]')!.textContent).toBe('It works: gpt-6-luna answered.')
   })
 

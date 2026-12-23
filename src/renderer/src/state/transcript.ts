@@ -435,12 +435,19 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (!text.startsWith(BRIEF_OPENING)) return null
   // The user's words are quoted last, right before the task: their own "Task:" lines stay inside the quote.
   // A quote is read only ahead of the first ordinary mark: one in the task is the task's own text.
-  const marker = text.includes(MANAGED_TASK) ? MANAGED_TASK : BRIEF_TASK
-  const first = text.indexOf(marker)
-  if (first < 0) return null
+  // Whichever mark comes first: the other one is then the task's own words.
+  const earliest = (before: string, from = 0) =>
+    [MANAGED_TASK, BRIEF_TASK]
+      .map(marker => ({ marker, at: text.indexOf(before + marker, from) }))
+      .filter(m => m.at >= 0)
+      .sort((a, b) => a.at - b.at)[0]
+  const plain = earliest('')
+  if (!plain) return null
+  const first = plain.at
   const quoted = text.indexOf(BRIEF_WORDS)
-  const afterQuote = quoted >= 0 && quoted < first ? text.indexOf('»' + marker, quoted) : -1
-  const mark = afterQuote >= 0 ? afterQuote + 1 : first
+  const afterQuote = quoted >= 0 && quoted < first ? earliest('»', quoted) : undefined
+  const mark = afterQuote ? afterQuote.at + 1 : first
+  const { marker } = afterQuote ?? plain
   const head = text.slice(BRIEF_OPENING.length, mark)
   const comma = head.indexOf(', who coordinates')
   if (comma < 0) return null
@@ -522,7 +529,12 @@ export type CoordinatorReceipt = { row_id: number; bytes: number; kind: 'start' 
 
 // Presentation only. Keep the user carrier intact for queue reconciliation, history and retry.
 export function attributedItem(item: TranscriptItem, rows?: CoordinatorReceipt[]): TranscriptItem {
-  if (!rows?.length) return wordedItem(item)
+  const card = provenItem(item, rows ?? [])
+  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of them.
+  return card !== item || rows?.some(r => r.kind === 'start' || r.kind === 'send') ? card : wordedItem(item)
+}
+
+function provenItem(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem {
   if (item.kind !== 'user' || !item.rowId || item.pending || (item.attachments?.length && item.carrier === undefined)) return item
   const carrier = item.carrier ?? item.text
   const matches = rows.filter(r => r.row_id === item.rowId)

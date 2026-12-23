@@ -80,7 +80,7 @@ export function DecisionModelSettings({ bot, decision, providers, http, disabled
     setBusy('testing')
     setTested(null)
     try {
-      setTested(decisionTestResult(await http('POST', workPath(`${WORK}/settings/test-model`, bot), {})))
+      setTested(decisionTestResult(await http('POST', workPath(`${WORK}/test-model`, bot), {})))
     } catch {
       setTested({ works: false, text: t('Couldn’t run the test. Try again.') })
     } finally {
