@@ -4,7 +4,7 @@
  * connection to Hermes, to sign in and to make gateway calls for it.
  */
 import type { Language } from './i18n'
-import type { StudioView } from './studio'
+import type { EncoderPreference, StudioView, VideoEncoding } from './studio'
 import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
@@ -354,6 +354,10 @@ export interface ConduitApi {
   /** Conduit Studio's opt-in (Settings › Browser & this computer): off, its window, server and FFmpeg search don't start. */
   studioOn(): Promise<boolean>
   setStudioOn(on: boolean): Promise<boolean>
+  /** Studio's video encoder now (GPU NVENC or CPU), and the reason when it fell back to CPU. */
+  studioEncoder(): Promise<VideoEncoding>
+  /** Settings › Conduit Studio: Auto (GPU when it can encode), GPU (NVENC) or CPU. */
+  setStudioEncoder(preference: EncoderPreference): Promise<VideoEncoding>
   /** The coding Workbench's opt-in (Settings › Browser & this computer): off, the Workbench and the rail's Code are gone. */
   workbenchOn(): Promise<boolean>
   setWorkbenchOn(on: boolean): Promise<boolean>
@@ -781,8 +785,9 @@ export interface ConduitApi {
   studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }>
   /** A production changed (renders, agents, notes): the tab reads it again. */
   onStudioBesideChanged(listener: (id: string) => void): () => void
-  /** Pending and incoming Link invites and new chats, taken only by the main window. */
-  onLinkUrl(listener: (url: string) => void): () => void
+  /** Pending and incoming Link invites and new chats, taken only by the main window. `host` is the dashboard the
+   * subscription belongs to: a link taken for one host is not handed to another host's Shell (listenPending.ts). */
+  onLinkUrl(host: string, listener: (url: string) => void): () => void
   /** A ringing call as a system notification with Answer and Decline on it (issue 1391; main/callNotice.ts). */
   callNotice: {
     show(notice: CallNotice): void
@@ -1118,6 +1123,8 @@ export const IPC = {
   setAskHost: 'conduit:set-ask-host',
   studioOn: 'conduit:studio-on',
   setStudioOn: 'conduit:set-studio-on',
+  studioEncoder: 'conduit:studio-encoder',
+  setStudioEncoder: 'conduit:set-studio-encoder',
   workbenchOn: 'conduit:workbench-on',
   setWorkbenchOn: 'conduit:set-workbench-on',
   workbenchChanged: 'conduit:workbench-changed',

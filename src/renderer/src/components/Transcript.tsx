@@ -3,9 +3,10 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines, withoutDrawnCards } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
+import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
 import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
@@ -21,7 +22,7 @@ import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
 import { drawnRowElement, heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
-import { Markdown, StreamingMarkdown } from './Markdown'
+import { FileLinks, Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
 import { chatPictures } from '../state/chatPictures'
@@ -32,7 +33,7 @@ import { viewedType } from '@shared/viewFileRules'
 import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, givenBackSource, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, quoteForms, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, givenBackSource, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -41,7 +42,7 @@ import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } fr
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
-import { foldRuns, isStep, runStart, span, spanText, turnStart, type Row } from '../state/runs'
+import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
@@ -347,7 +348,8 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
       const next: { n: number; x: number; y: number }[] = []
       for (const mark of marks) {
         // Only a drawn row: a mark never opens the window or unpins the reader from the latest.
-        const row = drawnRowElement(container, mark.source)
+        const drawn = drawnRowElement(container, mark.source)
+        const row = drawn?.matches('.cron-report') ? drawn.querySelector<HTMLElement>('[data-quote-source]') : drawn
         if (!row) continue
         const range = mark.passage ? passageRange(row, mark.text, mark.at) : null
         if (mark.passage && !range) continue
@@ -610,11 +612,16 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
  * opens it in the viewer, as the phone's chip opens it in Quick Look: from
  * the bytes still here for one this window just sent, otherwise read from the
  * host, with Download. A folder, a picture that wouldn't load and a bare name
- * with nothing to read stay a name.
+ * with nothing to read stay a name. One Hermes named from the chat's folder is
+ * found on the host first, or its read would fail (hermes-conduit 5111).
  */
 export function FileChip({ attachment: a }: { attachment: Attachment }) {
   const profile = useContext(PictureProfile)
+  const links = useContext(FileLinks)
   const [viewing, setViewing] = useState(false)
+  // Kept with the name it was found for: the chip outlives a sent row turning into its stored one.
+  const [found, setFound] = useState<{ value: string; path: string } | null>(null)
+  const path = found?.value === a.value ? found.path : a.value
   const [saving, setSaving] = useState(false)
   const closeViewer = useCallback(() => setViewing(false), [])
   const name = displayName(baseName(a.value))
@@ -631,23 +638,29 @@ export function FileChip({ attachment: a }: { attachment: Attachment }) {
       </span>
     )
   }
+  const open = async () => {
+    if (!a.staged && namedFromChatFolder(a.value)) {
+      setFound({ value: a.value, path: links ? await links.locate(a.value) : sentFileWithoutFolder(a.value) })
+    }
+    setViewing(true)
+  }
   const download = async () => {
     setSaving(true)
     try {
-      sayIfFailed(await saveHostFile(a.value, profile))
+      sayIfFailed(await saveHostFile(path, profile))
     } finally {
       setSaving(false)
     }
   }
   return (
     <>
-      <button className="chip" title={t('Open {name}', { name })} onClick={() => setViewing(true)}>
+      <button className="chip" title={t('Open {name}', { name })} onClick={() => void open()}>
         {label}
       </button>
       {/* FileViewer portals itself (OverWindow). */}
       {viewing ? (
         <FileViewer
-          file={a.staged ? { staged: a.staged } : { path: a.value, profile, saving, onDownload: () => void download() }}
+          file={a.staged ? { staged: a.staged } : { path, profile, saving, onDownload: () => void download() }}
           name={name}
           onClose={closeViewer}
         />
@@ -860,7 +873,7 @@ interface ItemProps {
   face?: (moving: boolean) => React.ReactNode
   onQuote?: (request: QuoteRequest) => void
   /** The card's click for a quote, when the quoted reply is loaded. */
-  jump: (quote: string) => (() => void) | undefined
+  jump: (quote: string, before: string) => (() => void) | undefined
   /** ⋯'s Retry, on the newest reply while it answers the last message sent. */
   onRetry?: () => void
   /** ⋯'s Edit and resend on this message of yours. */
@@ -994,7 +1007,7 @@ function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
 }
 
 /** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
-export function CronReportCard({ job, report, acted, at }: { job: string; report: string; acted?: boolean; at?: number }) {
+export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: string; job: string; report: string; acted?: boolean; at?: number }) {
   // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
   const opensInFull = useCronReportsOpenInFull()
   const [tapped, setTapped] = useState<boolean | null>(null)
@@ -1005,7 +1018,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
   const oneLine = acted && !open
   const meta = `${t('Scheduled job report')}${at ? ` · ${clock(at)}` : ''}`
   return (
-    <div className={oneLine ? 'cron-report one-line' : 'cron-report'}>
+    <div className={oneLine ? 'cron-report one-line' : 'cron-report'} data-key={rowKey}>
       <div className="cron-report-head">
         <Icon name="clock" />
         <strong>{job}</strong>
@@ -1019,7 +1032,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
       </div>
       {oneLine ? null : (
         <>
-          {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
+          {report ? <div className="cron-report-body" data-quote-source={open ? rowKey : undefined}>{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
           <span className="meta">{meta}</span>
         </>
       )}
@@ -1259,8 +1272,8 @@ const Item = memo(function Item({
               <span className="reply-name">{inboundAuthor.name}</span>
             </span>
           ) : null}
-          {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
-          {parts ? <QuotedParts name={author} parts={parts.parts} onJump={jump} /> : null}
+          {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote, item.key)} /> : null}
+          {parts ? <QuotedParts name={author} parts={parts.parts} onJump={quote => jump(quote, item.key)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
           <UserWords words={words} />
           {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
@@ -1430,7 +1443,7 @@ const Item = memo(function Item({
     case 'call':
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
-      return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
+      return <CronReportCard rowKey={item.key} job={item.job} report={item.report} acted={item.acted} at={item.at} />
     case 'event':
       return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
@@ -1504,7 +1517,7 @@ export function StepRun({
   summaries,
   children
 }: {
-  row: Extract<Row, { type: 'steps' }>
+  row: StepsRow
   live: boolean
   expandTools: boolean
   /** Open while it runs (Open tool cards isn't When I open them). */
@@ -1516,12 +1529,13 @@ export function StepRun({
   summaries: StepSummaries
   children: React.ReactNode
 }) {
-  const summary = summaries.summary(row.items)
-  const lookingBack = summaries.lookingBack(row.items)
-  const explain = live ? undefined : summaries.explain(row.items)
+  const steps = row.items.filter(isStep)
+  const summary = summaries.summary(steps)
+  const lookingBack = summaries.lookingBack(steps)
+  const explain = live ? undefined : summaries.explain(steps)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = runFoldKeys(row.id, row.items)
+  const foldKey = runFoldKeys(row.id, row.items, row.worked)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
   // A run that began with thoughts gets its tool call's key once a call joins: the pick kept under its
   // old key moves to the new one. Only a kept pick moves, never a jump's open (revealMessage).
@@ -1538,10 +1552,7 @@ export function StepRun({
   for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item))
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
-  const count = t('{count} steps', { count: String(row.items.length) })
-  const time = live ? null : spanText(span(row.items), locale())
-  const started = live ? runStart(row.items) : null
-  const tools = row.items.some(i => i.kind === 'tool')
+  const tools = steps.filter(i => i.kind === 'tool').length
   return (
     <div className={open ? 'step-run open' : 'step-run'} data-key={row.id} data-step-keys={row.items.map(item => item.key).join(' ')}>
       <button
@@ -1556,7 +1567,7 @@ export function StepRun({
           {thoughts ? <Icon name="chats" /> : null}
           {tools ? <Icon name="code" /> : null}
         </span>
-        <span className="step-run-title">{started !== null ? <LiveRunTitle count={count} since={started} /> : time ? `${count} · ${time}` : count}</span>
+        <span className="step-run-title">{row.worked ? <WorkedTitle row={row} live={live} tools={tools} /> : <StepsTitle row={row} live={live} />}</span>
         <Icon name="chevron" className="step-run-chevron" />
       </button>
       {summary ? <p className="step-run-summary">{summary}</p> : null}
@@ -1579,20 +1590,36 @@ export function StepRun({
   )
 }
 
-/** A running run's line, "4 steps · 12s", its time counting up until the turn settles and the run's own span takes over (issue 1456). */
-function LiveRunTitle({ count, since }: { count: string; since: number }) {
-  const time = spanText(useElapsed(since), locale())
+/** A run's line, "4 steps · 12s"; a running one's time counts up until the turn settles and the run's own span takes over (issue 1456). */
+function StepsTitle({ row, live }: { row: StepsRow; live: boolean }) {
+  const count = t('{count} steps', { count: String(row.items.length) })
+  const started = live ? runStart(row.items) : null
+  if (started !== null) return <LiveTime since={started}>{(time, timer) => (time ? <>{count} · {timer(time)}</> : count)}</LiveTime>
+  const time = live ? null : spanText(span(row.items), locale())
+  return time ? `${count} · ${time}` : count
+}
+
+/** A worked section's line, "Worked for 1m 12s · 4 tools"; while its turn runs, "Working for" and the time since the turn began. */
+function WorkedTitle({ row, live, tools }: { row: StepsRow; live: boolean; tools: number }) {
+  const ran = tools ? ` · ${tools === 1 ? t('1 tool') : t('{count} tools', { count: tools })}` : ''
+  const started = live ? workedStart(row) : null
+  if (started !== null) {
+    return <LiveTime since={started}>{(time, timer) => (time ? timer(`${t('Working for {time}', { time })}${ran}`) : `${t('Working…')}${ran}`)}</LiveTime>
+  }
+  if (live) return `${t('Working…')}${ran}`
+  const time = spanText(workedSpan(row), locale())
+  return `${time ? t('Worked for {time}', { time }) : t('Worked')}${ran}`
+}
+
+/** Words with a time that counts up from `since`, and `timer` to mark the part a screen reader isn't read each second. */
+function LiveTime({ since, children }: { since: number; children: (time: string | null, timer: (words: string) => React.ReactNode) => React.ReactNode }) {
   return (
     <>
-      {count}
-      {time ? (
-        <>
-          {' · '}
-          <span role="timer" aria-live="off">
-            {time}
-          </span>
-        </>
-      ) : null}
+      {children(spanText(useElapsed(since), locale()), words => (
+        <span role="timer" aria-live="off">
+          {words}
+        </span>
+      ))}
     </>
   )
 }
@@ -1633,6 +1660,17 @@ function ReviewRun({ count, children }: { count: number; children: React.ReactNo
       {open ? <div className="step-run-body">{children}</div> : null}
     </div>
   )
+}
+
+/** Sent cards and restored chips look in report bodies, never the job name or delivery wrapper. */
+function quoteSources(items: readonly TranscriptItem[], before?: string) {
+  const sources: { key: string; text: string; passageOnly?: boolean }[] = []
+  for (const item of items) {
+    if (item.key === before) break
+    if (item.kind === 'assistant' && !item.streaming) sources.push({ key: item.key, text: item.text })
+    if (item.kind === 'cron') sources.push({ key: item.key, text: cronReportMediaTags(item.report), passageOnly: true })
+  }
+  return sources
 }
 
 /** The reply's words are streaming in: they are the sign of life, and the status line steps aside, as on the phone. */
@@ -1750,7 +1788,7 @@ export function Transcript({
   // A quote given back with no row is marked on the reply it's found in (issue 4524).
   const quoteMarks = useMemo(() => {
     if (deskMarks.every(m => m.source)) return deskMarks
-    const replies = state.items.flatMap(i => (i.kind === 'assistant' && !i.streaming ? [{ key: i.key, text: i.text }] : []))
+    const replies = quoteSources(state.items)
     return deskMarks.flatMap((m): QuoteMark[] => {
       if (m.source) return [m]
       const found = givenBackSource(m.text, replies)
@@ -1801,11 +1839,13 @@ export function Transcript({
     [items, showsThinking, display.toolCards, display.showReviews, calls, heldFrom]
   )
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
+  // Only a worked section's fold reads whether the turn runs.
+  const foldRunning = display.foldNotes && state.running
   const rows = useMemo(() => {
-    const folded = foldRuns(shown)
+    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: foldRunning })
     if (!placement.hidden.size) return folded
     return folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
-  }, [shown, placement])
+  }, [shown, placement, display.foldNotes, foldRunning])
   // A chat past a window's worth of rows draws a window of them — its newest, and the
   // rows above them as the reader scrolls up (rowWindow.ts) — so a streaming reply
   // draws into its own row each frame instead of laying the whole history out again
@@ -1874,7 +1914,7 @@ export function Transcript({
   older.current = onLoadOlder
   const followedUpKeySet = useMemo(() => followedUpKeys(state.items, followedUp), [state.items, followedUp])
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
-  const summaries = useStepSummaries(state, sessionId, profile)
+  const summaries = useStepSummaries(state, sessionId, profile, display.foldNotes)
   // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
   // A new object when older rows are read in above (a file's tool call may sit there), or when the chat's session or
   // profile changes (a stored chat's live id arriving): every file looks again then (issue 1564).
@@ -1996,24 +2036,13 @@ export function Transcript({
   latest.current = { ...latest.current, state, actions, onQuote, onCommand, onOpenCall, onReact, onBranch, retry, edit }
   const stable = useMemo(
     () => ({
-      jump: (quote: string) => {
-        const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
-        // The whole reply, else the one a selected passage came from.
-        const forms = quoteForms(quote)
-        const target =
-          replies.find(i => {
-            const words = withoutDrawnCards(i.text)
-            return forms.some(form => sameQuotedText(words, form))
-          }) ??
-          replies.find(i => {
-            const words = withoutDrawnCards(i.text)
-            return forms.some(form => holdsPassage(words, form))
-          })
+      jump: (quote: string, before: string) => {
+        const target = givenBackSource(quote, quoteSources(latest.current.state.items, before))
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.
           pinned.current = false
-          revealMessage(scroller.current, target.key)
+          revealMessage(scroller.current, target.source)
         }
       },
       quote: (request: QuoteRequest) => latest.current.onQuote?.(request),
@@ -2257,14 +2286,14 @@ export function Transcript({
   }
   latest.current.togglePin = togglePin
 
-  // Right-click on text selected in a finished reply: Copy, Quote, and Pin or Unpin for the passage.
+  // Right-click in a finished reply or expanded report: Copy and Quote. Only replies can be pinned.
   // Right-click on one of the chat's own notes: Copy and Remove (issue 3696).
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; at?: number; note?: true } | null>(null)
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), [])
   const onContextMenu = (e: React.MouseEvent) => {
     const selected = replySelection()
-    const item = selected && state.items.find(i => i.key === selected.key && i.kind === 'assistant')
-    if (selected && item && item.kind === 'assistant' && !item.streaming) {
+    const item = selected && state.items.find(i => i.key === selected.key)
+    if (selected && item && (item.kind === 'cron' || (item.kind === 'assistant' && !item.streaming))) {
       e.preventDefault()
       setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}) })
       return
@@ -2327,7 +2356,7 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (

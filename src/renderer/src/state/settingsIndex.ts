@@ -156,6 +156,8 @@ function drawnSettings(): IndexedSetting[] {
     // Chat: how chats look here, on this computer.
     { id: 'chat.textSize', label: t('Chat text size'), page: 'chat' },
     { id: 'chat.width', label: t('Chat width'), page: 'chat', terms: [t('Auto'), t('Comfortable'), t('Wide'), t('Full width')] },
+    { id: 'chat.listRows', label: t('Chat list rows'), page: 'chat', terms: [t('Comfortable'), t('Compact')] },
+    { id: 'chat.secondLine', label: t('Second line shows'), page: 'chat', terms: [t('Last message'), t('Tokens used'), t('Cost'), t('Model'), t('Nothing')] },
     { id: 'chat.attachments', label: t('Attachments'), page: 'chat', terms: [t('Maximum file size')] },
     // Keys & Quick Ask.
     { id: 'keys.quickAsk', label: t('Quick Ask'), page: 'keys', terms: [t('Opens a small window to ask Hermes from anywhere.')] },
@@ -184,6 +186,13 @@ function drawnSettings(): IndexedSetting[] {
       page: 'browser',
       section: t('Conduit Studio'),
       terms: [t('Use Conduit Studio'), t('Turn off'), t('Studio'), t('Video')]
+    },
+    {
+      id: 'browser.studio-encoder',
+      label: t('Video encoding'),
+      page: 'browser',
+      section: t('Conduit Studio'),
+      terms: [t('Auto (GPU when available)'), t('GPU (NVENC)'), t('CPU (libx264)')]
     },
     {
       id: 'browser.workbench',

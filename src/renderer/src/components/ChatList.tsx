@@ -6,7 +6,7 @@ import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { DragArea, onlyVertical, reorderedIds, useSortableItem } from './Sortable'
 import { underSource } from '../state/voiceList'
-import { includedInAll, newChatProfiles, profileGroups, readClosedSections, readGroupByProfile, readLeftOut, shownInAll, writeClosedSections, writeGroupByProfile, writeLeftOut } from '../state/profileGroups'
+import { includedInAll, profileGroups, readClosedSections, readGroupByProfile, readLeftOut, shownInAll, writeClosedSections, writeGroupByProfile, writeLeftOut } from '../state/profileGroups'
 import { matchesBot } from '../state/botSearch'
 import { foldedKeyForSelection, sectionFolded, sectionRows, startOfDay, timeLabel, type ChatRow, type UnreadProfile } from '../state/chats'
 import { keptRosters, type Bot } from '../state/bots'
@@ -17,6 +17,7 @@ import { HeaderMenu, useHeaderMenu } from './HeaderMenu'
 import { Icon } from './icons'
 import { PluginRowSlot } from './PluginSlots'
 import { UpdatingCapsule } from './UpdatingCapsule'
+import { useChatRowLook, usageLine, usageTip, type SecondLine } from '../state/chatRows'
 import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
 import { contentRows, isSessionId, matchesSessionId, useContentSearch, type SearchTarget } from '../state/contentSearch'
@@ -137,8 +138,8 @@ interface Props {
   otherRunningKeys?: ReadonlySet<string>
   runningStatus?: string
   onSelect: (row: ChatRow) => void
-  /** A new chat, in `profile` when New Chat under All asked which one. */
-  onNewChat: (profile?: string) => void
+  /** A new chat, in `profile` when New Chat under All asked which one, on `host` when another combined dashboard's. */
+  onNewChat: (profile?: string, host?: string) => void
   /** The bots, for the profile column and the rows' bot names. */
   bots?: Bot[] | null
   /** The profile the list shows (null: every one). */
@@ -463,9 +464,14 @@ export function ChatList({
     if (save && row && title && title !== row.title) onRename?.(row, title)
   }
   const pinOrder = usePinnedOrder(searchScope, rows, prefsHttp, otherRows, otherPrefsHttp, combinedGroup)
+  // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
+  const tiles = useMemo<MixedTile[]>(
+    () => profileTiles ?? (bots ?? []).map(bot => ({ key: bot.name, host: '', bot, own: true })),
+    [profileTiles, bots]
+  )
   // All profiles, grouped by profile: a section per profile with its pinned chats and five newest (issue 1560, #1571).
   // Offered under All with two or more profiles, as the profile strip is.
-  const canGroup = !profile && !otherProfile && (bots?.length ?? 0) > 1
+  const canGroup = !profile && !otherProfile && tiles.length > 1
   const [groupByProfile, setGroupByProfile] = useState(readGroupByProfile)
   const grouped = canGroup && groupByProfile
   const [showingAll, setShowingAll] = useState<Set<string>>(() => new Set())
@@ -540,14 +546,16 @@ export function ChatList({
   }
 
   // New Chat under All asks which profile, as the phone's "New chat in" menu does (issue 394).
-  // In the column's order (Bots Home's, this dashboard's own profiles), the main one first.
-  const columnBots = useMemo(() => {
-    const own = profileTiles?.filter(tile => tile.own).map(tile => tile.bot)
-    return own?.length ? own : (bots ?? [])
-  }, [profileTiles, bots])
-  const newChatIn = useMemo(() => (canGroup ? newChatProfiles(columnBots, allLeftOut) : []), [canGroup, columnBots, allLeftOut])
+  // In the column's order (Bots Home's, every combined dashboard's profiles), the main ones first.
+  // Show in All leaves out this dashboard's profiles only, as it does in the chat list; other dashboards' are theirs.
+  const newChatIn = useMemo(() => {
+    if (!canGroup) return []
+    const own = new Set(includedInAll(tiles.filter(tile => tile.own).map(tile => tile.bot.name), allLeftOut).map(p => p.toLowerCase()))
+    const listed = tiles.filter(tile => !tile.own || own.has(tile.bot.name.toLowerCase()))
+    return [...listed.filter(tile => tile.bot.isDefault), ...listed.filter(tile => !tile.bot.isDefault)]
+  }, [canGroup, tiles, allLeftOut])
   const [botQuery, setBotQuery] = useState('')
-  const shownBots = useMemo(() => newChatIn.filter(bot => matchesBot(bot.name, bot.title, botQuery)), [newChatIn, botQuery])
+  const shownBots = useMemo(() => newChatIn.filter(tile => matchesBot(tile.bot.name, tile.bot.title, botQuery)), [newChatIn, botQuery])
   const newChatMenu = useHeaderMenu()
   // The field exists only while the menu is open: a query left over would greet the next open with stale text.
   useEffect(() => {
@@ -809,10 +817,6 @@ export function ChatList({
     [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
-  const tiles = useMemo<MixedTile[]>(
-    () => profileTiles ?? (bots ?? []).map(bot => ({ key: bot.name, host: '', bot, own: true })),
-    [profileTiles, bots]
-  )
   const showColumn = !!onProfile && tiles.length > 1
   // Each of this dashboard's profiles: whether it has unread chats, and how many wait on the person.
   const profileMarks = useMemo(() => {
@@ -1049,7 +1053,10 @@ export function ChatList({
           aria-haspopup={newChatIn.length > 1 ? 'menu' : undefined}
           aria-expanded={newChatIn.length > 1 ? !!newChatMenu.open : undefined}
           onClick={e => {
-            if (newChatIn.length < 2) return onNewChat(newChatIn[0]?.name)
+            if (otherProfile) return onNewChat(otherProfile.name, otherProfile.host)
+            // With fewer than two offered, the one is this dashboard's (a far tile only comes with its own dashboard's,
+            // since canGroup needs two tiles and Show in All never leaves this dashboard with none).
+            if (newChatIn.length < 2) return onNewChat(newChatIn[0]?.bot.name)
             // The window's click closes the menu; this one opens it, so it closes a row's menu itself.
             e.stopPropagation()
             setMenu(null)
@@ -1062,7 +1069,17 @@ export function ChatList({
         <HeaderMenu
           menu={newChatMenu}
           title={t('New chat in')}
-          items={shownBots.map(bot => ({ key: bot.name, label: bot.title || bot.name, onClick: () => onNewChat(bot.name) }))}
+          items={shownBots.map(tile => {
+            const badge = tileBadge?.(tile) ?? null
+            const label = tile.bot.title || tile.bot.name
+            return {
+              key: tile.key || `${tile.host}\u001f${tile.bot.name.toLowerCase()}`,
+              label,
+              title: badge ? `${label} · ${badge.name}` : label,
+              badge: badge ? <HostBadgeMark badge={badge} /> : undefined,
+              onClick: () => (tile.own ? onNewChat(tile.bot.name) : onNewChat(tile.bot.name, tile.host))
+            }
+          })}
           search={{ value: botQuery, onChange: setBotQuery, placeholder: t('Search bots'), empty: t('No bots match') }}
         />
         {onHide ? <HideListButton onHide={onHide} /> : null}
@@ -1953,6 +1970,28 @@ interface RowHandlers {
   finishRename: (save: boolean) => void
 }
 
+/** The row's right end: the time, or in a compact row the Running / Needs approval that would be its second line. */
+function RowEnd({ compact, waits, running, time }: { compact: boolean; waits: boolean; running: boolean; time: string }) {
+  if (compact && (waits || running)) return <span className={`running row-state${waits ? ' waiting' : ''}`}>{waits ? t('Needs approval') : t('Running')}</span>
+  return <span className="meta row-time">{time}</span>
+}
+
+/** What a comfortable row says under its title; the usage choices keep the bot and category before them. */
+function usageText(row: ChatRow, choice: SecondLine, lead: (string | null | undefined)[]): { text: string; tip?: string } | null {
+  if (choice === 'nothing') return null
+  if (choice === 'message') return row.preview || lead.some(Boolean) ? { text: [...lead, row.preview].filter(Boolean).join(' · ') } : null
+  return { text: [...lead, usageLine(row, choice)].filter(Boolean).join(' · '), tip: choice === 'model' ? undefined : usageTip() }
+}
+
+/**
+ * What a screen reader gets for a row beyond its title: the state and the lead Compact leaves off the row, and the
+ * usage note a hover title would carry (a title on a non-focusable span is not reachable).
+ */
+function rowDescription(parts: (string | null | undefined | false)[]): string | undefined {
+  const text = parts.filter(Boolean).join(' · ')
+  return text || undefined
+}
+
 /**
  * One chat's row. Memoized on plain values and the row itself, which keeps
  * its object while a refresh brings nothing new for it (keepSameRows), so a
@@ -2005,12 +2044,20 @@ const ChatRowItem = memo(function ChatRowItem({
   hasActions: boolean
   on: RowHandlers
 }) {
+  const { compact, secondLine } = useChatRowLook()
+  const second = usageText(row, secondLine, [botName, category])
+  const description = rowDescription([
+    compact && (waits ? t('Needs approval') : running ? `${t('Running')}${status ? ` · ${status}` : ''}` : null),
+    compact && botName,
+    compact && category,
+    !compact && !waits && !running && second?.tip
+  ])
   return (
     <div
       ref={drag?.ref}
       data-motion-key={row.id}
       style={depth || drag ? { ...drag?.style, ...(depth ? { marginInlineStart: `${14 + (depth - 1) * 16}px` } : null) } : undefined}
-      className={`row-wrap${depth ? ' nested' : ''}${drag?.isDragging ? ' dragging' : ''}`}
+      className={`row-wrap${depth ? ' nested' : ''}${drag?.isDragging ? ' dragging' : ''}${compact ? ' compact' : ''}`}
       {...drag?.listeners}
       onContextMenu={
         hasActions
@@ -2038,6 +2085,7 @@ const ChatRowItem = memo(function ChatRowItem({
         <button
           className={`${done ? 'row done' : 'row'}${bot ? ' has-face' : ''}`}
           aria-current={selected ? 'true' : undefined}
+          aria-description={description}
           onClick={e => on.select(row, e)}
           onAuxClick={e => (e.button === 1 ? on.select(row, e) : undefined)}
           onMouseDown={e => (e.button === 1 ? e.preventDefault() : undefined)}
@@ -2069,18 +2117,18 @@ const ChatRowItem = memo(function ChatRowItem({
             </span>
             {row.sourceKind && row.sourceKind !== 'chat' ? <span className="row-source">{sourceName(row.sourceKind)}</span> : null}
             <PluginRowSlot slot="trailing" sessionId={row.lineageRoot ?? row.id} />
-            <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
+            <RowEnd compact={compact} waits={waits} running={running} time={timeLabel(row.activeAt, today)} />
           </span>
-          {waits ? (
+          {compact ? null : waits ? (
             <span className="running waiting">{t('Needs approval')}</span>
           ) : running ? (
             <span className="running">
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName || category ? (
-            <span className="meta">
-              {[botName, category, row.preview].filter(Boolean).join(' · ')}
+          ) : second ? (
+            <span className="meta" title={second.tip}>
+              {second.text}
             </span>
           ) : null}
         </button>
@@ -2143,12 +2191,21 @@ function OtherChatRowItem({
   onMenu: (x: number, y: number) => void
   onToggleMenu: (x: number, y: number) => void
 }) {
+  const { compact, secondLine } = useChatRowLook()
+  const lead = !face && row.profile && row.profile !== 'default' ? row.profile : null
+  // Today's line keeps its trailing separator on a row with a bot name and no preview.
+  const second = secondLine === 'message' ? (row.preview || lead ? { text: `${lead ? `${lead} · ` : ''}${row.preview ?? ''}` } : null) : usageText(row, secondLine, [lead])
+  const description = rowDescription([
+    compact && (waits ? t('Needs approval') : running ? t('Running') : null),
+    compact && lead,
+    !compact && !waits && !running && second?.tip
+  ])
   return (
     <div
       ref={drag?.ref}
       data-motion-key={rowKey(row)}
       style={drag?.style}
-      className={`row-wrap${drag?.isDragging ? ' dragging' : ''}`}
+      className={`row-wrap${drag?.isDragging ? ' dragging' : ''}${compact ? ' compact' : ''}`}
       {...drag?.listeners}
       onContextMenu={
         hasMenu
@@ -2160,7 +2217,7 @@ function OtherChatRowItem({
       }
     >
       {/* Open in place (docked in the chat pane), it's marked as this dashboard's open chat is. */}
-      <button className={face ? 'row has-face' : 'row'} aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+      <button className={face ? 'row has-face' : 'row'} aria-current={selected ? 'true' : undefined} aria-description={description} onClick={onOpen}>
         {face ? (
           <span className="row-face" role="img" aria-label={face.title}>
             <BotAvatar bot={face} size={30} host={row.host} />
@@ -2177,16 +2234,15 @@ function OtherChatRowItem({
             ) : null}
             {row.title}
           </span>
-          <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
+          <RowEnd compact={compact} waits={waits} running={running} time={timeLabel(row.activeAt, today)} />
         </span>
-        {waits ? (
+        {compact ? null : waits ? (
           <span className="running waiting">{t('Needs approval')}</span>
         ) : running ? (
           <span className="running">{t('Running')}</span>
-        ) : row.preview || (!face && row.profile && row.profile !== 'default') ? (
-          <span className="meta">
-            {!face && row.profile && row.profile !== 'default' ? `${row.profile} · ` : ''}
-            {row.preview ?? ''}
+        ) : second ? (
+          <span className="meta" title={second.tip}>
+            {second.text}
           </span>
         ) : null}
       </button>

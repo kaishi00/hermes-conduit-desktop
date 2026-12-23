@@ -94,7 +94,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedChatRequest, dockedChatUrl, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote, studioGatewayEvent } from './studio'
+import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioEncoder, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote, studioEncoding, studioGatewayEvent } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -112,7 +112,7 @@ import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
 import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
-import { driverPath } from './pcDriver'
+import { driverPath, stopDriver } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
 import {
@@ -171,7 +171,7 @@ function rpcFailure(error: unknown): RpcOutcome {
 }
 import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
-import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
+import { LiveUplink, liveSendDecision, STALLED_CLOSE_CODE, STALLED_REASON } from './liveBacklog'
 import { keepAlive, type Keepalive, type Pingable } from './liveKeepalive'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
@@ -1273,6 +1273,8 @@ function registerIpc(): void {
     sendCommand('studio-settings')
   })
   ipcMain.handle(IPC.studioOn, () => studioOn())
+  ipcMain.handle(IPC.studioEncoder, () => studioEncoding())
+  ipcMain.handle(IPC.setStudioEncoder, (_event, preference: unknown) => setStudioEncoder(preference))
   ipcMain.handle(IPC.workbenchOn, () => workbenchOn())
   ipcMain.handle(IPC.setWorkbenchOn, (event, on: unknown) => {
     const was = workbenchOn()
@@ -2343,6 +2345,7 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
+  const liveUplinks = new Map<string, LiveUplink>()
   /** The live dictation sockets' keepalive pings (liveKeepalive.ts). */
   const liveKeepalives = new Map<string, Keepalive>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
@@ -2359,6 +2362,7 @@ function registerIpc(): void {
   const forgetLive = (id: string) => {
     liveSockets.delete(id)
     liveStalls.delete(id)
+    liveUplinks.delete(id)
     liveKeepalives.get(id)?.stop()
     liveKeepalives.delete(id)
     liveOwners.remove(id)
@@ -2407,6 +2411,7 @@ function registerIpc(): void {
       report({ id, type: 'close', code: close.code, reason: close.reason })
     }
     // A socket that stopped taking frames: the call hears it closed now, not when a closing handshake gives up.
+    liveUplinks.set(id, new LiveUplink())
     liveStalls.set(id, () => {
       socket.onclose = null
       forgetLive(id)
@@ -2466,8 +2471,8 @@ function registerIpc(): void {
     const socket = typeof id === 'string' ? liveSockets.get(id) : undefined
     if (!socket || socket.readyState !== 1) return
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) return
-    // A socket that stopped taking frames: late audio is dropped, and anything else closes it (liveBacklog.ts).
-    const decision = liveSendDecision(socket.bufferedAmount, data)
+    // A socket that stopped taking frames: late audio is dropped, and anything else, or dropping for long, closes it (liveBacklog.ts).
+    const decision = liveUplinks.get(id as string)?.decide(socket.bufferedAmount, data, performance.now()) ?? liveSendDecision(socket.bufferedAmount, data)
     if (decision === 'drop') return
     if (decision === 'stalled') return liveStalls.get(id as string)?.()
     if (typeof data === 'string') socket.send(data)
@@ -2544,7 +2549,11 @@ if (!app.requestSingleInstanceLock()) {
     petWindows.destroy()
     guests.stopAll()
   })
-  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+    // On a Mac the driver's service would stay running without Conduit (desktop issue 2401).
+    stopDriver()
+  })
   app.setAppUserModelId('dev.conduit.desktop')
   registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES, CARD_SCHEME_PRIVILEGES)
   // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).

@@ -10,7 +10,7 @@ import { GuestTranscript, guestReplyAfter, PAGE_CLOCK_GRACE_S, isClosed, type Gu
 import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
-import type { GuestBot } from './guestInvite'
+import { isUsableBot, type GuestBot } from './guestInvite'
 import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
@@ -283,7 +283,7 @@ export class GuestSession {
     // so trimming could remap a grant. Display names are kept exactly as the owner sent them.
     const bots = botsOf(data.bots)
     if (!Array.isArray(data.bots) || !bots || bots.length !== data.bots.length
-      || bots.some(bot => !bot.id.trim() || bot.id !== bot.id.trim() || !bot.name.trim())
+      || !bots.every(isUsableBot)
       || new Set(bots.map(bot => bot.id)).size !== bots.length) {
       throw new GuestRequestError('unavailable')
     }
@@ -630,7 +630,7 @@ export class GuestSession {
       if (!question) continue
       const spanning = (question.firstSeenAt ?? Infinity) < sent.sentAt
       if (spanning && (!transcript.text || askedAt < sent.sentAt)) continue
-      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined)
+      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined, undefined, transcript.snapshot().files)
       if (reply === undefined) continue
       for (const id of [question.id, reply]) {
         used.add(id)

@@ -19,9 +19,9 @@ window of their own. Send pictures and files (attach, paste or drop them,
 and click one to preview it before it goes); several pictures in a message
 show as one mosaic, and open full screen with arrows, a strip of thumbnails
 and a grid of all of them,
-pop a chat out into its own window (it opens there again after you quit and
-reopen Conduit), ask from anywhere with Quick Ask, call
-your bot with the phone's voice modes (or from anywhere, in a small window,
+pop a chat or a bot out into its own window (right-click it and choose
+**Open in New Window**; it opens there again after you quit and reopen
+Conduit), ask from anywhere with Quick Ask, call your bot with the phone's voice modes (or from anywhere, in a small window,
 with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
 on the Mac), so approvals and finished replies still reach you as
@@ -58,7 +58,10 @@ into Conduit's data folder. A bot is picked on its own dashboard, so a bot
 of the same name on another Hermes asks nothing until you pick it there; each
 chat asks you first, naming the Hermes that asks, and while a bot is in
 control a bar on top of your screen says so, with Stop (Ctrl+Alt+Shift+S, or
-⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later.
+⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later. On a Mac the
+first use asks for Accessibility and Screen Recording for Cua Driver, the
+driver's own app, which Conduit opens from its data folder (nothing goes in
+/Applications) and quits when Conduit does.
 
 Settings > Browser & this computer > Run on this computer lets bots you pick,
 on a Hermes on another computer, run commands and read, write and search
