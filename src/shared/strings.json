@@ -80375,5 +80375,35 @@
     "tr": "Çalışıyor: {model} yanıt verdi.",
     "zh-Hans": "可以使用：{model} 已回应。",
     "zh-Hant": "可以使用：{model} 已回應。"
+  },
+  "Hermes chooses the helper model. Pick one to use a decision model instead.": {
+    "de": "Hermes wählt das Hilfsmodell. Wähle eines aus, um stattdessen ein Entscheidungsmodell zu verwenden.",
+    "es": "Hermes elige el modelo auxiliar. Elige uno para usar un modelo de decisión en su lugar.",
+    "fr": "Hermes choisit le modèle auxiliaire. Choisissez-en un pour utiliser plutôt un modèle de décision.",
+    "id": "Hermes memilih model pembantu. Pilih satu untuk memakai model keputusan sebagai gantinya.",
+    "it": "Hermes sceglie il modello ausiliario. Scegline uno per usare invece un modello decisionale.",
+    "ja": "補助モデルはHermesが選びます。代わりに判断モデルを使うには、1つ選んでください。",
+    "ko": "Hermes가 보조 모델을 선택해요. 대신 판단 모델을 쓰려면 하나를 고르세요.",
+    "pl": "Hermes wybiera model pomocniczy. Wybierz jeden, aby zamiast niego używać modelu decyzyjnego.",
+    "pt-BR": "O Hermes escolhe o modelo auxiliar. Escolha um para usar um modelo de decisão no lugar dele.",
+    "ru": "Hermes сам выбирает вспомогательную модель. Выберите одну, чтобы вместо неё использовать модель решений.",
+    "tr": "Yardımcı modeli Hermes seçer. Bunun yerine karar modeli kullanmak için birini seçin.",
+    "zh-Hans": "辅助模型由 Hermes 选择。若要改用决策模型，请选择一个。",
+    "zh-Hant": "輔助模型由 Hermes 選擇。若要改用決策模型，請選擇一個。"
+  },
+  "It works: the helper model answered.": {
+    "de": "Es funktioniert: Das Hilfsmodell hat geantwortet.",
+    "es": "Funciona: el modelo auxiliar respondió.",
+    "fr": "Ça marche : le modèle auxiliaire a répondu.",
+    "id": "Berfungsi: model pembantu menjawab.",
+    "it": "Funziona: il modello ausiliario ha risposto.",
+    "ja": "動作しています：補助モデルが応答しました。",
+    "ko": "작동해요: 보조 모델이 응답했어요.",
+    "pl": "Działa: model pomocniczy odpowiedział.",
+    "pt-BR": "Funciona: o modelo auxiliar respondeu.",
+    "ru": "Работает: вспомогательная модель ответила.",
+    "tr": "Çalışıyor: yardımcı model yanıt verdi.",
+    "zh-Hans": "可以使用：辅助模型已回答。",
+    "zh-Hant": "可以使用：輔助模型已回答。"
   }
 }

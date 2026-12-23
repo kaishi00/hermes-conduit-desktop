@@ -95,6 +95,8 @@ export interface DecisionModel {
   endpoint: string
   format?: DecisionFormat
   hasKey: boolean
+  /** Nothing picked, so Hermes chooses the helper, as before there was a choice. False on a host that then has none. */
+  automatic: boolean
 }
 
 /** Hermes' helper slot the model is kept in. */
@@ -136,7 +138,8 @@ function parseDecisionModel(o: Row): DecisionModel | undefined {
     model: picked ? str(row.model) : '',
     endpoint: picked ? str(row.endpoint) : '',
     format: picked && ['systemone', 'decisions', 'chat'].includes(format) ? (format as DecisionFormat) : undefined,
-    hasKey: row.has_key === true
+    hasKey: row.has_key === true,
+    automatic: !picked && row.automatic === true
   }
 }
 
@@ -169,7 +172,7 @@ export function decisionFormatCaption(format: DecisionFormat | undefined): strin
 /** The Test button's answer in words, from the host's short codes. */
 export function decisionTestResult(raw: unknown): { works: boolean; text: string } {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
-  if (o.works === true) return { works: true, text: t('It works: {model} answered.', { model: str(o.model) }) }
+  if (o.works === true) return { works: true, text: str(o.model) ? t('It works: {model} answered.', { model: str(o.model) }) : t('It works: the helper model answered.') }
   const why = str(o.why)
   const known: Record<string, string> = {
     'no-model-picked': t('Choose a model first.'),

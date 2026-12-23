@@ -80,6 +80,13 @@ const type = async (input: HTMLInputElement, value: string) =>
   })
 
 describe('the decision model', () => {
+  it('says Hermes chooses when nothing is picked, and that can be tested', async () => {
+    await show(base({ decision_model: { provider: '', model: '', endpoint: '', format: '', has_key: false, automatic: true } }))
+    expect(box.textContent).toContain('Automatic')
+    expect(box.textContent).toContain('Hermes chooses the helper model.')
+    expect([...box.querySelectorAll('button')].find(b => b.textContent === 'Test')!.disabled).toBe(false)
+  })
+
   it('stays away on a host that takes none, and unless coordination is automatic', async () => {
     await show(base({ impact_route: undefined, decision_model: undefined }))
     expect(box.textContent).not.toContain('Decision Model')
@@ -132,6 +139,10 @@ describe('the decision model', () => {
 
   it('knows an unset model, a bad address and the host’s reasons', () => {
     expect(parseWorkSettings(base({ decision_model: { provider: 'auto', model: '' } })).decision).toMatchObject({ on: true, model: '', provider: '' })
+    expect(parseWorkSettings(base({ decision_model: { provider: '', model: '', automatic: true } })).decision).toMatchObject({ on: true, model: '', automatic: true })
+    // A picked model is never also automatic, whatever the host says.
+    expect(parseWorkSettings(base({ decision_model: { ...JEV, automatic: true } })).decision?.automatic).toBe(false)
+    expect(decisionTestResult({ works: true, model: '' }).text).toBe('It works: the helper model answered.')
     expect(decisionEntryProblem({ model: 'm', endpoint: 'api.openai.com' })).not.toBe('')
     expect(decisionEntryProblem({ model: 'm', endpoint: 'https://me:pw@api.openai.com/v1/decisions' })).toContain('own field')
     expect(decisionEntryProblem({ model: 'm', endpoint: 'http://192.168.1.9:8000/v1' })).toBe('')

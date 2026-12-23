@@ -102,18 +102,19 @@ export function DecisionModelSettings({ bot, decision, providers, http, disabled
             <ModelChooser
               value={decision.model ? `${entered ? t('Entered by Hand') : decision.provider}\n${decision.model}` : ''}
               providers={providers}
-              defaultLabel={null}
+              defaultLabel={decision.automatic || decision.model ? t('Automatic') : null}
               emptyLabel={t('Choose a Model')}
               label={t('Decision Model')}
               disabled={locked}
               onChange={next => {
                 const [provider = '', picked = ''] = next.split('\n')
-                if (picked) void assign({ provider, model: picked })
+                void assign(picked ? { provider, model: picked } : { provider: 'auto', model: '' })
               }}
             />
           </div>
           {entered ? <p className="meta decision-model-endpoint">{decision.endpoint}</p> : null}
           {decision.format ? <p className="meta">{decisionFormatCaption(decision.format)}</p> : null}
+          {decision.automatic ? <p className="meta">{t('Hermes chooses the helper model. Pick one to use a decision model instead.')}</p> : null}
           {byHand ? (
             <div className="decision-model-form">
               <label className="provider-field">
@@ -157,7 +158,7 @@ export function DecisionModelSettings({ bot, decision, providers, http, disabled
               <button type="button" className="secondary" disabled={locked} onClick={openByHand}>
                 {entered ? t('Edit Endpoint') : t('Enter One by Hand')}
               </button>
-              <button type="button" className="secondary" disabled={locked || !decision.model} onClick={() => void test()}>
+              <button type="button" className="secondary" disabled={locked || !(decision.model || decision.automatic)} onClick={() => void test()}>
                 {busy === 'testing' ? t('Testing…') : t('Test')}
               </button>
             </div>
