@@ -425,7 +425,8 @@ export function cronReport(raw: string): { job: string; report: string; acted?: 
 const BRIEF_OPENING = "You're working on a task for "
 const BRIEF_TASK = '\n\nTask:\n'
 const MANAGED_TASK = '\n\nOriginal assignment (later direction may amend it):\n'
-/** How every brief in the new way of working closes. */
+/** In the first line of every brief in the new way of working, and how each closes. */
+const MANAGED_OPENING = 'Use work_ask(bot,text) only for scoped dependencies'
 const MANAGED_RULES = '\n\nAssignment runtime: '
 /** Where the plugin's go-ahead rules begin, after the task. */
 const BRIEF_RULES = ["\nBefore a step that can't be undone", "\nHermes' approvals decide which steps"]
@@ -437,10 +438,9 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (!text.startsWith(BRIEF_OPENING)) return null
   // The user's words are quoted last, right before the task: their own "Task:" lines stay inside the quote.
   // A quote is read only ahead of the first ordinary mark: one in the task is the task's own text.
-  // A brief in the new way of working closes with its runtime rules, so a "Task:" in the notes above it isn't its mark.
+  // A brief in the new way of working says so in its first line, so a "Task:" in the notes above its task isn't its mark.
   // Otherwise whichever mark comes first: the other one is then the task's own words.
-  const managed = text.indexOf(MANAGED_TASK)
-  const marks = managed >= 0 && text.lastIndexOf(MANAGED_RULES) > managed ? [MANAGED_TASK] : [MANAGED_TASK, BRIEF_TASK]
+  const marks = text.split('\n', 1)[0]!.includes(MANAGED_OPENING) ? [MANAGED_TASK] : [MANAGED_TASK, BRIEF_TASK]
   const earliest = (before: string, from = 0) =>
     marks
       .map(marker => ({ marker, at: text.indexOf(before + marker, from) }))

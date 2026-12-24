@@ -111,9 +111,14 @@ describe('what a host leaves unproved', () => {
 describe('a brief in the new way of working', () => {
   it('starts at its own mark, whatever the notes above it say', () => {
     const raw =
-      "You're working on a task for Herta, who coordinates it.\n\nNotes:\n\nTask:\nan old one" +
+      "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. This is W1: Lab. Use work_ask(bot,text) only for scoped dependencies; no transcript.\n\nNotes:\n\nTask:\nan old one" +
       "\n\nThe user's message that asked for this:\n«Fix it»\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: a turn ending is not completion."
     expect(workstreamBrief(raw)).toMatchObject({ bot: 'Herta', task: 'Inspect the build.', words: 'Fix it' })
+    // An older brief whose task quotes a whole new one keeps its own start.
+    const older =
+      "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. You're W1.\nDo it.\n\nTask:\nExplain this:" +
+      '\n\nOriginal assignment (later direction may amend it):\nInspect.\n\nAssignment runtime: rules.'
+    expect(workstreamBrief(older)?.task.startsWith('Explain this:')).toBe(true)
   })
 })
 
