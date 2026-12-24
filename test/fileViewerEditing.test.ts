@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   capabilities: ['workspace-files'] as string[],
   texts: new Map<string, string>(),
   saves: [] as { path: string; content: string; expected_mtime?: number }[],
+  pendingRead: null as Promise<void> | null,
+  listings: 0,
   saveCode: 0,
   hold: false,
   release: null as null | (() => void),
@@ -20,10 +22,17 @@ vi.mock('../src/renderer/src/gateway', () => ({
       const url = new URL(path, 'http://x')
       if (url.pathname === '/api/plugins/conduit_push/capabilities')
         return { version: '0.9.0', loaded_version: '0.9.0', restart_needed: false, capabilities: state.capabilities, managed_by: null, degraded: [] }
-      if (url.pathname === '/api/plugins/conduit_push/workspace/list') return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 1 }] }
+      if (url.pathname === '/api/plugins/conduit_push/workspace/list') {
+        state.listings++
+        return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: url.searchParams.get('profile') === 'two' ? 2 : 1 }] }
+      }
       if (url.pathname === '/api/fs/read-text') {
         const file = url.searchParams.get('path')!
-        return { path: file, text: state.texts.get(file) ?? '' }
+        const text = state.texts.get(file) ?? ''
+        const pending = state.pendingRead
+        state.pendingRead = null
+        if (pending) await pending
+        return { path: file, text }
       }
       if (method === 'POST' && url.pathname === '/api/plugins/conduit_push/workspace/save') {
         if (state.saveCode) {
@@ -55,6 +64,8 @@ vi.mock('../src/renderer/src/state/dialogs', () => {
 beforeEach(() => {
   state.capabilities = ['workspace-files']
   state.texts = new Map([['/r/notes.txt', 'first line']])
+  state.pendingRead = null
+  state.listings = 0
   state.saves = []
   state.saveCode = 0
   state.hold = false
@@ -125,6 +136,93 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(state.saves[0]).toEqual({ root: '/r', path: '/r/notes.txt', content: 'first line, corrected', expected_mtime: 1 })
     expect(document.body.querySelector('.ws-editor')).toBeNull()
     expect(document.body.textContent).toContain('first line, corrected')
+  })
+
+  const delayRead = () => {
+    let release!: () => void
+    state.pendingRead = new Promise<void>(resolve => (release = resolve))
+    return async () => { release(); await settle() }
+  }
+
+  const type = (text: string) => {
+    const editor = document.body.querySelector('.ws-editor')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, text)
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('opens one edit even when pressed again before the text arrives, and allows a fresh edit after Cancel', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    const finish = delayRead()
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(state.listings).toBe(1)
+    await finish()
+    act(() => button('Cancel')!.click())
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(state.listings).toBe(2)
+    expect(button('Save')).toBeTruthy()
+  })
+
+  it('keeps a draft when the same default profile becomes explicit', async () => {
+    const { button, draw } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    type('still here')
+    await draw('default')
+    expect(document.body.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('still here')
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves).toEqual([{ root: '/r', path: '/r/notes.txt', content: 'still here', expected_mtime: 1 }])
+  })
+
+  it('keeps the new profile’s draft and version when the old edit read lands late at the same path', async () => {
+    const { button, draw } = await mount({ path: '/r/notes.txt', profile: 'one' })
+    const finish = delayRead()
+    act(() => button('Edit')!.click())
+    await settle()
+    state.texts.set('/r/notes.txt', 'second profile')
+    await draw('two')
+    act(() => button('Edit')!.click())
+    await settle()
+    type('second draft')
+    await finish()
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves).toEqual([{ root: '/r', path: '/r/notes.txt', content: 'second draft', expected_mtime: 2 }])
+  })
+
+  it('never lets the initial preview replace a newer saved edit', async () => {
+    const finish = delayRead()
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    type('saved correction')
+    act(() => button('Save')!.click())
+    await settle()
+    expect(document.body.textContent).toContain('saved correction')
+    await finish()
+    expect(document.body.textContent).toContain('saved correction')
+  })
+
+  it('lets a failed edit read retry without losing the preview', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    let fail!: () => void
+    state.pendingRead = new Promise<void>((_, reject) => (fail = () => reject(new Error('Read interrupted'))))
+    act(() => button('Edit')!.click())
+    await settle()
+    fail()
+    await settle()
+    expect(document.body.textContent).toContain('Read interrupted')
+    expect(document.body.textContent).toContain('first line')
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(button('Save')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Read interrupted')
   })
 
   it('indents two spaces on a bare Tab and leaves Shift+Tab to the window, as the Markdown editor does (desktop#2098)', async () => {
