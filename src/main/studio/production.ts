@@ -2097,10 +2097,14 @@ export class Production extends EventEmitter {
         continue
       }
       this.bases[p.id] = out[p.id]
-      const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
-      out[p.id] = createHash('sha1').update(`${out[p.id]} made ${what}`).digest('hex').slice(0, 12)
+      out[p.id] = this.madeHash(out[p.id], p, layers)
     }
     return out
+  }
+
+  private madeHash(base: string, p: PlanScene, layers: object[]): string {
+    const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
+    return createHash('sha1').update(`${base} made ${what}`).digest('hex').slice(0, 12)
   }
 
   /** The version of a scene's picture: what a render command or a scene page renders (the scene's own, unless Studio makes it). */
@@ -2863,10 +2867,30 @@ export class Production extends EventEmitter {
       frames = res.frames
     }
     if (made) {
+      // A replacement can keep a layer's size and time. Check its bytes against the displayed render,
+      // and fall back to the preview if the file changes while the compositor reads it.
+      const files: Record<string, string> = {}
+      const inputs = new Map<string, { stamp: string; sum: string }>()
+      const layers: object[] = []
+      for (const op of p.ops ?? []) {
+        if (op.op !== 'layer') continue
+        const file = absOf(this.folder, op.file)
+        files[op.id!] = file
+        let input = inputs.get(file)
+        if (!input) {
+          const before = this.sourceVersion(file)
+          if (!before) return false
+          input = { stamp: before.stamp, sum: await this.sourceDigest(file, stopped) }
+          inputs.set(file, input)
+        }
+        layers.push({ ...op, file: input.sum })
+      }
+      const changed = () => [...inputs].some(([file, input]) => this.sourceVersion(file)?.stamp !== input.stamp)
+      if (layers.length && (this.madeHash(base, p, layers) !== item.hash || changed())) return false
       const n = await compose(tools, out, {
         base: still ? clip! : baseOut,
         scene: rangeOf(p, spec),
-        files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
+        files,
         stage: this.s.stage,
         fps,
         full: true,
@@ -2874,7 +2898,7 @@ export class Production extends EventEmitter {
         isStale: () => stopped() || this.s.scenes[item.id]?.hash !== item.hash,
         onProgress: x => step(0.5 + x / 2)
       })
-      if (n === 'stale') return false
+      if (n === 'stale' || changed()) return false
       frames = n
     }
     // the Cut's timing is the render's: a shot that came out another length can't stand in for it
@@ -2947,6 +2971,25 @@ export class Production extends EventEmitter {
     this.earlier = kept
   }
 
+  private sourceVersion(file: string) {
+    try {
+      const s = statSync(file, { bigint: true })
+      // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
+      return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
+    } catch {
+      return null
+    }
+  }
+
+  private async sourceDigest(file: string, stopped?: () => boolean) {
+    const hash = createHash('sha1')
+    for await (const chunk of createReadStream(file)) {
+      if (stopped?.()) throw new Error('stopped')
+      hash.update(chunk)
+    }
+    return hash.digest('hex')
+  }
+
   /**
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
@@ -2957,28 +3000,14 @@ export class Production extends EventEmitter {
     // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
     const sums = new Map<string, string>()
     const versions = new Map<string, { same: string; stamp: string }>()
-    const version = (file: string) => {
-      try {
-        const s = statSync(file, { bigint: true })
-        // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
-        return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
-      } catch {
-        return null
-      }
-    }
-    const digest = async (file: string) => {
-      const hash = createHash('sha1')
-      for await (const chunk of createReadStream(file)) hash.update(chunk)
-      return hash.digest('hex')
-    }
     for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
       if (file === null) continue
-      const before = version(file)
+      const before = this.sourceVersion(file)
       if (!before) return null
       versions.set(file, before)
       let sum: string
       try {
-        sum = await digest(file)
+        sum = await this.sourceDigest(file)
       } catch {
         // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
         // which a retry can still read. That is not a missing source.
@@ -2988,7 +3017,7 @@ export class Production extends EventEmitter {
     }
     const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {
-        const current = version(file)
+        const current = this.sourceVersion(file)
         if (!current) return 'unavailable'
         if (current.stamp === before.stamp) continue
         // A same-size replacement can keep the inode and timestamps: compare the bytes before calling it changed, so
@@ -2996,7 +3025,7 @@ export class Production extends EventEmitter {
         if (current.same !== before.same) return 'changed'
         let sum: string
         try {
-          sum = await digest(file)
+          sum = await this.sourceDigest(file)
         } catch {
           // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
           // which a retry can still read. That is not a missing source.
