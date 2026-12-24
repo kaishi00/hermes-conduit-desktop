@@ -128,3 +128,22 @@ it('opens no chat behind Your changes before the Room has shown it', async () =>
   expect(frame()).toBeTruthy()
   expect(opens).toEqual(['nahida'])
 })
+
+it('opens a chat that failed while kept away again as the Room comes back', async () => {
+  localStorage.setItem('conduit.studio.sideTab', 'room')
+  await draw()
+  await settle()
+  const el = frame()!
+  click(tab('Your changes'))
+  await settle()
+  // the page can't load meanwhile (its dashboard went, say)
+  act(() => void el.dispatchEvent(Object.assign(new Event('did-fail-load'), { errorCode: -105, isMainFrame: true })))
+  await settle()
+  expect(frame()).toBeNull()
+  expect(opens).toEqual(['nahida'])
+
+  click(tab('Room'))
+  await settle()
+  expect(opens).toEqual(['nahida', 'nahida'])
+  expect(frame()).toBeTruthy()
+})
