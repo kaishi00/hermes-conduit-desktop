@@ -124,6 +124,7 @@ describe('a file open in the Folder shows what the host has now', () => {
       await click('Edit')
       await click('Table')
       await click('id ↕')
+      expect(host.querySelector('.cell-grid [aria-sort="ascending"]')?.textContent).toContain('Text ↑')
       type('.cell-tools input[type=search]', 'keep')
       expect(host.querySelector('.cell-grid tbody th')!.textContent).toBe('3')
       await click('keep A')

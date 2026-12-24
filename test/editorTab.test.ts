@@ -17,4 +17,21 @@ describe('shared editor Tab (desktop#2098)', () => {
     expect(insertTwoSpaces('ab', 1, 1)).toEqual({ draft: 'a  b', caret: 3 })
     expect(insertTwoSpaces('one two', 0, 3)).toEqual({ draft: '   two', caret: 2 })
   })
+
+  it('maps textarea selections to the original source, preserving unselected line endings', () => {
+    for (const separator of [',', '\t']) {
+      const raw = '\uFEFFprice' + separator + 'label\r\n"2"' + separator + '"🎯\r\nline"\r\n"-37"' + separator + '"row1"\r\n0' + separator + 'last\rend\n'
+      // Build an independent map at every DOM boundary, including either side
+      // of a newline and a UTF-16 surrogate pair.
+      const units = raw.match(/\r\n|[\s\S]/g)!
+      for (let from = 0; from <= units.length; from++) {
+        for (let to = from; to <= units.length; to++) {
+          expect(insertTwoSpaces(raw, from, to)).toEqual({
+            draft: units.slice(0, from).join('') + '  ' + units.slice(to).join(''),
+            caret: from + 2
+          })
+        }
+      }
+    }
+  })
 })

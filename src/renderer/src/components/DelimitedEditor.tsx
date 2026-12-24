@@ -122,7 +122,7 @@ function Editor({ path, draft, onChange, children, saving }: Props) {
           <thead><tr><th scope="col">#</th>{grid.rows[0].map(({ value }, column) =>
             <th key={column} scope="col" aria-sort={sort?.column === column ? sort.reverse ? 'descending' : 'ascending' : 'none'}>
               <button type="button" className="link" onClick={() => toggleSort(column)}>
-                {header && value ? value : t('Column') + ' ' + (column + 1)} {sort?.column === column ? sort.reverse ? '↓' : '↑' : '↕'}
+                {header && value ? value : t('Column') + ' ' + (column + 1)} {sort?.column === column ? t('Text') + (sort.reverse ? ' ↓' : ' ↑') : '↕'}
               </button>
             </th>)}</tr></thead>
           <tbody>{records.slice(shown * pageSize, (shown + 1) * pageSize).map(row => <tr key={row}>
