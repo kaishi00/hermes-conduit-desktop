@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createCompiler, stylesFor } from '../src/renderer/src/plugins/tailwind'
 import { BEAT_MS, beatOf, keepLoopsOnBeat } from '../src/renderer/src/state/motionBeat'
 
 const renderer = join(__dirname, '../src/renderer')
@@ -55,5 +56,25 @@ describe('looping animations', () => {
     const [once, waiting, other] = [animation('pulse', 1010, 1), animation('pulse', null), animation('spin', 1010)]
     starts('pulse', [once, waiting, other])
     expect([once.startTime, waiting.startTime, other.startTime]).toEqual([1010, null, 1010])
+  })
+})
+
+describe('the loops a plugin’s Tailwind classes draw', () => {
+  it('are stepped on the same beat, though their sheet is built as the app runs', async () => {
+    const built = createCompiler(readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8'))
+    const css = await stylesFor(['animate-spin', 'animate-ping', 'animate-pulse', 'animate-bounce'], built)
+    const loops = [...css.matchAll(/--animate-[\w-]+:([^;}]*\binfinite\b[^;}]*)/g)].map(m => m[1].trim())
+    expect(new Set(loops.map(l => l.split(' ')[0]))).toEqual(new Set(['hp-tw-spin', 'hp-tw-ping', 'hp-tw-pulse', 'hp-tw-bounce']))
+    // the share of the loop between two keyframes that differ
+    const stretch: Record<string, number> = { spin: 1, ping: 0.75, pulse: 0.5, bounce: 0.5 }
+    for (const loop of loops) {
+      const [, name, seconds, steps] = /^hp-tw-(\w+) ([\d.]+)s steps\((\d+)\) infinite$/.exec(loop) ?? []
+      expect((Number(seconds) * 1000 * stretch[name]) / Number(steps), loop).toBeCloseTo(BEAT_MS, 1)
+    }
+    // an easing inside the keyframes that win (the last of a name) would undo the steps
+    for (const name of Object.keys(stretch)) {
+      const last = css.split(`@keyframes hp-tw-${name} `).at(-1)!.split(/@keyframes|@scope|@property/)[0]
+      expect(last, name).not.toContain('animation-timing-function')
+    }
   })
 })
