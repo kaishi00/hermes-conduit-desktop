@@ -3,10 +3,26 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GLIDE_MS } from '../src/renderer/src/state/sendMotion'
+import { eventFromWire } from '../src/renderer/src/state/groups'
+import { parseCopies } from '../src/renderer/src/state/roomCopies'
 import { settle } from './hookHarness'
 
 type Pending = { eventId: string; text: string; attachments: never[] }
 const hosted = vi.hoisted(() => ({ events: [] as unknown[], pending: [] as unknown[], landed: {} as Record<string, string>, working: false }))
+const copied = vi.hoisted(() => ({ events: [] as unknown[], outbox: [] as unknown[], posts: {} as Record<string, unknown> }))
+vi.mock('../src/renderer/src/state/useRoomCopies', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useRoomCopy: () => ({
+    ...copied,
+    status: { working: false, busy: [], disbanded: false, approvals: [] },
+    loading: false,
+    error: null,
+    you: 'Bo',
+    inFlight: new Set(),
+    post: async () => {},
+    dismiss: () => {}
+  })
+}))
 vi.mock('../src/renderer/src/state/useGroups', async importOriginal => ({
   ...(await importOriginal<object>()),
   useRoom: () => ({
@@ -45,7 +61,7 @@ const tops = new WeakMap<Element, number>()
 const kept = ['scrollHeight', 'clientHeight', 'scrollTop', 'getBoundingClientRect'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const)
 let root: Root
 let host: HTMLElement
-let render: () => void
+let render: (more?: Record<string, unknown>) => void
 
 beforeEach(async () => {
   localStorage.clear()
@@ -79,7 +95,7 @@ beforeEach(async () => {
   const { RoomView } = (await import(/* @vite-ignore */ path)) as { RoomView: unknown }
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
-  render = () => act(() => root.render(createElement(RoomView as never, { room, people: { onChanged: () => {} }, bots: [], connected: true, canEditSettings: true } as never)))
+  render = more => act(() => root.render(createElement(RoomView as never, { room, people: { onChanged: () => {} }, bots: [], connected: true, canEditSettings: true, ...more } as never)))
   render()
   await settle()
 })
@@ -129,6 +145,32 @@ describe('sending in a group room', () => {
     expect(threads()).toBe(0)
     expect(landed.style.translate).toBe('')
     expect(scroller().scrollTop).toBe(1500)
+    expect(frames).toHaveLength(0)
+  })
+
+  it('carries on in a room someone else hosts, whose log has your post as yours', () => {
+    const copy = parseCopies({
+      ok: true,
+      copies: [{ room_id: 'r1', name: 'Trip', link: 'L1', from: 'Ana', members: [{ member_id: 'l4-1', handle: 'h', owner: 'Bo' }], yours: [{ member_id: 'l4-1', profile: 'default', handle: 'h' }], status: 'started', last_seq: 1 }]
+    })![0]!
+    const show = () => render({ copy, canPostInCopy: true })
+    const event = (seq: number, text: string, post?: unknown) => eventFromWire({ seq, event_id: `host-${seq}`, kind: 'message.user', actor: { kind: 'user', id: 'u' }, payload: { text }, ...(post ? { post } : {}) })
+    Object.assign(copied, { events: [event(1, 'Where to?')], outbox: [], posts: {} })
+    show()
+    copied.outbox = [{ eventId: 'mine', text: 'Lisbon' }]
+    show()
+    run(50)
+    expect(threads()).toBe(1)
+    const rising = host.querySelector<HTMLElement>('.user.pending')!.style.translate
+    expect(rising).not.toBe('')
+    // As the plugin marks your own post: no `by`.
+    Object.assign(copied, { events: [...copied.events, event(2, 'Bo: Lisbon', {})], outbox: [], posts: { mine: { eventId: 'mine', status: { kind: 'posted', seq: 2 } } } })
+    show()
+    expect(host.querySelector<HTMLElement>('.user[data-key="host-2"]')!.style.translate).toBe(rising)
+    run(17)
+    expect(threads()).toBe(1)
+    run(GLIDE_MS + 400)
+    expect(threads()).toBe(0)
     expect(frames).toHaveLength(0)
   })
 

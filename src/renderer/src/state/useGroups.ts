@@ -226,6 +226,11 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   /** What Hermes named each message sent from here, by the id it was sent under: the log draws it under that name. */
   const landed = useRef(new Map<string, string>())
   const landedAs = useCallback((eventId: string) => landed.current.get(eventId), [])
+  const noteLanded = useCallback((eventId: string, as: string) => {
+    landed.current.set(eventId, as)
+    // Only a send still settling on screen asks.
+    if (landed.current.size > 20) landed.current.delete(landed.current.keys().next().value!)
+  }, [])
   const pendingRef = useRef(pending)
   pendingRef.current = pending
   const linkedRef = useRef(linked)
@@ -351,12 +356,12 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
           for (const p of pendingRef.current) {
             const opened = userEvents.find(e => e.payload.thread_id === p.eventId)
             if (opened) {
-              landed.current.set(p.eventId, opened.eventId)
+              noteLanded(p.eventId, opened.eventId)
               continue
             }
             const filed = await userEventId(p.eventId)
             if (eventIds.has(filed)) {
-              landed.current.set(p.eventId, filed)
+              noteLanded(p.eventId, filed)
               accepted.add(p.eventId)
             }
             if (mine !== ticket.current) return
@@ -365,7 +370,7 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
         setPending(current => current.filter(p => !accepted.has(p.eventId)))
       }
     },
-    [schedulePeople]
+    [schedulePeople, noteLanded]
   )
 
   const readState = useCallback(async (id: string, mine: number) => {
@@ -456,7 +461,7 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
         if (mine === ticket.current) {
           const sent = eventFromWire(result?.event)
           if (sent) {
-            landed.current.set(eventId, sent.eventId)
+            noteLanded(eventId, sent.eventId)
             setEvents(current => mergeEvents(current, [sent]))
             setPending(current => current.filter(p => p.eventId !== eventId))
           }
@@ -467,7 +472,7 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
         if (mine === ticket.current) setPending(current => current.map(p => (p.eventId === eventId ? { ...p, failed: message(e) } : p)))
       }
     },
-    [roomId, readLog, viaPlugin]
+    [roomId, readLog, viaPlugin, noteLanded]
   )
 
   const stop = useCallback(async () => {
