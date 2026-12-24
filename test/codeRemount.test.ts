@@ -22,18 +22,23 @@ async function drawer(windowChoices = new Map<string, string>()) {
   http.mockReset()
   const open = vi.fn(async (_path: string, query: { id: string }, _host: string) => ({ ok: true, id: 'socket-' + query.id }))
   const send = vi.fn()
+  type Event = { id: string; type: 'open' | 'close' }
+  const listeners = new Set<(event: Event) => void>()
   vi.stubGlobal('conduit', {
-    platform: 'linux', liveOpen: open, liveClose: vi.fn(), liveSend: send, onLive: () => () => {}
+    platform: 'linux', liveOpen: open, liveClose: vi.fn(), liveSend: send, onLive: (listener: (event: Event) => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }
   })
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = await import(/* @vite-ignore */ path) as { TerminalDrawer: (props: Record<string, unknown>) => null }
   const host = document.createElement('div')
   document.body.append(host)
   const tree = createRoot(host)
-  const mount = async (rows: ReturnType<typeof list>, root = '/fixture', profile = 'dev', hostKey = 'https://example.invalid') => {
+  const mount = async (rows: ReturnType<typeof list>, root = '/fixture', profile = 'dev', hostKey = 'https://example.invalid', connection = windowChoices) => {
     http.mockResolvedValueOnce(rows)
     act(() => tree.render(createElement(TerminalDrawer, {
-      key: JSON.stringify([hostKey, profile, root]), code: true, root, profile, hostKey, windowChoices,
+      key: JSON.stringify([hostKey, profile, root]), code: true, root, profile, hostKey, windowChoices: connection,
       folded: false, onFold: () => {}, shells: true, steps: [], at: null, botTurn: 0
     })))
     await settle()
@@ -42,6 +47,9 @@ async function drawer(windowChoices = new Map<string, string>()) {
   const click = (selector: string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click())
   return {
     mount, click, host, send, open,
+    emit: (id: string, type: Event['type']) => act(() => {
+      listeners.forEach(listener => listener({ id: 'socket-' + id, type }))
+    }),
     leave: () => act(() => tree.render(null)),
     selected: () => host.querySelector('[role=tab][aria-selected=true]')?.textContent,
     input: () => host.querySelector('.bench-terminal:not([hidden]) textarea'),
@@ -225,3 +233,64 @@ it.each(['pin', 'hide', 'close'])('a tab visit in an older window preserves anot
     expect(b.send).not.toHaveBeenCalled()
   } finally { a.dispose(); b.dispose() }
 })
+
+function attachField(d: Awaited<ReturnType<typeof drawer>>) {
+  d.click('button[title^="Sessions"]')
+  const group = d.host.querySelector<HTMLElement>('[role=group][aria-label="Attach to an existing tmux session"]')!
+  const field = group.querySelector('textarea')!
+  const type = (name: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, name)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const button = () => [...group.querySelectorAll('button')].find(b => b.textContent === 'Insert')
+  return { type, button, group }
+}
+
+it('previews the exact existing name and pastes once into the selected xterm without Return', async () => {
+  const d = await drawer()
+  try {
+    await d.mount(list('other', 'chosen'))
+    d.emit('other', 'open')
+    d.emit('chosen', 'open')
+    d.send.mockClear()
+    const a = attachField(d)
+    for (const value of ['build\nother', 'x'.repeat(65), '', 'build*', 'a:b']) {
+      a.type(value)
+      expect(a.button()).toBeUndefined()
+    }
+    a.type('Build_7')
+    const command = "tmux -N attach-session -t '=Build_7'"
+    expect(a.group.querySelector('code')?.textContent).toBe(command)
+    expect(d.send).not.toHaveBeenCalled()
+    act(() => a.button()!.click())
+    expect(d.send.mock.calls.map(([id, data]) => [id, JSON.parse(data)])).toEqual([
+      ['socket-chosen', { type: 'input', data: command }]
+    ])
+    expect(d.open).toHaveBeenCalledTimes(2)
+    expect(http).toHaveBeenCalledTimes(1)
+  } finally { d.dispose() }
+})
+
+it.each(['socket', 'sign-in', 'folder', 'dashboard', 'profile', 'selection'])(
+  'refuses a pending exact attach after a change of %s', async change => {
+    const d = await drawer()
+    try {
+      await d.mount(list('other', 'chosen'))
+      d.emit('other', 'open')
+      d.emit('chosen', 'open')
+      const a = attachField(d)
+      a.type('Build_7')
+      const button = a.button()!
+      expect(button.disabled).toBe(false)
+      if (change === 'socket') d.emit('chosen', 'open')
+      if (change === 'selection') d.click('[role=tab]')
+      if (change === 'sign-in') await d.mount(list('other', 'chosen'), undefined, undefined, undefined, new Map())
+      if (change === 'folder') await d.mount(list('chosen'), '/new')
+      if (change === 'profile') await d.mount(list('chosen'), undefined, 'work')
+      if (change === 'dashboard') await d.mount(list('chosen'), undefined, 'dev', 'https://other.invalid')
+      d.send.mockClear()
+      act(() => button.click())
+      expect(d.send).not.toHaveBeenCalled()
+    } finally { d.dispose() }
+  }
+)

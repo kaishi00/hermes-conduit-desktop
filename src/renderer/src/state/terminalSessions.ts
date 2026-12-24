@@ -64,6 +64,13 @@ export function recentFolders(host: string, profile?: string): string[] {
   } catch { return [] }
 }
 
+export function tmuxAttachCommand(name: string) {
+  // tmux also tries client names and tty aliases before rejecting an exact target.
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name) || /^(?:tty|pty|client-|console$|ptmx$)/.test(name)) return null
+  // -N never starts a server. Quote the exact-match prefix for shells such as zsh.
+  return "tmux -N attach-session -t '=" + name + "'"
+}
+
 export function tmuxCommand(name: string) {
   return /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name) ? 'tmux new-session -A -s ' + name : null
 }

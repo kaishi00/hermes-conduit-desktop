@@ -56,9 +56,19 @@ A Hermes update or restart can end an ordinary shell. Before starting a
 long task, open **Sessions** and enter a name such as `project-1` beside
 `tmux new-session -A -s`. Choose **Insert**, review the command at a clean
 shell prompt and press Return. Run your task inside tmux. After a restart,
-open a new shell on the same host and check `tmux ls`. Repeat the named
-command to rejoin a surviving session. It creates an empty session if the
-name is absent. A host reboot or a stopped tmux server can lose that work.
+open a shell on the same host and check `tmux ls`. In **Sessions → Attach to an
+existing tmux session**, enter the exact name. Check the command, then
+choose **Insert** at an empty shell prompt and press Return yourself.
+`tmux -N attach-session -t '=project-1'` requires a running tmux server
+with support for -N and exact targets. It won't create a session or match
+a longer name by prefix. The separate new-session command can create one.
+
+This shortcut inserts text. It cannot verify the session behind a name
+or detect name reuse. tmux sessions belong to the host's tmux server and
+can be in a different directory from the selected shell. Use simple ASCII
+names starting with a letter, digit or underscore, up to 64 characters,
+with hyphens allowed after the first character. Avoid terminal device
+and client names. A host reboot or a stopped tmux server can lose work.
 `claude --resume` opens saved Claude conversations independently of tmux.
 
 ## Command shortcuts

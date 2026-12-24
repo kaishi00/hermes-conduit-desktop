@@ -80795,5 +80795,35 @@
     "tr": "Kontrol karakterleri olmadan tek satır kullanın.",
     "zh-Hans": "请使用单行文本且不要包含控制字符。",
     "zh-Hant": "請使用單行文字且不要包含控制字元。"
+  },
+  "Attach to an existing tmux session": {
+    "de": "Mit bestehender tmux-Sitzung verbinden",
+    "es": "Conectarse a una sesión de tmux existente",
+    "fr": "Rejoindre une session tmux existante",
+    "id": "Hubungkan ke sesi tmux yang sudah ada",
+    "it": "Collegati a una sessione tmux esistente",
+    "ja": "既存の tmux セッションに接続",
+    "ko": "기존 tmux 세션에 연결",
+    "pl": "Dołącz do istniejącej sesji tmux",
+    "pt-BR": "Conectar a uma sessão existente do tmux",
+    "ru": "Подключиться к существующему сеансу tmux",
+    "tr": "Mevcut bir tmux oturumuna bağlan",
+    "zh-Hans": "连接到已有的 tmux 会话",
+    "zh-Hant": "連接到現有的 tmux 工作階段"
+  },
+  "Enter a plain session name (1–64 letters A–Z, digits, _ or -). Avoid device names.": {
+    "de": "Einfachen Sitzungsnamen eingeben (1–64 Zeichen, A–Z, a–z, Ziffern, _ oder -). Keine Gerätenamen verwenden.",
+    "es": "Escribe un nombre de sesión sencillo (1–64 caracteres, A–Z, a–z, dígitos, _ o -). Evita los nombres de dispositivos.",
+    "fr": "Saisissez un nom de session simple (1 à 64 caractères, A–Z, a–z, chiffres, _ ou -). Évitez les noms de périphériques.",
+    "id": "Masukkan nama sesi sederhana (1–64 karakter, A–Z, a–z, angka, _ atau -). Hindari nama perangkat.",
+    "it": "Inserisci un nome di sessione semplice (1–64 caratteri, A–Z, a–z, cifre, _ o -). Evita i nomi di dispositivi.",
+    "ja": "セッション名には半角英数字、_、- を 1～64 文字で入力してください。デバイス名は避けてください。",
+    "ko": "세션 이름은 영문자, 숫자, _ 또는 -로 1~64자 이내로 입력하세요. 장치 이름은 피하세요.",
+    "pl": "Wpisz prostą nazwę sesji (1–64 znaki, A–Z, a–z, cyfry, _ lub -). Unikaj nazw urządzeń.",
+    "pt-BR": "Digite um nome simples de sessão (1 a 64 caracteres, A–Z, a–z, dígitos, _ ou -). Evite nomes de dispositivos.",
+    "ru": "Введите простое имя сеанса (1–64 символа, A–Z, a–z, цифры, _ или -). Не используйте имена устройств.",
+    "tr": "Basit bir oturum adı girin (1–64 karakter, A–Z, a–z, rakam, _ veya -). Aygıt adlarından kaçının.",
+    "zh-Hans": "请输入简单的会话名称（1–64 个英文字母、数字、_ 或 -）。请勿使用设备名。",
+    "zh-Hant": "請輸入簡單的工作階段名稱（1–64 個英文字母、數字、_ 或 -）。請勿使用裝置名稱。"
   }
 }

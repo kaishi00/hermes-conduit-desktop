@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { terminalScope } from '../src/renderer/src/state/terminalPanes'
 import {
-  readSessions, saveSessions, updateSession, removeSession, recentFolders, tmuxCommand,
+  readSessions, saveSessions, updateSession, removeSession, recentFolders, tmuxAttachCommand, tmuxCommand,
   readShortcuts, saveShortcuts, singleLine, terminalCommands
 } from '../src/renderer/src/state/terminalSessions'
 
@@ -47,6 +47,16 @@ describe('local Code sessions', () => {
     expect(readSessions(scope)).toEqual({ pinned: ['kept'], recent: [], hidden: [], closed: [] })
     expect(readSessions(elsewhere).hidden).toEqual(['old'])
   })
+  it('targets an exact existing tmux session and never completes an unsafe name', () => {
+    for (const name of ['project-1', 'Build_7', '_', '0', 'a'.repeat(64)]) {
+      expect(tmuxAttachCommand(name)).toBe("tmux -N attach-session -t '=" + name + "'")
+    }
+    for (const bad of ['', 'a'.repeat(65), '-x', ' work', 'work ', 'a b', 'a.b', 'a:b', 'a;b', 'a\n', 'a\r',
+      'a\t', 'a\0', 'é', 'work*', '$x', '=name', "a'b", '$(id)', 'tty001', 'ptmx', 'console', 'client-123']) {
+      expect(tmuxAttachCommand(bad)).toBeNull()
+    }
+  })
+
   it('only builds a named tmux command from a plain identifier', () => {
     expect(tmuxCommand('project-1')).toEqual('tmux new-session -A -s project-1')
     for (const bad of ['', '-x', 'a b', 'a.b', 'a;b', 'a\n', '$x', 'a'.repeat(65)]) expect(tmuxCommand(bad)).toBeNull()

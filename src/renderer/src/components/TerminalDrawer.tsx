@@ -397,7 +397,7 @@ export function TerminalDrawer({
     }} ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
       {code && (available || readFailed !== null) && <TerminalSessions available={available} start={() => void start()} key={scope} rows={rows} scope={scope} sessions={sessions} change={change}
         resume={id => void resume(id)} refresh={() => void read()} busy={changing || starting}
-        active={shownId} connected={connected} focus={() => shownId && clients.get(shownId)?.focus()} />}
+        active={shownId} connection={windowChoices} connected={connected} focus={() => shownId && clients.get(shownId)?.focus()} />}
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
         font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
         connected={id => liveSockets.current.has(id)}
@@ -472,7 +472,7 @@ export function TerminalDrawer({
         ) : null}
 
         {all.map(row => (
-          <TerminalView connected={connected} code={code} key={row.id} row={row} profile={profile} dashboard={hostKey ?? undefined} clients={clients}
+          <TerminalView shortcutOwner={windowChoices} connected={connected} code={code} key={row.id} row={row} profile={profile} dashboard={hostKey ?? undefined} clients={clients}
             shown={geometry.boxes.has(row.id) && !folded} focused={row.id === shownId}
             box={code && geometry.boxes.size > 1 ? geometry.boxes.get(row.id) : undefined}
             font={code ? font : 12.5} onFocus={() => { if (row.id !== shownId) pick(row.id) }}
@@ -509,6 +509,7 @@ export function TerminalView({
   shown,
   focused,
   clients,
+  shortcutOwner,
   connected,
   box,
   font,
@@ -525,6 +526,7 @@ export function TerminalView({
   dashboard?: string
   shown: boolean
   focused: boolean
+  shortcutOwner?: object
   connected?: Map<string, (text: string) => boolean>
   clients: Map<string, Terminal>
   box?: Box
@@ -547,6 +549,8 @@ export function TerminalView({
   callbacks.current = { onEnded, onGone, onDisconnected, onLive }
   /** Opens the socket again in this same terminal, keeping what it drew. */
   const reopen = useRef<(() => void) | null>(null)
+  const owner = useRef(shortcutOwner)
+  owner.current = shortcutOwner
 
   useEffect(() => {
     if (!host.current) return
@@ -577,6 +581,7 @@ export function TerminalView({
     let retry = 0
     let disposed = false
     /** A liveOpen is awaited now: one open at a time. */
+    let socketOwner: object | undefined
     let opening = false
     const send = (data: string) => {
       if (socket) window.conduit.liveSend(socket, data)
@@ -584,6 +589,7 @@ export function TerminalView({
     const open = async () => {
       if (opening) return
       opening = true
+      socketOwner = owner.current
       early = new Map()
       dropped = new Set()
       const opened = await window.conduit.liveOpen(TERMINALS_SOCKET, socketQuery(row.id, drawn.end, profile), dashboard)
@@ -620,7 +626,8 @@ export function TerminalView({
       if (event.id !== socket) return
       if (event.type === 'open') {
         connected?.set(row.id, text => {
-          if (disposed || !socket || exited || !singleLine(text)) return false
+          // A new sign-in at the same URL can leave this pane mounted.
+          if (socketOwner !== owner.current || disposed || !socket || exited || !singleLine(text)) return false
           term.paste(text)
           return true
         })

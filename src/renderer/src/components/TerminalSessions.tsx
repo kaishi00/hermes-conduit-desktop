@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import {
-  readShortcuts, saveShortcuts, singleLine, tmuxCommand, terminalCommands, validShortcut,
+  readShortcuts, saveShortcuts, singleLine, tmuxAttachCommand, tmuxCommand, terminalCommands, validShortcut,
   type Sessions, type SessionAction, type Shortcut
 } from '../state/terminalSessions'
 import type { TerminalRow } from '../state/terminals'
@@ -19,14 +19,18 @@ type Props = {
   refresh: () => void
   busy: boolean
   active: string | null
+  connection?: object
   connected: Map<string, (text: string) => boolean>
   focus: () => void
 }
 
-export function TerminalSessions({ start, available: ready, rows, scope, sessions, change, resume, refresh, busy, active, connected, focus }: Props) {
+export function TerminalSessions({ start, available: ready, rows, scope, sessions, change, resume, refresh, busy, active, connection, connected, focus }: Props) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('main')
   const tmux = tmuxCommand(name)
+  const [existing, setExisting] = useState('')
+  const attach = tmuxAttachCommand(existing)
+  const attachLabel = t('Attach to an existing tmux session')
   const [query, setQuery] = useState('')
   const [custom, setCustom] = useState(() => readShortcuts(scope))
   const [draft, setDraft] = useState<(Shortcut & { index: number }) | null>(null)
@@ -55,6 +59,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
     // Bind insert to the specific open socket, not whichever tab is selected later.
     target.current = active ? connected.get(active) : undefined
     setQuery('')
+    setExisting('')
     setDraft(null)
     setNote('')
     setOpen(true)
@@ -66,8 +71,15 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
     setNote('')
     setQuery('')
   }
+  // Invalidate even a round trip back to the original pane while Sessions is open.
+  useEffect(() => { target.current = undefined }, [active, scope, connection, away])
+
+  const selected = ready && !busy && !away && rows.some(row => row.id === active && !row.exited)
+  function canInsert() {
+    return selected && active && target.current && target.current === connected.get(active)
+  }
   function insert(command: string) {
-    if (!active || rows.some(row => row.id === active && row.exited) || !singleLine(command) || !target.current || target.current !== connected.get(active) || !target.current(command)) {
+    if (!canInsert() || !singleLine(command) || !target.current?.(command)) {
       setNote(t('This terminal is no longer running.'))
       return
     }
@@ -107,9 +119,9 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
     }
   })
 
-  const controls = (command: string) => <>
+  const controls = (command: string, copyOnly = false) => <>
     <button className="terminal-action" data-result onClick={() => { window.conduit.copyText(command); setNote(t('Copied')) }}>{t('Copy')}</button>
-    <button className="terminal-action" disabled={!target.current || !active || rows.some(row => row.id === active && row.exited) || busy || connected.get(active) !== target.current} onClick={() => insert(command)}>{t('Insert')}</button>
+    <button className="terminal-action" disabled={copyOnly || !canInsert()} onClick={() => insert(command)}>{t('Insert')}</button>
   </>
   return <div ref={bar} className="terminal-sessions">
     <div className="terminal-tools">
@@ -189,6 +201,17 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
         <button className="terminal-action" disabled={!!draft} onClick={() => setDraft({ index, label, command })}>{t('Edit')}</button>
         <button className="terminal-action" disabled={!!draft} onClick={() => save(custom.filter((_, i) => i !== index))}>{t('Delete')}</button>
       </div>)}
+      {matches(attachLabel + ' tmux attach-session') && <div role="group" aria-label={attachLabel}>
+        <h4>{attachLabel}</h4>
+        <textarea rows={1} aria-label={attachLabel} value={existing} placeholder={t('Name')}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off"
+          aria-invalid={!!existing && !attach} onChange={e => setExisting(e.target.value)} />
+        {existing && !attach && <p role="alert">{t('Enter a plain session name (1–64 letters A–Z, digits, _ or -). Avoid device names.')}</p>}
+        {attach && <div className="session-line">
+          <code>{attach}</code>
+          {controls(attach, !scope || !connection)}
+        </div>}
+      </div>}
       <h4>{t('Copy Command')}</h4>
       {terminalCommands.filter(matches).map(command => <div key={command} className="session-line">
         <code>{command}{command.endsWith(' ') ? '‹' + t('Name') + '›' : ''}</code>
