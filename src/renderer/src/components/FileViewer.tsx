@@ -109,7 +109,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   const [draft, setDraft] = useState<string | null>(null)
   const [version, setVersion] = useState<number | undefined>(undefined)
   const [saving, setSaving] = useState(false)
-  const savingRef = useRef(false)
+  const pendingSave = useRef<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -217,8 +217,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   /** Save: over the version editing began from, and (asked first) whatever the host has now when it moved on. */
   const save = async (replace = false) => {
     const content = draftRef.current
-    if (content === null || savingRef.current) return
-    savingRef.current = true
+    if (content === null || pendingSave.current !== null) return
+    pendingSave.current = content
     setSaving(true)
     setNote(null)
     const root = editRoot(path)
@@ -236,13 +236,13 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
       if (draftRef.current === content) setDraft(null)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
-      savingRef.current = false
+      pendingSave.current = null
       setSaving(false)
       if ((e as { code?: unknown }).code === 409 && (await askOnce(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
       setNote(text)
       return
     }
-    savingRef.current = false
+    pendingSave.current = null
     setSaving(false)
   }
   /** Done and Escape, asking first when the words typed here would go. */
@@ -251,8 +251,10 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     if (asking.current) return
     const typed = draftRef.current
     const read = shown && 'text' in shown ? shown.text : null
-    // A save already sent carries only the words it captured, so words typed since then still need the question.
-    if (typed !== null && typed !== read && !(await askOnce(t('Discard unsaved changes?')))) return
+    // Undo can restore the opening text while a different version is still on its way to the host.
+    const pending = pendingSave.current
+    const changed = typed !== read || (pending !== null && typed !== pending)
+    if (typed !== null && changed && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
     onClose()
   }, [shown, onClose])

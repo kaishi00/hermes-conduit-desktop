@@ -288,6 +288,45 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(editor!.value).toBe('first line, corrected while saving')
   })
 
+  it('keeps an undo back to the original text while a different save is pending', async () => {
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    state.hold = true
+    type('')
+    act(() => button('Save')!.click())
+    await settle()
+    type('first line')
+    state.answer = false
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    expect(state.saves.map(s => s.content)).toEqual([''])
+    state.hold = false
+    act(() => state.release!())
+    await settle()
+    expect(document.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('first line')
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves.map(s => [s.content, s.expected_mtime])).toEqual([['', 1], ['first line', 2]])
+  })
+
+  it('closes without a discard question when the pending save and draft both match the original', async () => {
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    state.hold = true
+    act(() => button('Save')!.click())
+    await settle()
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual([])
+    expect(closed).toHaveBeenCalledOnce()
+    act(() => state.release!())
+    await settle()
+  })
+
   it('asks before Done while a save is still running, since the words typed after it began are not in it', async () => {
     state.hold = true
     const { button, closed } = await mount({ path: '/r/notes.txt' })
