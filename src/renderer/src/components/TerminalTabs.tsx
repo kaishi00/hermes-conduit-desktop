@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Terminal } from '@xterm/xterm'
 import { t } from '@shared/i18n'
@@ -69,10 +69,19 @@ export function TerminalTabs({ rows, active, panes, zoomed, font, busy, availabl
     setCopied(false)
   }
   function end() { dismiss(); focus() }
+  // Chromium ignores focus while the destination xterm is still hidden.
+  // Consume only this activation on the next commit. Arrow keys stay on the strip.
+  const focusAfterPick = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = focusAfterPick.current
+    focusAfterPick.current = null
+    if (id === active && !away) clients.get(id)?.focus()
+  })
   function select(id: string) {
     dismiss()
+    focusAfterPick.current = id === active ? null : id
     pick(id)
-    clients.get(id)?.focus()
+    if (id === active) focus()
   }
   function step(items: string[], by: number) {
     select(items[(items.indexOf(active) + by + items.length) % items.length]!)

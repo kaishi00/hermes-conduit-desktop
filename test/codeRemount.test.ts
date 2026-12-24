@@ -322,3 +322,27 @@ it('keeps input on the shortcut target when an earlier Resume returns late', asy
     expect(d.open).toHaveBeenCalledTimes(2)
   } finally { d.dispose() }
 })
+
+it('focuses the newly visible input on activation and leaves arrow navigation on the tabs', async () => {
+  const d = await drawer()
+  try {
+    await d.mount(list('first', 'second'))
+    const [first, second] = d.host.querySelectorAll<HTMLButtonElement>('[role=tab]')
+    const input = d.host.querySelector<HTMLTextAreaElement>('.bench-terminal[hidden] textarea')!
+    const focusWhileVisible: boolean[] = []
+    input.addEventListener('focus', () => focusWhileVisible.push(!input.closest('[hidden]')))
+    act(() => { first.focus(); first.click() })
+    expect(d.selected()).toBe('first')
+    expect(focusWhileVisible).toEqual([true])
+    expect(document.activeElement).toBe(input)
+    act(() => {
+      first.focus()
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    await frame()
+    expect(d.selected()).toBe('second')
+    expect(document.activeElement).toBe(second)
+    expect(d.open).toHaveBeenCalledTimes(2)
+    expect(d.send).not.toHaveBeenCalled()
+  } finally { d.dispose() }
+})
