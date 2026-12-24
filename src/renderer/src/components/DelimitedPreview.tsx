@@ -71,7 +71,7 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
                     const active = sort?.column === column
                     return (
                       <th key={column} scope="col" aria-sort={active ? sort.descending ? 'descending' : 'ascending' : undefined}>
-                        <button type="button" onClick={() => toggle(column)}>
+                        <button type="button" className="link" onClick={() => toggle(column)}>
                           <span>{t('Column')} {column + 1}</span>
                           {header && name && <b dir="auto" title={name}>{name}</b>}
                           <span aria-hidden="true">{active ? sort.descending ? '↓' : '↑' : '↕'}</span>

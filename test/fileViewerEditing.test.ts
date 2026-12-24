@@ -98,6 +98,42 @@ const mount = async (file: { path: string; profile?: string }) => {
 }
 
 describe('a staged table opens from its bytes', () => {
+  it('keeps record identity when sorting and filtering a nullable decimal column', async () => {
+    const path = '../src/renderer/src/components/FileViewer.tsx'
+    const { FileViewer } = (await import(/* @vite-ignore */ path)) as { FileViewer: unknown }
+    const root = createRoot(document.createElement('div'))
+    const text = ['Name,Value', 'blank,', 'keep A,-2', 'keep B,-10', 'keep C,0.2', 'keep D,0.11',
+      ...Array.from({ length: 21 }, (_, i) => 'other,' + (i + 1))].join('\n')
+    const staged = { name: 'amounts.csv', mime: 'text/csv', base64: btoa(text) }
+    act(() => root.render(createElement(FileViewer as never, { file: { staged }, name: staged.name, onClose: vi.fn() } as never)))
+    const numbers = () => [...document.querySelectorAll('tbody th')].map(cell => Number(cell.textContent))
+    const click = (name: string) => act(() => [...document.querySelectorAll('button')].find(b => b.textContent === name)!.click())
+    const sort = () => act(() => document.querySelectorAll<HTMLButtonElement>('thead button')[1].click())
+    try {
+      sort()
+      expect(numbers().slice(0, 4)).toEqual([4, 3, 6, 5])
+      click('Forward')
+      expect(numbers()).toEqual([2])
+      const input = document.querySelector<HTMLInputElement>('input[type=search]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'keep')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(numbers()).toEqual([4, 3, 6, 5])
+      click('Source')
+      expect(document.querySelector('pre')?.textContent).toBe(text)
+      click('Table')
+      expect(numbers()).toEqual([4, 3, 6, 5])
+      sort()
+      expect(numbers()).toEqual([5, 6, 3, 4])
+      sort()
+      expect(numbers()).toEqual([3, 4, 5, 6])
+      expect(state.saves).toHaveLength(0)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('pages, filters and shows the original source without sending or saving it', async () => {
     const path = '../src/renderer/src/components/FileViewer.tsx'
     const { FileViewer } = (await import(/* @vite-ignore */ path)) as { FileViewer: unknown }
@@ -123,6 +159,12 @@ describe('a staged table opens from its bytes', () => {
     expect(document.querySelector('pre')?.textContent).toBe(text)
     click('Table')
     expect(numbers()).toEqual(['16'])
+    show(btoa('one,two,three\nx,y,3\nx,y,2'))
+    act(() => document.querySelectorAll<HTMLButtonElement>('thead button')[2].click())
+    expect(numbers()).toEqual(['3', '2'])
+    show(btoa('one,two\n3,4\n5,6'))
+    expect(numbers()).toEqual(['2', '3'])
+    expect(document.querySelector('th[aria-sort]')).toBeNull()
     show(btoa('one,two\n3,4'))
     expect(numbers()).toEqual(['2'])
     act(() => document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
