@@ -268,8 +268,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     pendingSave.current = null
     setSaving(false)
   }
-  /** Cancel returns to the preview. Done and Escape also close the viewer. */
-  const finish = useCallback(async (closeViewer: boolean) => {
+  /** Done and Escape, asking first when the words typed here would go. */
+  const close = useCallback(async () => {
     // An ask is up: Escape belongs to its dialog, which cancels it.
     if (asking.current) return
     const typed = draftRef.current
@@ -279,20 +279,19 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     const changed = typed !== read || (pending !== null && typed !== pending)
     if (typed !== null && changed && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
-    setNote(null)
-    if (closeViewer) onClose()
+    onClose()
   }, [shown, onClose])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
         event.preventDefault()
         event.stopPropagation()
-        void finish(true)
+        void close()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [finish])
+  }, [close])
   const unplayable = () => setShown({ error: t("Couldn't open this file.") })
   const body = () => {
     if (draft !== null)
@@ -365,7 +364,14 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
           </span>
           {draft !== null ? (
             <>
-              <button className="secondary" disabled={saving} onClick={() => void finish(false)}>
+              <button
+                className="secondary"
+                disabled={saving}
+                onClick={() => {
+                  setDraft(null)
+                  setNote(null)
+                }}
+              >
                 {t('Cancel')}
               </button>
               <button className="primary" disabled={saving} onClick={() => void save()}>
@@ -391,7 +397,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
               ) : null}
             </>
           )}
-          <button className="secondary" onClick={() => void finish(true)}>
+          <button className="secondary" onClick={() => void close()}>
             {t('Done')}
           </button>
         </div>
