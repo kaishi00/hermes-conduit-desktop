@@ -18,14 +18,14 @@ afterEach(() => {
   localStorage.clear()
 })
 
-async function drawer(windowChoices = new Map<string, string>()) {
+async function drawer(windowChoices = new Map<string, string>(), platform = 'linux') {
   http.mockReset()
   const open = vi.fn(async (_path: string, query: { id: string }, _host: string) => ({ ok: true, id: 'socket-' + query.id }))
   const send = vi.fn()
   type Event = { id: string; type: 'open' | 'close' }
   const listeners = new Set<(event: Event) => void>()
   vi.stubGlobal('conduit', {
-    platform: 'linux', liveOpen: open, liveClose: vi.fn(), liveSend: send, onLive: (listener: (event: Event) => void) => {
+    platform, liveOpen: open, liveClose: vi.fn(), liveSend: send, onLive: (listener: (event: Event) => void) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     }
@@ -395,6 +395,43 @@ it('focuses the newly visible input on activation and leaves arrow navigation on
   } finally { d.dispose() }
 })
 
+it('keeps an unsaved shortcut in this connection and lets Resume work with Sessions dismissed', async () => {
+  const d = await drawer(new Map(), 'darwin')
+  const toggle = () => d.click('button[title^="Sessions"]')
+  const key = (key: string, modifiers: KeyboardEventInit = {}) => act(() => {
+    d.host.querySelector('.bench-drawer')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...modifiers }))
+  })
+  const field = () => d.host.querySelector<HTMLTextAreaElement>('.session-list form textarea')
+  try {
+    await d.mount(list('one', 'two'))
+    d.click('[role=tab]')
+    toggle()
+    act(() => { [...d.host.querySelectorAll('button')].find(b => b.textContent?.trim() === '+ Add')!.click() })
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), 'tmux ls')
+      field()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    key('o', { metaKey: true, shiftKey: true })
+    expect(field()?.value).toBe('tmux ls')
+    key('t', { metaKey: true, shiftKey: true })
+    expect(http).toHaveBeenCalledTimes(1)
+    act(() => { d.input()!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+    expect(field()).toBeNull()
+    http.mockResolvedValueOnce(list('one', 'two'))
+    key('t', { metaKey: true, shiftKey: true })
+    await settle()
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET'])
+    toggle()
+    expect(field()?.value).toBe('tmux ls')
+    expect(localStorage.getItem('conduit.codeShortcuts')).toBeNull()
+    toggle()
+    await d.mount(list('one', 'two'), undefined, undefined, undefined, new Map())
+    toggle()
+    expect(field()).toBeNull()
+    expect(d.send.mock.calls.filter(([, data]) => JSON.parse(data).type === 'input')).toEqual([])
+  } finally { d.dispose() }
+})
+
 it('keeps shortcuts saved by another Code window and refuses a stale edit or delete', async () => {
   const a = await drawer()
   const b = await drawer()
@@ -429,7 +466,11 @@ it('keeps shortcuts saved by another Code window and refuses a stale edit or del
 
     draft(a, 'newer', 'Edit')
     draft(b, 'older', 'Edit')
+    open(b)
     press(a, 'Save')
+    open(b)
+    expect(commands(b)).toEqual(['newer', 'bravo'])
+    expect(b.host.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('older')
     press(b, 'Save')
     expect(b.host.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('older')
     expect(b.host.querySelector('[role=status]')?.textContent).toContain('changed')
