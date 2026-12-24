@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import {
-  readShortcuts, saveShortcuts, singleLine, tmuxAttachCommand, tmuxCommand, terminalCommands, validShortcut,
+  readShortcuts, saveShortcut, singleLine, tmuxAttachCommand, tmuxCommand, terminalCommands, validShortcut,
   type Sessions, type SessionAction, type Shortcut
 } from '../state/terminalSessions'
 import type { TerminalRow } from '../state/terminals'
@@ -32,7 +32,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
   const attach = tmuxAttachCommand(existing)
   const attachLabel = t('Attach to an existing tmux session')
   const [query, setQuery] = useState('')
-  const [custom, setCustom] = useState(() => readShortcuts(scope))
+  const [custom, setCustom] = useState<Shortcut[]>([])
   const [draft, setDraft] = useState<(Shortcut & { index: number }) | null>(null)
   const [note, setNote] = useState('')
   const away = useContext(PaneAway)
@@ -60,12 +60,23 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
     target.current = active ? connected.get(active) : undefined
     setQuery('')
     setExisting('')
-    setDraft(null)
-    setNote('')
+    cancelEdit()
     setOpen(true)
   }
-  function save(items: Shortcut[]) {
-    if (!saveShortcuts(scope, items)) { setNote(t('Couldn’t save that. Try again.')); return }
+  function cancelEdit() {
+    setCustom(readShortcuts(scope))
+    setDraft(null)
+    setNote('')
+  }
+  function save(index: number, next?: Shortcut) {
+    const items = saveShortcut(scope, custom, index, next)
+    if (items === 'changed') {
+      // Retain an edit and its original target even if Save is pressed twice.
+      if (!draft) setCustom(readShortcuts(scope))
+      setNote(t('Shortcuts changed in another window. Your change wasn’t saved.'))
+      return
+    }
+    if (!items) { setNote(t('Couldn’t save that. Try again.')); return }
     setCustom(items)
     setDraft(null)
     setNote('')
@@ -94,7 +105,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
     const keys = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented || !(event.target instanceof Node) || !drawer.contains(event.target)) return
       if (open && event.key === 'Escape') {
-        if (draft) setDraft(null)
+        if (draft) cancelEdit()
         else { setOpen(false); toggle.current?.focus() }
       } else if (event.key.toLowerCase() === 'o' && event.shiftKey && !event.altKey && (mac
         ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
@@ -183,9 +194,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
       {draft && <form onSubmit={e => {
         e.preventDefault()
         if (!validShortcut(draft)) return
-        const items = [...custom]
-        items[draft.index] = { label: draft.label.trim(), command: draft.command }
-        save(items)
+        save(draft.index, { label: draft.label.trim(), command: draft.command })
       }}>
         <p>{t('Saved as plain text on this device. Never enter secrets.')}</p>
         <input autoFocus aria-label={t('Name')} placeholder={t('Name')} maxLength={80} value={draft.label} onChange={e => setDraft({ ...draft, label: e.target.value })} />
@@ -193,13 +202,13 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
           onChange={e => setDraft({ ...draft, command: e.target.value })} />
         {draft.command && !singleLine(draft.command) && <p role="alert">{t('Use a single line without control characters.')}</p>}
         <button className="terminal-action" disabled={!validShortcut(draft)}>{t('Save')}</button>
-        <button className="terminal-action" type="button" onClick={() => setDraft(null)}>{t('Cancel')}</button>
+        <button className="terminal-action" type="button" onClick={cancelEdit}>{t('Cancel')}</button>
       </form>}
       {custom.map(({ label, command }, index) => matches(label + ' ' + command) && <div className="session-line" key={index}>
         <span className="session-custom">{label}<code>{command}</code></span>
         {controls(command)}
         <button className="terminal-action" disabled={!!draft} onClick={() => setDraft({ index, label, command })}>{t('Edit')}</button>
-        <button className="terminal-action" disabled={!!draft} onClick={() => save(custom.filter((_, i) => i !== index))}>{t('Delete')}</button>
+        <button className="terminal-action" disabled={!!draft} onClick={() => save(index)}>{t('Delete')}</button>
       </div>)}
       {matches(attachLabel + ' tmux attach-session') && <div role="group" aria-label={attachLabel}>
         <h4>{attachLabel}</h4>

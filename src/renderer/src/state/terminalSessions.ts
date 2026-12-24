@@ -115,20 +115,34 @@ function custom(): Record<string, Shortcut[]> {
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {}
 }
 
-export function readShortcuts(scope: string | null) {
-  try {
-    const items = scope && custom()[scope]
-    return Array.isArray(items) ? items.filter(validShortcut).slice(0, 32) : []
-  } catch { return [] }
+function shortcuts(items: Shortcut[] | undefined) {
+  return Array.isArray(items) ? items.filter(validShortcut).slice(0, 32) : []
 }
 
-export function saveShortcuts(scope: string | null, items: Shortcut[]) {
-  if (!scope || items.length > 32 || !items.every(validShortcut)) return false
+export function readShortcuts(scope: string | null) {
+  try { return scope ? shortcuts(custom()[scope]) : [] } catch { return [] }
+}
+
+// Another Code window can change this workspace while Sessions is open.
+// Append to the latest list. Only edit or delete the row the user reviewed.
+export function saveShortcut(scope: string | null, shown: Shortcut[], index: number, next?: Shortcut) {
+  if (!scope || (next && !validShortcut(next))) return false
   try {
     const data = custom()
+    const items = shortcuts(data[scope])
+    if (index === shown.length && next) {
+      if (items.length >= 32) return 'changed'
+      items.push(next)
+    } else {
+      const before = shown[index]
+      const current = items[index]
+      if (!before || !current || before.label !== current.label || before.command !== current.command) return 'changed'
+      if (next) items[index] = next
+      else items.splice(index, 1)
+    }
     if (items.length) data[scope] = items.map(({ label, command }) => ({ label, command }))
     else delete data[scope]
     localStorage.setItem(shortcutsKey, JSON.stringify(data))
-    return true
+    return items
   } catch { return false }
 }

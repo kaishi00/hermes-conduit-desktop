@@ -346,3 +346,59 @@ it('focuses the newly visible input on activation and leaves arrow navigation on
     expect(d.send).not.toHaveBeenCalled()
   } finally { d.dispose() }
 })
+
+it('keeps shortcuts saved by another Code window and refuses a stale edit or delete', async () => {
+  const a = await drawer()
+  const b = await drawer()
+  const open = (d: typeof a) => d.click('button[title^="Sessions"]')
+  const press = (d: typeof a, name: string) => act(() => {
+    const control = [...d.host.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!
+    control.click()
+  })
+  const draft = (d: typeof a, label: string, action = '+ Add') => {
+    press(d, action)
+    act(() => {
+      for (const input of d.host.querySelectorAll('.session-list form input, .session-list form textarea')) {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, label)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+  }
+  const commands = (d: typeof a) => [...d.host.querySelectorAll('.session-custom code')].map(el => el.textContent)
+  try {
+    await a.mount(list('one'))
+    await b.mount(list('one'))
+    open(a)
+    open(b)
+    draft(a, 'alpha')
+    draft(b, 'bravo')
+    press(a, 'Save')
+    press(b, 'Save')
+    expect(commands(b)).toEqual(['alpha', 'bravo'])
+    open(a)
+    open(a)
+    expect(commands(a)).toEqual(['alpha', 'bravo'])
+
+    draft(a, 'newer', 'Edit')
+    draft(b, 'older', 'Edit')
+    press(a, 'Save')
+    press(b, 'Save')
+    expect(b.host.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('older')
+    expect(b.host.querySelector('[role=status]')?.textContent).toContain('changed')
+    press(b, 'Save')
+    press(b, 'Cancel')
+    expect(commands(b)).toEqual(['newer', 'bravo'])
+
+    press(a, 'Delete')
+    press(b, 'Delete')
+    expect(commands(b)).toEqual(['bravo'])
+    b.leave()
+    await b.mount(list('one'))
+    open(b)
+    expect(commands(b)).toEqual(['bravo'])
+    expect(b.send.mock.calls.filter(([, data]) => JSON.parse(data).type === 'input')).toEqual([])
+  } finally {
+    a.dispose()
+    b.dispose()
+  }
+})

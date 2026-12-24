@@ -54059,6 +54059,21 @@
     "zh-Hans": "无法读取机器人目录。",
     "zh-Hant": "無法讀取機器人目錄。"
   },
+  "Shortcuts changed in another window. Your change wasn’t saved.": {
+    "de": "Die Schnellbefehle wurden in einem anderen Fenster geändert. Deine Änderung wurde nicht gespeichert.",
+    "es": "Los atajos cambiaron en otra ventana. Tu cambio no se guardó.",
+    "fr": "Les raccourcis ont changé dans une autre fenêtre. Votre modification n’a pas été enregistrée.",
+    "id": "Perintah cepat berubah di jendela lain. Perubahanmu tidak disimpan.",
+    "it": "Le scorciatoie sono cambiate in un’altra finestra. La tua modifica non è stata salvata.",
+    "ja": "別のウインドウでショートカットが変更されました。変更内容は保存されませんでした。",
+    "ko": "다른 창에서 바로가기가 변경되어 변경 사항이 저장되지 않았습니다.",
+    "pl": "Skróty zmieniono w innym oknie. Nie zapisano Twojej zmiany.",
+    "pt-BR": "Os atalhos mudaram em outra janela. Sua alteração não foi salva.",
+    "ru": "Ярлыки изменились в другом окне. Ваше изменение не сохранено.",
+    "tr": "Kısayollar başka bir pencerede değişti. Değişikliğiniz kaydedilmedi.",
+    "zh-Hans": "其他窗口中的快捷指令已更改。你的更改未保存。",
+    "zh-Hant": "其他視窗中的捷徑已變更。你的變更未儲存。"
+  },
   "Couldn’t save that. Try again.": {
     "de": "Konnte das nicht speichern. Versuch es noch einmal.",
     "es": "No se pudo guardar. Inténtalo de nuevo.",

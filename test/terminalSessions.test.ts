@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { terminalScope } from '../src/renderer/src/state/terminalPanes'
 import {
   readSessions, saveSessions, updateSession, removeSession, recentFolders, tmuxAttachCommand, tmuxCommand,
-  readShortcuts, saveShortcuts, singleLine, terminalCommands
+  readShortcuts, saveShortcut, singleLine, terminalCommands
 } from '../src/renderer/src/state/terminalSessions'
 
 const scope = terminalScope('https://user:password@fixture.invalid/dashboard?key=secret', 'work', '/one')
@@ -64,18 +64,28 @@ describe('local Code sessions', () => {
   it('saves edits and deletes in one workspace and preserves intentional trailing space', () => {
     const command = 'tmux attach -t '
     expect(terminalCommands).toEqual(['claude --resume', 'claude --continue', 'tmux ls', 'tmux attach', command])
-    expect(saveShortcuts(scope, [{ label: 'First', command }])).toBe(true)
+    const first = [{ label: 'First', command }]
+    expect(saveShortcut(scope, [], 0, first[0])).toEqual(first)
     for (const key of other) expect(readShortcuts(key)).toEqual([])
     const edits = [{ label: 'Edited', command }]
-    expect(saveShortcuts(scope, edits)).toBe(true)
+    expect(saveShortcut(scope, first, 0, edits[0])).toEqual(edits)
     expect(readShortcuts(scope)).toEqual(edits)
-    expect(saveShortcuts(scope, [])).toBe(true)
+    expect(saveShortcut(scope, edits, 0)).toEqual([])
     expect(readShortcuts(scope)).toEqual([])
+  })
+  it('keeps the limit and the latest commands when a second window adds or replaces one', () => {
+    const all = Array.from({ length: 32 }, (_, i) => ({ label: String(i), command: 'original' }))
+    for (const item of all) saveShortcut(scope, [], 0, item)
+    expect(saveShortcut(scope, [], 0, all[0])).toBe('changed')
+    const changed = { ...all[0]!, command: 'revised' }
+    expect(saveShortcut(scope, all, 0, changed)).toEqual([changed, ...all.slice(1)])
+    expect(saveShortcut(scope, all, 0)).toBe('changed')
+    expect(readShortcuts(scope)).toEqual([changed, ...all.slice(1)])
   })
   it('does not trust invalid or corrupt command storage', () => {
     for (const command of [' ', 'x\nexit', 'a\rb', 'a\tb', 'a\x1bb', 'b\u0085c', 'a\u2028b', 'x'.repeat(1025)]) {
       expect(singleLine(command)).toBe(false)
-      expect(saveShortcuts(scope, [{ label: 'test', command }])).toBe(false)
+      expect(saveShortcut(scope, [], 0, { label: 'test', command })).toBe(false)
     }
     localStorage.setItem('conduit.codeShortcuts', JSON.stringify({ [scope!]: [{ label: 'bad', command: 'bad\n' }] }))
     expect(readShortcuts(scope)).toEqual([])
