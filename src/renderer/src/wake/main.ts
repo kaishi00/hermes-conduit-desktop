@@ -55,6 +55,8 @@ async function localHold(model: LocalModel): Promise<string> {
         if (close) return close
         ctx.removeEventListener('statechange', audioState)
         track?.removeEventListener('ended', interrupted)
+        track?.removeEventListener('mute', muted)
+        track?.removeEventListener('unmute', audioState)
         stream.getTracks().forEach(t => t.stop())
         processor.onaudioprocess = null
         source.disconnect()
@@ -74,13 +76,18 @@ async function localHold(model: LocalModel): Promise<string> {
       function interrupted() {
         if (state === 'opening' || state === 'holding') fail(new Error('audio interrupted'))
       }
-      // A new context may start suspended. Once listening, a gap could turn
-      // the start of a sentence into a misleading draft. Discard that take.
+      // A live track can temporarily supply silence while Web Audio keeps
+      // running. Once listening, even a brief gap can lose a negation.
+      function muted() {
+        if (state === 'holding') interrupted()
+      }
       function audioState() {
-        if (state === 'opening' && ctx.state === 'running') {
+        if (!track || track.readyState === 'ended' || ctx.state === 'closed') return interrupted()
+        const ready = ctx.state === 'running' && !track.muted
+        if (state === 'opening' && ready) {
           state = 'holding'
           window.wakeHost.report({ kind: 'listening' })
-        } else if (ctx.state === 'closed' || (state === 'holding' && ctx.state !== 'running')) interrupted()
+        } else if (state === 'holding' && !ready) interrupted()
       }
       // vosk-browser queues one reply per input buffer. Drain these before
       // asking for its untagged final reply, which would otherwise be ambiguous.
@@ -108,16 +115,19 @@ async function localHold(model: LocalModel): Promise<string> {
       })
       recognizer.on('error', fail)
       processor.onaudioprocess = event => {
-        if (state === 'opening') audioState()
+        audioState()
         if (state !== 'holding') return
         try { recognizer.acceptWaveform(event.inputBuffer); pending++ } catch (e) { fail(e) }
       }
       ctx.addEventListener('statechange', audioState)
       track?.addEventListener('ended', interrupted)
+      track?.addEventListener('mute', muted)
+      track?.addEventListener('unmute', audioState)
       offRelease = window.wakeHost.onRelease(() => {
         if (state !== 'holding') return
-        // Release can arrive before the queued statechange notification.
-        if (ctx.state !== 'running') return interrupted()
+        // Release can precede a queued track or context notification.
+        audioState()
+        if (state !== 'holding') return
         state = 'draining'
         void stopAudio().catch(fail)
         flush()

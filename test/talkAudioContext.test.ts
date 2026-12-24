@@ -6,10 +6,10 @@ afterEach(() => {
   vi.resetModules()
 })
 
-async function hold(initial: AudioContextState) {
+async function hold(initial: AudioContextState, muted = false) {
   const reports: string[] = []
   const events = new EventTarget()
-  const track = Object.assign(new EventTarget(), { stop: vi.fn() })
+  const track = Object.assign(new EventTarget(), { muted, readyState: 'live', stop: vi.fn() })
   const node = { connect() {}, disconnect() {}, gain: { value: 1 } }
   const audio = Object.assign(events, {
     state: initial, sampleRate: 44100, close: vi.fn(async () => {}),
@@ -78,6 +78,41 @@ it('discards partial words and stops capture when audio is suspended during a ho
 it('rejects release when suspension has preceded the statechange callback', async () => {
   const h = await hold('running')
   h.audio.state = 'suspended'
+  h.release()
+  expect(h.final).not.toHaveBeenCalled()
+  await vi.waitFor(() => expect(h.reports).toEqual(['listening', 'failed']))
+})
+
+it('waits for an initially muted microphone to supply audio before announcing Listening', async () => {
+  const h = await hold('running', true)
+  expect(h.reports).toEqual([])
+  h.track.muted = false
+  h.track.dispatchEvent(new Event('unmute'))
+  expect(h.reports).toEqual(['listening'])
+  h.release()
+  h.track.dispatchEvent(new Event('mute'))
+  h.words()
+  await vi.waitFor(() => expect(h.reports).toEqual(['listening', 'words']))
+})
+
+it('discards the entire take on mute, even when the track resumes before release', async () => {
+  const h = await hold('running')
+  h.words()
+  h.track.muted = true
+  h.track.dispatchEvent(new Event('mute'))
+  h.track.muted = false
+  h.track.dispatchEvent(new Event('unmute'))
+  h.release()
+  h.words()
+  await vi.waitFor(() => expect(h.reports).toEqual(['listening', 'failed']))
+  expect(h.track.stop).toHaveBeenCalled()
+  expect(h.final).not.toHaveBeenCalled()
+})
+
+it.each(['muted', 'ended'])('checks a %s track on release before its event arrives', async reason => {
+  const h = await hold('running')
+  if (reason === 'muted') h.track.muted = true
+  else h.track.readyState = 'ended'
   h.release()
   expect(h.final).not.toHaveBeenCalled()
   await vi.waitFor(() => expect(h.reports).toEqual(['listening', 'failed']))
