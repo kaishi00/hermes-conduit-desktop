@@ -168,6 +168,24 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(button('Save')).toBeTruthy()
   })
 
+  it('keeps the words typed when both presses came before the button could turn off, whichever read answers first', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    const finish = delayRead()
+    act(() => {
+      button('Edit')!.click()
+      button('Edit')!.click()
+    })
+    await settle()
+    // One read is held. A second press that got through has its own, answered by now, and opens the editor first.
+    if (!document.body.querySelector('.ws-editor')) await finish()
+    type('words typed here')
+    await finish()
+    expect(document.body.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('words typed here')
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves).toEqual([{ root: '/r', path: '/r/notes.txt', content: 'words typed here', expected_mtime: 1 }])
+  })
+
   it('keeps a draft when the same default profile becomes explicit', async () => {
     const { button, draw } = await mount({ path: '/r/notes.txt' })
     act(() => button('Edit')!.click())
