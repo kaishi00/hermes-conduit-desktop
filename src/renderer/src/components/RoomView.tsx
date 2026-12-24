@@ -357,17 +357,39 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   // as it joins the room on screen: a room opened with one still on its way isn't a send.
   const sending = (copy ? copied.outbox : pending).at(-1)?.eventId;
   const lastSending = useRef({ room: room.roomId, id: sending });
+  /** A sent message's name in the room's log, once it's there: a room of yours says as it takes it, a copy by its place. */
+  const landedAs = (id: string) => {
+    if (!copy) return hosted.landedAs(id);
+    const post = copied.posts[id]?.status;
+    return post?.kind === "posted" ? copied.events.find((e) => e.seq === post.seq)?.eventId : undefined;
+  };
+  const landedNow = useRef(landedAs);
+  landedNow.current = landedAs;
+  /** The message last sent from here, whose arrival and first signs of an answer the room eases to. */
+  const sentHere = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const was = lastSending.current;
     lastSending.current = { room: room.roomId, id: sending };
+    if (was.room !== room.roomId) sentHere.current = undefined;
     const el = scroller.current;
     const sent = !!sending && was.room === room.roomId && was.id !== sending && !sentBefore.current.includes(sending);
     if (sending && !sentBefore.current.includes(sending)) sentBefore.current = [...sentBefore.current.slice(-19), sending];
     if (el && sent) {
       pinned.current = true;
-      follower.current?.sent(() => el.querySelector<HTMLElement>(`[data-sent="${CSS.escape(sending)}"] .bubble`));
+      sentHere.current = sending;
+      // Its row while it sends, then the log's, which takes over where that one was.
+      follower.current?.sent(() => {
+        const landed = landedNow.current(sending);
+        return (
+          el.querySelector<HTMLElement>(`[data-sent="${CSS.escape(sending)}"] .bubble`) ??
+          (landed ? el.querySelector<HTMLElement>(`.user[data-key="${CSS.escape(landed)}"] .bubble`) : null)
+        );
+      });
     }
-    if (pinned.current) follower.current?.follow(sent);
+    const mine = sentHere.current;
+    const newest = sending ?? items.at(-1)?.key;
+    const eases = mine !== undefined && (newest === mine || (newest !== undefined && newest === landedNow.current(mine)));
+    if (pinned.current) follower.current?.follow(eases);
   }, [room.roomId, items, pending, copied.outbox, status.working]);
 
   // A message replying to another: the "Replying to" card, then its own words.
@@ -842,6 +864,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
               ) : (
                 <span className="time">{t('Sending…')}</span>
               )}
+              {/* Its actions' room from the start, as in a chat (Transcript.tsx). */}
+              {words.trim() ? <div className="message-actions" aria-hidden="true" /> : null}
             </div>
             );
           })}
@@ -891,6 +915,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                         )}
                       </span>
                     )}
+                    <div className="message-actions" aria-hidden="true" />
                   </div>
                 );
               })
