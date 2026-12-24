@@ -2894,7 +2894,8 @@ export class Production extends EventEmitter {
         layers.push({ ...op, file: input.sum })
       }
       const changed = () => [...inputs].some(([file, input]) => this.sourceVersion(file)?.stamp !== input.stamp)
-      if (layers.length && (this.madeHash(base, p, layers) !== item.hash || changed())) return false
+      // The plan can lose its last layer before the watcher updates the scene hash.
+      if (this.madeHash(base, p, layers) !== item.hash || changed()) return false
       const n = await compose(tools, out, {
         base: still ? clip! : baseOut,
         scene: rangeOf(p, spec),

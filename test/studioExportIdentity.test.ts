@@ -56,6 +56,40 @@ function openFilm(folder: string) {
 const longer = (p: Production) => p.setPlanFrom({ edit: [{ id: 'clip', out_s: 2 }] }, { files: true, by: 'tester' })
 
 describe.skipIf(!ff)('exports the displayed Cut identity', () => {
+  it('keeps the reviewed picture when the last layer is removed before the plan rescan', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const dest = join(folder, 'export.mp4')
+      const plan = join(folder, DATA_DIR, 'cut.json')
+      const reds = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].filter((_, i) => i % 3 === 0)
+      for (const color of ['blue', 'red']) {
+        execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90`, '-frames:v', '1', join(folder, color + '.bmp')])
+      }
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'blue.bmp', out_s: 0.25, ops: [{ op: 'layer', file: 'red.bmp', fit: 'cover' }] }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      const original = readFileSync(plan, 'utf8')
+      const edit = JSON.parse(original)
+      delete edit.scenes[0].ops
+      // A folder edit can land while the picker is open, before the watcher updates scene hashes.
+      const req = await requestCutExport(p, 'working', shown.key, async () => {
+        writeFileSync(plan, JSON.stringify(edit))
+        return dest
+      })
+      const saved = await req!.completion
+      expect(Math.min(...reds(shown.file!))).toBeGreaterThan(200)
+      expect(saved.done).toBe(true)
+      expect(frames(dest)).toBe(6)
+      expect(reds(dest)).toHaveLength(6)
+      expect.soft(Math.min(...reds(dest))).toBeGreaterThan(200)
+      expect.soft(saved.fromPreview).toEqual(['clip'])
+      writeFileSync(plan, original)
+      const retry = await p.exportCut('working', dest, shown.key)
+      expect(retry.done).toBe(true)
+      expect(retry.fromPreview).toBeUndefined()
+      expect(Math.min(...reds(dest))).toBeGreaterThan(200)
+    })
+  }, 45_000)
+
   it('keeps the displayed layer when another picture replaces it at the same size and time', async () => {
     await fixture(async (p, folder) => {
       p.setStage({ w: 320, h: 180 })
