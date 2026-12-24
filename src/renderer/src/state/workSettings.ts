@@ -112,6 +112,8 @@ export interface WorkSettings {
   watchBudget?: WatchBudget
   /** Undefined on a host that doesn't take one. */
   decision?: DecisionModel
+  /** Whether the bot runs the new way of working; undefined on a plugin without the choice. */
+  managedWork?: boolean
   maxRunning: number
   maxRunningLimit: number
   afterRestart: 'continue' | 'ask'
@@ -205,6 +207,7 @@ export function parseWorkSettings(raw: unknown): WorkSettings {
     coordination: ['off', 'ask', 'auto'].includes(coordination) ? (coordination as Coordination) : undefined,
     watchBudget: parseWatchBudget(o.watch_budget) ?? undefined,
     decision: parseDecisionModel(o),
+    managedWork: o.managed_work === 'on' ? true : o.managed_work === 'off' ? false : undefined,
     maxRunning: Math.max(1, int(o.max_running) ?? 3),
     maxRunningLimit: Math.max(1, int(o.max_running_limit) ?? 8),
     afterRestart: o.after_restart === 'ask' ? 'ask' : 'continue',
