@@ -232,6 +232,7 @@ export function TerminalDrawer({
     if (writing.current || !available) return
     writing.current = true
     const request = ++revision.current
+    const selectionAtStart = selection.current
     setStarting(true)
     setFailed(null)
     try {
@@ -243,6 +244,9 @@ export function TerminalDrawer({
       // Beside the pane shown when the shell came back, not the one shown at the click.
       const beside = shownRef.current
       if (axis && beside) setGroups(groups => joined(groups, beside, axis, row.id))
+      // Keep the new tab or split, but don't redirect typing if the user
+      // returned to a pane while the host was starting the shell.
+      if (code && beside && selection.current !== selectionAtStart) return
       setZoomed(false)
       if (code) change(row.id, 'visit')
       setActive(row.id)

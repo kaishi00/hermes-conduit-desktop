@@ -581,6 +581,37 @@ describe('Code terminal controls', () => {
     act(() => root.unmount())
   })
 
+  it.each(['New Terminal', 'Split right'])('keeps an intervening selection when %s finishes', async name => {
+    const create = deferred<{ terminal: ReturnType<typeof row> }>()
+    http.mockResolvedValueOnce(list('one', 'two')).mockReturnValueOnce(create.promise)
+    const { host, root } = await mount(true)
+    act(() => control(host, name).click())
+    act(() => tabs(host)[0]!.click())
+    key(panes(host)[0]!, 'x')
+    await act(async () => { create.resolve({ terminal: row('three') }) })
+    await settle()
+    expect(tabs(host).map(tab => tab.textContent)).toEqual(['one', 'two', 'three'])
+    expect(host.querySelector('[aria-selected=true]')!.textContent).toBe('one')
+    expect(panes(host)).toHaveLength(name === 'Split right' ? 2 : 1)
+    expect(opened).toHaveLength(3)
+    act(() => root.unmount())
+  })
+
+  it('keeps typing on the same pane when New Session returns, but selects an uninterrupted start', async () => {
+    const create = deferred<{ terminal: ReturnType<typeof row> }>()
+    http.mockResolvedValueOnce(list('one')).mockReturnValueOnce(create.promise)
+    const { host, root } = await mount(true)
+    act(() => tabs(host)[0]!.click())
+    act(() => buttons(host, '+ New Session')[0]!.click())
+    key(panes(host)[0]!, 'x')
+    await act(async () => { create.resolve({ terminal: row('two') }) })
+    await settle()
+    expect(host.querySelector('[aria-selected=true]')!.textContent).toBe('one')
+    await split(host, 'New Terminal', 'three')
+    expect(host.querySelector('[aria-selected=true]')!.textContent).toBe('three')
+    act(() => root.unmount())
+  })
+
   it('joins a split beside the tab shown when the new shell comes back, not the one at the click', async () => {
     const create = deferred<{ terminal: ReturnType<typeof row> }>()
     http.mockImplementation((method: string) => {
