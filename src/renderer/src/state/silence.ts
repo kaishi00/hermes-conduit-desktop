@@ -47,10 +47,13 @@ function splitLastLine(text: string): [string, string] {
  */
 const LEAD = /^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*:\/\/)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]))/u
 
+/** The text after a marker it opens with, or all of it. */
+export const withoutLead = (text: string): string => text.replace(LEAD, '')
+
 /** What a finished reply shows: nothing for a bare marker, else the reply without one it opens or closes with. */
 export function silenceShown(text: string): string {
   if (isSilenceMarker(text)) return ''
-  text = text.replace(LEAD, '')
+  text = withoutLead(text)
   if (isSilenceMarker(text)) return ''
   const [head, tail] = splitLastLine(text)
   return head.trim() && isSilenceMarker(tail) ? head : text
@@ -59,7 +62,7 @@ export function silenceShown(text: string): string {
 /** What a reply still streaming shows: held back while it, or its last line after real words, could still become a marker. */
 export function streamShown(text: string): string {
   if (couldBecomeMarker(text)) return ''
-  text = text.replace(LEAD, '')
+  text = withoutLead(text)
   if (couldBecomeMarker(text)) return ''
   const [head, tail] = splitLastLine(text)
   return head.trim() && couldBecomeMarker(tail) ? head : text
