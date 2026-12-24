@@ -43,14 +43,15 @@ function splitLastLine(text: string): [string, string] {
 
 /**
  * A bracketed marker the text opens with, up to what it says next: after punctuation, on a new line or as a new
- * sentence. One the sentence goes on from ("[SILENT] is what I answer") is prose, and a Markdown link's label is no marker.
+ * sentence that starts like one. One the sentence goes on from ("[SILENT] is what I answer") is prose, and a Markdown link's label is no marker.
  */
-const LEAD = /^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*(?:[:.,;–—]+|-+(?=\s))\s*|\s*\n\s*|\s+(?![\p{Ll}\s]))/u
+const LEAD = /^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*:\/\/)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]))/u
 
 /** What a finished reply shows: nothing for a bare marker, else the reply without one it opens or closes with. */
 export function silenceShown(text: string): string {
   if (isSilenceMarker(text)) return ''
   text = text.replace(LEAD, '')
+  if (isSilenceMarker(text)) return ''
   const [head, tail] = splitLastLine(text)
   return head.trim() && isSilenceMarker(tail) ? head : text
 }
@@ -59,6 +60,7 @@ export function silenceShown(text: string): string {
 export function streamShown(text: string): string {
   if (couldBecomeMarker(text)) return ''
   text = text.replace(LEAD, '')
+  if (couldBecomeMarker(text)) return ''
   const [head, tail] = splitLastLine(text)
   return head.trim() && couldBecomeMarker(tail) ? head : text
 }
