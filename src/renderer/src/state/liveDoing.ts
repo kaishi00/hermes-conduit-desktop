@@ -91,8 +91,8 @@ export function stepTitle(step: { phase: string; tool?: string | null }): string
  */
 export function orbForTool(name: string | null | undefined): OrbState {
   const tool = (name ?? '').toLowerCase()
-  // The task list, not a listing: as under its older name, `todo`.
-  if (!tool || tool === 'todo_list') return 'working'
+  // The task list, under both its names: not a listing.
+  if (!tool || tool === 'todo' || tool === 'todo_list') return 'working'
   if (/search|read|extract|browser|fetch|recall|lookup|find|grep|list|vision/.test(tool)) return 'searching'
   if (/terminal|exec|code|patch|write|edit|shell|process|run/.test(tool)) return 'solving'
   if (/delegate|message|send|mcp_|handoff/.test(tool)) return 'connecting'

@@ -17,6 +17,8 @@ describe('teammate messages', () => {
     expect(delivery('message_agent', '{}')).toBeNull()
     const command = `hermes -p scout chat --in ~ -c "Bot Chat" --create-if-missing -Q -q "Message from 🤖 Atlas (@atlas): look at \\"this\\""`
     expect(delivery('terminal', JSON.stringify({ command }))).toEqual({ target: 'scout', message: 'look at "this"' })
+    // A background command's tool, under both names Hermes has given it.
+    for (const name of ['process', 'process_manage']) expect(delivery(name, JSON.stringify({ command })), name).toEqual({ target: 'scout', message: 'look at "this"' })
     expect(delivery('terminal', JSON.stringify({ command: 'ls -la' }))).toBeNull()
     expect(delivery('read_file', '{}')).toBeNull()
   })

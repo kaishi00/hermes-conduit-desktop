@@ -76,7 +76,8 @@ export function delivery(toolName: string, input?: string): Delivery | null {
       return { target, message: message || undefined }
     }
     case 'terminal':
-    case 'process': {
+    case 'process':
+    case 'process_manage': {
       const args = json(input)
       const command = typeof args?.command === 'string' ? args.command : input
       if (!/message from/i.test(command)) return null
