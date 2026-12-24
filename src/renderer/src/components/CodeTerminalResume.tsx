@@ -24,11 +24,12 @@ type ResumeScreen =
  * Keyed by dashboard and profile by Code; neither its selections nor its sockets
  * survive switching to another workspace.
  */
-export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack, backLabel }: {
+export function CodeTerminalResume({ host, hostLabel, profile, connected, windowChoices, onBack, backLabel }: {
   host: string
   hostLabel: string
   profile?: string
   connected: boolean
+  windowChoices: Map<string, string> | undefined
   onBack: () => void
   backLabel: string
 }) {
@@ -230,6 +231,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, onBack
       <strong className="bench-title" title={folder}>{folder}</strong>
     </div>
     <TerminalDrawer key={folder} root={folder} hostKey={host} profile={profile} code shells
+      windowChoices={windowChoices}
       folded={false} onFold={() => {}} steps={[]} at={null} botTurn={0} />
   </main>
 

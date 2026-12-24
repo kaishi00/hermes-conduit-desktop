@@ -5623,6 +5623,7 @@ function Shell({
             <CodeTerminalResume
               key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}
               connected={connected}
+              windowChoices={windowChoices}
               host={resumeHost}
               hostLabel={hostName(resumeHost)}
               profile={selected.profile}

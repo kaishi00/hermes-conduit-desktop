@@ -46,7 +46,7 @@ async function drawer(windowChoices = new Map<string, string>()) {
   }
   const click = (selector: string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click())
   return {
-    mount, click, host, send, open,
+    tree, mount, click, host, send, open,
     emit: (id: string, type: Event['type']) => act(() => {
       listeners.forEach(listener => listener({ id: 'socket-' + id, type }))
     }),
@@ -294,6 +294,54 @@ it.each(['socket', 'sign-in', 'folder', 'dashboard', 'profile', 'selection'])(
     } finally { d.dispose() }
   }
 )
+
+it('binds tmux Insert to the current connection when opening a folder without a chat', async () => {
+  const d = await drawer()
+  const modulePath = '../src/renderer/src/components/CodeTerminalResume.tsx'
+  const { CodeTerminalResume } = await import(/* @vite-ignore */ modulePath)
+  const show = (windowChoices: Map<string, string> | undefined) => act(() => d.tree.render(createElement(CodeTerminalResume, {
+    host: 'https://example.invalid', profile: 'dev', hostLabel: 'Fixture', backLabel: 'Code', onBack: vi.fn(),
+    connected: !!windowChoices, windowChoices
+  })))
+  try {
+    http.mockResolvedValueOnce(list('other', 'chosen')).mockResolvedValueOnce(list('other', 'chosen'))
+    show(new Map())
+    await settle()
+    d.click('.code-resume-list > button')
+    const path = d.host.querySelector<HTMLInputElement>('.code-resume-list form input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(path, '/fixture')
+      path.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    d.click('.code-resume-list form button')
+    await settle()
+    await frame()
+    d.emit('other', 'open')
+    d.emit('chosen', 'open')
+    d.send.mockClear()
+    const insert = () => {
+      const a = attachField(d)
+      a.type('Build_7')
+      return a.button()!
+    }
+    const first = insert()
+    expect(first.disabled).toBe(false)
+    expect(d.send).not.toHaveBeenCalled()
+    act(() => first.click())
+    expect(d.send.mock.calls.map(([id, data]) => [id, JSON.parse(data)])).toEqual([
+      ['socket-chosen', { type: 'input', data: "tmux -N attach-session -t '=Build_7'" }]
+    ])
+    const stale = insert()
+    show(new Map())
+    act(() => stale.click())
+    d.click('button[title^="Sessions"]')
+    const oldSocket = insert()
+    act(() => oldSocket.click())
+    expect(d.send).toHaveBeenCalledTimes(1)
+    expect(d.open).toHaveBeenCalledTimes(2)
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET'])
+  } finally { d.dispose() }
+})
 
 it('keeps input on the shortcut target when an earlier Resume returns late', async () => {
   const d = await drawer()
