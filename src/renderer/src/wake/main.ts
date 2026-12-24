@@ -46,6 +46,8 @@ async function localHold(model: LocalModel): Promise<string> {
     silent.gain.value = 0
     return await new Promise<string>((resolve, reject) => {
       let pending = 0
+      let listeningAt = 0
+      let delivered = 0
       let state: 'opening' | 'holding' | 'draining' | 'final' | 'done' = 'opening'
       let words = ''
       let close: Promise<void> | undefined
@@ -85,9 +87,16 @@ async function localHold(model: LocalModel): Promise<string> {
         if (!track || track.readyState === 'ended' || ctx.state === 'closed') return interrupted()
         const ready = ctx.state === 'running' && !track.muted
         if (state === 'opening' && ready) {
+          listeningAt = ctx.currentTime
           state = 'holding'
           window.wakeHost.report({ kind: 'listening' })
-        } else if (state === 'holding' && !ready) interrupted()
+        } else if (state === 'holding') {
+          // Chromium can reuse ScriptProcessor's two input buffers during a
+          // renderer stall, even with a live track. Check the audio clock on
+          // callbacks and release. Recognition can lag independently.
+          const elapsed = Math.round((ctx.currentTime - listeningAt) * ctx.sampleRate)
+          if (!ready || elapsed - delivered >= 3 * processor.bufferSize) interrupted()
+        }
       }
       // vosk-browser queues one reply per input buffer. Drain these before
       // asking for its untagged final reply, which would otherwise be ambiguous.
@@ -117,6 +126,7 @@ async function localHold(model: LocalModel): Promise<string> {
       processor.onaudioprocess = event => {
         audioState()
         if (state !== 'holding') return
+        delivered += event.inputBuffer.length
         try { recognizer.acceptWaveform(event.inputBuffer); pending++ } catch (e) { fail(e) }
       }
       ctx.addEventListener('statechange', audioState)
