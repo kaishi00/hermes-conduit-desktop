@@ -19,6 +19,20 @@ describe("Hermes' silence marker", () => {
     expect(silenceShown('Silent night')).toBe('Silent night')
   })
 
+  it('leaves off one a reply opens with and keeps what it says', () => {
+    expect(silenceShown('[SILENT] — waiting for the tests.')).toBe('waiting for the tests.')
+    expect(silenceShown('[SILENT] The build is running.')).toBe('The build is running.')
+    expect(silenceShown('[silent]\n\ndone')).toBe('done')
+    expect(silenceShown('[SILENT] - 5 left\n[SILENT]')).toBe('5 left')
+    for (const prose of ['[SILENT] is what I answer when nothing changed.', '[SILENT](https://a.example) Read it', 'It said [SILENT] Then more.'])
+      expect(silenceShown(prose)).toBe(prose)
+    // Held until what follows is known, so the marker is never drawn first.
+    const text = '[SILENT] — waiting for the tests.'
+    const drawn = [...text].map((_, i) => streamShown(text.slice(0, i + 1)))
+    expect(drawn.every(shown => 'waiting for the tests.'.startsWith(shown))).toBe(true)
+    expect(drawn.at(-1)).toBe('waiting for the tests.')
+  })
+
   it('holds a stream back while it could still become one', () => {
     expect(couldBecomeMarker('[SIL')).toBe(true)
     expect(couldBecomeMarker('*')).toBe(true)
