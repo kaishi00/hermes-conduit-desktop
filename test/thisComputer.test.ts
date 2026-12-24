@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, askHereAndOnPhone, pluginPhoneAsks, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON } = await import('../src/main/thisComputer')
+const { DeviceAuthority, askHereAndOnPhone, pluginPhoneAsks, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON, phonePollDelay } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, deviceExecEnv, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { applyEvent, attachBoards, emptyTranscript, fromHistory, onUserComputer, refusedOnUser } = await import('../src/renderer/src/state/transcript')
 
@@ -783,6 +783,54 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(calls.settled).toEqual(['chat'])
     expect(calls.withdrawn).toBe(1)
+  })
+
+  it('tries taking the copy back again while the dashboard is still down, and keeps the window’s answer', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const delays: number[] = []
+    let tries = 0
+    const side = {
+      ...phone(['gone'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway'))),
+      withdraw: async () => {
+        tries++
+        if (tries < 3) throw new Error('Bad Gateway')
+        calls.withdrawn++
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), Promise.resolve()))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    for (let i = 0; i < 10 && calls.withdrawn === 0; i++) await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tries).toBe(3)
+    expect(calls.withdrawn).toBe(1)
+    // The first wait is the poll's own; the last two are the copy's retry backoff.
+    expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
+  })
+
+  it('gives up on taking the copy back after three failed attempts', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const delays: number[] = []
+    let tries = 0
+    const side = {
+      ...phone(['gone'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway'))),
+      withdraw: async () => {
+        tries++
+        throw new Error('Bad Gateway')
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), Promise.resolve()))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(tries).toBe(3)
+    expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
+    expect(calls.withdrawn).toBe(0)
   })
 
   it('drops a read that lands after the ask settled', async () => {

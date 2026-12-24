@@ -230,6 +230,18 @@ export async function askHereAndOnPhone(
   const { host, profile, body } = where
   let kept = ''
   let settled = false
+  // Taking the copy back can land in the same outage that refused the answer: try a few times, less often
+  // while the dashboard stays down, and give up so the ask doesn't wait on it forever.
+  const takeCopyBack = (id: string | undefined, attempts = 3) => {
+    if (!id) return
+    const attempt = (failures: number): void => {
+      void phone.withdraw(host, profile, id).catch(() => {
+        if (failures + 1 >= attempts) return
+        void wait(phonePollDelay(failures)).then(() => attempt(failures + 1))
+      })
+    }
+    attempt(0)
+  }
   const keeping = phone.keep(host, profile, body).then(id => (kept = id), () => '')
   const fromPhone = (async (): Promise<AskAnswer> => {
     const id = await keeping
@@ -263,7 +275,7 @@ export async function askHereAndOnPhone(
     }
     if (signal.aborted) {
       // Hermes withdrew it (answered elsewhere, timed out, the turn stopped): the phone's copy goes with it.
-      void keeping.then(id => (id ? phone.withdraw(host, profile, id) : undefined)).catch(() => undefined)
+      void keeping.then(id => takeCopyBack(id))
       return first.answer
     }
     // Answered here, maybe before the copy was kept: it's settled once it is, and the phone's answer stands if it
@@ -272,7 +284,7 @@ export async function askHereAndOnPhone(
     if (!id) return first.answer
     const stands = await phone.settle(host, profile, id, first.answer).catch((): PhoneStatus => {
       // The plugin never took this answer: take the copy back, so the phone doesn't keep offering the settled ask.
-      void phone.withdraw(host, profile, id).catch(() => undefined)
+      takeCopyBack(id)
       return first.answer
     })
     return answered(stands) ? stands : first.answer
