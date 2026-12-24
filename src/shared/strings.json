@@ -80720,5 +80720,35 @@
     "tr": "Hermes sesli mesajınızı alıp almadığını doğrulayamadı. Yeniden göndermeden önce sohbeti kontrol edin.",
     "zh-Hans": "Hermes 无法确认是否收到了你的语音消息。再次发送前，请先查看聊天。",
     "zh-Hant": "Hermes 無法確認是否收到了你的語音訊息。再次傳送前，請先查看聊天。"
+  },
+  "This value cannot be stored in this table. The draft is unchanged.": {
+    "de": "Dieser Wert passt nicht in die Tabelle. Der Entwurf bleibt unverändert.",
+    "es": "No se puede guardar este valor en la tabla. El borrador no ha cambiado.",
+    "fr": "Cette valeur ne peut pas être enregistrée dans ce tableau. Le brouillon reste inchangé.",
+    "id": "Nilai ini tidak dapat disimpan dalam tabel. Draf tidak berubah.",
+    "it": "Impossibile inserire il valore nella tabella. La bozza è invariata.",
+    "ja": "この値は表に保存できません。下書きは変更されていません。",
+    "ko": "이 값은 표에 저장할 수 없습니다. 초안은 변경되지 않았습니다.",
+    "pl": "Nie można zapisać tej wartości w tabeli. Wersja robocza pozostała bez zmian.",
+    "pt-BR": "Não é possível armazenar esse valor na tabela. O rascunho não foi alterado.",
+    "ru": "Это значение нельзя записать в таблицу. Черновик не изменён.",
+    "tr": "Bu değer tabloya kaydedilemiyor. Taslak değişmedi.",
+    "zh-Hans": "无法在此表格中保存该值。草稿未更改。",
+    "zh-Hant": "無法在此表格中儲存該值。草稿未變更。"
+  },
+  "This file changed on the host. Copy your edits before reopening the file.": {
+    "de": "Die Datei wurde auf dem Host geändert. Kopiere deine Änderungen vor dem erneuten Öffnen.",
+    "es": "El archivo cambió en el host. Copia tus cambios antes de volver a abrirlo.",
+    "fr": "Le fichier a changé sur l’hôte. Copiez vos modifications avant de le rouvrir.",
+    "id": "Berkas berubah di host. Salin perubahan Anda sebelum membuka kembali berkas.",
+    "it": "Il file è cambiato sull’host. Copia le modifiche prima di riaprirlo.",
+    "ja": "ホスト上のファイルが変更されました。開き直す前に編集内容をコピーしてください。",
+    "ko": "호스트의 파일이 변경되었습니다. 다시 열기 전에 편집 내용을 복사하세요.",
+    "pl": "Plik na hoście uległ zmianie. Skopiuj zmiany przed ponownym otwarciem pliku.",
+    "pt-BR": "O arquivo mudou no host. Copie suas alterações antes de reabri-lo.",
+    "ru": "Файл на хосте изменился. Скопируйте правки перед повторным открытием файла.",
+    "tr": "Dosya ana bilgisayarda değişti. Yeniden açmadan önce düzenlemelerinizi kopyalayın.",
+    "zh-Hans": "主机上的文件已更改。重新打开前请复制你的修改。",
+    "zh-Hant": "主機上的檔案已變更。重新開啟前請複製你的修改。"
   }
 }

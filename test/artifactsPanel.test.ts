@@ -1512,6 +1512,40 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('writes an edited TSV field only on Save using the original artifact version', async () => {
+    const text = 'id\tmessage\r\n1\t"one"\r\n2\t=2+2'
+    const saves: unknown[] = []
+    let reads = 0
+    const { host, root } = await draw([{ ...row('/r/table.tsv', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'table.tsv', path: '/r/table.tsv', mtime: 70 }] }
+      if (path.includes('/workspace/save')) { saves.push(body); return { entry: { mtime: 80 } } }
+      if (path.includes('read-text')) {
+        reads++
+        return { path: '/r/table.tsv', text, byteSize: text.length, truncated: false }
+      }
+      return undefined
+    })
+    try {
+      await openRow(host, 'table.tsv')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      const before = reads
+      act(() => host.querySelector<HTMLButtonElement>('.cell-tools button')!.click())
+      act(() => host.querySelector<HTMLButtonElement>('.cell-grid td button[title="one"]')!.click())
+      const input = host.querySelector<HTMLTextAreaElement>('.cell-field textarea')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'a\tb')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(reads).toBe(before)
+      expect(saves).toEqual([])
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves).toEqual([{ root: '/r', path: '/r/table.tsv', expected_mtime: 70, content: text.replace('one', 'a\tb') }])
+    } finally { act(() => root.unmount()) }
+  })
+
+
   it('edits the original through its folder, saving over the version it read', async () => {
     let text = '# Notes\n\n- one'
     let mtime = 100

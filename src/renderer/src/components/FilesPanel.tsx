@@ -29,6 +29,7 @@ import {
 } from '../state/workspace'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { DelimitedEditor } from './DelimitedEditor'
 import { DocumentEditor } from './DocumentEditor'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
@@ -66,6 +67,7 @@ type OpenFile = {
   error?: string
   /** The text being edited; undefined while reading. */
   draft?: string
+  tableDraft?: boolean
   /** A Markdown file shown as its source rather than formatted, as the phone's Show Source (issue 1043). */
   source?: boolean
   saving?: boolean
@@ -477,9 +479,10 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const save = async (replace = false, retry?: { path: string; saveID: symbol }) => {
     const target = retry ? filesRef.current.files.find(f => f.entry.path === retry.path) : open
     if (!target || target.draft === undefined) return
+    if (target.tableDraft && (target.saving || !Number.isFinite(target.entry.mtime))) return
     // A Replace answer acts on the tab that asked, with the draft it shows
     // now: not a tab closed and opened again, or another save begun since.
-    if (retry && (target.saveID !== retry.saveID || target.saving)) return
+    if (retry && (target.tableDraft || target.saveID !== retry.saveID || target.saving)) return
     const { entry, draft } = target
     const saveID = Symbol()
     setTab(entry.path, current => ({ ...current, saving: true, saveID }))
@@ -499,7 +502,10 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         // Never pair this text with a later listing's date: another writer
         // may have beaten the listing. Keep the last guard until a fresh read.
         entry: { ...entry, mtime: mtime ?? entry.mtime },
-        preview: current.preview && { ...current.preview, text: draft },
+        preview: current.preview && {
+          ...current.preview, text: draft,
+          size: /\.(csv|tsv)$/i.test(entry.path) ? new TextEncoder().encode(draft).length : current.preview.size
+        },
         draft: current.draft === draft ? undefined : current.draft,
         changedOnHost: undefined,
         saving: false
@@ -511,7 +517,10 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       // not this tab's to ask about or write.
       if (!owns()) return
       const text = message(e)
-      if ((e as { code?: unknown }).code === 409 && await ask(`${text}\n\n${t('Replace it with your changes?')}`)) {
+      const conflict = (e as { code?: unknown }).code === 409
+      if (conflict && target.tableDraft) {
+        setNote(t('This file changed on the host. Copy your edits before reopening the file.'))
+      } else if (conflict && await ask(`${text}\n\n${t('Replace it with your changes?')}`)) {
         if (owns()) void save(true, { path: entry.path, saveID })
       } else if (owns()) setNote(text)
     }
@@ -634,7 +643,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               {t('Download')}
             </button>
             {plugin && open.preview && !open.preview.binary && !open.preview.truncated ? (
-              <button className="secondary" onClick={() => setTab(open.entry.path, current => ({ ...current, draft: current.preview?.text ?? '' }))}>
+              <button className="secondary" onClick={() => setTab(open.entry.path, current => ({ ...current, draft: current.preview?.text ?? '', tableDraft: false }))}>
                 {t('Edit')}
               </button>
             ) : null}
@@ -674,7 +683,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         <>
           {open.changedOnHost ? (
             <p className="meta" role="status">
-              {t('This file changed on your Hermes host after you started editing. Saving asks before replacing it.')}
+              {open.tableDraft ? t('This file changed on the host. Copy your edits before reopening the file.') : t('This file changed on your Hermes host after you started editing. Saving asks before replacing it.')}
             </p>
           ) : null}
           {viewerKind(open.entry.name) === 'markdown' ? (
@@ -687,29 +696,36 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
               onSave={open.saving ? undefined : () => void save()}
             />
           ) : (
-          <textarea
-            className="ws-editor"
-            aria-label={open.entry.name}
-            value={open.draft}
-            spellCheck={false}
-            autoFocus
-            onChange={e => {
-              const draft = e.target.value
-              setTab(open.entry.path, current => ({ ...current, draft }))
-            }}
-            onKeyDown={e => {
-              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-                e.preventDefault()
-                void save()
-              } else if (isIndentTab(e)) {
-                e.preventDefault()
-                const el = e.currentTarget
-                const next = insertTwoSpaces(open.draft!, el.selectionStart, el.selectionEnd)
-                setTab(open.entry.path, current => ({ ...current, draft: next.draft }))
-                requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret))
-              }
-            }}
-          />
+            <DelimitedEditor key={open.entry.path} path={open.entry.path}
+              source={open.preview?.text ?? ''} draft={open.draft} version={open.entry.mtime}
+              bytes={open.preview?.path === open.entry.path && !open.preview.binary && !open.preview.truncated ? open.preview.size : undefined}
+              saving={open.saving} onChange={draft => setTab(open.entry.path, current =>
+                current.draft === open.draft && !current.saving ? { ...current, draft, tableDraft: true } : current
+              )}>
+              <textarea
+                className="ws-editor"
+                aria-label={open.entry.name}
+                value={open.draft}
+                spellCheck={false}
+                autoFocus
+                onChange={e => {
+                  const draft = e.target.value
+                  setTab(open.entry.path, current => ({ ...current, draft }))
+                }}
+                onKeyDown={e => {
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault()
+                    void save()
+                  } else if (isIndentTab(e)) {
+                    e.preventDefault()
+                    const el = e.currentTarget
+                    const next = insertTwoSpaces(open.draft!, el.selectionStart, el.selectionEnd)
+                    setTab(open.entry.path, current => ({ ...current, draft: next.draft }))
+                    requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret))
+                  }
+                }}
+              />
+            </DelimitedEditor>
           )}
         </>
       ) : open.preview ? (

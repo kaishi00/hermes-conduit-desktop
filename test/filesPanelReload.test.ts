@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The host's file: its text and date move on as a scheduled job rewrites it.
+const sheet = '\uFEFFid,description\r\n9,"keep B"\r\n1,"keep A"\n3,skip\r'
+let showSheet = false
 let version = 1
 let dateless = false
 let saveCode = 0
@@ -27,6 +29,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (url.pathname.endsWith('/list'))
         return {
           entries: [
+            ...(showSheet ? [{ name: 'sheet.csv', path: '/r/sheet.csv', mtime: version }] : []),
             { name: 'notes.md', path: '/r/notes.md', mtime: version },
             { name: 'notes.txt', path: '/r/notes.txt', mtime: 1 }
           ]
@@ -36,7 +39,9 @@ vi.mock('../src/renderer/src/gateway', () => ({
         reads.push(file)
         const text = `version ${version}`
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
-        return { path: file, text }
+        return file === '/r/sheet.csv'
+          ? { text: sheet, path: file, byteSize: new TextEncoder().encode(sheet).length }
+          : { path: file, text }
       }
       if (url.pathname.endsWith('/save')) {
         saves.push(body)
@@ -68,6 +73,7 @@ beforeEach(() => {
   holdSaves = false
   heldSave = null
   saveCode = 0
+  showSheet = false
   version = 1
   dateless = false
   saves.length = 0
@@ -90,6 +96,62 @@ const settle = () => act(async () => {
 // PocketManey, Reddit 2026-11-30: a file open in the Folder kept its old text
 // after a scheduled job rewrote it, and Refresh didn't read it again.
 describe('a file open in the Folder shows what the host has now', () => {
+  it('keeps CSV edits bound to record numbers, preserves a conflicted draft and cancels without a write', async () => {
+    showSheet = true
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const click = async (label: string) => {
+      const control = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!
+      act(() => control.click())
+      await settle()
+    }
+    const type = (selector: string, value: string) => {
+      const el = host.querySelector(selector)!
+      act(() => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    try {
+      act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+      await settle()
+      act(() => host.querySelector<HTMLButtonElement>('.ws-tree [title*="sheet.csv"]')!.click())
+      await settle()
+      await click('Edit')
+      await click('Table')
+      await click('id ↕')
+      type('.cell-tools input[type=search]', 'keep')
+      expect(host.querySelector('.cell-grid tbody th')!.textContent).toBe('3')
+      await click('keep A')
+      type('.cell-field textarea', 'more')
+      type('.cell-field textarea', 'more,"text"')
+      expect(host.querySelector('.cell-field span')!.textContent).toContain('#3')
+      await click('Source')
+      expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')!.value).toContain('1,"more,""text"""')
+      await click('Table')
+      await click('Undo')
+      expect(host.querySelector<HTMLTextAreaElement>('.cell-field textarea')!.value).toBe('keep A')
+      type('.cell-field textarea', 'final,\nvalue')
+      expect(saves).toEqual([])
+      expect(reads).toEqual(['/r/sheet.csv'])
+      saveCode = 409
+      await click('Save')
+      expect(saves).toEqual([{ root: '/r', path: '/r/sheet.csv', expected_mtime: 1, content: sheet.replace('keep A', 'final,\r\nvalue') }])
+      expect(asked).toEqual([])
+      expect(host.textContent).toContain('Copy your edits before reopening')
+      expect(host.querySelector<HTMLTextAreaElement>('.cell-field textarea')!.value).toBe('final,\nvalue')
+      await click('Cancel')
+      await click('Edit')
+      await click('Table')
+      expect(host.querySelector('[title="keep A"]')).not.toBeNull()
+      expect(saves).toHaveLength(1)
+    } finally { act(() => root.unmount()); host.remove() }
+  })
+
+
   it('Refresh and the window coming back read the file on screen again, and a draft with changes is kept and told', async () => {
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }

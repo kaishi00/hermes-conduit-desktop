@@ -31,6 +31,7 @@ import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, p
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, isConfiguration, isEnvironmentFile } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
+import { DelimitedEditor } from './DelimitedEditor'
 import { DocumentEditor } from './DocumentEditor'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
@@ -101,6 +102,8 @@ type Viewer = {
   error?: string
   source?: boolean
   draft?: string
+  tableDraft?: boolean
+  editBytes?: number
   version?: number
   saving?: boolean
   revealed?: boolean
@@ -862,7 +865,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
       if (preview.binary || preview.truncated) throw new Error(t("This file couldn't be opened for editing."))
       setViewer(current =>
-        run !== openRun.current || current?.item.id !== item.id || current.draft !== undefined ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true }
+        run !== openRun.current || current?.item.id !== item.id || current.draft !== undefined
+          ? current
+          : {
+              ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true,
+              editBytes: preview.path === path ? preview.size : undefined, tableDraft: false
+            }
       )
     } catch (e) {
       if (run === openRun.current) setNote(e instanceof Error ? e.message : String(e))
@@ -879,6 +887,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const { item, draft } = shown
     const path = item.path
     if (draft === undefined || !path) return
+    if (shown.tableDraft && (shown.saving || replace || !Number.isFinite(shown.version))) return
     const itsProfile = item.storeProfile ?? profile
     // A configuration file asks before it's replaced, as on the phone.
     if (!replace && isConfiguration(path) && !(await dialogs.ask(t('Replace this file?')))) return
@@ -910,9 +919,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     } catch (e) {
       setViewer(current => (mine(current) ? { ...current!, saving: false } : current))
       const text = e instanceof Error ? e.message : String(e)
-      if ((e as { code?: unknown }).code === 409 && (await dialogs.ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
+      const conflict = (e as { code?: unknown }).code === 409
+      if (conflict && shown.tableDraft) {
+        if (run === openRun.current) setNote(t('This file changed on the host. Copy your edits before reopening the file.'))
+      } else if (conflict && (await dialogs.ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
         const now = viewerRef.current
-        if (now && mine(now)) void saveEdit(now, true)
+        if (now && !now.tableDraft && mine(now)) void saveEdit(now, true)
       } else if (run === openRun.current) setNote(text)
     }
   }
@@ -1294,23 +1306,30 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             onSave={viewer.saving ? undefined : () => void saveEdit(viewer)}
           />
         ) : (
-          <textarea
-            className="ws-editor"
-            aria-label={viewer.item.name}
-            value={viewer.draft}
-            spellCheck={false}
-            autoFocus
-            onChange={e => {
-              const draft = e.target.value
-              setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
-            }}
-            onKeyDown={e => {
-              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-                e.preventDefault()
-                if (!viewer.saving) void saveEdit(viewer)
-              }
-            }}
-          />
+          <DelimitedEditor key={viewer.item.id} path={viewer.item.path ?? ''} source={viewer.text ?? ''}
+            bytes={viewer.editBytes} version={viewer.version} draft={viewer.draft} saving={viewer.saving}
+            onChange={draft => setViewer(current =>
+              current?.item.id === viewer.item.id && current.draft === viewer.draft && !current.saving
+                ? { ...current, draft, tableDraft: true } : current
+            )}>
+            <textarea
+              className="ws-editor"
+              aria-label={viewer.item.name}
+              value={viewer.draft}
+              spellCheck={false}
+              autoFocus
+              onChange={e => {
+                const draft = e.target.value
+                setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
+              }}
+              onKeyDown={e => {
+                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                  e.preventDefault()
+                  if (!viewer.saving) void saveEdit(viewer)
+                }
+              }}
+            />
+          </DelimitedEditor>
         )
       ) : viewer.text !== undefined && isConfiguration(viewer.item.path ?? viewer.item.name) && !viewer.revealed ? (
         // A configuration file's text stays hidden until asked for, as on the phone: it can hold keys.
