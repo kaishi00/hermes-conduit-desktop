@@ -406,6 +406,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const ids = sessionIds.join('\n')
   const load = useRef(0)
   const openRun = useRef(0)
+  useEffect(() => {
+    return () => {
+      openRun.current++
+    }
+  }, [])
   const editReadInFlight = useRef<number | null>(null)
   const [editingRead, setEditingRead] = useState<number | null>(null)
   // Another chat or profile: a file left open from the last one closes, so an edit can't save it through this one, and
@@ -899,12 +904,26 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         ...(replace || shown.version === undefined ? {} : { expected_mtime: shown.version / 1000 })
       })) as { entry?: { mtime?: unknown } } | null
       let version = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
-      // A save answered without a date: the folder's date now, else the old one, so the next save still asks first.
-      if (version === undefined)
-        version = await gateway
-          .http('GET', workspaceListPath(root, root, itsProfile))
-          .then(raw => editVersion(path, parseListing(raw)))
-          .catch(() => undefined)
+      // Only a continuing draft needs the missing date. List before reading, as Edit does.
+      // A listing alone may already describe another writer's changes.
+      if (version === undefined && mine(viewerRef.current) && viewerRef.current?.draft !== draft && !draft.includes('\ufffd')) {
+        try {
+          const listing = parseListing(await gateway.http('GET', workspaceListPath(root, root, itsProfile)))
+          const [row, duplicate] = listing.entries.filter(entry => entry.path === path)
+          const size = new TextEncoder().encode(draft).length
+          if (mine(viewerRef.current) && row && !duplicate && !row.isDirectory && row.mtime !== undefined && row.size === size) {
+            // read-text substitutes U+FFFD for malformed UTF-8, so such a match would be ambiguous.
+            const read = await gateway.http<{ path: string; text: string; byteSize: number; binary: boolean; truncated: boolean }>(
+              'GET', readTextPath(path, itsProfile), undefined, 30_000
+            )
+            if (read?.path === path && read.binary === false && read.truncated === false && read.byteSize === size && read.text === draft) {
+              version = row.mtime
+            }
+          }
+        } catch {
+          // The save succeeded. Keep the old guard when verification fails.
+        }
+      }
       // Text typed while the save ran stays as changes on the saved file.
       setViewer(current =>
         mine(current)

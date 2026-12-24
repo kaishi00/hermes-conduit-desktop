@@ -1630,6 +1630,82 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     }
   })
 
+  it.each(['clean', 'unicode', 'before listing', 'after read', 'truncated', 'duplicate', 'wrong path', 'offline', 'failed read', 'replacement character'])(
+    'checks the saved artifact before adopting a missing date (%s)',
+    async scenario => {
+      const path = '/r/notes.txt'
+      const saved = scenario === 'unicode' ? 'café 🌊' : scenario === 'replacement character' ? 'a\ufffdb' : 'saved'
+      let text = 'start'
+      const bytes = () => new TextEncoder().encode(text).length
+      let mtime = 1
+      let finish!: () => void
+      const saves: number[] = []
+      const { host, root } = await draw([{ ...row(path, 5_000), kind: 'document' }], (_method, url, body) => {
+        if (url.includes('/workspace/list')) {
+          if (saves.length && scenario === 'offline') throw new Error('offline')
+          if (saves.length && scenario === 'before listing') {
+            text = 'other'
+            mtime = 3
+          }
+          const entry = { path, name: 'notes.txt', size: bytes(), mtime }
+          return { entries: saves.length && scenario === 'duplicate' ? [entry, entry] : [entry] }
+        }
+        if (url.includes('read-text')) {
+          if (saves.length && scenario === 'failed read') throw new Error('offline')
+          return {
+            path: saves.length && scenario === 'wrong path' ? '/r/other.txt' : path,
+            text, byteSize: bytes(), binary: false, truncated: saves.length > 0 && scenario === 'truncated'
+          }
+        }
+        if (url.includes('/workspace/save')) {
+          const save = body as { content: string; expected_mtime: number }
+          saves.push(save.expected_mtime)
+          if (save.expected_mtime !== undefined && save.expected_mtime !== mtime)
+            throw Object.assign(new Error('File changed'), { code: 409 })
+          text = save.content
+          mtime++
+          return saves.length === 1 ? new Promise(resolve => (finish = () => resolve({ entry: null }))) : { entry: { mtime } }
+        }
+      })
+      const editor = () => host.querySelector<HTMLTextAreaElement>('.ws-viewer textarea.ws-editor')
+      const type = (value: string) => act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), value)
+        editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      try {
+        await openRow(host, 'notes.txt')
+        act(() => button(host, 'Edit')!.click())
+        await settle()
+        type(saved)
+        act(() => button(host, 'Save')!.click())
+        await settle()
+        type('later')
+        await act(async () => finish())
+        await settle()
+        expect(saves).toEqual([1])
+        if (scenario === 'after read') {
+          text = 'other'
+          mtime = 3
+        }
+        act(() => button(host, 'Save')!.click())
+        await settle()
+        const verified = scenario === 'clean' || scenario === 'unicode'
+        if (verified) {
+          expect(text).toBe('later')
+          expect(editor()).toBeNull()
+        } else {
+          expect(text).toBe(scenario === 'before listing' || scenario === 'after read' ? 'other' : saved)
+          act(() => { expect(cancelFrontDialog()).toBe(true) })
+          await settle()
+          expect(editor()?.value).toBe('later')
+        }
+        expect(saves).toEqual([1, verified || scenario === 'after read' ? 2 : 1])
+      } finally {
+        act(() => root.unmount())
+      }
+    }
+  )
+
   it.each(['changed back to the original', 'changed again'])('asks before Back drops words %s while a save still carries others', async words => {
     const saves: string[] = []
     let finish!: () => void
