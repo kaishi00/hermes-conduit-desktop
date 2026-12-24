@@ -169,6 +169,66 @@ describe('the thread', () => {
   })
 })
 
+describe('a thread’s life', () => {
+  /** A chat whose message box is at 500 and whose sent bubble ends `gap` above it once the chat is at its end. */
+  function paneOf(gap: number, dock = 0) {
+    const pane = document.createElement('main')
+    pane.className = 'chat'
+    const box = document.createElement('div')
+    box.className = 'composer'
+    const bubble = document.createElement('div')
+    const { el, size, fromEnd } = scrollerOf(2000)
+    el.append(bubble)
+    pane.append(el, box)
+    document.body.append(pane)
+    const opened = { dock }
+    const rect = (top: () => number, height: number) => () => ({ left: 100, right: 700, width: 600, height, top: top(), bottom: top() + height }) as DOMRect
+    pane.getBoundingClientRect = rect(() => 0, 600)
+    box.getBoundingClientRect = rect(() => 500, 80)
+    el.getBoundingClientRect = rect(() => -opened.dock, 490)
+    bubble.getBoundingClientRect = rect(() => 500 - gap - 40 + fromEnd(), 40)
+    const follower = new EndFollower(el, () => true)
+    const send = (threads = true) => {
+      size.content += 90
+      follower.sent(() => bubble, threads)
+      follower.follow(true)
+    }
+    return { pane, opened, send, threads: () => pane.querySelectorAll('.sent-thread').length }
+  }
+  afterEach(() => document.body.replaceChildren())
+
+  it.each([55, 20])('ends, and asks for no more frames, with the message %i px over the box', gap => {
+    const { send, threads } = paneOf(gap)
+    send()
+    run(60)
+    expect(threads()).toBe(1)
+    run(GLIDE_MS + 300)
+    expect(threads()).toBe(0)
+    expect(frames).toHaveLength(0)
+  })
+
+  it('is cut by a dock that opens under the chat, and isn’t drawn over one already there', () => {
+    const { send, opened, threads } = paneOf(20)
+    send()
+    run(60)
+    opened.dock = 60
+    run(200)
+    expect(threads()).toBe(0)
+    document.body.replaceChildren()
+    const docked = paneOf(20, 60)
+    docked.send()
+    run(60)
+    expect(docked.threads()).toBe(0)
+  })
+
+  it('isn’t drawn for a message on its way to the queue', () => {
+    const { send, threads } = paneOf(55)
+    send(false)
+    run(60)
+    expect(threads()).toBe(0)
+  })
+})
+
 describe('sending from a chat', () => {
   const tops = new WeakMap<Element, number>()
   const kept = ['scrollHeight', 'clientHeight', 'scrollTop'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const)

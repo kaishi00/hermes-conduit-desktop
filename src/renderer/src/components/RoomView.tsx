@@ -339,7 +339,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   const pane = useRef<HTMLElement>(null);
   const pinned = useRef(true);
   /** The messages already gone to once: one tried again, or left last as a later one lands, isn't a new send. */
-  const sentBefore = useRef(new Set<string>());
+  const sentBefore = useRef<string[]>([]);
   // A reader at the end stays on the newest messages when the scroller shrinks under them (desktop#1341).
   useEffect(() => (scroller.current ? keepEndInView(scroller.current, () => pinned.current) : undefined), []);
   // Keeps the room at its end, eased for a message sent from here (sendMotion.ts).
@@ -361,8 +361,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
     const was = lastSending.current;
     lastSending.current = { room: room.roomId, id: sending };
     const el = scroller.current;
-    const sent = !!sending && was.room === room.roomId && was.id !== sending && !sentBefore.current.has(sending);
-    if (sending) sentBefore.current.add(sending);
+    const sent = !!sending && was.room === room.roomId && was.id !== sending && !sentBefore.current.includes(sending);
+    if (sending && !sentBefore.current.includes(sending)) sentBefore.current = [...sentBefore.current.slice(-19), sending];
     if (el && sent) {
       pinned.current = true;
       follower.current?.sent(() => el.querySelector<HTMLElement>(`[data-sent="${CSS.escape(sending)}"] .bubble`));

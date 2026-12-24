@@ -83,6 +83,8 @@ class Thread {
   private readonly svg = document.createElementNS(SVG, 'svg')
   private readonly path = document.createElementNS(SVG, 'path')
   private snappedAt: number | null = null
+  private landed = false
+  private readonly drawnFrom = performance.now()
 
   constructor(
     private readonly pane: HTMLElement,
@@ -94,6 +96,11 @@ class Thread {
     this.svg.setAttribute('aria-hidden', 'true')
     this.svg.append(this.path)
     pane.append(this.svg)
+  }
+
+  /** The message is where it stays: a thread that hasn't snapped by then lets go there, however near the box that is. */
+  land(): void {
+    this.landed = true
   }
 
   /** Draws this frame; false once it's over. */
@@ -110,7 +117,9 @@ class Thread {
       floor: this.scroller.getBoundingClientRect().bottom - pane.top,
       box
     }
-    if (this.snappedAt === null && box - at.bottom >= THREAD_SNAP) this.snappedAt = now
+    // A dock that opened between them meanwhile cuts it too, and nothing keeps it past the longest a message takes.
+    const cut = this.landed || box - at.floor > THREAD_REACH || now - this.drawnFrom > GLIDE_MS * 2
+    if (this.snappedAt === null && (cut || box - at.bottom >= THREAD_SNAP)) this.snappedAt = now
     const melted = this.snappedAt === null ? null : (now - this.snappedAt) / THREAD_MELT_MS
     if (melted !== null && melted >= 1) return false
     this.path.setAttribute('d', (cutOffPath(at) ?? '') + (threadPath(at, melted) ?? ''))
@@ -179,8 +188,11 @@ export class EndFollower {
     this.run()
   }
 
-  /** A message was just sent from here: `bubble` finds it once it's drawn. Call before following it to the end. */
-  sent(bubble: () => HTMLElement | null): void {
+  /**
+   * A message was just sent from here: `bubble` finds it once it's drawn. Call before following it to the end. `threads`
+   * is false for one that only passes through on its way to the queue's dock.
+   */
+  sent(bubble: () => HTMLElement | null, threads = true): void {
     // The one before lets go at once: its message only settles.
     this.dropThread()
     if (motionStill()) {
@@ -191,7 +203,7 @@ export class EndFollower {
     this.arriving = bubble
     const pane = this.el.closest<HTMLElement>('.chat')
     const box = pane?.querySelector<HTMLElement>('.composer')
-    if (!pane || !box) return
+    if (!threads || !pane || !box) return
     if (box.getBoundingClientRect().top - this.el.getBoundingClientRect().bottom > THREAD_REACH) return
     this.thread = new Thread(pane, this.el, box, bubble)
   }
@@ -298,6 +310,7 @@ export class EndFollower {
     this.thread = null
     this.stop()
     this.el.scrollTop = this.el.scrollHeight
+    thread?.land()
     this.thread = thread
   }
 

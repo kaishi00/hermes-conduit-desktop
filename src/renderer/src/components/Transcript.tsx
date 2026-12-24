@@ -2256,7 +2256,8 @@ export function Transcript({
     pinned.current = true
     sentHere.current = sendingKey
     if (start !== null) setWindowed(windowAt(null))
-    follower.current?.sent(() => drawnRowElement(el, sendingKey)?.querySelector<HTMLElement>('.bubble') ?? null)
+    // Into a running reply it waits in the queue's dock, or goes in as a correction: no thread for that.
+    follower.current?.sent(() => drawnRowElement(el, sendingKey)?.querySelector<HTMLElement>('.bubble') ?? null, !state.running)
   }, [chatKey, sendingKey])
 
   useLayoutEffect(() => {
