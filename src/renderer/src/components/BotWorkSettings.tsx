@@ -19,6 +19,7 @@ import {
   policyCaption,
   policyChoices,
   quickStepsChoices,
+  readableOnTheWay,
   watchBudgetBody,
   watchBudgetChoice,
   watchBudgetFromInput,
@@ -312,6 +313,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
               providers={providers}
               http={http}
               disabled={saving}
+              keyInTheOpen={readableOnTheWay(pageHost)}
               onSwitch={next => save({ impact_route: next ? 'on' : 'off' }, { decision: { ...settings.decision!, on: next } })}
             />
           ) : null}

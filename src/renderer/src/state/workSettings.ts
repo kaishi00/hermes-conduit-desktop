@@ -159,6 +159,21 @@ export function decisionEntryProblem(entry: { model: string; endpoint: string })
   return ''
 }
 
+/** Whether what's sent to this dashboard can be read on the way: plain http, except to this computer or over Tailscale, which encrypts by itself. As the phone's ConnectionURLPolicy.isReadableOnTheWay. */
+export function readableOnTheWay(address: string | undefined): boolean {
+  let url: URL
+  try {
+    url = new URL(address ?? '')
+  } catch {
+    return false
+  }
+  const name = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const [a, b] = /^\d+\.\d+\.\d+\.\d+$/.test(name) ? name.split('.').map(Number) : []
+  const own = name === 'localhost' || name === '127.0.0.1' || name === '::1'
+  const tailscale = name.endsWith('.ts.net') || (a === 100 && b! >= 64 && b! <= 127) || name.startsWith('fd7a:115c:a1e0:')
+  return url.protocol === 'http:' && !own && !tailscale
+}
+
 export function decisionFormatCaption(format: DecisionFormat | undefined): string {
   switch (format) {
     case 'systemone':
