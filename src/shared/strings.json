@@ -1,4 +1,19 @@
 {
+  "An approval nobody has answered calls five minutes before it times out, or after 1 hour 50 minutes if that's sooner, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes.": {
+    "de": "Eine unbeantwortete Freigabe löst den Anruf fünf Minuten vor ihrem Ablauf aus, oder nach 1 Stunde 50 Minuten, falls das früher ist, statt kurz nach der Anfrage. Bei einer Frist von sechs Minuten oder weniger ändert sich nichts.",
+    "es": "Una aprobación sin responder llama cinco minutos antes de caducar, o al cabo de 1 hora y 50 minutos si eso ocurre antes, en lugar de poco después de pedirse. Con un plazo de seis minutos o menos, no cambia nada.",
+    "fr": "Une approbation restée sans réponse déclenche l'appel cinq minutes avant son expiration, ou au bout de 1 heure 50 minutes si c'est plus tôt, au lieu de peu après la demande. Avec un délai de six minutes ou moins, rien ne change.",
+    "id": "Persetujuan yang belum dijawab menelepon lima menit sebelum kedaluwarsa, atau setelah 1 jam 50 menit jika itu lebih dulu, bukan tak lama setelah diminta. Dengan batas waktu enam menit atau kurang, tidak ada yang berubah.",
+    "it": "Un'approvazione senza risposta chiama cinque minuti prima della scadenza, o dopo 1 ora e 50 minuti se arriva prima, invece che poco dopo la richiesta. Con una scadenza di sei minuti o meno non cambia nulla.",
+    "ja": "未回答の承認は、依頼の直後ではなく期限切れの5分前に電話します。1時間50分後のほうが早い場合は、その時点で電話します。期限が6分以下の場合は変わりません。",
+    "ko": "답하지 않은 승인은 요청 직후가 아니라 만료 5분 전에 전화합니다. 1시간 50분이 지난 시점이 더 이르면 그때 전화합니다. 제한 시간이 6분 이하이면 달라지지 않습니다.",
+    "pl": "Zgoda bez odpowiedzi dzwoni pięć minut przed wygaśnięciem albo po 1 godzinie i 50 minutach, jeśli to wcześniej, a nie krótko po prośbie. Przy limicie sześciu minut lub krótszym nic się nie zmienia.",
+    "pt-BR": "Uma aprovação sem resposta liga cinco minutos antes de expirar, ou depois de 1 hora e 50 minutos, se isso for antes, em vez de logo depois do pedido. Com um prazo de seis minutos ou menos, nada muda.",
+    "ru": "Если на запрос одобрения не ответили, звонок будет за пять минут до его истечения или через 1 час 50 минут, если это раньше, а не вскоре после запроса. При сроке в шесть минут или меньше ничего не меняется.",
+    "tr": "Yanıtlanmayan bir onay, istendikten hemen sonra değil, süresi dolmadan beş dakika önce veya daha erkense 1 saat 50 dakika sonra arar. Süre sınırı altı dakika veya daha kısaysa hiçbir şey değişmez.",
+    "zh-Hans": "未回应的批准请求会在过期前五分钟来电，若 1 小时 50 分钟先到则在那时来电，而不是提出后不久。超时时间为六分钟或更短时没有变化。",
+    "zh-Hant": "未回應的核准會在逾期前五分鐘來電，若 1 小時 50 分鐘先到則在那時來電，而不是提出後不久。逾時時間為六分鐘或更短時沒有變化。"
+  },
   "Classic call: speech stays on this device. Text goes to the shared bot like a chat.": {
     "de": "Klassischer Anruf: Sprache bleibt auf diesem Gerät. Der Text geht wie im Chat an den geteilten Bot.",
     "es": "Llamada clásica: el audio se queda en este dispositivo. El texto se envía al bot compartido como en el chat.",
@@ -73,6 +88,21 @@
     "tr": "Konuşma modeli indiriliyor…",
     "zh-Hans": "正在下载语音模型…",
     "zh-Hant": "正在下載語音模型…"
+  },
+  "Ring about approvals just before they expire": {
+    "de": "Bei Freigaben erst kurz vor Ablauf anrufen",
+    "es": "Llamar por aprobaciones justo antes de que caduquen",
+    "fr": "Appeler pour une approbation juste avant son expiration",
+    "id": "Telepon soal persetujuan sesaat sebelum kedaluwarsa",
+    "it": "Chiama per le approvazioni poco prima che scadano",
+    "ja": "承認の電話は期限切れの直前にする",
+    "ko": "승인 전화는 만료 직전에 걸기",
+    "pl": "Dzwoń w sprawie zgód tuż przed ich wygaśnięciem",
+    "pt-BR": "Ligar sobre aprovações pouco antes de expirarem",
+    "ru": "Звонить об одобрениях незадолго до их истечения",
+    "tr": "Onaylar için süresi dolmadan hemen önce ara",
+    "zh-Hans": "批准请求即将过期时再来电",
+    "zh-Hant": "核准即將逾期時再來電"
   },
   "Speech model busy. Try again shortly.": {
     "de": "Sprachmodell belegt. Versuche es gleich erneut.",
@@ -14398,6 +14428,36 @@
     "tr": "Hermes, onayınızı ya da yanıtınızı beklediğinde veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz.",
     "zh-Hans": "Hermes 等待你批准或回答时，或请求失败时，会给你打电话。在实时通话中可以直接开口回答。",
     "zh-Hant": "Hermes 等待你核准或回答時，或請求失敗時，會打電話給你。在即時通話中可以直接開口回答。"
+  },
+  "Hermes calls when a question has waited a minute, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.": {
+    "de": "Hermes ruft an, wenn er eine Minute auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten.",
+    "es": "Hermes llama cuando una pregunta lleva un minuto esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta.",
+    "fr": "Hermes appelle quand une question attend depuis une minute, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute.",
+    "id": "Hermes menelepon saat pertanyaan sudah menunggu satu menit, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara.",
+    "it": "Hermes chiama quando una domanda aspetta da un minuto, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce.",
+    "ja": "質問が1分待っても返事がないとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。",
+    "ko": "질문이 1분 동안 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요.",
+    "pl": "Hermes dzwoni, gdy pytanie przez minutę czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos.",
+    "pt-BR": "O Hermes liga quando uma pergunta já esperou um minuto, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta.",
+    "ru": "Hermes звонит, если вопрос минуту ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух.",
+    "tr": "Hermes, bir soru bir dakika beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz.",
+    "zh-Hans": "提问等待满一分钟、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。",
+    "zh-Hant": "提問等待滿一分鐘、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
+  },
+  "Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.": {
+    "de": "Hermes ruft an, wenn er auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten.",
+    "es": "Hermes llama cuando una pregunta lleva un rato esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta.",
+    "fr": "Hermes appelle quand une question attend votre réponse, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute.",
+    "id": "Hermes menelepon saat pertanyaan sudah menunggu Anda, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara.",
+    "it": "Hermes chiama quando una domanda aspetta una tua risposta, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce.",
+    "ja": "質問が返事を待っているとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。",
+    "ko": "질문이 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요.",
+    "pl": "Hermes dzwoni, gdy pytanie czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos.",
+    "pt-BR": "O Hermes liga quando uma pergunta espera pela sua resposta, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta.",
+    "ru": "Hermes звонит, если вопрос ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух.",
+    "tr": "Hermes, bir soru yanıtınızı beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz.",
+    "zh-Hans": "提问等待你回答时、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。",
+    "zh-Hant": "提問等待你回答時、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
   },
   "Hermes can call me": {
     "de": "Hermes darf mich anrufen",
@@ -80855,5 +80915,20 @@
     "tr": "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece {bot} daha az şey aktarır. Conduit’in iPhone’daki TestFlight sürümleri bunu açar. Zaten süren işler her durumda devam eder.",
     "zh-Hans": "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 {bot} 需要转达的更少。iPhone 上的 TestFlight 版 Conduit 会开启此功能。已在进行的工作无论如何都会继续。",
     "zh-Hant": "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 {bot} 需要轉達的更少。iPhone 上的 TestFlight 版 Conduit 會開啟此功能。已在進行的工作無論如何都會繼續。"
+  },
+  "Send. Hold to steer, queue or interrupt": {
+    "de": "Senden. Gedrückt halten zum Nachsteuern, Einreihen oder Unterbrechen",
+    "es": "Enviar. Mantén pulsado para guiar, poner en cola o interrumpir",
+    "fr": "Envoyer. Maintenir pour réorienter, mettre en file d'attente ou interrompre",
+    "id": "Kirim. Tahan untuk mengarahkan, mengantrekan, atau menginterupsi",
+    "it": "Invia. Tieni premuto per reindirizzare, mettere in coda o interrompere",
+    "ja": "送信。長押しで軌道修正、キュー、中断を選べます",
+    "ko": "보내기. 길게 누르면 방향 조정, 대기열, 중단을 선택할 수 있습니다",
+    "pl": "Wyślij. Przytrzymaj, aby pokierować, dodać do kolejki lub przerwać",
+    "pt-BR": "Enviar. Segure para orientar, pôr na fila ou interromper",
+    "ru": "Отправить. Удерживайте, чтобы скорректировать, поставить в очередь или прервать",
+    "tr": "Gönder. Yönlendirmek, sıraya almak veya yarıda kesmek için basılı tutun",
+    "zh-Hans": "发送。按住可选择引导、排队或中断",
+    "zh-Hant": "傳送。按住可選擇引導、排隊或中斷"
   }
 }
