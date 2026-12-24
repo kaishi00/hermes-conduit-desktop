@@ -732,7 +732,7 @@ describe('Code terminal controls', () => {
     }
   )
 
-  it.each(['keydown', 'pointerdown'])('cancels a pending resume on %s in the already recent pane', async kind => {
+  it.each(['keydown', 'pointerdown', 'paste', 'wheel'])('cancels a pending resume on %s in the already recent pane', async kind => {
     http.mockResolvedValueOnce(list('one', 'two'))
     const { host, root } = await mount(true)
     const selected = () => host.querySelector('[aria-selected=true]')?.textContent
@@ -746,7 +746,7 @@ describe('Code terminal controls', () => {
     act(() => host.querySelector<HTMLButtonElement>(`.session-title[title="${other}"]`)!.click())
     expect(http).toHaveBeenCalledTimes(2)
     if (kind === 'keydown') key(shell, 'b')
-    else act(() => { shell.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    else act(() => { shell.dispatchEvent(new Event(kind, { bubbles: true })) })
     await act(async () => { read.resolve(list('one', 'two')) })
     await settle()
     expect(selected()).toBe(active)

@@ -294,3 +294,31 @@ it.each(['socket', 'sign-in', 'folder', 'dashboard', 'profile', 'selection'])(
     } finally { d.dispose() }
   }
 )
+
+it('keeps input on the shortcut target when an earlier Resume returns late', async () => {
+  const d = await drawer()
+  try {
+    const rows = list('other', 'chosen')
+    await d.mount(rows)
+    d.emit('other', 'open')
+    d.emit('chosen', 'open')
+    d.send.mockClear()
+    d.click('.terminal-sessions button')
+    let complete!: () => void
+    http.mockReturnValueOnce(new Promise(resolve => { complete = () => resolve(rows) }))
+    d.click('.session-title[title="other"]')
+    const input = d.input()
+    const a = attachField(d)
+    a.type('Build_7')
+    act(() => a.button()!.click())
+    await act(async () => complete())
+    await frame()
+    expect(d.selected()).toBe('chosen')
+    expect(document.activeElement).toBe(input)
+    expect(d.send.mock.calls.map(([id, data]) => [id, JSON.parse(data)])).toEqual([
+      ['socket-chosen', { type: 'input', data: "tmux -N attach-session -t '=Build_7'" }]
+    ])
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'GET'])
+    expect(d.open).toHaveBeenCalledTimes(2)
+  } finally { d.dispose() }
+})

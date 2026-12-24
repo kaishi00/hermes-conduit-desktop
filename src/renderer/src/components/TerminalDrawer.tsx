@@ -344,6 +344,9 @@ export function TerminalDrawer({
       selection.current++
     }
   }
+  const visitPane = (event: { target: EventTarget }) => {
+    if (event.target instanceof Element && event.target.closest('.bench-terminal.focused')) remember()
+  }
   const group = code && shownId ? groups.find(item => leaves(item).includes(shownId)) : undefined
   const panes = group ? leaves(group) : shownId ? [shownId] : []
   const geometry = layout((!zoomed && group) || shownId || '')
@@ -392,12 +395,17 @@ export function TerminalDrawer({
   return (
     <section onKeyDownCapture={e => {
       if (e.target instanceof Element && e.target.closest('.bench-terminal')) remember(!e.metaKey && !e.ctrlKey && !e.altKey)
-    }} onPointerDownCapture={e => {
-      if (e.target instanceof Element && e.target.closest('.bench-terminal.focused')) remember()
+    }} onPointerDownCapture={visitPane} onPasteCapture={visitPane} onWheelCapture={e => {
+      // Reading scrollback supersedes Resume without changing the last-used pane.
+      if (e.target instanceof Element && e.target.closest('.bench-terminal')) remember(false)
     }} ref={drawer} className={`bench-drawer${folded ? ' folded' : ''}`} aria-label={t('Terminals')}>
       {code && (available || readFailed !== null) && <TerminalSessions available={available} start={() => void start()} key={scope} rows={rows} scope={scope} sessions={sessions} change={change}
         resume={id => void resume(id)} refresh={() => void read()} busy={changing || starting}
-        active={shownId} connection={windowChoices} connected={connected} focus={() => shownId && clients.get(shownId)?.focus()} />}
+        active={shownId} connection={windowChoices} connected={connected} onInserted={() => {
+          // xterm.paste bypasses DOM paste events. Keep subsequent typing on the shortcut target.
+          remember()
+          if (shownId) clients.get(shownId)?.focus()
+        }} />}
       {code ? shownId && <TerminalTabs rows={terminals} active={shownId} panes={panes} zoomed={zoomed}
         font={font} busy={changing || starting} available={available} drawer={drawer} clients={clients}
         connected={id => liveSockets.current.has(id)}

@@ -21,10 +21,10 @@ type Props = {
   active: string | null
   connection?: object
   connected: Map<string, (text: string) => boolean>
-  focus: () => void
+  onInserted: () => void
 }
 
-export function TerminalSessions({ start, available: ready, rows, scope, sessions, change, resume, refresh, busy, active, connection, connected, focus }: Props) {
+export function TerminalSessions({ start, available: ready, rows, scope, sessions, change, resume, refresh, busy, active, connection, connected, onInserted }: Props) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('main')
   const tmux = tmuxCommand(name)
@@ -84,7 +84,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
       return
     }
     setOpen(false)
-    focus()
+    onInserted()
   }
 
   useEffect(() => {
