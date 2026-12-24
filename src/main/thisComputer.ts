@@ -270,7 +270,11 @@ export async function askHereAndOnPhone(
     // came first.
     const id = kept || (await keeping)
     if (!id) return first.answer
-    const stands = await phone.settle(host, profile, id, first.answer).catch((): PhoneStatus => first.answer)
+    const stands = await phone.settle(host, profile, id, first.answer).catch((): PhoneStatus => {
+      // The plugin never took this answer: take the copy back, so the phone doesn't keep offering the settled ask.
+      void phone.withdraw(host, profile, id).catch(() => undefined)
+      return first.answer
+    })
     return answered(stands) ? stands : first.answer
   } finally {
     signal.removeEventListener('abort', abort)
@@ -410,8 +414,8 @@ export class DeviceAuthority {
       bot: shown.bot,
       session: sessionId,
       call: str(params.tool_call_id),
-      summary: shown.summary.slice(0, ASK_SUMMARY_MAX),
-      detail: shown.detail.slice(0, PHONE_DETAIL_MAX)
+      summary: scrubbed(shown.summary.slice(0, ASK_SUMMARY_MAX)),
+      detail: scrubbed(shown.detail.slice(0, PHONE_DETAIL_MAX))
     }
     const asked = askHereAndOnPhone(signal => this.deps.ask(shown, signal), this.deps.phone, { host, profile: who.profile, body: copy }, close.signal, this.deps.wait)
       .catch((): AskAnswer => 'deny')
