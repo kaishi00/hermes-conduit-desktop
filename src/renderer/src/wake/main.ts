@@ -46,13 +46,14 @@ async function localHold(model: LocalModel): Promise<string> {
     silent.gain.value = 0
     return await new Promise<string>((resolve, reject) => {
       let pending = 0
-      let state: 'holding' | 'draining' | 'final' | 'done' = 'holding'
+      let state: 'opening' | 'holding' | 'draining' | 'final' | 'done' = 'opening'
       let words = ''
       let close: Promise<void> | undefined
       let offRelease = () => {}
       const track = stream.getAudioTracks()[0]
       function stopAudio(): Promise<void> {
         if (close) return close
+        ctx.removeEventListener('statechange', audioState)
         track?.removeEventListener('ended', interrupted)
         stream.getTracks().forEach(t => t.stop())
         processor.onaudioprocess = null
@@ -70,7 +71,17 @@ async function localHold(model: LocalModel): Promise<string> {
         recognizer.remove()
         void stopAudio().then(() => reject(error), () => reject(error))
       }
-      function interrupted() { if (state === 'holding') fail(new Error('audio interrupted')) }
+      function interrupted() {
+        if (state === 'opening' || state === 'holding') fail(new Error('audio interrupted'))
+      }
+      // A new context may start suspended. Once listening, a gap could turn
+      // the start of a sentence into a misleading draft. Discard that take.
+      function audioState() {
+        if (state === 'opening' && ctx.state === 'running') {
+          state = 'holding'
+          window.wakeHost.report({ kind: 'listening' })
+        } else if (ctx.state === 'closed' || (state === 'holding' && ctx.state !== 'running')) interrupted()
+      }
       // vosk-browser queues one reply per input buffer. Drain these before
       // asking for its untagged final reply, which would otherwise be ambiguous.
       function flush() {
@@ -97,12 +108,16 @@ async function localHold(model: LocalModel): Promise<string> {
       })
       recognizer.on('error', fail)
       processor.onaudioprocess = event => {
+        if (state === 'opening') audioState()
         if (state !== 'holding') return
         try { recognizer.acceptWaveform(event.inputBuffer); pending++ } catch (e) { fail(e) }
       }
+      ctx.addEventListener('statechange', audioState)
       track?.addEventListener('ended', interrupted)
       offRelease = window.wakeHost.onRelease(() => {
         if (state !== 'holding') return
+        // Release can arrive before the queued statechange notification.
+        if (ctx.state !== 'running') return interrupted()
         state = 'draining'
         void stopAudio().catch(fail)
         flush()
@@ -110,7 +125,7 @@ async function localHold(model: LocalModel): Promise<string> {
       source.connect(processor)
       processor.connect(silent)
       silent.connect(ctx.destination)
-      window.wakeHost.report({ kind: 'listening' })
+      audioState()
     })
   } catch (e) {
     stream.getTracks().forEach(t => t.stop())
