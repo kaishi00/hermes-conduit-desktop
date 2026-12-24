@@ -87,6 +87,46 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
       expect(center(dest)[0]).toBeGreaterThan(200)
     })
   }, 45_000)
+  it('uses the reviewed preview if the base video changes without changing size or time', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const video = join(folder, 'base.mp4')
+      const dest = join(folder, 'export.mp4')
+      const paint = (color: string) => {
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90:r=24:d=0.25`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video])
+        // A valid MP4 free box keeps the file length identical across encoders and colors.
+        const data = readFileSync(video)
+        const free = Buffer.alloc(16384 - data.length)
+        free.writeUInt32BE(free.length)
+        free.write('free', 4)
+        writeFileSync(video, Buffer.concat([data, free]))
+        utimesSync(video, 1700000000, 1700000000)
+      }
+      const reds = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].filter((_, i) => i % 3 === 0)
+      paint('red')
+      const original = readFileSync(video)
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'base.mp4' }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      expect(Math.min(...reds(shown.file!))).toBeGreaterThan(200)
+      paint('lime')
+      expect(statSync(video).size).toBe(original.length)
+      expect(Math.max(...reds(video))).toBeLessThan(30)
+      p.rescan()
+      expect(p.view('', null).cuts.working?.key).toBe(shown.key)
+      const saved = await p.exportCut('working', dest, shown.key)
+      expect(saved.done).toBe(true)
+      expect(reds(dest)).toHaveLength(6)
+      expect.soft(Math.min(...reds(dest))).toBeGreaterThan(200)
+      expect.soft(saved.fromPreview).toEqual(['clip'])
+      writeFileSync(video, original)
+      utimesSync(video, 1700000000, 1700000000)
+      const retry = await p.exportCut('working', dest, shown.key)
+      expect(retry.done).toBe(true)
+      expect(retry.fromPreview).toBeUndefined()
+      expect(Math.min(...reds(dest))).toBeGreaterThan(200)
+    })
+  }, 45_000)
+
   it.each(['preview save', 'external edit'])('keeps a newer %s made while the full-size shot is rendering', async change => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)

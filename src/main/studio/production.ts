@@ -2845,6 +2845,14 @@ export class Production extends EventEmitter {
     const base = made ? this.bases[item.id] : item.hash
     if (!base || (made && r.base !== base)) return false
     const clip = this.isClip(item.id) ? this.clipFile(item.id) : null
+    // The scan cache can miss a same-size replacement with a preserved mtime. Check the
+    // original clip (including a still) against the reviewed base, even for a composed shot.
+    const clipStamp = clip && this.sourceVersion(clip)?.stamp
+    if (p.file && !clipStamp) return false
+    if (clip) {
+      const sum = await this.sourceDigest(clip, stopped)
+      if (stopped() || this.clipVersion(sum) !== base || this.sourceVersion(clip)?.stamp !== clipStamp) return false
+    }
     const still = !!clip && STILL.test(clip)
     const spec = this.renderOf(item.id)
     const raw = spec ? this.rawFile(item.id, base, spec) : null
@@ -2901,6 +2909,8 @@ export class Production extends EventEmitter {
       if (n === 'stale' || changed()) return false
       frames = n
     }
+    // The source may have changed while FFmpeg was reading it.
+    if (clip && this.sourceVersion(clip)?.stamp !== clipStamp) return false
     // the Cut's timing is the render's: a shot that came out another length can't stand in for it
     return frames === r.frames
   }
