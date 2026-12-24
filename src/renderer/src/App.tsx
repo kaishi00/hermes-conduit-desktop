@@ -54,6 +54,7 @@ import { useVoiceList, withVoice } from './state/voiceList'
 import { setCatalogHost } from './state/modelCatalog'
 import { useTurnSurfaceHost } from './state/useTurnSurfaceHost'
 import { useDashboardProfiles } from './state/useDashboardProfiles'
+import { usePluginChannelSync } from './state/pluginChannel'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
@@ -200,7 +201,7 @@ import { BotEditor } from './components/BotEditor'
 import { TakeoverSettings } from './components/TakeoverSettings'
 import { ConnectionActionsContext } from './components/ConnectionCardView'
 import { NewBot, type NewBotDashboard } from './components/NewBot'
-import { useChatDisplay } from './state/display'
+import { toolCardsOpen, useChatDisplay } from './state/display'
 import { useBusyMode } from './state/busyMode'
 import { ConfigPage } from './components/ConfigPage'
 import { ConduitPluginPage } from './components/ConduitPluginPage'
@@ -278,6 +279,7 @@ import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomC
 import { chatCategoryNames, forgetChatCategory, useChatCategories, useListedChatCategories } from './state/chatCategories'
 import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './components/ManageCategoriesSheet'
 import { StepSummarySettings } from './components/StepSummarySettings'
+import { LiveActivitySetting } from './components/LiveActivitySetting'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
 import { PromptCacheSetting } from './components/PromptCacheSetting'
@@ -351,7 +353,7 @@ import { StudioSetting } from './components/StudioSetting'
 import { WorkbenchSetting } from './components/WorkbenchSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { FarPcControl, farPcBots, usePcControl, usePcControlState } from './state/pcControl'
-import { HideDockSetting } from './components/HideDockSetting'
+import { MenuBarSettings } from './components/MenuBarSettings'
 import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
 import { TerminalSettings } from './components/TerminalSettings'
@@ -487,6 +489,8 @@ export function App() {
   }, [phase, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // Whether this dashboard's plugin reads ?conduit_profile= for another profile's routes, or an older one keeps ?profile=.
   useDashboardProfiles(phase, url)
+  // Which plugin versions this dashboard and the ones beside it install (Settings > Conduit plugin).
+  usePluginChannelSync(phase, url)
   // A host signed out or removed takes the summaries of its runs of steps, and its saved chat list, with it.
   const hostList = status?.hosts?.map(h => h.url).join('\n')
   useEffect(() => {
@@ -5217,6 +5221,7 @@ function Shell({
                   <ConnectionActionsContext.Provider value={connectionActions}>
                     <LiveTranscript
                       store={transcriptStore}
+                      coordinatorRows={workItem?.coordinatorRows}
                       chatId={selected.id || undefined}
                       keepsPlace={keepsPlace}
                       loading={loading}
@@ -6635,6 +6640,7 @@ function Settings({
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
+          after={config => <LiveActivitySetting cardsStayOpen={toolCardsOpen(config) === 'always'} />}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}
@@ -6899,7 +6905,7 @@ function Settings({
           <dl className="settings-card">
             <LoginItemSetting />
             <ReopenChatWindowsSetting />
-            <HideDockSetting />
+            <MenuBarSettings />
             <AppLockSetting />
             <GraphicsSetting />
             <UpdatesNotice text={t('Conduit and Hermes updates are in one place now.')} onOpen={() => setPage('updates')} />

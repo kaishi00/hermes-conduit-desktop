@@ -8684,6 +8684,16 @@ a.code-link code {
   justify-content: flex-start;
 }
 
+.decision-model-form {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.decision-model-endpoint {
+  overflow-wrap: anywhere;
+}
+
 .watch-budget-field {
   display: flex;
   align-items: center;
@@ -9649,6 +9659,68 @@ a.code-link code {
   color: var(--muted, inherit);
 }
 
+.coord-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.coord-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.coord-top strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coord-top svg {
+  align-self: center;
+  flex: none;
+  transition: transform 0.15s;
+}
+.coord-head[aria-expanded='true'] .coord-top svg {
+  transform: rotate(90deg);
+}
+.coord-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.coord-text.clipped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.coord-state {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.coord-state.late {
+  color: var(--warning);
+  opacity: 1;
+}
+.coord-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.coord-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .work-card-top {
   display: flex;
   align-items: flex-start;
@@ -9806,7 +9878,7 @@ a.code-link code {
   background: var(--working);
 }
 
-/* Open chat with Pin and Resolve on one row (Eric 2026-11-20); Keep {bot} out of
+/* Open chat with Pin on one row (Eric 2026-11-20); Keep {bot} out of
    this on its own row under them (Eric 2026-11-21). */
 .work-buttons {
   display: flex;
@@ -9827,8 +9899,20 @@ a.code-link code {
   height: 15px;
 }
 
-/* Pin and Resolve go together: on Open chat's row when they fit, else both
-   on the next, never one left on a row of its own. */
+/* Mark as resolved (Reopen on the Resolved list), last on every card that allows it. */
+.work-file {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-file svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Pin: on Open chat's row when it fits, else on the next. */
 .work-manage {
   margin-left: auto;
   display: flex;
@@ -11408,6 +11492,11 @@ div.agent-tool {
   font-size: 11px;
   white-space: nowrap;
 }
+.cron-report-head .work-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .brief-card {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -11671,6 +11760,83 @@ div.agent-tool {
   align-self: flex-start;
   margin: 2px 6px 0;
   font-size: 13px;
+}
+/* Settings > Chat > While it works, One line (issue 1160): the running run as one row that changes in place. */
+.live-line-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--working) 18%, transparent);
+  color: var(--working);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 55%, transparent);
+}
+.live-line-icon .ico {
+  width: 14px;
+  height: 14px;
+}
+.live-line-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.live-line-detail {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.live-line-count {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+}
+/* Waiting on you: orange, as every card that needs you is (.ask). */
+.live-line.waiting {
+  border-color: color-mix(in srgb, var(--warning) 32%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+.live-line.waiting .live-line-icon,
+.live-line.waiting .live-line-label {
+  color: var(--warning);
+}
+.live-line.waiting .live-line-icon {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warning) 55%, transparent);
+}
+.live-line-failed {
+  font-weight: 400;
+  color: var(--danger);
+}
+[data-setting='chat.liveActivity'] .segmented button:disabled {
+  opacity: 0.5;
+}
+/* The row already says what the line below it would: one place for it. Hermes' own status still shows. */
+.status-line.echoes {
+  display: none;
+}
+/* The label swaps at once and the ring holds still unless motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .live-line-label {
+    animation: live-line-in 0.18s ease-out;
+  }
+  .live-line:not(.waiting) .live-line-icon {
+    animation: live-line-ring 1.6s ease-in-out infinite;
+  }
+  @keyframes live-line-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes live-line-ring {
+    50% {
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 20%, transparent);
+    }
+  }
 }
 .lone-step {
   display: flex;
@@ -12708,6 +12874,31 @@ div.agent-tool {
   color: var(--text);
   padding: 9px 16px;
   border-bottom: 1px solid var(--line);
+}
+
+.live-card-page {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.page-full .live-card-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.live-card .shown-card {
+  border: 0;
+  padding: 0;
+}
+.shown-card-keep {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .live-page-unavailable {
@@ -14038,6 +14229,19 @@ button.secondary.danger {
   max-width: 100%;
   border-radius: 8px;
   align-self: flex-start;
+}
+.shown-composed-image img {
+  max-height: 256px;
+  border-radius: 8px;
+}
+/* A picture of the host's that's being read, or found. */
+.shown-composed-image.waiting {
+  display: grid;
+  place-items: center;
+  width: min(240px, 100%);
+  height: 120px;
+  color: var(--text-3);
+  background: var(--surface-hover);
 }
 .shown-composed-divider {
   width: 100%;
@@ -21020,9 +21224,110 @@ button.rail-brand-button:hover {
   height: auto;
   display: block;
 }
+.shown-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --chart-rest: #8a8a8a;
+}
+@media (prefers-color-scheme: light) {
+  .shown-chart {
+    --chart-1: #257de0;
+    --chart-2: #f47230;
+    --chart-3: #00b894;
+    --chart-4: #f2a600;
+    --chart-5: #ee7fac;
+    --chart-6: #008a17;
+    --chart-7: #6a4ce2;
+    --chart-8: #ec4647;
+  }
+}
+.shown-chart-plot {
+  position: relative;
+}
 .shown-chart-axis {
   stroke: currentColor;
-  opacity: 0.2;
+  opacity: 0.1;
+}
+.shown-chart-axis.zero {
+  opacity: 0.3;
+}
+.shown-chart-at {
+  stroke: currentColor;
+  opacity: 0.35;
+}
+.shown-chart-point,
+.shown-chart-slice {
+  stroke: var(--menu);
+  stroke-width: 1.5;
+}
+.shown-chart-readout {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 60%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--menu);
+  font-size: 12px;
+  pointer-events: none;
+}
+.shown-chart-readout > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shown-chart-across {
+  justify-content: center;
+}
+.shown-chart svg.shown-chart-scale {
+  width: 60px;
+  height: 8px;
+}
+.shown-chart-pie {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.shown-chart-pie > svg {
+  width: 132px;
+  flex: none;
+}
+.shown-chart-slices {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+  font-size: 13px;
+}
+.shown-chart-slices > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shown-chart-slices .meta {
+  margin-inline-start: auto;
+}
+.shown-composed-data {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 .shown-chart-label {
   fill: currentColor;
@@ -21045,11 +21350,6 @@ button.rail-brand-button:hover {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
-}
-.shown-pie {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .shown-weather {
   display: flex;

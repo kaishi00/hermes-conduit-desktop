@@ -102,6 +102,21 @@ describe("an interactive card's program", () => {
     hook.unmount()
   })
 
+  it("keeps a kept card's state on its page, never in a chat", async () => {
+    const saved: unknown[] = []
+    const page = { read: async () => [{ name: 'count', number: 7 }], save: async (state: unknown) => (saved.push(state), true) }
+    const kept: CardChat = { ...chat, sessionIds: [], canSend: false, page }
+    const hook = renderHook(() => useCardProgram(counter, kept), undefined)
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('7')
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(saved).toEqual([[{ name: 'count', number: 8 }]])
+    expect(http).not.toHaveBeenCalled()
+    hook.unmount()
+  })
+
   it('saves only state of the types the card declares, whatever its worker answers', async () => {
     const hook = renderHook(() => useCardProgram(counter, chat), undefined)
     await settle()
@@ -238,6 +253,31 @@ describe("the runtime frame's start", () => {
     expect(shownText(hook.result().drawn)).toBe('5')
     expect(reads()).toBe(2)
     hook.unmount()
+  })
+
+  it("never sets a value a tool's answer gives back to one saved or held, and keeps the user's own", async () => {
+    const card = (count: number) => ({ ...counter, state: [{ name: 'count', number: count }, { name: 'mine', number: 1 }] }) as Card
+    http.mockImplementation(async (_h: string, method: string) =>
+      method === 'GET' ? { states: { counter: [{ name: 'count', number: 4 }, { name: 'mine', number: 9 }] } } : { states: {} })
+    const mine = { ...card(72), sections: [{ items: [{ kind: 'text', text: '', bind: [{ to: 'text', expr: 'count + "/" + mine' }] }] }] } as Card
+    const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true, ['count']), { card: mine })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('72/9')
+    hook.rerender({ card: { ...mine, state: card(41).state } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('41/9')
+    // What the user sets after the answer stays as the same one is drawn again, until a new one comes.
+    await act(async () => void (await hook.result().run('actions.0')))
+    hook.rerender({ card: { ...mine, state: card(41).state, title: 'Counter ' } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('42/9')
+    hook.rerender({ card: { ...mine, state: card(50).state } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('50/9')
+    // What was still to be saved takes the answer's value.
+    hook.unmount()
+    const posts = http.mock.calls.filter(call => call[1] === 'POST')
+    expect((posts.at(-1)![3] as { state: unknown }).state).toEqual([{ name: 'count', number: 50 }, { name: 'mine', number: 9 }])
   })
 
   it('hears again what it had not answered as the card grows, and saves it once', async () => {

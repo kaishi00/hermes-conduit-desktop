@@ -21,6 +21,7 @@ import {
   setReactions,
   workstreamBrief,
   coordinatorFollowUp,
+  attributedItem,
   editTurns,
   type TranscriptState
 } from '../src/renderer/src/state/transcript'
@@ -196,9 +197,13 @@ describe('what the coordinating bot passes on after the brief', () => {
 
   it("shows as the bot's card, not as a message the user typed, stored or live", () => {
     const items = fromHistory([{ role: 'user', text: followUp + quote, timestamp: 1_700_000_000, row_id: 1 }])
-    expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
+    expect(items.map(item => attributedItem(item, [{ kind: 'send', row_id: 1, bytes: new TextEncoder().encode(followUp + quote).length }]))).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
     const live = play([{ type: 'user.message', payload: { text: followUp } }])
-    expect(live.items).toEqual([expect.objectContaining({ kind: 'brief', followUp: true })])
+    expect(kinds(live)).toEqual(['user']) // No provenance, including an owner paste
+    const echo = play([{ type: 'user.message', payload: { text: followUp, row_id: 22, display_kind: 'steer' } }])
+    const rows = [{ kind: 'send' as const, row_id: 22, bytes: new TextEncoder().encode(followUp).length }]
+    expect(attributedItem(echo.items[0]!, rows)).toMatchObject({ kind: 'brief', followUp: true })
+    expect(attributedItem(live.items[0]!, rows)).toBe(live.items[0])
 
   })
 
@@ -209,7 +214,8 @@ describe('what the coordinating bot passes on after the brief', () => {
     ]) }
     const withLive = play([{ type: 'user.message', payload: { text: 'also check the flags' } }], stored)
     const reacted = play([{ type: 'message.reaction', payload: { row_id: 3, role: 'user', reactions: [{ emoji: '👍', author: 'agent' }] } }], withLive)
-    expect(reacted).toBe(withLive)
+    expect(reacted.items[1]).toBe(withLive.items[1])
+    expect(reacted.items[2]).toBe(withLive.items[2])
   })
 })
 
@@ -247,9 +253,31 @@ describe("a workstream's brief", () => {
 
   it('shows as a brief, not as a message the user typed, stored or live', () => {
     const items = fromHistory([{ role: 'user', text: brief, timestamp: 1_700_000_000, row_id: 1 }])
-    expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Furina', at: 1_700_000_000_000 })])
+    expect(items.map(item => attributedItem(item, [{ kind: 'start', row_id: 1, bytes: new TextEncoder().encode(brief).length }]))).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Furina', at: 1_700_000_000_000 })])
     const live = play([{ type: 'user.message', payload: { text: brief } }])
-    expect(kinds(live)).toEqual(['brief'])
+    expect(kinds(live)).toEqual(['user'])
+  })
+
+  it('renders a managed W63-shaped brief on replay without changing stored or lookalike rows', () => {
+    const raw = brief.replace('Task:', 'Original assignment (later direction may amend it):').split('\nBefore a step')[0] +
+      '\nDirection order: current user instructions supersede old goals\n\nAssignment runtime: a turn ending is not completion.'
+    const items = fromHistory([1, 2].map(row_id => ({ role: 'user', content: raw, row_id })))
+    const rows = [{ row_id: 1, kind: 'start' as const, bytes: new TextEncoder().encode(raw).length }]
+    for (const item of [items[0]!, JSON.parse(JSON.stringify(items[0]))]) {
+      expect(attributedItem(item, rows)).toMatchObject({ kind: 'brief', bot: 'Furina', task: 'Find the image generation setting on the dashboard.' })
+      expect(attributedItem(item, [...rows, ...rows])).toBe(item)
+      expect(item).toMatchObject({ kind: 'user', text: raw })
+    }
+    expect(attributedItem(items[1]!, rows)).toBe(items[1])
+  })
+
+  it('ends where the runtime text begins, however the plugin words it, and shows what the user asked in another chat', () => {
+    for (const after of ['a turn ending is not completion.', 'never spend a step on work_progress alone.']) {
+      const raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat." +
+        "\n\nThe user's message that asked for this, as they wrote it in W1's chat (this is the user speaking; the rest is Herta's):\n«Redo Settings too»" +
+        `\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: ${after}`
+      expect(workstreamBrief(raw)).toEqual({ bot: 'Herta', task: 'Inspect the build.', words: 'Redo Settings too' })
+    }
   })
 })
 
@@ -305,6 +333,44 @@ describe('a live turn', () => {
       stored
     )
     expect(kinds(state)).toEqual(['user', 'assistant', 'assistant'])
+  })
+
+  it('takes the text the plugin changed a streamed reply to as it ended, in the same row', () => {
+    const end = (text: string, response_transformed?: boolean) => ({ type: 'message.complete', payload: { text, response_transformed } })
+    const streamed = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: '<Data start={72} />' } }], addPendingUser(emptyTranscript, 'Weather?'))
+    const filled = play([end('<Data got={41} start={72} />', true)], streamed)
+    expect(filled.items).toMatchObject([{ kind: 'user' }, { kind: 'assistant', key: streamed.items[1]!.key, text: '<Data got={41} start={72} />' }])
+    expect(play([end('Other words')], streamed).items[1]).toMatchObject({ text: '<Data start={72} />' })
+    // Words said before a tool keep their own row, whether or not the gateway sends them again.
+    for (const text of ['Checking.It is 41.', 'It is 41.']) {
+      const state = play([
+        { type: 'message.start' },
+        { type: 'message.delta', payload: { text: 'Checking.' } },
+        { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal' } },
+        { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal' } },
+        { type: 'message.delta', payload: { text: 'It is 72.' } },
+        end(text, true)
+      ])
+      expect(state.items).toMatchObject([{ text: 'Checking.' }, { kind: 'tool' }, { text: 'It is 41.' }])
+    }
+  })
+
+  it('keeps words already shown out of a changed reply, past a note, a steer or a queued message', () => {
+    const user = (more: object) => ({ kind: 'user' as const, key: 'u9', text: 'And tomorrow?', at: 1, ...more })
+    const before = play([
+      { type: 'message.start' },
+      { type: 'message.delta', payload: { text: 'Checking.' } },
+      { type: 'message.interim', payload: { text: 'Looking…' } }
+    ])
+    const last = { type: 'message.delta', payload: { text: 'It is 72.' } }
+    const end = { type: 'message.complete', payload: { text: 'Checking.\n\nIt is 41.', response_transformed: true } }
+    const said = (state: TranscriptState) => state.items.flatMap(i => (i.kind === 'assistant' ? [i.text] : []))
+    expect(said(play([last, end], before))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
+    const steered = { ...before, items: [...before.items, user({ steer: true })] }
+    expect(said(play([last, end], steered))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
+    const streamed = play([last], before)
+    const queued = { ...streamed, items: [...streamed.items, user({ pending: true })] }
+    expect(said(play([end], queued))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
   })
 
   it('uses the final text when nothing streamed', () => {

@@ -1,12 +1,14 @@
 import { memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
-import { dialable, drawnImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
+import { dialable, drawnImage, hostImage, list, mailtoLink, number, people, sectionTree, share, smsLink, strings, text, textRecipient, type Board, type Card, type Person, type SectionNode } from '../state/boards'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
+import { GatewayPicture } from './Picture'
 import { CardButtons, CardField } from './CardActions'
 import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
 import { runsCode, useCardProgram } from '../state/cardRuntime'
-import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
+import { CardChart } from './CardChart'
+import { CardSource, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
  * The cards a conduit_show call showed: drawn here for the plainer kinds,
@@ -60,13 +62,13 @@ export function BoardFollowUps({ next, onFollowUp }: { next: string[]; onFollowU
   )
 }
 
-/** One card. `growing`: a card a reply is still writing, whose values stay the user's as the rest of it arrives (ReplyCard). */
-export function CardView({ card, titled, growing }: { card: Card; titled: boolean; growing?: boolean }) {
+/** One card. `growing`: a card a reply is still writing, whose values stay the user's as the rest of it arrives (ReplyCard). `filled`: its values a tool's answer gives. */
+export function CardView({ card, titled, growing, filled }: { card: Card; titled: boolean; growing?: boolean; filled?: string[] }) {
   return (
     <section className={`shown-card kind-${card.type}`}>
       {titled && card.title ? <h4>{card.title}</h4> : null}
       {card.type === 'composed' ? (
-        <Composed card={card} growing={growing} />
+        <Composed card={card} growing={growing} filled={filled} />
       ) : (
         <>
           <CardBody card={card} />
@@ -86,10 +88,10 @@ const ROLES = new Set(['heading', 'body', 'caption', 'mono'])
  * own buttons at its foot. The fields' values are kept for the chat while the window is open, so a board's tab
  * switched back to keeps what was typed (a changed card starts over).
  */
-function Composed({ card, growing }: { card: Card; growing?: boolean }) {
+function Composed({ card, growing, filled }: { card: Card; growing?: boolean; filled?: string[] }) {
   // What's put in a growing card's fields before its code is written, for that code to hear once it is.
   const early = useRef<EarlyChanges>({})
-  return runsCode(card) ? <ComposedWithCode card={card} growing={growing} early={early} /> : <ComposedPlain card={card} early={growing ? early : undefined} />
+  return runsCode(card) ? <ComposedWithCode card={card} growing={growing} filled={filled} early={early} /> : <ComposedPlain card={card} early={growing ? early : undefined} />
 }
 
 type EarlyChanges = Record<string, { path: string; value: string }>
@@ -117,9 +119,9 @@ function ComposedPlain({ card, early }: { card: Card; early?: RefObject<EarlyCha
  * user put in it until the code has answered that change; a run button calls the code. Stopped code leaves the card
  * as it came, its run buttons off, and says so.
  */
-function ComposedWithCode({ card, growing = false, early }: { card: Card; growing?: boolean; early: RefObject<EarlyChanges> }) {
+function ComposedWithCode({ card, growing = false, filled, early }: { card: Card; growing?: boolean; filled?: string[]; early: RefObject<EarlyChanges> }) {
   const context = useContext(CardChatContext)
-  const program = useCardProgram(card, context, growing)
+  const program = useCardProgram(card, context, growing, filled)
   const [typed, setTyped] = useState<Record<string, { value: string; at: number }>>({})
   const count = useRef(0)
   // A new card starts its code again, so what was typed into the old one goes with it.
@@ -279,8 +281,19 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
       )
     case 'badge':
       return <span className={['shown-composed-badge', tone].filter(Boolean).join(' ')}>{text(element.text)}</span>
-    case 'image':
+    case 'image': {
+      const path = hostImage(element.url)
+      if (path) {
+        const name = text(element.label) || path.split(/[\\/]/).pop()!
+        const waiting = (
+          <span className="shown-composed-image waiting" role="img" aria-label={text(element.label) || undefined}>
+            <Icon name="image" />
+          </span>
+        )
+        return <GatewayPicture path={path} name={name} className="shown-composed-image" fallback={waiting} />
+      }
       return drawnImage(element.url) ? <img className="shown-composed-image" src={text(element.url)} alt={text(element.label)} referrerPolicy="no-referrer" /> : null
+    }
     case 'progress':
       return (
         <div className="shown-progress">
@@ -288,6 +301,20 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
           <div className="shown-bar">
             <span style={{ width: `${share(element.progress, 1) * 100}%` }} />
           </div>
+        </div>
+      )
+    case 'chart':
+      return (
+        <div className="shown-composed-data">
+          {element.label ? <span className="meta">{text(element.label)}</span> : null}
+          <CardChart value={element.chart} label={text(element.label)} />
+        </div>
+      )
+    case 'table':
+      return (
+        <div className="shown-composed-data">
+          {element.label ? <span className="meta">{text(element.label)}</span> : null}
+          <CardTable value={element.table} />
         </div>
       )
     case 'divider':
@@ -301,7 +328,7 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
 function CardBody({ card }: { card: Card }) {
   switch (card.type) {
     case 'chart':
-      return <ChartCard card={card} />
+      return <CardChart value={card.chart} label={text(card.title)} />
     case 'weather':
       return <WeatherCard card={card} />
     case 'comparison':
@@ -340,12 +367,8 @@ function CardBody({ card }: { card: Card }) {
           ))}
         </div>
       )
-    case 'table': {
-      const table = (card.table ?? {}) as { columns?: unknown; rows?: unknown }
-      const columns = strings(table.columns)
-      const rows = Array.isArray(table.rows) ? table.rows.map(strings) : []
-      return <SortableTable columns={columns} rows={rows} />
-    }
+    case 'table':
+      return <CardTable value={card.table} />
     case 'checklist':
       return <Checklist items={list(card.checklist)} />
     case 'steps':
@@ -474,6 +497,11 @@ function timerText(seconds: number): string {
 }
 
 /** A table to sort: a column's header sorts by it, numbers as numbers. */
+function CardTable({ value }: { value: unknown }) {
+  const table = (value ?? {}) as { columns?: unknown; rows?: unknown }
+  return <SortableTable columns={strings(table.columns)} rows={Array.isArray(table.rows) ? table.rows.map(strings) : []} />
+}
+
 function SortableTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
   const [sort, setSort] = useState<{ column: number; up: boolean } | null>(null)
   const sorted = sort

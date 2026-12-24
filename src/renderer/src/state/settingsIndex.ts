@@ -268,7 +268,7 @@ function drawnSettings(): IndexedSetting[] {
     // Windows & startup.
     { id: 'windows.openAtSignIn', label: t('Open at Sign-In'), page: 'windows', terms: [t('Open Conduit when I sign in to this computer')] },
     { id: 'windows.chatWindows', label: t('Chat Windows'), page: 'windows', terms: [t('Reopen Chat Windows')] },
-    { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Hide from the Dock when the window is closed')], needs: 'mac' },
+    { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Show icon in the menu bar'), t('Hide from the Dock when the window is closed')], needs: 'mac' },
     { id: 'windows.lock', label: t('Lock'), page: 'windows' },
     { id: 'windows.graphics', label: t('Graphics'), page: 'windows', terms: [t('Use graphics acceleration')] },
     // Updates.
@@ -337,6 +337,7 @@ function drawnSettings(): IndexedSetting[] {
     // Chat, below the profile's rows: this computer's.
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },
     { id: 'chat.stepSummaries', label: t('Describe finished steps'), page: 'chat', section: t('Step summaries') },
+    { id: 'chat.liveActivity', label: t('While it works'), page: 'chat', terms: [t('Cards'), t('One line')] },
     { id: 'chat.replySpeed', label: t('Show reply speed'), page: 'chat', section: t('Reply speed'), terms: [t('Show reply speed in the composer')] },
     { id: 'chat.replyProvider', label: t('Show provider'), page: 'chat', section: t('Reply speed'), terms: ['OpenRouter', t('When OpenRouter or another service that routes requests picks the provider, names the one that answered each reply, after its speed. Needs a Conduit plugin update; replies from before it show none.')] },
     { id: 'chat.cronReportsOpen', label: t('Open reports in full'), page: 'chat', section: t('Scheduled job reports') },
@@ -360,6 +361,9 @@ function drawnSettings(): IndexedSetting[] {
     // Memory & delegation, below the profile's rows.
     { id: 'memory.delegateModel', label: t('Delegate model'), page: 'memory', terms: [t('Inherit chat model')] },
     { id: 'memory.pauseDelegation', label: t('Pause delegation'), page: 'memory' },
+
+    // Conduit plugin.
+    { id: 'plugin.updates', label: t('Versions to install'), page: 'plugin', section: t('Plugin updates'), terms: [t('Stable versions only'), t('Every new version')] },
 
     // Capabilities' tabs.
     { id: 'capabilities.skills', label: t('Skills'), page: 'capabilities', terms: [t('Skill Hub'), t('Locked')] },
