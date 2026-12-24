@@ -10,6 +10,9 @@ const state = vi.hoisted(() => ({
   pendingRead: null as Promise<void> | null,
   listings: 0,
   saveCode: 0,
+  noDate: false,
+  after: 'saved',
+  reads: 0,
   hold: false,
   release: null as null | (() => void),
   asked: [] as string[],
@@ -24,10 +27,24 @@ vi.mock('../src/renderer/src/gateway', () => ({
         return { version: '0.9.0', loaded_version: '0.9.0', restart_needed: false, capabilities: state.capabilities, managed_by: null, degraded: [] }
       if (url.pathname === '/api/plugins/conduit_push/workspace/list') {
         state.listings++
+        if (state.noDate && state.saves.length) {
+          if (state.after === 'offline') throw new Error('offline')
+          return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', size: 5, mtime: 3 }] }
+        }
         return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: url.searchParams.get('profile') === 'two' ? 2 : 1 }] }
       }
       if (url.pathname === '/api/fs/read-text') {
         const file = url.searchParams.get('path')!
+        state.reads++
+        if (state.noDate && state.saves.length) {
+          return {
+            path: state.after === 'wrong path' ? '/r/other.txt' : file,
+            text: state.after === 'other' ? 'other' : 'saved',
+            byteSize: 5,
+            truncated: state.after === 'truncated',
+            binary: false
+          }
+        }
         const text = state.texts.get(file) ?? ''
         const pending = state.pendingRead
         state.pendingRead = null
@@ -43,7 +60,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
         const saved = body as { path: string; content: string; expected_mtime?: number }
         state.saves.push(saved)
         if (state.hold) await new Promise<void>(resolve => (state.release = resolve))
-        return { entry: { mtime: 2 } }
+        return state.noDate ? { entry: null } : { entry: { mtime: 2 } }
       }
       return {}
     }
@@ -68,6 +85,9 @@ beforeEach(() => {
   state.listings = 0
   state.saves = []
   state.saveCode = 0
+  state.noDate = false
+  state.after = 'saved'
+  state.reads = 0
   state.hold = false
   state.release = null
   state.asked = []
@@ -162,6 +182,7 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(state.listings).toBe(1)
     await finish()
     act(() => button('Cancel')!.click())
+    expect(state.asked).toEqual([])
     act(() => button('Edit')!.click())
     await settle()
     expect(state.listings).toBe(2)
@@ -343,6 +364,55 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(closed).toHaveBeenCalledOnce()
     act(() => state.release!())
     await settle()
+  })
+
+  it('asks before Cancel drops an undo retained after Save, and returns to the saved preview on discard', async () => {
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    state.hold = true
+    type('new content')
+    act(() => button('Save')!.click())
+    await settle()
+    type('first line')
+    expect(button('Cancel')!.disabled).toBe(true)
+    act(() => state.release!())
+    await settle()
+    state.answer = false
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(document.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('first line')
+    state.answer = true
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(document.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('new content')
+    expect(state.saves).toHaveLength(1)
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it.each(['saved', 'other', 'truncated', 'wrong path', 'offline'])('checks the saved text before adopting a missing date (%s)', async after => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    state.noDate = true
+    state.after = after
+    state.hold = true
+    type('saved')
+    act(() => button('Save')!.click())
+    await settle()
+    type('still editing')
+    state.hold = false
+    act(() => state.release!())
+    await settle()
+    expect(document.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('still editing')
+    expect(state.saves).toHaveLength(1)
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves.map(s => s.expected_mtime)).toEqual([1, after === 'saved' ? 3 : 1])
+    expect(state.listings).toBe(2)
+    expect(state.reads).toBe(after === 'offline' ? 2 : 3)
   })
 
   it('asks before Done while a save is still running, since the words typed after it began are not in it', async () => {

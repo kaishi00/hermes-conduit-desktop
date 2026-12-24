@@ -150,6 +150,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   useEffect(() => {
     return () => {
       pendingEdit.current = false
+      pendingSave.current = null
     }
   }, [])
   useEffect(() => {
@@ -214,6 +215,26 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
       setOpening(false)
     }
   }
+  // A successful save can lack its entry. Only a continuing draft needs a new date.
+  // List before reading, as Edit does. Never adopt another writer's date on listing alone.
+  const savedVersion = async (root: string, content: string) => {
+    try {
+      const listing = parseListing(await gateway.http('GET', listPath(root, root, profile)))
+      const [row, duplicate] = listing.entries.filter(entry => entry.path === path)
+      const size = new TextEncoder().encode(content).length
+      if (pendingSave.current === null || duplicate || !row || row.isDirectory || row.size !== size || row.mtime === undefined) return
+      // read-text decodes invalid UTF-8 with a replacement character, so that match is ambiguous.
+      if (content.includes('\ufffd')) return
+      const read = await gateway.http<{ path: string; text: string; byteSize: number; binary: boolean; truncated: boolean }>(
+        'GET', readTextPath(path, profile), undefined, 30_000
+      )
+      if (read?.path === path && read.binary === false && read.truncated === false && read.byteSize === size && read.text === content) {
+        return row.mtime
+      }
+    } catch {
+      // The save succeeded. Keep the old guard if the follow-up read failed.
+    }
+  }
   /** Save: over the version editing began from, and (asked first) whatever the host has now when it moved on. */
   const save = async (replace = false) => {
     const content = draftRef.current
@@ -229,8 +250,10 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         content,
         ...(replace || version === undefined ? {} : { expected_mtime: version / 1000 })
       })) as { entry?: { mtime?: unknown } } | null
-      const dated = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
-      setVersion(dated ?? version)
+      if (pendingSave.current === null) return
+      const date = answer?.entry?.mtime
+      if (typeof date === 'number' && Number.isFinite(date)) setVersion(date * 1000)
+      else if (draftRef.current !== content) setVersion((await savedVersion(root, content)) ?? version)
       setShown({ text: content })
       // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.
       if (draftRef.current === content) setDraft(null)
@@ -245,8 +268,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     pendingSave.current = null
     setSaving(false)
   }
-  /** Done and Escape, asking first when the words typed here would go. */
-  const close = useCallback(async () => {
+  /** Cancel returns to the preview. Done and Escape also close the viewer. */
+  const finish = useCallback(async (closeViewer: boolean) => {
     // An ask is up: Escape belongs to its dialog, which cancels it.
     if (asking.current) return
     const typed = draftRef.current
@@ -256,19 +279,20 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     const changed = typed !== read || (pending !== null && typed !== pending)
     if (typed !== null && changed && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
-    onClose()
+    setNote(null)
+    if (closeViewer) onClose()
   }, [shown, onClose])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
         event.preventDefault()
         event.stopPropagation()
-        void close()
+        void finish(true)
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [close])
+  }, [finish])
   const unplayable = () => setShown({ error: t("Couldn't open this file.") })
   const body = () => {
     if (draft !== null)
@@ -341,14 +365,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
           </span>
           {draft !== null ? (
             <>
-              <button
-                className="secondary"
-                disabled={saving}
-                onClick={() => {
-                  setDraft(null)
-                  setNote(null)
-                }}
-              >
+              <button className="secondary" disabled={saving} onClick={() => void finish(false)}>
                 {t('Cancel')}
               </button>
               <button className="primary" disabled={saving} onClick={() => void save()}>
@@ -374,7 +391,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
               ) : null}
             </>
           )}
-          <button className="secondary" onClick={() => void close()}>
+          <button className="secondary" onClick={() => void finish(true)}>
             {t('Done')}
           </button>
         </div>
