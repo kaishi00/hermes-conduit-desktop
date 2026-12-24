@@ -358,6 +358,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     if (kept && (!kept.stale || kept.draft !== undefined) && !kept.error) return setFiles(current => ({ ...current, active: entry.path }))
     // A stale tab read again keeps the folders it was walked through.
     setFiles(current => showTab(current, { entry, preview: null, back: kept && !inPlace ? (kept.back ?? []) : back }, inPlace && !kept))
+    const mine = generation.current
     try {
       if (isImage(entry.name)) {
         const raw = (await gateway.http('GET', dataUrlPath(entry.path, profile))) as { data_url?: unknown; dataUrl?: unknown } | null
@@ -365,19 +366,24 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         setTab(entry.path, current => ({ ...current, image: url, error: url ? undefined : t("Couldn't open this file") }))
         return
       }
-      const preview = parsePreview(await gateway.http('GET', readTextPath(entry.path, profile)))
-      // A save checks the date the folder listed; one opened from search finds it in its folder.
+      // A reply or search can open a table without a date. Take its save
+      // guard before the text so a later writer cannot vouch for older rows.
+      const read = async () => parsePreview(await gateway.http('GET', readTextPath(entry.path, profile)))
+      const earlyPreview = /\.(csv|tsv)$/i.test(entry.path) ? undefined : await read()
       let dated = entry
       if (dated.mtime === undefined && pluginRef.current) {
         try {
           const folder = parseListing(await gateway.http('GET', listPath(root, parentPath(entry.path), profile)))
           dated = folder.entries.find(row => row.path === entry.path) ?? entry
         } catch {
-          // Read only, then.
+          // Without a version, table editing stays unavailable.
         }
       }
-      setTab(entry.path, current => ({ ...current, entry: dated, preview }))
+      if (mine !== generation.current) return
+      const preview = earlyPreview ?? (await read())
+      if (mine === generation.current) setTab(entry.path, current => ({ ...current, entry: dated, preview }))
     } catch (e) {
+      if (mine !== generation.current) return
       // A path a reply named that turns out to be a folder (Hermes: "Path points to a directory") shows its entries.
       if (/director/i.test(message(e))) return openFolder(entry, back, true)
       setTab(entry.path, current => ({ ...current, error: message(e) }))
@@ -388,8 +394,13 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   const revealed = useRef<number | null>(null)
   useEffect(() => {
     if (!reveal || reveal.id === revealed.current) return
+    const path = reveal.path.replace(/[\\/]+$/, '')
+    // A reply can open the panel itself. Let the initial listing establish
+    // whether versioned reads are available before opening a table.
+    const listing = listings[root]
+    if (/\.(csv|tsv)$/i.test(reveal.path) && pluginRef.current === null &&
+      (!listing || listing === 'loading' || !('error' in listing))) return
     revealed.current = reveal.id
-    const path = reveal.path.replace(/[\\/]+$/, '') || reveal.path
     void openFile({ name: baseName(path), path, isDirectory: /[\\/]$/.test(reveal.path) })
   })
 

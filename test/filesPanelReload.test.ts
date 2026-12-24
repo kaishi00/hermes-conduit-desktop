@@ -45,6 +45,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
       }
       if (url.pathname.endsWith('/save')) {
         saves.push(body)
+        if (showSheet && (body as { expected_mtime?: number }).expected_mtime !== version) saveCode = 409
         if (holdSaves) await new Promise<void>(resolve => (heldSave = resolve))
         if (saveCode) {
           const code = saveCode
@@ -412,13 +413,15 @@ describe('a file open in the Folder shows what the host has now', () => {
 // desktop#2246: a save's answer or 409 confirmation can arrive after its tab,
 // draft or words changed.
 describe('a Folder save that lands after its tab or draft changed', () => {
-  const mountFolder = async () => {
+  const mountFolder = async (initial?: { path: string; id: number }) => {
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
-    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    const render = (reveal?: { path: string; id: number }) =>
+      act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, reveal, onInsertPath: () => {}, onClose: () => {} } as never)))
+    render(initial)
     await settle()
     const row = (name: string) =>
       [...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes(name)) as HTMLButtonElement
@@ -439,10 +442,43 @@ describe('a Folder save that lands after its tab or draft changed', () => {
       })
       await settle()
     }
-    return { host, root, row, button, tabs, click, type }
+    return { host, root, row, button, tabs, click, type, render }
   }
   const shown = (host: HTMLElement) => host.querySelector('.ws-code, .ws-markdown')?.textContent ?? ''
   const asksReplace = () => asked.some(message => message.includes('Replace it with your changes?'))
+
+  it.each(['opening', 'open'])('keeps the CSV version on Save and retry when a reply targets an %s Folder', async state => {
+    showSheet = true
+    holdReads = true
+    const reveal = { path: '/r/sheet.csv', id: 1 }
+    const { host, root, render, button, click } = await mountFolder(state === 'opening' ? reveal : undefined)
+    try {
+      if (state === 'open') render(reveal)
+      await settle()
+      expect(reads).toEqual(['/r/sheet.csv'])
+      // Another writer replaced the file after the host took the text snapshot.
+      version = 2
+      held!()
+      await settle()
+      await click(button('Edit'))
+      await click([...host.querySelectorAll('.cell-tools button')].find(b => b.textContent === 'Table'))
+      await click(host.querySelector('[title="keep A"]'))
+      const editor = host.querySelector<HTMLTextAreaElement>('.cell-field textarea')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, 'edited')
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      for (const attempt of [1, 2]) {
+        await click(button('Save'))
+        expect(saves).toHaveLength(attempt)
+        expect(saves.at(-1)).toMatchObject({ expected_mtime: 1, content: sheet.replace('keep A', 'edited') })
+        expect(host.textContent).toContain('Copy your edits before reopening')
+        expect(host.querySelector<HTMLTextAreaElement>('.cell-field textarea')?.value).toBe('edited')
+      }
+      expect(asked).toEqual([])
+      expect(reads).toEqual(['/r/sheet.csv'])
+    } finally { act(() => root.unmount()); host.remove() }
+  })
 
   it('a fresh read after a dateless save pairs the new date with the text, and the next save sends that date', async () => {
     dateless = true
