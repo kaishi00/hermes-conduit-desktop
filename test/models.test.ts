@@ -94,6 +94,9 @@ describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
     expect(listedProviderRow([row], 'antigravity_subscription_directsdk')).toBeUndefined()
     expect(listedProviderRow([row], '')).toBeUndefined()
     expect(listedProviderRow([row], undefined)).toBeUndefined()
+    // The row with that slug comes before one it's an alias of.
+    const own = { slug: 'antigravity-direct', name: 'Antigravity Direct', models: [] }
+    expect(listedProviderRow([row, own], 'antigravity-direct')).toBe(own)
   })
 
   it('adds nothing without a usable selection, or for a bare custom provider', () => {
@@ -111,12 +114,13 @@ describe('the reasoning levels a model takes', () => {
     slug: 'gufo',
     name: 'Gufo',
     aliases: ['custom:gufo', 'gufo'],
-    models: ['Qwen4-35B-A3B', 'gemma', 'deepseek-local', 'always-thinks'],
+    models: ['Qwen4-35B-A3B', 'gemma', 'deepseek-local', 'always-thinks', 'own-words'],
     capabilities: {
       'Qwen4-35B-A3B': { reasoning_efforts: ['none', 'low', 'medium', 'max'] },
       gemma: { reasoning_efforts: ['none'] },
       'deepseek-local': {},
-      'always-thinks': { can_disable_reasoning: false }
+      'always-thinks': { can_disable_reasoning: false },
+      'own-words': { reasoning_efforts: ['deep'], can_disable_reasoning: false }
     }
   }
   const noOff = REASONING_LEVELS.filter(level => level !== 'none')
@@ -136,6 +140,8 @@ describe('the reasoning levels a model takes', () => {
 
   it('leave Off out on a route that refuses it', () => {
     expect(offeredLevels(REASONING_LEVELS, gufo, 'always-thinks')).toEqual(noOff)
+    // Even where it declares only words Conduit doesn't list.
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'own-words')).toEqual(noOff)
   })
 
   it('narrow a setting’s own levels, never to none', () => {
