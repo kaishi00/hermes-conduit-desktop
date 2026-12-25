@@ -31,6 +31,7 @@ import {
   withCard,
   type ScreenCard
 } from '../state/liveCall'
+import { asksToEndCall } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   ANSWERED_WITHOUT_HERMES,
@@ -171,6 +172,8 @@ const USER_QUIET_MS = 2000
 /** Saying goodbye: the call closes once the audio has played out, or after this at most. */
 const END_GRACE_MS = 1000
 const END_TIMEOUT_MS = 8000
+/** Asked to hang up, the model gets this long to start its goodbye. */
+const END_REPLY_MS = 1500
 
 /** The reply the call follows, from its send until its turn ends. */
 interface Follow {
@@ -487,8 +490,8 @@ export function LocalLiveCall({
     })
   }
 
-  // Closes once the goodbye has played out, or at the timeout.
-  const endCall = () => {
+  // Closes once the goodbye has played out, or at the timeout. `reply`: how long the model has to start one.
+  const endCall = (reply = 250) => {
     if (ending.current) return
     ending.current = true
     const started = Date.now()
@@ -500,7 +503,7 @@ export function LocalLiveCall({
       }
       window.setTimeout(check, 250)
     }
-    window.setTimeout(check, 250)
+    window.setTimeout(check, reply)
   }
 
   // The next request goes to the chat once it's free.
@@ -533,6 +536,8 @@ export function LocalLiveCall({
     if (answered.current.has(event.id)) return
     answered.current.add(event.id)
     callConnection.current.set(event.id, connection.current)
+    // The call is closing: nothing more goes to Hermes.
+    if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
@@ -792,6 +797,11 @@ export function LocalLiveCall({
       return
     }
     checking.current = false
+    // Words that end the call are no turn for Hermes.
+    if (ending.current || asksToEndCall(words)) {
+      send(turnDone(id))
+      return endCall()
+    }
     // The plugin cancels a turn before sending the next: whatever was open has nobody waiting.
     turn.current = { id, spoke: false }
     splitter.current = new SpokenSplitter()
@@ -898,6 +908,8 @@ export function LocalLiveCall({
           keep('user', event.text)
           // The transcript can come after the call it asked for.
           claim.current.heard(event.text, { saidAt: userStoppedAt.current || undefined })
+          // The model may not call end_conversation, or hand the words over instead.
+          if (asksToEndCall(event.text)) endCall(END_REPLY_MS)
         }
         return
       case 'audio':

@@ -38,6 +38,7 @@ import {
   type ServerEvent
 } from '../state/grokLive'
 import { MEMORY_RECALL_PATH, RECALL_MEMORY, SHOW_ON_SCREEN, canRecall, recallAnswer, screenCard, withCard, type ScreenCard } from '../state/liveCall'
+import { asksToEndCall } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import { newCallId, saveCall, type CallResume, type CallTurn } from '../state/voiceSave'
 import type { PendingRequest } from '@shared/ipc'
@@ -129,6 +130,8 @@ interface Line {
 /** Saying goodbye: the call closes once the model's audio has played out, or after this at most. */
 const END_GRACE_MS = 1000
 const END_TIMEOUT_MS = 8000
+/** Asked to hang up, the model gets this long to start its goodbye. */
+const END_REPLY_MS = 1500
 /** A request Hermes never started on (the chat refused it) is let go after this. */
 const SEND_STALL_MS = 20_000
 /** Conduit's own updates wait this long after the user last spoke. */
@@ -384,8 +387,8 @@ export function GrokLiveCall({
     onEnd()
   }
 
-  // Closes once the goodbye has played out, or at the timeout.
-  const endCall = () => {
+  // Closes once the goodbye has played out, or at the timeout. `reply`: how long the model has to start one.
+  const endCall = (reply = 250) => {
     if (ending.current) return
     ending.current = true
     setPhase('ending')
@@ -398,7 +401,7 @@ export function GrokLiveCall({
       }
       window.setTimeout(check, 250)
     }
-    window.setTimeout(check, 250)
+    window.setTimeout(check, reply)
   }
 
   const userLine = (item: string | null, text: string, final: boolean) =>
@@ -456,6 +459,8 @@ export function GrokLiveCall({
     if (answered.current.has(event.id)) return
     answered.current.add(event.id)
     callConnection.current.set(event.id, connection.current)
+    // The call is closing: nothing more goes to Hermes.
+    if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
@@ -626,6 +631,8 @@ export function GrokLiveCall({
           keep('user', event.text)
           // The transcript can come after the call it asked for.
           claim.current.heard(event.text, { saidAt: userStoppedAt.current || undefined })
+          // The model may not call end_conversation, or hand the words over instead.
+          if (asksToEndCall(event.text)) endCall(END_REPLY_MS)
         }
         return
       case 'audio':
