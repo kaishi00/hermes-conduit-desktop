@@ -92,6 +92,7 @@ import { LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, olderR
 import { openTranscript, resumeSettled } from './openTranscript'
 import { pageOnItsWay } from './readAhead'
 import { knownChatLength } from './chatLength'
+import { noteChatOpening } from './chatOpens'
 import { profileBusyMode, sendIntoRunningTurn } from './busyMode'
 import { turnControl } from './turnControl'
 import { refusesUnknownParam } from './unknownParam'
@@ -713,6 +714,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         standing = withChatNotes(saved, chatNotes(keyOf(storedId, profile, host)))
         draw(standing)
       })
+    const opened = noteChatOpening()
     openingChat.current = openTranscript(params, storedId, profile, (rows, at) => {
       if (ticket !== request.current || !opening) return
       standing = joined(rowsStandIn(rows), at, [storedId]).state
@@ -788,12 +790,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         } else setError(e instanceof Error ? e.message : String(e))
       })
       .finally(() => {
+        opened()
         if (ticket !== request.current) return
         setLoading(false)
         openingChat.current = null
       })
     // Leaving the chat keeps its transcript for coming back.
-    return () => leaveChat(storedId)
+    return () => {
+      opened()
+      leaveChat(storedId)
+    }
     // `profile` is a dependency so a switch re-runs the open; the draft key
     // meanwhile uses the stored `draftProfile`, so a roster resolving a renamed
     // profile to its current name keeps this New Chat's picks instead of
