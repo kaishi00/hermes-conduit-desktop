@@ -54,7 +54,7 @@ import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { cardPicture } from './cardPicture'
 import { CARD_PICTURE_ADDRESS, CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
-import { browserKey } from '../shared/sharedBrowser'
+import { BROWSER_CLOSED_PATH, browserKey, closedBody } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
@@ -1010,6 +1010,13 @@ const sharedBrowser = installSharedBrowser({
   download: (host, path, signal) => {
     const to = host === shownHost ? connection : keptHosts.connection(host)
     return to ? to.download(path, signal) : Promise.reject(new Error('that dashboard isn’t connected here'))
+  },
+  // A chat in a window of its own is let go as it closes; in the main window or a dashboard's own, another chat takes its place.
+  runsShell: window => window === mainWindow || dashboardPages.has(window.webContents.id),
+  openChat: chat => openChatIn(chat),
+  closed: (host, closed) => {
+    const to = host === shownHost ? connection : keptHosts.connection(host)
+    void to?.http('POST', BROWSER_CLOSED_PATH, closedBody(closed), 5_000).catch(() => undefined)
   }
 })
 
@@ -1056,6 +1063,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   },
   onHermesName: (url, name) => noteHermesName(url, name),
   onStatus: (url, status) => {
+    sharedBrowser.connected(url, status.phase === 'open')
     sendToFarWindows(url, IPC.statusChanged, status)
     // One of the group came up while the one on screen is down: it may open in its place (issue 3898).
     if (status.phase === 'open') moveOffDownHost()
@@ -1092,6 +1100,9 @@ const connection = new Connection({
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     noteShownPhase(shownHost !== before, status.phase)
     if (shownHost !== before) petWindows.showHost(shownHost)
+    // The one left has a kept connection of its own from here, or none.
+    if (before && shownHost !== before) sharedBrowser.connected(before, false)
+    if (shownHost) sharedBrowser.connected(shownHost, status.phase === 'open')
     sendStatus(status)
     keptHosts.sync(status)
     moveOffDownHost()
