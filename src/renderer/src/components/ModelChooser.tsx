@@ -27,8 +27,8 @@ interface Props {
   reasoning?: ChooserReasoning
   /** Models that suit this setting, over the rest, under their own names. */
   recommended?: ChooserSuggestion[]
-  /** Open from the start: something else led here to pick. */
-  startsOpen?: boolean
+  /** Open from the start, telling this so: something else led here to pick. */
+  onStartsOpen?: () => void
 }
 
 export interface ChooserSuggestion {
@@ -57,8 +57,9 @@ export interface ChooserReasoning {
  * Model panel; the pick stays on top marked Hidden, and search finds hidden
  * models marked Hidden, so a setting can still be put on one.
  */
-export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning, recommended, startsOpen }: Props) {
-  const [open, setOpen] = useState(!!startsOpen)
+export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning, recommended, onStartsOpen }: Props) {
+  const [open, setOpen] = useState(!!onStartsOpen)
+  useEffect(() => onStartsOpen?.(), [])
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
   const detail = [lines.detail, reasoningLabel(reasoning?.value)].filter(Boolean).join(' · ')
   return (

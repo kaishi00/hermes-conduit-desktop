@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
 import { helperPicks, isSmallChatModel } from '../src/renderer/src/state/helperPicks'
-import { TIPS_DONE_KEY, doneTips, resetTipsForTests } from '../src/renderer/src/state/tips'
+import { TIPS_DONE_KEY, doneTips, resetTipsForTests, retireTip } from '../src/renderer/src/state/tips'
 import { helperUse, parseWorkSettings, wantsHelperTip } from '../src/renderer/src/state/workSettings'
 import { settle } from './hookHarness'
 
@@ -225,6 +225,20 @@ describe('the tip in the work panel', () => {
     }
   })
 
+  it.each([['an older plugin', 404], ['a tip put away meanwhile', 500]])('stops asking after a failed read: %s', async (_name, code) => {
+    vi.useFakeTimers()
+    try {
+      kept = Object.assign(new Error('no'), { code })
+      await act(async () => void panel([work('W1'), work('W2')]))
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      if (code !== 404) retireTip('helperModel')
+      await act(async () => vi.advanceTimersByTimeAsync(200_000))
+      expect(reads()).toHaveLength(code === 404 ? 1 : 2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('asks anew when work opens again, never showing on the old answer', async () => {
     await panel([work('W1'), work('W2')])
     await panel([work('W1')])
@@ -291,6 +305,13 @@ describe('Edit Bot > Work, led to by the tip', () => {
     await settle()
     expect(list()).not.toBeNull()
     expect(doneTips().has('helperModel')).toBe(true)
+  })
+
+  it('keeps the tip when passing on was switched off meanwhile, so there’s no list to open', async () => {
+    kept = base({ impact_route: 'off' })
+    await editor({ opensHelper: true })
+    expect(list()).toBeNull()
+    expect(doneTips().has('helperModel')).toBe(false)
   })
 
   it('stays closed when opened any other way, and says what Automatic uses', async () => {
