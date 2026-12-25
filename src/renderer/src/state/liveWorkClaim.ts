@@ -23,7 +23,10 @@ export const TOLD_MS = 30_000
  * read_last_reply and read_chat: what they return can say that earlier work is done.
  */
 const LOOKUPS = new Set(['web_search', 'recall_memory', 'find_chat', 'open_chat'])
-/** The phone's own data, whichever kinds the host lists (/voice-tools): a call only reads it. */
+/**
+ * What the host lists (/voice-tools) starts with this, and a call only reads it (the plugin's VOICE_ACTIONS); the
+ * call's look at the browser too.
+ */
 const PHONE_READ = 'conduit_'
 /** The same, as GPT-Live marks them on a delegation. The phone's reads aren't here: their markers come from the host. */
 const LOOKUP_MARKER = /^\s*(?:look\s*-?\s*up\s*:|find\s+(?:a\s+|the\s+|my\s+)?chats?\s*:|open\s+(?:the\s+|my\s+)?(?:chats?|conversations?)\b)/i
@@ -33,8 +36,8 @@ const DONE_VERBS = 'created|updated|added|saved|sent|edited|deleted|removed|rena
 const DO_VERBS = 'create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|change|move'
 const THINGS = 'note|file|document|list|reminder|event|message|email|task|change|entry|page'
 const THE = '(?:a|an|the|that|those|this|your) (?:[a-z]+ ){0,2}'
-/** Not things to make: idioms, and what the voice can simply say. */
-const NOT_THINGS = '(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?)\\b)'
+/** Not things to make: idioms, and what the voice can simply say, unless it goes somewhere ("a song to the playlist"). */
+const NOT_THINGS = '(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?(?! (?:to|in|on|list|note|file)\\b))\\b)'
 /** "I've created the note", "I just added that", "I've made the change". */
 const DONE = new RegExp(`\\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:${DONE_VERBS})\\b${NOT_THINGS}|(?:made|written|wrote) ${THE}(?:${THINGS})s?\\b)`)
 /** "The note has been updated", "Your reminder is set up". */
@@ -48,9 +51,11 @@ const HEDGE = /\b(?:can|could|should|shall|would|might|may|if|once|when|after|be
 /** A promise longer than this is an answer that happens to open like one. */
 const PROMISE_WORDS = 12
 /** "Actually, I haven't created it yet." */
-const TAKEN_BACK = /\b(?:haven't|have not|hasn't|has not|didn't|did not|not yet|isn't done|wasn't done)\b/
+const TAKEN_BACK = new RegExp(
+  `\\b(?:haven't|have not|hasn't|has not|didn't|did not)(?: (?:actually|really|yet|been))* (?:${DONE_VERBS}|${DO_VERBS}|done|do|made|make|written|write)\\b|\\bnot yet\\b|\\b(?:isn't|wasn't|not) done\\b`
+)
 const DETERMINERS = new Set(['the', 'a', 'an', 'any', 'your', 'that', 'this'])
-const NOT_NAMES = new Set(['yet', 'now', 'with', 'for', 'to', 'on', 'in', 'of', 'and', 'or', 'but', 'so', 'because', 'is', 'was', 'has', 'have', "isn't", "wasn't", "hasn't", "haven't"])
+const NOT_NAMES = new Set(['i', 'you', 'we', 'they', 'it', 'yet', 'now', 'with', 'for', 'to', 'on', 'in', 'of', 'and', 'or', 'but', 'so', 'because', 'is', 'was', 'has', 'have', "isn't", "wasn't", "hasn't", "haven't"])
 /** What a line names: up to three words after "the", "your" and the like. */
 function named(text: string): Set<string> {
   const words = plain(text).match(/[a-z0-9'-]+/g) ?? []
@@ -58,18 +63,21 @@ function named(text: string): Set<string> {
   words.forEach((word, index) => {
     if (!DETERMINERS.has(word)) return
     for (const next of words.slice(index + 1, index + 4)) {
-      if (NOT_NAMES.has(next)) break
+      if (NOT_NAMES.has(next) || DETERMINERS.has(next)) break
       found.add(next)
     }
   })
   return found
 }
-/** Whether `line` takes `claim` back, and doesn't only say something else isn't done ("I haven't added the chart yet."). */
+/**
+ * Whether `line` takes `claim` back, and doesn't only say something else isn't done ("I haven't added the chart yet.").
+ * In doubt it doesn't: nothing ran either way, so the note is still true.
+ */
 function takesBack(line: string, claim: string): boolean {
   if (!TAKEN_BACK.test(line)) return false
   const denied = named(line)
   const claimed = named(claim)
-  return !denied.size || !claimed.size || [...denied].some(word => claimed.has(word))
+  return !denied.size || [...denied].some(word => claimed.has(word))
 }
 /** A question that only closes a reply: it doesn't put the work to the user. */
 const CLOSING_QUESTION = /\b(?:anything|something|what) else\b/
@@ -101,7 +109,7 @@ export function claimsWork(text: string): boolean {
 }
 
 const PLEASANTRY = /^(?:(?:thanks|thank you|okay|ok|great|cool|nice|perfect|awesome|good|got it|alright|wow|hello|hi|hey|bye|goodbye|so much|very much|a lot)\b[\s,.!]*)+$/
-const STATUS_QUESTION = /^(?:(?:so|and|but|okay|ok|hey|wait|um|well)[\s,]+)*(?:did|have you|has|is|are|was|were|what|when|where|which|who|why|how)\b/
+const STATUS_QUESTION = /^(?:(?:so|and|but|okay|ok|hey|wait|um|uh|er|hmm|oh|well)[\s,.…]+)*(?:did|have you|has|is|are|was|were|what|when|where|which|who|why|how)\b/
 const LEAD = "(?:(?:and|then|also|please|now|okay|ok|so|instead|just|actually|yes|no|can you|could you|would you|will you|go ahead and|i want you to|i need you to)[\\s,]+)*"
 const ORDER = new RegExp(`^${LEAD}(?:${DO_VERBS}|make|put|write|tell|text|email|call|remind|remember)\\b`)
 /** An order for what is already under discussion: it can answer a question that waits. */

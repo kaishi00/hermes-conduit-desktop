@@ -23,6 +23,10 @@ const CLAIMS = [
   "I've created the note, if you still want it.",
   // Something else that isn't done doesn't take it back either.
   "I've created the note. I haven't added the chart yet.",
+  "I've added a song to the playlist.",
+  "I've created a song list.",
+  "I've created the note. I haven't heard back from Hermes yet.",
+  "I've added it. I haven't added the chart yet.",
   // Its opener doesn't make a promise long.
   "Okay, sure, great, right, I'll update the project note with the new height."
 ]
@@ -59,7 +63,7 @@ const WORK = [
   'Never mind that, create a list instead',
   "Don't forget to add milk"
 ]
-const NOTHING = ['Thanks!', 'Okay, great.', 'Did you create the note?', 'So is it done?', "What's on it?", "Is it done? I can't see it.", ' ']
+const NOTHING = ['Thanks!', 'Okay, great.', 'Did you create the note?', 'So is it done?', 'Uh, is it done?', "What's on it?", "Is it done? I can't see it.", ' ']
 const CALLED_OFF = ['Never mind', 'Actually, never mind.', 'Forget it', "Don't send it", 'No, cancel that']
 
 describe('what a live voice says about work', () => {
