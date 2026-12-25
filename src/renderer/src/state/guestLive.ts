@@ -35,11 +35,13 @@ export class HeardWords {
   private voice = ''
 
   heard(text: string, now = Date.now()): void {
-    if (this.lines.length && (!this.voice.trim() || now - this.at <= SAME_WORDS_MS)) this.lines[this.lines.length - 1] += text
-    else if (text.trim()) {
-      if (!/[?\uFF1F\u061F]\W*$/.test(this.voice)) this.lines = []
+    if (!text.trim()) return void (this.lines.length && now - this.at <= SAME_WORDS_MS && (this.lines[this.lines.length - 1] += text))
+    const asked = /[?\uFF1F\u061F]\W*$/.test(this.voice)
+    if (this.lines.length && !asked && now - this.at <= SAME_WORDS_MS) this.lines[this.lines.length - 1] += text
+    else {
+      if (this.voice.trim() && !asked) this.lines = []
       this.lines.push(text)
-    } else return
+    }
     this.voice = ''
     this.at = now
   }

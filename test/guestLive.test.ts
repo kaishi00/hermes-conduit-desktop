@@ -231,7 +231,13 @@ describe('guest Live call', () => {
     words.spoke('Shall I ask them?')
     words.heard('Yes', 25_000)
     expect(words.take()).toBe('Dinner is late\nYes')
-    words.heard('x'.repeat(33_000), 30_000)
+    words.heard('Book a table', 30_000)
+    words.heard(' ', 31_000)
+    words.heard('And a taxi', 32_500) // a pause with no word from the voice: two things, not one run together
+    words.spoke('For how many?')
+    words.heard('Two', 33_000) // answered at once
+    expect(words.take()).toBe('Book a table\nAnd a taxi\nTwo')
+    words.heard('x'.repeat(33_000), 40_000)
     expect(words.take()).toHaveLength(32_000)
   })
 })
