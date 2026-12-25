@@ -96,6 +96,7 @@ import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
 import { Icon } from './components/icons'
+import { MANAGED_WORK_CAPABILITY, useManagedWork } from './state/managedWork'
 import { useMouseBack } from './state/mouseBack'
 import { NeedsYou } from './components/NeedsYou'
 import { SignIn } from './components/SignIn'
@@ -1295,6 +1296,7 @@ function Shell({
   const feedsServed = usePluginServed(connected, status.url, keptHosts, FEEDS_CAPABILITY)
   const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
   const chatSyncServed = usePluginServed(connected, status.url, [], CHAT_SYNC_CAPABILITY).own === true
+  useManagedWork(connected, status.url, usePluginServed(connected, status.url, keptHosts, MANAGED_WORK_CAPABILITY))
   const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
     () => visibleRailSections(pinnedRail, { inbox: inboxOffered, pages: pagesAvailable, studio: studioOn, workbench: workbenchOn }),
