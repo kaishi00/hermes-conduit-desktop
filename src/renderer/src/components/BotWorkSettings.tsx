@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway, shownHostHttp } from '../gateway'
 import { SummaryHost } from '../state/useStepSummaries'
@@ -11,6 +11,7 @@ import {
   WATCH_BUDGET_PRESETS,
   approvalsCaption,
   coordinationCaption,
+  helperUse,
   modelBody,
   workModelValue,
   withWorkModel,
@@ -37,6 +38,8 @@ interface Props {
   providers: ModelProviderRow[] | null
   /** The shown dashboard's address: pins work-settings reads and writes across a switch (issue 1312). */
   host?: string
+  /** The work panel's tip led here: Coordination is in view with its model list open. */
+  opensHelper?: boolean
 }
 
 /**
@@ -50,7 +53,9 @@ export function BotWorkSettings(props: Props) {
   return <WorkSettingsForm key={JSON.stringify([host, props.bot])} {...props} host={host} />
 }
 
-function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
+function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper }: Props) {
+  const [helperFirst, setHelperFirst] = useState(!!opensHelper)
+  const coordinationRef = useRef<HTMLElement>(null)
   const http = useMemo(() => (pageHost ? shownHostHttp(pageHost) : gateway.http), [pageHost])
   const [settings, setSettings] = useState<WorkSettings | null>(null)
   const [missing, setMissing] = useState(false)
@@ -80,6 +85,13 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   useEffect(() => {
     void load()
   }, [bot])
+
+  // Once: Coordination turned off and on again later doesn't open the list again.
+  useEffect(() => {
+    if (!settings || !helperFirst) return
+    coordinationRef.current?.scrollIntoView({ block: 'start' })
+    setHelperFirst(false)
+  }, [settings, helperFirst])
 
   // A draft follows the host's pair again when that pair changes (a preset saved). Another bot or host is
   // another form, by its key.
@@ -145,6 +157,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     )
 
   const on = settings.policy !== 'off'
+  const use = helperUse(settings)
   const steps = quickStepsChoices(settings)
   const modelValue = workModelValue(settings.model)
   const watchBudget = settings.watchBudget
@@ -291,7 +304,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
       ) : null}
 
       {on && settings.coordination ? (
-        <section className="pset-section">
+        <section ref={coordinationRef} className="pset-section">
           <h2>{t('Coordination')}</h2>
           <div className="pset-row">
             <span>{t('Between Workstreams')}</span>
@@ -306,9 +319,15 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
             </Select>
           </div>
           <p className="meta">{coordinationCaption(settings.coordination, botName)}</p>
-          {settings.coordination === 'auto' && settings.decision ? (
+          {settings.decision && (settings.coordination === 'auto' || use === 'reads') ? (
             <DecisionModelSettings
+              key={settings.coordination}
               bot={bot}
+              botName={botName}
+              use={use ?? (settings.managedWork === false ? 'reads' : 'decides')}
+              modelOnly={settings.coordination !== 'auto'}
+              startsOpen={helperFirst}
+              onSaved={load}
               decision={settings.decision}
               providers={providers}
               http={http}
