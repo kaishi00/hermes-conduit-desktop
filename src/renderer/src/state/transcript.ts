@@ -537,8 +537,10 @@ export type CoordinatorReceipt = { row_id: number; bytes: number; kind: NoteKind
 // Presentation only. Keep the user carrier intact for queue reconciliation, history and retry.
 export function attributedItem(item: TranscriptItem, rows?: CoordinatorReceipt[]): TranscriptItem {
   const card = provenItem(item, rows ?? [])
-  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of them.
-  return card !== item || rows?.some(r => r.kind === 'start' || r.kind === 'send') ? card : wordedItem(item)
+  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of
+  // them. Nor is a row it did speak of read by its words: a joined one's would put the user's into a bot's card.
+  const told = (r: CoordinatorReceipt) => r.kind === 'start' || r.kind === 'send' || (item.kind === 'user' && r.row_id === item.rowId)
+  return card !== item || rows?.some(told) ? card : wordedItem(item)
 }
 
 /** The host's proof for a row and the exact words it counted; null without exactly one, of the same size. */
@@ -615,8 +617,9 @@ function wordedItem(item: TranscriptItem): TranscriptItem {
 
 /** A chat's rows as drawn; the same list when none is a card. */
 export function attributedItems(items: TranscriptItem[], rows?: CoordinatorReceipt[]): TranscriptItem[] {
-  const joined = rows?.filter(r => r.kind === 'joined') ?? []
-  const drawn = items.flatMap(item => (joined.length && joinedItems(item, joined)) || [attributedItem(item, rows)])
+  // With every proof, not only the joined ones: a row with two is refused, as anywhere.
+  const joined = rows?.some(r => r.kind === 'joined') ? rows : undefined
+  const drawn = items.flatMap(item => (joined && joinedItems(item, joined)) || [attributedItem(item, rows)])
   return drawn.length === items.length && drawn.every((item, n) => item === items[n]) ? items : drawn
 }
 

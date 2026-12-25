@@ -216,6 +216,15 @@ describe('a row Hermes joined from several messages', () => {
     const item = { ...(steer(text([['send', NOTE], ['user', 'mine']])) as object), carrier: text([['send', NOTE], ['user', 'mine']]), attachments: [{ kind: 'image', value: '/c/other.png' }] } as never
     expect(attributedItems([item], rows(receipt([['send', NOTE], ['user', 'mine']])))).toEqual([item])
   })
+  it('is never read by its words once the host spoke of it', () => {
+    const parts: Part[] = [['send', NOTE], ['user', 'mine']]
+    const item = { ...(steer(text(parts)) as object), carrier: text(parts) } as never
+    const off = { ...receipt(parts), bytes: size(text(parts)) - 1 } as CoordinatorReceipt
+    expect(attributedItems([item], [off])).toEqual([item]) // no brief or note proved, so words would do
+    // Two proofs of different kinds for one row: neither counts.
+    expect(attributedItems([item], [receipt(parts) as CoordinatorReceipt, { row_id: 7, kind: 'peer', bytes: size(text(parts)) }])).toEqual([item])
+    expect(attributedItems([item], [receipt(parts, { row_id: 8 }) as CoordinatorReceipt])).toMatchObject([{ kind: 'brief' }]) // an older host's way
+  })
   it('leaves the other proofs as they were', () => {
     const item = parseItem({ ref: 'W1', kind: 'workstream', coordinator_rows: [{ row_id: 1, kind: 'send', bytes: 5 }], joined_rows: [receipt([['send', NOTE], ['peer', fact]]), 'x'] })!
     expect(item.coordinatorRows!.map(r => r.kind)).toEqual(['send', 'joined'])
