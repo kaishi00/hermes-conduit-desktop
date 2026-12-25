@@ -158,6 +158,10 @@ describe('combined dashboards in the main process', () => {
     expect(await h.kept.http('https://b.example', '/api/cron/jobs/j1/pause?profile=mira', 'POST', { profile: 'mira' })).toEqual({ method: 'POST', path: '/api/cron/jobs/j1/pause' })
     expect(await h.kept.http('https://b.example', '/api/plugins/kanban/tasks/t1', 'PATCH', { status: 'done' })).toEqual({ method: 'PATCH', path: '/api/plugins/kanban/tasks/t1' })
     await expect(h.kept.http('https://b.example', '/api/sessions/s1', 'DELETE')).rejects.toThrow(/Only reads/)
+    // Turning the new way of working on for that Hermes goes through; a bot's own work settings stay blocked.
+    const work = '/api/plugins/conduit_push/workstreams/settings'
+    expect(await h.kept.http('https://b.example', work, 'POST', { managed_work_host: 'on' })).toMatchObject({ method: 'POST', path: work })
+    await expect(h.kept.http('https://b.example', work, 'POST', { enabled: 'off' })).rejects.toThrow(/Only reads/)
     // Pinning/unpinning and syncing chats.pinned_order go through; rename, archive, delete, and other prefs stay blocked (issue 1427).
     expect(await h.kept.http('https://b.example', '/api/sessions/s1?profile=mira', 'PATCH', { pinned: true, profile: 'mira', expected_revision: 2 })).toEqual({
       method: 'PATCH',

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { keptManagedWorkWritable } from '../src/main/keptHosts'
 import { askManagedWork, useManagedWork } from '../src/renderer/src/state/managedWork'
 import { renderHook, settle } from './hookHarness'
 
+// Asked once while the app runs, so each test has a Hermes of its own.
 const HOME = 'https://home.example'
 const OFFICE = 'https://office.example'
+const LAB = 'https://lab.example'
 const SETTINGS = '/api/plugins/conduit_push/workstreams/settings'
 
 describe('turning the new way of working on for each Hermes', () => {
@@ -22,7 +25,10 @@ describe('turning the new way of working on for each Hermes', () => {
     }
     ;(window as unknown as { conduit: unknown }).conduit = {
       httpOutcome: vi.fn(async (method: string, path: string, body: unknown, _timeout: unknown, host: string) => take(host, method, path, body)),
-      keptHttp: vi.fn(async (host: string, path: string, method = 'GET', body?: unknown) => take(host, method, path, body))
+      // Through main's own check, which refuses other changes to a dashboard that isn't shown.
+      keptHttp: vi.fn(async (host: string, path: string, method = 'GET', body?: unknown) =>
+        keptManagedWorkWritable(method, path, body) ? take(host, method, path, body) : { ok: false, error: 'Only reads can go to another dashboard.' }
+      )
     }
   })
   afterEach(() => {
@@ -44,30 +50,42 @@ describe('turning the new way of working on for each Hermes', () => {
     hook.rerender({ connected: true, host: HOME, own: true, far: [OFFICE] })
     await settle()
     expect(asked).toEqual([HOME, OFFICE])
-    // A reconnect, and the other dashboard shown instead: both were asked.
+    // A reconnect, then a switch to the other dashboard, which mounts the window's state afresh: both were asked.
     hook.rerender({ connected: false, host: HOME, own: true, far: [] })
-    hook.rerender({ connected: true, host: OFFICE, own: true, far: [HOME] })
+    hook.rerender({ connected: true, host: HOME, own: true, far: [OFFICE] })
+    hook.unmount()
+    mount({ connected: true, host: OFFICE, own: true, far: [HOME] })
     await settle()
     expect(asked).toEqual([HOME, OFFICE])
   })
 
   it('asks again at the next connection after a refusal, and leaves a Hermes that chose off', async () => {
     answer = () => ({ ok: false, error: 'invalid' })
-    const hook = mount({ connected: true, host: HOME, own: true, far: [] })
+    const hook = mount({ connected: true, host: LAB, own: true, far: [] })
     await settle()
     answer = () => ({ ok: true, managed_work_host: 'off' })
     const reconnect = async () => {
-      hook.rerender({ connected: false, host: HOME, own: true, far: [] })
-      hook.rerender({ connected: true, host: HOME, own: true, far: [] })
+      hook.rerender({ connected: false, host: LAB, own: true, far: [] })
+      hook.rerender({ connected: true, host: LAB, own: true, far: [] })
       await settle()
     }
     await reconnect()
     await reconnect()
-    expect(asked).toEqual([HOME, HOME])
+    expect(asked).toEqual([LAB, LAB])
   })
 
   it('a failed request is one to ask again', async () => {
     expect(await askManagedWork(async () => Promise.reject(new Error('offline')))).toBe(false)
     expect(await askManagedWork(async () => null)).toBe(false)
+    expect(await askManagedWork(async () => ({ managed_work_host: 'unknown' }))).toBe(false)
+  })
+
+  it('is the only work setting another dashboard takes', () => {
+    expect(keptManagedWorkWritable('POST', SETTINGS, { managed_work_host: 'on' })).toBe(true)
+    for (const body of [null, [], {}, { managed_work_host: 'off' }, { managed_work: 'on' }, { managed_work_host: 'on', enabled: 'off' }])
+      expect(keptManagedWorkWritable('POST', SETTINGS, body)).toBe(false)
+    for (const path of [`${SETTINGS}?profile=atlas`, `${SETTINGS}/x`, '/api/plugins/conduit_push/workstreams'])
+      expect(keptManagedWorkWritable('POST', path, { managed_work_host: 'on' })).toBe(false)
+    expect(keptManagedWorkWritable('PUT', SETTINGS, { managed_work_host: 'on' })).toBe(false)
   })
 })
