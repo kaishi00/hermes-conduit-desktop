@@ -473,12 +473,13 @@ export interface BrowserChatRef {
 
 /**
  * A bot's browser task that goes on while its chat is off screen (desktop issue 2007), as the window it was left in
- * says so: at work, paused by the user, held for their OK, or waiting for another bot that is using its browser.
+ * says so: at work, between two steps of it, paused by the user, held for their OK, or waiting for another bot that is
+ * using its browser.
  */
 export interface BrowserAwayTask {
   key: string
   botName: string
-  state: 'working' | 'paused' | 'asking' | 'waiting'
+  state: 'working' | 'between' | 'paused' | 'asking' | 'waiting'
 }
 
 /** The shared browser, as a window's page reaches it. */

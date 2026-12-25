@@ -81125,5 +81125,20 @@
     "tr": "{bot} kendi sohbetinde onayını bekliyor",
     "zh-Hans": "{bot}正在自己的聊天中等待你批准",
     "zh-Hant": "{bot}正在自己的聊天中等待你核准"
+  },
+  "{bot} is between steps in its browser": {
+    "de": "{bot} ist zwischen zwei Schritten im eigenen Browser",
+    "es": "{bot} está entre dos pasos en su navegador",
+    "fr": "{bot} est entre deux étapes dans son navigateur",
+    "id": "{bot} sedang di antara dua langkah di browsernya",
+    "it": "{bot} è tra un passaggio e l’altro nel suo browser",
+    "ja": "{bot}は自分のブラウザで次の操作を考えています",
+    "ko": "{bot}이(가) 자신의 브라우저에서 다음 단계를 준비 중",
+    "pl": "{bot} jest między krokami w swojej przeglądarce",
+    "pt-BR": "{bot} está entre uma etapa e outra no próprio navegador",
+    "ru": "{bot} между шагами в своём браузере",
+    "tr": "{bot} kendi tarayıcısında iki adım arasında",
+    "zh-Hans": "{bot}正在自己的浏览器中准备下一步",
+    "zh-Hant": "{bot}正在自己的瀏覽器中準備下一步"
   }
 }

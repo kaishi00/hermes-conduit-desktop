@@ -869,6 +869,7 @@ function Shell({
     olderRows,
     seekRow,
     liveSession,
+    shownSession,
     removeNote,
     compressing,
     react: reactTo
@@ -2092,7 +2093,7 @@ function Shell({
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: dockedChat ? null : browserBot,
-    sessionId: chat.liveId ?? null,
+    sessionId: shownSession,
     liveSession,
     open: chat.storedId ?? selected.id ? { storedId: (chat.storedId ?? selected.id)!, ...(selected.title ? { title: selected.title } : {}), ...(inBotChat ? { botChat: true } : {}) } : undefined,
     panelShown: browserShown,
@@ -5030,7 +5031,7 @@ function Shell({
           needsCount={needsCount}
           onSelect={selectRailSection}
           onSettings={() => setSection('settings')}
-          browserLine={section !== 'chats' && awayBrowsers[0] ? awayLine(awayBrowsers[0]) : undefined}
+          browserLine={section !== 'chats' && awayBrowsers.length ? awayBrowsers.map(awayLine).join(' · ') : undefined}
           settingsDot={appUpdate?.phase === 'ready'}
           onChangeLayout={changeRailLayout}
           pluginPages={pluginPages}

@@ -154,6 +154,7 @@ export function awayLine({ botName: bot, state }: Pick<BrowserAwayTask, 'botName
   if (state === 'asking') return t('{bot} is waiting for your OK in its chat', { bot })
   if (state === 'paused') return t('{bot} is paused in its browser', { bot })
   if (state === 'waiting') return t('{bot} is waiting to use its browser', { bot })
+  if (state === 'between') return t('{bot} is between steps in its browser', { bot })
   return t('{bot} is working in its browser', { bot })
 }
 

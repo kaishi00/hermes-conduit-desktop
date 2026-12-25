@@ -19754,6 +19754,11 @@ button.rail-brand-button:hover {
   animation: none;
 }
 
+/* Between two steps, or waiting for another bot: still its own colour, and still. */
+.sb-working-dot.resting {
+  animation: none;
+}
+
 @keyframes sb-pulse {
   50% {
     opacity: 0.35;

@@ -262,10 +262,17 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if (!window || window.isDestroyed()) return false
     const asked = [...pending].some(ticket => ticket.host === host && ticket.sessionId === sessionId && !ticket.cancelled)
     if (!asked && !line.uses(host, sessionId, key)) return false
-    away.set(key, { key, host, sessionId, window, ...(open ? { open } : {}) })
+    const task: AwayTask = { key, host, sessionId, window, ...(open ? { open } : {}) }
+    away.set(key, task)
+    if (down.has(host)) lose(task)
     browser.setAway(key, window)
     tellAway()
     return true
+  }
+  /** The dashboards whose connection is down now: a chat left meanwhile is joined once it's back, as one left before is. */
+  const down = new Set<string>()
+  const lose = (task: AwayTask): void => {
+    task.lost ??= setTimeout(() => dropAway(task), LOST_LASTS_MS)
   }
   const awayTask = (host: string, sessionId: unknown): AwayTask | undefined => [...away.values()].find(task => task.host === host && task.sessionId === sessionId && !task.window.isDestroyed())
   /** The task's chat is on screen again, or its turn is over: the page is the panel's alone. */
@@ -281,6 +288,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const dropAway = (task: AwayTask): void => {
     const action = acting.get(task.key)
     if (action?.sessionId === task.sessionId) stopActing(task.key, 'cancelled')
+    // One waiting its turn never starts: the page may be another chat's by then.
+    for (const ticket of pending) if (ticket.host === task.host && ticket.sessionId === task.sessionId) ticket.cancelled = true
     back(task)
     line.chatGone(task.host, task.sessionId, task.key)
     browser.release(task.key)
@@ -289,8 +298,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     [...away.values()].flatMap(task => {
       if (task.window !== window) return []
       const now = browser.state(task.key)
-      const state = now.paused ? 'paused' : now.asking ? 'asking' : task.waiting ? 'waiting' : now.working ? 'working' : null
-      return state ? [{ key: task.key, botName: browser.botName(task.key) ?? 'Hermes', state }] : []
+      // A bot thinking between two steps still has its task: the user can pause it and go back to it all the while.
+      const state = now.paused ? 'paused' : now.asking ? 'asking' : task.waiting ? 'waiting' : now.working ? 'working' : 'between'
+      return [{ key: task.key, botName: browser.botName(task.key) ?? 'Hermes', state }]
     })
   /** What each window was last told, so a page's every title and load isn't told again. */
   const toldAway = new Map<number, string>()
@@ -1273,9 +1283,11 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       return did
     },
     connected(host, open) {
+      if (open) down.delete(host)
+      else down.add(host)
       for (const task of [...away.values()]) {
         if (task.host !== host) continue
-        if (!open) task.lost ??= setTimeout(() => dropAway(task), LOST_LASTS_MS)
+        if (!open) lose(task)
         else if (task.lost) {
           clearTimeout(task.lost)
           task.lost = undefined

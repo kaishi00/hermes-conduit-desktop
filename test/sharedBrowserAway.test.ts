@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/sharedBrowserWindows', () => ({ createBrowserWindow: vi.fn() }))
 vi.mock('../src/main/sharedBrowser', () => ({
   SharedBrowser: class {
-    state = vi.fn((key: string) => ({ key, tabs: [], activeId: 't', inWindow: false, working: true, paused: pausedKeys.has(key) }))
+    state = vi.fn((key: string) => ({ key, tabs: [], activeId: 't', inWindow: false, working: !idleKeys.has(key), paused: pausedKeys.has(key) }))
     hasPanel = vi.fn(() => true)
     presents = vi.fn(() => true)
     shown = vi.fn(() => true)
@@ -68,6 +68,7 @@ const C = { sessionId: 's-c', key: browserKey(HOST, 'herta'), open: { storedId: 
 const MAIN = 1
 const CHAT_WINDOW = 2
 const pausedKeys = new Set<string>()
+const idleKeys = new Set<string>()
 
 const pages = new Map<number, { id: number; once: ReturnType<typeof vi.fn> }>()
 const pageOf = (id: number) => {
@@ -94,6 +95,7 @@ beforeEach(() => {
   handlers.clear()
   pages.clear()
   pausedKeys.clear()
+  idleKeys.clear()
   sent.length = 0
   vi.mocked(actOnPage).mockClear()
   for (const dep of Object.values(deps)) dep.mockReset()
@@ -180,6 +182,14 @@ describe('a browser task whose chat left the screen (desktop issue 2007)', () =>
     expect(actedIn()).toEqual([A.key])
   })
 
+  it('still says so while the bot thinks between two steps, until its turn ends', async () => {
+    await leave()
+    idleKeys.add(A.key)
+    expect(tasks()).toEqual([{ key: A.key, botName: 'furina', state: 'between' }])
+    event('message.complete', 's-a')
+    expect(tasks()).toEqual([])
+  })
+
   it('tells the plugin itself what a close did, with no chat to do it', async () => {
     await leave()
     app.event(HOST, { type: 'preview.close', session_id: 's-a', payload: { url: 'https://a.example/' } } as never)
@@ -215,6 +225,20 @@ describe('a browser task whose chat left the screen (desktop issue 2007)', () =>
 })
 
 describe('one bot at a time (desktop issue 2007)', () => {
+  it('presses nothing for a step that waited while another chat with its bot took the browser', async () => {
+    await leave()
+    await press('s-b')
+    const parked = press('s-a')
+    await vi.advanceTimersByTimeAsync(400)
+    show({ ...A, sessionId: 's-a2' })
+    const theirs = press('s-a2')
+    event('message.complete', 's-b')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await parked).toMatchObject({ success: false })
+    expect(await theirs).toMatchObject({ success: true })
+    expect(actedIn().filter(key => key === A.key)).toHaveLength(2)
+  })
+
   it('waits while the bot on screen is using its browser, then goes in once, in its own', async () => {
     await leave()
     event('message.complete', 's-c')
@@ -267,6 +291,18 @@ describe('its dashboard’s connection (desktop issue 2007)', () => {
     // Open all along, there's nothing to join.
     app.connected(HOST, true)
     expect(deps.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('joins a chat the user left while the connection was already down', async () => {
+    deps.rpc.mockResolvedValue({ session_id: 's-a', running: true })
+    show(A)
+    await press('s-a')
+    app.connected(HOST, false)
+    show(B)
+    app.connected(HOST, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(deps.rpc).toHaveBeenCalledTimes(1)
+    expect(await press('s-a')).toMatchObject({ success: true })
   })
 
   it.each([

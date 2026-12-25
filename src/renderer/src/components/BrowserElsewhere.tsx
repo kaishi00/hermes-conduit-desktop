@@ -13,7 +13,7 @@ export function BrowserElsewhere({ tasks, here }: { tasks: readonly BrowserAwayT
     .filter(task => task.key !== here)
     .map(task => (
       <div key={task.key} className="call-elsewhere browser-elsewhere" role="status">
-        {task.state === 'working' ? <Orb state="searching" /> : <span className={task.state === 'asking' ? 'sb-working-dot' : 'sb-working-dot paused'} />}
+        {task.state === 'working' ? <Orb state="searching" /> : <span className={task.state === 'asking' ? 'sb-working-dot' : `sb-working-dot ${task.state === 'paused' ? 'paused' : 'resting'}`} />}
         <span className="browser-elsewhere-text">{awayLine(task)}</span>
         {task.state === 'asking' ? null : (
           <button type="button" className="link" onClick={() => window.conduit.browser.command(task.key, { kind: 'pause', paused: task.state !== 'paused' })}>

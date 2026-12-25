@@ -1082,7 +1082,11 @@ const keptHosts: KeptHosts = new KeptHosts({
   deviceCancel: (url, id) => deviceAuthority()?.cancelRequest(url, id),
   deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
-  beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  beforeStop: (url: string): Promise<void> => {
+    // One kept no longer says nothing more: a browser task going on there is let go in time.
+    if (url !== shownHost) sharedBrowser.connected(url, false)
+    return screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  }
 })
 
 const connection = new Connection({

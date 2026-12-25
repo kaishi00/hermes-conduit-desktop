@@ -276,6 +276,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     seekRow,
     react,
     liveSession,
+    shownSession,
     noteCorrection,
     removeNote,
     setFolder,
@@ -491,7 +492,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const awayBrowsers = useAwayBrowsers()
   const chatBrowser = useChatBrowser({
     bot: browserBot,
-    sessionId: chat.liveId ?? null,
+    sessionId: shownSession,
     liveSession,
     open: chat.storedId ? { storedId: chat.storedId, ...(headerTitle ? { title: headerTitle } : {}), ...(botChat ? { botChat: true } : {}) } : undefined,
     panelShown: shownTab === 'browser',
