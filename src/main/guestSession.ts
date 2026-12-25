@@ -11,13 +11,12 @@ import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import { isUsableBot, type GuestBot } from './guestInvite'
-import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
+import { CHUNK_BYTES, FILE_WINDOW, MAX_TEXT, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
 export const LEAVE_WAIT_S = 5
 export const SYNC_EVERY_S = 20
-export const MAX_TEXT = 32_000
 
 /** A refusal from the owner's lane, with its code (`not_yours`, `busy`, `cap_reached`, …), or one of this computer's own: `unreachable`, `revoked`, `slash_refused`, `too_large`. */
 export class GuestRequestError extends Error {

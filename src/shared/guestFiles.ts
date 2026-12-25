@@ -7,6 +7,8 @@
 export const CHUNK_BYTES = 96 * 1024
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_FILES_PER_SEND = 10
+/** The longest message a guest can send (guest_protocol.MAX_TEXT). */
+export const MAX_TEXT = 32_000
 export const FILE_WINDOW = 16
 
 export type GuestFileKind = 'image' | 'audio' | 'video' | 'file'
