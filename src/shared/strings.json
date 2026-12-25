@@ -22289,6 +22289,21 @@
     "zh-Hans": "尚未报告",
     "zh-Hant": "尚未回報"
   },
+  "Not sent": {
+    "de": "Nicht gesendet",
+    "es": "No enviado",
+    "fr": "Non envoyé",
+    "id": "Tidak terkirim",
+    "it": "Non inviato",
+    "ja": "送信されませんでした",
+    "ko": "보내지 못함",
+    "pl": "Nie wysłano",
+    "pt-BR": "Não enviado",
+    "ru": "Не отправлено",
+    "tr": "Gönderilmedi",
+    "zh-Hans": "未发送",
+    "zh-Hant": "未傳送"
+  },
   "Not sent: {reason}": {
     "de": "Nicht gesendet: {reason}",
     "es": "No enviado: {reason}",

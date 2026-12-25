@@ -87,7 +87,7 @@ export function refusal(code: string, bot: string): string | null {
 
 /** Why a file couldn't be added to a message. */
 export const stageErrorMessage = (code: string, bot: string, owner: string | null) =>
-  code === 'too_large' ? t('This file is over 16 MB.') : requestErrorMessage(code, bot, owner)
+  code === 'too_large' ? t('This file is over 16 MB.') : code === 'too_many_files' ? tooManyFilesMessage() : requestErrorMessage(code, bot, owner)
 
 /** At most this many files go with one message (guest_protocol.MAX_FILES_PER_SEND). */
 export const tooManyFilesMessage = () => t('You can send up to 10 files at a time.')

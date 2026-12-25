@@ -315,6 +315,11 @@ export class GuestSession {
     const { bots, features } = await this.botsReply()
     if (JSON.stringify(bots) === JSON.stringify(this.access.bots)
       && JSON.stringify(features) === JSON.stringify(this.access.features ?? [])) return false
+    const old = new Set(this.access.bots.map((b) => b.id))
+    this.access.botShares = Object.fromEntries(bots.flatMap(({ id }) => {
+      const share = old.has(id) ? this.access.botShares?.[id] : randomId(12)
+      return share ? [[id, share]] : []
+    }))
     this.access.bots = bots
     this.access.features = features
     this.persist()
@@ -508,6 +513,11 @@ export class GuestSession {
     const sent = this.sentTurns.get(turn)
     if (!transcript || !sent) return null
     return { ...sent, chat: this.chatOfTurn.get(turn) ?? sent.chat, gone: false, snapshot: transcript.snapshot() }
+  }
+
+  /** The uploads named by turns still on their way: sent already, or sent again as the same turn. */
+  uploadsOnTheirWay(): string[] {
+    return this.access.openTurns.flatMap((open) => [...(open.files ?? []).map((file) => file.upload), ...(open.voice ? [open.voice.upload] : [])])
   }
 
   /** Every turn this session is placing or placed, with what it sent, for a window that opens late. */

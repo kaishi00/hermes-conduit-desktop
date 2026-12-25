@@ -61,6 +61,9 @@ export interface GuestAccess {
   features?: string[]
   /** Settings > Notifications for this owner; absent means on. */
   notify?: boolean
+  /** Which sharing of a bot this is: an id made each time the owner shares one that wasn't on the list, none for
+   * those since the join. What waits in a chat's box belongs to one sharing (GuestAccess.botShares on iPhone). */
+  botShares?: Record<string, string>
 }
 
 export const isJoined = (a: GuestAccess) => a.sendToken !== null && a.guestId !== null
