@@ -596,6 +596,7 @@ export function GrokLiveCall({
         gate.current.replyEnded()
         // A response cut off before its whole transcript keeps what was said of it.
         keep('assistant', spoken.current)
+        claim.current.said(spoken.current)
         spoken.current = ''
         if (wantsResponse.current) {
           wantsResponse.current = false
@@ -668,7 +669,7 @@ export function GrokLiveCall({
       }
       if (quiet && !ending.current && updates.current.length) {
         const update = updates.current.shift()!
-        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.acted()
+        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
         respond()

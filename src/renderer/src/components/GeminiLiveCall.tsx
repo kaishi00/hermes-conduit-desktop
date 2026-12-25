@@ -329,6 +329,12 @@ export function GeminiLiveCall({
   const spoken = useRef('')
   // The user's request the model talks about but never hands over (hermes-conduit issue 5324).
   const claim = useRef(new LiveWorkClaim())
+  // How much of this turn's words it has read: a reply the user cut into is read then, not at its turn's end.
+  const judged = useRef(0)
+  const judge = () => {
+    claim.current.said(spoken.current.slice(judged.current))
+    judged.current = spoken.current.length
+  }
   // Messages for calls that are no longer open, sent once the conversation is quiet.
   const updates = useRef<string[]>([])
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
@@ -499,7 +505,7 @@ export function GeminiLiveCall({
 
   // A request's outcome: on its call while it's open, otherwise as a message once the conversation is quiet.
   const deliver = (call: string, text: string) => {
-    claim.current.acted()
+    claim.current.told()
     if (openCalls.current.delete(call)) send(toolResponse(call, callNames.current.get(call) ?? ASK_THREAD, { status: 'done', result: text }, 'WHEN_IDLE'))
     else updates.current.push(text)
   }
@@ -683,6 +689,7 @@ export function GeminiLiveCall({
         return
       case 'interrupted':
         // The user cut in: playback stops now.
+        judge()
         stopPlayback()
         gate.current.replyEnded()
         userSpokeAt.current = Date.now()
@@ -697,9 +704,10 @@ export function GeminiLiveCall({
         gate.current.replyEnded()
         keep('user', heard.current)
         keep('assistant', spoken.current)
-        claim.current.said(spoken.current)
+        judge()
         heard.current = ''
         spoken.current = ''
+        judged.current = 0
         closeLines()
         return
       case 'toolCall':
@@ -742,7 +750,7 @@ export function GeminiLiveCall({
       }
       if (quiet && !ending.current && updates.current.length) {
         const update = updates.current.shift()!
-        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.acted()
+        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
       }

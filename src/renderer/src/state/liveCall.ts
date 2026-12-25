@@ -203,7 +203,7 @@ const speechRule = (persona: string) =>
  * ask_thread's answer. Without it a voice said "I've created the note" and called nothing (hermes-conduit issue 5324).
  */
 export const WORK_CLAIMS_RULE =
-  "When the user asks for something to be made, written, changed, saved, sent or remembered, or corrects such a request, call the tool that does it (ask_thread when no other fits) in that same turn: saying you'll do it starts nothing, only the call does. Never say anything was started, created, changed, saved, sent or done unless a tool's result or an update from Conduit said so; if a tool returns an error, tell the user plainly."
+  "When the user asks for work on their own things (something to create, change, save, send or remember beyond this conversation), or corrects such a request, call the tool that does it (ask_thread when no other fits) in that same turn; what you can simply say aloud, like a joke or an idea, needs no tool. Saying you'll do it starts nothing, only the call does. Never say anything was started, created, changed, saved, sent or done unless a tool's result or an update from Conduit said so; if a tool returns an error, tell the user plainly."
 
 /**
  * The instructions for a call attached to the chat open on the computer: the

@@ -299,6 +299,7 @@ export function LocalLiveCall({
     const heard = reply.current.ended()
     if (!heard) return
     keep('assistant', heard)
+    claim.current.said(heard)
     closeReplyLine()
   }
   const ended = useRef(false)
@@ -941,7 +942,7 @@ export function LocalLiveCall({
       }
       if (agent.current && quiet && !ending.current && !turn.current && updates.current.length) {
         const update = updates.current.shift()!
-        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.acted()
+        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
         respond()

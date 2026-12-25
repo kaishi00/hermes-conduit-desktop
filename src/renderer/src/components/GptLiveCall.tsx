@@ -65,7 +65,7 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { DELEGATION_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
+import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
 import { Icon } from './icons'
@@ -394,9 +394,10 @@ export function GptLiveCall({
     const timer = window.setInterval(() => {
       if (ended.current || ending.current || !sessionUp.current || rejoining.current || gapAt.current || channel.current?.readyState !== 'open') return
       answers.current.flush((text, id) => {
-        claim.current.acted()
         try {
-          return append(text, 'speakable', id)
+          const sent = append(text, 'speakable', id)
+          if (sent) claim.current.told()
+          return sent
         } catch {
           // The peer closed mid-append. Keep the answer for the rejoin.
           return false
@@ -404,7 +405,13 @@ export function GptLiveCall({
       })
       if (answers.current.quiet() && claim.current.take()) {
         trace.current?.step('The model spoke of work it never delegated: told nothing ran')
-        append(DELEGATION_CLAIM_NOTE, 'speakable', null)
+        let sent = false
+        try {
+          sent = append(DELEGATION_CLAIM_NOTE, 'speakable', null)
+        } catch {
+          // The peer closed: it's due again on the next session.
+        }
+        if (!sent) claim.current.notSent()
       }
     }, 250)
     return () => window.clearInterval(timer)
@@ -534,7 +541,8 @@ export function GptLiveCall({
 
   // `answers` false: work inside "Call me:", which never answers the chat's question.
   const delegate = (id: string, text: string, answers = true, reserved?: string) => {
-    claim.current.acted()
+    // A lookup isn't the work the user asked for.
+    if (!isLookupDelegation(text)) claim.current.acted()
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)
     if (!said) {
       const number = readChatMarker(text)
@@ -752,13 +760,13 @@ export function GptLiveCall({
       words.current = { done: [words.current.done, text].filter(Boolean).join(' '), open }
       keep('user', text)
     }
-    claim.current.heard(text)
+    claim.current.heard(text, { answering: live.current.requests.length > 0 })
     // With a request held, these words may be the answer: then they're spent on it.
     const answered = askFirst.current.userFinished(text)
     if (answered) {
       if (!at) memory.current?.recall.skip()
       words.current = { done: '', open: '' }
-      claim.current.acted()
+      claim.current.settled()
       carryOut(answered)
     }
   }

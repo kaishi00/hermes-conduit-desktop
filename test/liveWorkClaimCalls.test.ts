@@ -274,7 +274,7 @@ const MODES: Mode[] = [
     up: async () => gpt({ type: 'session.started' }),
     user: text => gpt({ type: 'turn.done', turn: { role: 'user', transcript: text } }),
     model: text => gpt({ type: 'turn.done', turn: { role: 'assistant', transcript: text } }),
-    call: (id, request) => gpt({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id, content: [{ type: 'text', text: request }] } })
+    call: (id, request) => gpt({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id, content: [{ type: 'input_text', text: request }] } })
   }
 ]
 
@@ -343,6 +343,34 @@ describe.each(MODES)('$name saying it did work it never handed over', mode => {
     }
   })
 
+  it('is told of a correction said right after the request went', async () => {
+    const root = await start()
+    try {
+      await mode.user('Create an Obsidian note for the project with the dimensions.')
+      await mode.call('call-1', 'Create an Obsidian note for the project with the dimensions.')
+      await mode.model('On it.')
+      await mode.user('Make it forty centimetres high.')
+      await mode.model("Got it, I'll update it. Anything else?")
+      await quietFor(10_000)
+      expect(notes(mode)).toBe(1)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('hears nothing of it once the user called the request off', async () => {
+    const root = await start()
+    try {
+      await mode.user('Create an Obsidian note for the project with the dimensions.')
+      await mode.model("Got it, I'll create it.")
+      await mode.user('Never mind.')
+      await quietFor(10_000)
+      expect(notes(mode)).toBe(0)
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('hears nothing of it for ordinary talk', async () => {
     const root = await start()
     try {
@@ -368,5 +396,89 @@ describe('the instructions of the modes that acknowledge first', () => {
     const other = grok({ now: new Date(0), timeZone: 'UTC' } as never)
     expect(other).not.toContain(WORK_CLAIMS_RULE)
     expect(other).toContain("unless a tool's result said so")
+  })
+})
+
+describe('a reply the user cut into, and what else reaches the voice meanwhile', () => {
+  const mount = async (component: string, extra: Record<string, unknown> = {}) => {
+    const path = `../src/renderer/src/components/${component}.tsx`
+    const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
+    const root = createRoot(document.createElement('div'))
+    let props: Record<string, unknown> = { profile: 'default', chatId: 'c1', liveId: 's', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', readableReply: '', lastFailure: null, onEnd: () => {}, requestChatId: 'c1', ...extra }
+    const draw = (next: Record<string, unknown> = {}) => {
+      props = { ...props, ...next }
+      act(() => root.render(createElement(mod[component]! as never, props)))
+    }
+    draw()
+    for (let i = 0; i < 6; i++) await settle()
+    return { root, draw }
+  }
+  const mode = (name: string) => MODES.find(each => each.name === name)!
+
+  it('Gemini: a claim the user talked over still counts', async () => {
+    const { root } = await mount('GeminiLiveCall')
+    const gemini = mode('Gemini')
+    await gemini.up()
+    await gemini.user('Create a note with the dimensions.')
+    await hear(frame({ serverContent: { outputTranscription: { text: "I've created the note. It has the" } } }, 'live-1'))
+    await hear(frame({ serverContent: { interrupted: true } }, 'live-1'))
+    await hear(frame({ serverContent: { turnComplete: true } }, 'live-1'))
+    await quietFor(10_000)
+    expect(notes(gemini)).toBe(1)
+    act(() => root.unmount())
+  })
+
+  it('Grok: a claim the user talked over still counts', async () => {
+    const { root } = await mount('GrokLiveCall')
+    const grok = mode('Grok')
+    await grok.up()
+    await grok.user('Create a note with the dimensions.')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'response.output_audio_transcript.delta', delta: "I've created the note. It has the" }, 'live-1'))
+    await hear(frame({ type: 'input_audio_buffer.speech_started' }, 'live-1'))
+    await hear(frame({ type: 'response.done' }, 'live-1'))
+    await hear(frame({ type: 'input_audio_buffer.speech_stopped' }, 'live-1'))
+    await quietFor(10_000)
+    expect(notes(grok)).toBe(1)
+    act(() => root.unmount())
+  })
+
+  it("Gemini: a picture shown meanwhile doesn't lose the claim", async () => {
+    const { root, draw } = await mount('GeminiLiveCall')
+    const gemini = mode('Gemini')
+    await gemini.up()
+    await gemini.user('Create a note with the dimensions.')
+    await gemini.model("I've created the note.")
+    draw({ pictureNote: { id: 1, kind: 'picture', change: 'shown', frame: null } })
+    await quietFor(3000)
+    expect(given(gemini)).toContain('picture')
+    expect(notes(gemini)).toBe(0)
+    await gemini.model('I see it.')
+    await quietFor(10_000)
+    expect(notes(gemini)).toBe(1)
+    act(() => root.unmount())
+  })
+
+  it("GPT-Live: a chat lookup isn't the work, and a note the peer refused goes again", async () => {
+    const { root } = await mount('GptLiveCall')
+    const live = mode('GPT-Live')
+    await live.up()
+    await live.user('Create a note with the dimensions.')
+    await live.model("I've created the note.")
+    await gpt({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id: 'd1', content: [{ type: 'input_text', text: 'Find chat: the dimensions' }] } })
+    const channel = gptChannels[0]!
+    const send = channel.send
+    let refused = 0
+    channel.send = text => {
+      if (!text.includes('nothing has run')) return send(text)
+      refused += 1
+      throw new Error('closed')
+    }
+    await quietFor(20_000)
+    expect(refused).toBe(1)
+    channel.send = send
+    await quietFor(10_000)
+    expect(notes(live)).toBe(1)
+    act(() => root.unmount())
   })
 })

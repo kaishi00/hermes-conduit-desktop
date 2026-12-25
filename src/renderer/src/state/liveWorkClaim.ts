@@ -3,107 +3,187 @@
  * handing anything over (hermes-conduit issue 5324): "I've created the note."
  * with no tool called. Nothing runs, and nothing on the call shows it.
  *
- * Kept from what happened on the call: the user asked for something, and no
- * tool call, delegation or result has come since. Only then are the voice's own
- * words read, and it's told that nothing ran. Conduit never sends the request
- * itself on such a guess. English only; the rule in every call's instructions
- * covers the other languages. The phone's twin is Shared/GeminiLive/LiveWorkClaim.swift.
+ * Kept from what happened on the call: the user asked for something, and
+ * nothing was handed over since. Only then are the voice's own words read, and
+ * it's told that nothing ran. Conduit never sends the request itself on such a
+ * guess. English only; the rule in every call's instructions covers the other
+ * languages. The phone's twin is Shared/GeminiLive/LiveWorkClaim.swift.
  */
 
 /** The voice has this long after its turn to make the call it talked about. */
 export const CLAIM_GRACE_MS = 4000
-/** A transcript lags the voice: words that land this soon after a call were said before it. */
+/** A transcript lags the voice: how long after a call or a reply words said before it can still come in. */
 export const LATE_WORDS_MS = 3000
+/** What Conduit told the voice is what its next reply is about, if that comes this soon. */
+export const TOLD_MS = 30_000
 
 /**
- * Tools that only look something up: calling one does nothing the user asked to have done. Not list_jobs,
- * read_last_reply or read_chat: what they return can truly say that earlier work is done.
+ * Tools that only look something up: calling one does nothing the user asked to have done. A tool with an effect,
+ * however small (a card on the screen, asking first), can make "I've added it" true, so it counts. So do list_jobs,
+ * read_last_reply and read_chat: what they return can say that earlier work is done.
  */
 const LOOKUPS = new Set(['web_search', 'recall_memory', 'find_chat', 'open_chat', 'conduit_health', 'conduit_location'])
+/** The same, as GPT-Live marks them on a delegation. */
+const LOOKUP_MARKER = /^\s*(?:look\s*-?\s*up\s*:|(?:find|open)\s+chat\b|(?:health|location)\s*:)/i
+export const isLookupDelegation = (text: string): boolean => LOOKUP_MARKER.test(text)
 
-const DONE_VERBS = 'created|updated|added|saved|sent|edited|deleted|removed|renamed|scheduled|booked|recorded|logged|set up|written|wrote|changed|moved'
-const DO_VERBS = 'create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|write|change|move'
+const DONE_VERBS = 'created|updated|added|saved|sent|edited|deleted|removed|renamed|scheduled|booked|recorded|logged|set up|changed|moved'
+const DO_VERBS = 'create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|change|move'
 const THINGS = 'note|file|document|list|reminder|event|message|email|task|change|entry|page'
+const THE = '(?:a|an|the|that|those|this|your) (?:[a-z]+ ){0,2}'
+const NOT_THINGS = '(?! (?:up|on|my mind|the subject|the channel)\\b)'
 /** "I've created the note", "I just added that", "I've made the change". */
-const DONE = new RegExp(
-  `\\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:${DONE_VERBS})\\b(?! (?:up|on|my mind)\\b)|made (?:a|an|the|that|those|your) (?:[a-z]+ )?(?:${THINGS})s?\\b)`
-)
+const DONE = new RegExp(`\\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:${DONE_VERBS})\\b${NOT_THINGS}|(?:made|written|wrote) ${THE}(?:${THINGS})s?\\b)`)
 /** "The note has been updated", "Your reminder is set up". */
-const DONE_TO = new RegExp(`\\b(?:the|your|that) (?:[a-z]+ ){0,2}(?:${THINGS})s? (?:has been|have been|is|are)(?: now)? (?:${DONE_VERBS})\\b`)
+const DONE_TO = new RegExp(`\\b(?:the|your|that) (?:[a-z]+ ){0,2}(?:${THINGS})s? (?:has been|have been|is|are)(?: now)? (?:${DONE_VERBS}|written)\\b`)
 const ALL_DONE = /^(?:(?:okay|ok|alright|great|sure|there|right)[, ]+)*(?:it's|that's|it is|that is|all)(?: (?:now|all))? (?:done|set|saved|updated|created|added|sent|scheduled|booked)$/
-/** "Got it, I'll update it." */
+/** "Got it, I'll update it.", its opener apart so it doesn't count toward PROMISE_WORDS. */
 const WILL_DO = new RegExp(
-  `^(?:(?:okay|ok|sure|alright|all right|right|got it|yes|yep|of course|absolutely|no problem|sure thing|great)[, ]+)*(?:i'll|i will|i'm going to|let me)(?: (?:just|now|also|go ahead and))* (?:(?:${DO_VERBS})\\b(?! (?:up|on|the subject)\\b)|make (?:a|an|the|that|those|your) (?:[a-z]+ )?(?:${THINGS})s?\\b)`
+  `^(?:(?:okay|ok|sure|alright|all right|right|got it|yes|yep|of course|absolutely|no problem|sure thing|great)[, ]+)*((?:i'll|i will|i'm going to|let me)(?: (?:just|now|also|go ahead and))* (?:(?:${DO_VERBS})\\b${NOT_THINGS}|(?:make|write) ${THE}(?:${THINGS})s?\\b|write (?:that|this|it) down\\b).*)`
 )
 const HEDGE = /\b(?:can|could|should|shall|would|might|may|if|once|when|after|before|until|unless|not|never|nothing|unable|want me|wish)\b|n't\b/
 /** A promise longer than this is an answer that happens to open like one. */
 const PROMISE_WORDS = 12
+/** "Actually, I haven't created it yet." */
+const TAKEN_BACK = /\b(?:haven't|have not|hasn't|has not|didn't|did not|not yet|isn't done|wasn't done)\b/
+/** A question that only closes a reply: it doesn't put the work to the user. */
+const CLOSING_QUESTION = /\b(?:anything|something|what) else\b/
 
-/** Whether the voice's turn says work was done, or is about to be. */
+interface Sentence {
+  line: string
+  asks: boolean
+}
+const plain = (text: string) => text.toLowerCase().replace(/\u2019/g, "'").trim()
+const sentences = (text: string): Sentence[] =>
+  (plain(text).match(/[^.!?\n]+[.!?\n]?/g) ?? []).map(part => ({ line: part.replace(/[.!?\n]+$/, '').trim(), asks: part.endsWith('?') })).filter(each => each.line)
+/** The reply leaves the user something to answer about the work. */
+const asksBack = (said: Sentence[]) => !!said.at(-1)?.asks && !CLOSING_QUESTION.test(said.at(-1)!.line)
+
+/** Whether the voice's words say work was done, or is about to be. */
 export function claimsWork(text: string): boolean {
-  const normalized = text.toLowerCase().replace(/\u2019/g, "'").trim()
-  // A turn that ends asking waits for the user.
-  if (!normalized || normalized.endsWith('?')) return false
-  return (normalized.match(/[^.!?\n]+[.!?\n]?/g) ?? []).some(part => {
-    if (part.endsWith('?')) return false
-    const line = part.replace(/[.!\n]+$/, '').trim()
+  const said = sentences(text)
+  const waits = asksBack(said)
+  return said.some(({ line, asks }, index) => {
+    if (asks || said.slice(index + 1).some(later => TAKEN_BACK.test(later.line))) return false
     if (ALL_DONE.test(line)) return true
     const done = DONE.exec(line) ?? DONE_TO.exec(line)
     // "If I've created …", "I can't say the note has been …": only what comes first can take it back.
     if (done && !HEDGE.test(line.slice(0, done.index))) return true
-    return WILL_DO.test(line) && line.split(/\s+/).length <= PROMISE_WORDS && !HEDGE.test(line)
+    const promise = WILL_DO.exec(line)?.[1]
+    // "I'll send it to Alex. Is that right?" waits for the answer.
+    return !!promise && !waits && promise.split(/\s+/).length <= PROMISE_WORDS && !HEDGE.test(line)
   })
 }
 
 const PLEASANTRY = /^(?:(?:thanks|thank you|okay|ok|great|cool|nice|perfect|awesome|good|got it|alright|wow|hello|hi|hey|bye|goodbye|so much|very much|a lot)\b[\s,.!]*)+$/
 const STATUS_QUESTION = /^(?:(?:so|and|but|okay|ok|hey|wait|um|well)[\s,]+)*(?:did|have you|has|is|are|was|were|what|when|where|which|who|why|how)\b/
+const LEAD = "(?:(?:and|then|also|please|now|okay|ok|so|instead|just|actually|yes|no|can you|could you|would you|will you|go ahead and|i want you to|i need you to)[\\s,]+)*"
+const ORDER = new RegExp(`^${LEAD}(?:${DO_VERBS}|make|put|write|tell|text|email|call|remind|remember)\\b`)
+/** An order for what is already under discussion: it can answer a question that waits. */
+const ORDER_FOR_IT = new RegExp(`^${LEAD}[a-z]+ (?:it|that|this)$`)
+const CALLED_OFF = new RegExp(`^${LEAD}(?:never ?mind|forget (?:it|that|about it|about that)|cancel (?:it|that)$|scratch that|leave it$|don't bother|(?:don't|do not) (?:${DO_VERBS}|do|make|write)\\b)`)
 
-/** Whether the user's words can ask for work: not thanks, nor a question about how things stand. */
-export function asksForWork(text: string): boolean {
-  const words = text.toLowerCase().replace(/\u2019/g, "'").trim()
-  return !!words && !PLEASANTRY.test(words) && !STATUS_QUESTION.test(words)
+export type Wants = 'work' | 'called off' | 'nothing'
+
+/**
+ * What the user's words want. `answering`: something waits on their answer (an approval, a question), so only an
+ * order for something else is new work.
+ */
+export function wants(text: string, answering = false): Wants {
+  const said = sentences(text)
+  const clauses = said.flatMap(({ line }) => line.split(/[,;]+/).map(clause => clause.trim()).filter(Boolean))
+  const orders = said.some(({ line }) => ORDER.test(line)) || clauses.some(clause => ORDER.test(clause))
+  if (clauses.some(clause => CALLED_OFF.test(clause))) return clauses.some(clause => ORDER.test(clause) && !CALLED_OFF.test(clause)) ? 'work' : 'called off'
+  if (answering) return clauses.some(clause => ORDER.test(clause) && !ORDER_FOR_IT.test(clause)) ? 'work' : 'nothing'
+  // Beside a question about how things stand, only an order asks for work ("Is it done? I can't see it.").
+  if (said.some(({ line }) => STATUS_QUESTION.test(line))) return orders ? 'work' : 'nothing'
+  return said.some(({ line }) => !PLEASANTRY.test(line)) ? 'work' : 'nothing'
 }
 
 /** Told to the voice (written for the model, so not translated). `handOff`: how this mode hands work over. */
 export const workClaimNote = (handOff: string): string =>
-  `[Conduit: nothing has run for what the user last asked. You called nothing, so nothing was started, created, changed, saved or sent. If you told them it's done, or that you'd do it, put that right now: ${handOff}, with their complete request, and tell them in a few words that it wasn't done yet and you're doing it now. If it can't be done, say plainly that it isn't done. If a result earlier on this call or in this chat already told you it was done, or you were only talking, leave it at that and don't mention this note.]`
+  `[Conduit: nothing has run for what the user last asked. You called nothing, so nothing was started, created, changed, saved or sent. If you told them it's done, or that you'd do it, put that right now: ${handOff}, with their complete request, and tell them in a few words that it wasn't done yet and you're doing it now. If it can't be done, say plainly that it isn't done. If they called it off, if a result earlier on this call or in this chat already told you it was done, or if you were only talking, leave it at that and don't mention this note.]`
 
 export const ASK_THREAD_CLAIM_NOTE = workClaimNote('call the tool that does it (send_request if a request waited for their yes and they gave it, ask_thread when no other fits)')
-export const DELEGATION_CLAIM_NOTE = workClaimNote('delegate it')
+export const DELEGATION_CLAIM_NOTE = workClaimNote('delegate it (an approval or question that waits is separate: only its own marker answers that)')
 
 export class LiveWorkClaim {
   /** The user asked for something and nothing has been handed over since. */
   private owed = false
   /** `owed` as the utterance still being heard began. */
   private owedBefore = false
+  /** The utterance still being heard went with a call already. */
+  private taken = false
+  /** A call came before any words of the user's: theirs are still on their way. */
+  private wordsDue = false
+  private heardSinceReply = false
+  private actedSinceReply = false
   private actedAt = Number.NEGATIVE_INFINITY
   private heardAt = Number.NEGATIVE_INFINITY
+  private toldAt = Number.NEGATIVE_INFINITY
+  private notedAt = Number.NEGATIVE_INFINITY
   private claimedAt: number | null = null
+  /** A claim in a reply that came before the words it answers. */
+  private earlyClaimAt: number | null = null
 
-  /** The user's words: a whole utterance, or with `more` the same one so far. `saidAt`: when they were said, where the mode knows. */
-  heard(text: string, { at = Date.now(), saidAt = at - LATE_WORDS_MS, more = false }: { at?: number; saidAt?: number; more?: boolean } = {}): void {
+  /**
+   * The user's words: a whole utterance, or with `more` the same one so far. `saidAt`: when they were said, where the
+   * mode knows. `answering`: see `wants`.
+   */
+  heard(text: string, { at = Date.now(), saidAt, more = false, answering = false }: { at?: number; saidAt?: number; more?: boolean; answering?: boolean } = {}): void {
     if (!text.trim()) return
+    const justActed = at - LATE_WORDS_MS <= this.actedAt
+    if (!more) {
+      this.owedBefore = this.owed
+      this.taken = saidAt !== undefined ? saidAt <= this.actedAt : this.wordsDue && justActed
+      this.wordsDue = false
+    }
     this.heardAt = at
-    if (!more) this.owedBefore = this.owed
-    // Said before the call that already took them.
-    if (saidAt <= this.actedAt) return
-    this.owed = this.owedBefore || asksForWork(text)
+    this.heardSinceReply = true
+    if (this.taken && (saidAt !== undefined || justActed)) return
+    const wanted = wants(text, answering)
+    if (wanted === 'called off') this.claimedAt = null
+    this.owed = wanted === 'work' || (wanted === 'nothing' && this.owedBefore)
+    if (wanted === 'work' && this.earlyClaimAt !== null && at - LATE_WORDS_MS <= this.earlyClaimAt) this.claimedAt = this.earlyClaimAt
+    this.earlyClaimAt = null
   }
 
-  /** Work was handed over, or a result of some came back. */
+  /** The voice called a tool or delegated. */
   acted(tool?: string, at = Date.now()): void {
     if (tool && LOOKUPS.has(tool)) return
-    this.owed = this.owedBefore = false
-    this.claimedAt = null
-    this.actedAt = at
+    this.wordsDue = !this.owed && !this.heardSinceReply
+    this.settled(at)
   }
 
-  /** The voice's finished words. */
+  /** Conduit carried out the user's words itself. */
+  settled(at = Date.now()): void {
+    this.owed = this.owedBefore = false
+    this.taken = true
+    this.claimedAt = this.earlyClaimAt = null
+    this.actedAt = at
+    this.actedSinceReply = true
+  }
+
+  /** Conduit told the voice something (a result, news): its next reply is about that, and may truly say work is done. */
+  told(at = Date.now()): void {
+    this.toldAt = at
+  }
+
+  /** The voice's words, once it finished or was cut off. */
   said(text: string, at = Date.now()): void {
     if (!text.trim()) return
-    if (this.owed && claimsWork(text)) this.claimedAt = at
-    // It answered newer words without claiming anything ("Sure, never mind.").
-    else if (this.claimedAt !== null && this.heardAt > this.claimedAt) this.claimedAt = null
+    const aboutNews = at - this.toldAt <= TOLD_MS
+    this.toldAt = Number.NEGATIVE_INFINITY
+    const claims = !aboutNews && claimsWork(text)
+    this.earlyClaimAt = null
+    if (claims && this.owed) this.claimedAt = at
+    else if (claims && !this.heardSinceReply && !this.actedSinceReply) this.earlyClaimAt = at
+    else if (this.claimedAt !== null && !aboutNews) {
+      const said = sentences(text)
+      // It answered newer words without claiming anything, took it back, or asks about it.
+      if (this.heardAt > this.claimedAt || said.some(each => TAKEN_BACK.test(each.line)) || asksBack(said)) this.claimedAt = null
+    }
+    this.heardSinceReply = this.actedSinceReply = false
   }
 
   /** Whether to tell the voice now that nothing ran: once per request. */
@@ -111,6 +191,14 @@ export class LiveWorkClaim {
     if (this.claimedAt === null || at - this.claimedAt < CLAIM_GRACE_MS || at - this.heardAt < CLAIM_GRACE_MS) return false
     this.claimedAt = null
     this.owed = this.owedBefore = false
+    this.notedAt = at
     return true
+  }
+
+  /** The note never reached the voice: it's due again, unless the call moved on. */
+  notSent(at = Date.now()): void {
+    if (this.actedAt >= this.notedAt || this.heardAt >= this.notedAt) return
+    this.owed = true
+    this.claimedAt = at
   }
 }
