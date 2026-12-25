@@ -175,13 +175,21 @@ export async function viewHostFile(path: string, download: Download, dataUrl: Da
   const type = viewedType(path)
   if (!type) return null
   const id = randomUUID()
-  // a video or a sound plays as it arrives, never copied down whole first
-  const size = streamsType(type) ? await streamSize(download, cancel) : null
-  if (size !== null) return keepView(id, { file: '', type, stream: { size, fetch: download } }, path, ticket)
-  await mkdir(folder(), { recursive: true })
-  const file = join(folder(), id)
-  await copyDown(file, download, dataUrl, cancel)
-  return keepView(id, { file, type }, path, ticket)
+  if (ticket) making.add(ticket)
+  try {
+    // a video or a sound plays as it arrives, never copied down whole first
+    const size = streamsType(type) ? await streamSize(download, cancel) : null
+    if (size !== null) return keepView(id, { file: '', type, stream: { size, fetch: download } }, path, ticket)
+    await mkdir(folder(), { recursive: true })
+    const file = join(folder(), id)
+    await copyDown(file, download, dataUrl, cancel)
+    return keepView(id, { file, type }, path, ticket)
+  } finally {
+    if (ticket) {
+      making.delete(ticket)
+      letGo.delete(ticket)
+    }
+  }
 }
 
 /**
@@ -195,11 +203,19 @@ export async function viewStagedFile(name: string, mime: string, base64: string,
   const viewed = stagedViewName(name, mime)
   const type = viewed ? viewedType(viewed) : null
   if (!viewed || !type) return null
-  await mkdir(folder(), { recursive: true })
-  const id = randomUUID()
-  const file = join(folder(), id)
-  await writeFile(file, Buffer.from(base64, 'base64'))
-  return keepView(id, { file, type }, viewed, ticket)
+  if (ticket) making.add(ticket)
+  try {
+    await mkdir(folder(), { recursive: true })
+    const id = randomUUID()
+    const file = join(folder(), id)
+    await writeFile(file, Buffer.from(base64, 'base64'))
+    return keepView(id, { file, type }, viewed, ticket)
+  } finally {
+    if (ticket) {
+      making.delete(ticket)
+      letGo.delete(ticket)
+    }
+  }
 }
 
 /**
@@ -214,13 +230,20 @@ export function viewGuestFile(file: string, name: string): string {
 
 /** The views a viewer is still showing, by the ticket each viewer gave its copy (desktop#2546). */
 const shownIn = new Map<string, string>()
+/** Tickets whose copy is still being made, and those a viewer let go of before it arrived (desktop#2546). */
+const making = new Set<string>()
+const letGo = new Set<string>()
 
 /**
  * The viewer that gave `ticket` is done with its copy: it can be removed again when too many are kept. A copy a
- * viewer closed on goes back to the six, the one asked for longest ago first.
+ * viewer closed on goes back to the six, the one asked for longest ago first. A viewer that closes while its copy
+ * is still being made is remembered, so the copy is not pinned when it arrives: no one would ever let it go again.
  */
 export function releaseView(ticket: string): void {
-  if (!shownIn.delete(ticket)) return
+  if (!shownIn.delete(ticket)) {
+    if (making.has(ticket)) letGo.add(ticket)
+    return
+  }
   trimViews()
 }
 
@@ -231,7 +254,7 @@ export function releaseView(ticket: string): void {
  */
 function keepView(id: string, view: View, path: string, ticket?: string): string {
   views.set(id, view)
-  if (ticket) shownIn.set(ticket, id)
+  if (ticket && !letGo.has(ticket)) shownIn.set(ticket, id)
   trimViews()
   return viewedFileUrl(id, path)
 }

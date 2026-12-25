@@ -173,6 +173,33 @@ describe('a copy a viewer still shows is kept (desktop#2546)', () => {
     expect((await handler!(new Request(held[0]!))).status).toBe(200)
     for (let i = 0; i < KEPT_VIEWS; i++) releaseView(`held-${i}`)
   })
+
+  it('does not pin a staged copy whose viewer let go while its bytes were still being written', async () => {
+    serveViewedFiles()
+    // The viewer closes (or moves to another file) before the copy is done: no viewer will ever let this ticket go again.
+    const pending = viewStagedFile('late.png', 'image/png', 'AAAA', 'late-staged')
+    releaseView('late-staged')
+    const url = (await pending)!
+    await openOther(KEPT_VIEWS)
+    expect((await handler!(new Request(url))).status).toBe(404)
+  })
+
+  it('does not pin a host copy whose viewer let go while it was still copying down', async () => {
+    serveViewedFiles()
+    let copied!: () => void
+    const copy = new Promise<void>(resolve => (copied = resolve))
+    const download = async () => {
+      await copy
+      return new Response(FILM, { status: 200, headers: { 'content-type': 'application/pdf' } })
+    }
+    const pending = viewHostFile('/srv/out/late.pdf', download, async () => null, undefined, 'late-host')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    releaseView('late-host')
+    copied()
+    const url = (await pending)!
+    await openOther(KEPT_VIEWS)
+    expect(await stretch(url)).toBe(404)
+  })
 })
 
 describe('a streamed stretch the host answers oddly', () => {

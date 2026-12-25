@@ -2203,6 +2203,11 @@ function registerIpc(): void {
   const viewOwners = new LiveOwners()
   /** A copy a viewer is showing: kept while its ticket lives, and let go with the page that shows it. */
   const holdView = (sender: Electron.WebContents, ticket: string) => {
+    // A window that closed while the copy was still on its way: no page will ever let this ticket go again.
+    if (sender.isDestroyed()) {
+      releaseView(ticket)
+      return
+    }
     viewOwners.add(sender.id, ticket)
     watchPage(sender)
   }
@@ -2466,7 +2471,8 @@ function registerIpc(): void {
   /** Watches a page once for its webContents' life, however many sockets it opens, so listeners don't stack up. */
   const watchPage = (sender: Electron.WebContents) => {
     const owner = sender.id
-    if (watchedPages.has(owner)) return
+    // A page already gone has nothing to watch, and listening on its webContents throws.
+    if (sender.isDestroyed() || watchedPages.has(owner)) return
     watchedPages.add(owner)
     // A reload keeps the webContents, so `destroyed` doesn't fire: the old page's sockets end as the new page starts loading.
     sender.on('did-start-navigation', navigation => {
