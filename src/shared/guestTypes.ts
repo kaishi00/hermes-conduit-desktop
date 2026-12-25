@@ -10,11 +10,13 @@ export const GUEST_INVITE_PREFIX = 'conduit://guest#'
 export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind']
   /** A recording, sent as a voice message however often it's tried. */
   voice?: boolean }
-/** Where a picked file waits: a chat (`new`: a new one) with a bot. */
-export interface GuestStagePlace { chat: string; bot: string; voice?: boolean }
+/** Where a picked file waits: a chat (`new`: a new one; `call:…`: a call's until it has its id) with a bot, under one sharing. */
+export interface GuestStagePlace { chat: string; bot: string; share?: string; voice?: boolean }
 export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
 
-export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
+export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar
+  /** Which sharing of the bot this is: another one starts with empty boxes. */
+  share?: string }
 
 /** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
 export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean

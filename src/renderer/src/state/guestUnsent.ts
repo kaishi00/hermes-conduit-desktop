@@ -1,61 +1,75 @@
 /**
- * A guest's words that a refused send gave back, by chat, until the box takes them or they're
- * removed. Kept outside the chat's component, which can be closed while its send is on its way. In
- * memory only, as the box's own words are; they go when the owner stops sharing the bot. Conduit on
- * iPhone's twin is GuestSession.unsent.
+ * A guest chat's words that aren't sent: what a refused send gave back, until the box takes it or
+ * it's removed, and what's in the box, for a chat closed and opened again. Kept outside the chat's
+ * component, which can be closed while its send is on its way. In this window's memory only (the
+ * guest app is in one window), so neither outlives it. Each belongs to one sharing of the bot, so
+ * one shared again starts with an empty box. Conduit on iPhone's twin is GuestSession.unsent and
+ * boxWords.
  */
 import { useSyncExternalStore } from 'react'
 
-export interface GuestUnsentWords { id: number; text: string }
-interface Kept extends GuestUnsentWords { owner: string; bot: string; chat: string }
+/** A chat's draft: its id, `new` for the bot's new chat, or a call's own until it has one. */
+export interface GuestDraftPlace { owner: string; bot: string; share?: string; chat: string }
 
-let kept: readonly Kept[] = []
-let lastId = 0
+interface Kept { place: GuestDraftPlace; words: readonly string[] }
+const NONE: readonly string[] = []
+const unsent = new Map<string, Kept>()
+const boxes = new Map<string, { place: GuestDraftPlace; words: string }>()
 const listeners = new Set<() => void>()
-/** Each chat's own list, the same array until it changes (a store's snapshot must be stable). */
-const lists = new Map<string, readonly GuestUnsentWords[]>()
-const NONE: readonly GuestUnsentWords[] = []
 
-const placeOf = (owner: string, bot: string, chat: string | null) => JSON.stringify([owner, bot, chat ?? 'new'])
+const keyOf = (place: GuestDraftPlace) => JSON.stringify([place.owner, place.bot, place.share ?? null, place.chat])
+const changed = () => { for (const listener of listeners) listener() }
 
-function set(next: readonly Kept[]) {
-  if (next.length === kept.length && next.every((row, i) => row === kept[i])) return
-  kept = next
-  lists.clear()
-  for (const listener of listeners) listener()
+/** Returned words go after what's there, as everywhere in Conduit. */
+export const joinWords = (words: string, returned: string) => (words ? `${words}\n\n${returned}` : returned)
+
+/** Oldest first; the same array until it changes (a store's snapshot must be stable). */
+export const unsentWords = (place: GuestDraftPlace): readonly string[] => unsent.get(keyOf(place))?.words ?? NONE
+
+export function keepUnsentWords(place: GuestDraftPlace, text: string): void {
+  if (!text.trim()) return
+  unsent.set(keyOf(place), { place, words: [...unsentWords(place), text] })
+  changed()
 }
 
-export function unsentWords(owner: string, bot: string, chat: string | null): readonly GuestUnsentWords[] {
-  const place = placeOf(owner, bot, chat)
-  let list = lists.get(place)
-  if (!list) {
-    const rows = kept.filter((row) => placeOf(row.owner, row.bot, row.chat) === place)
-    lists.set(place, (list = rows.length ? rows : NONE))
-  }
-  return list
+/** Takes refused words out, to go in the box or to be thrown away: all of them, or the newest. Null when there are none. */
+export function takeUnsentWords(place: GuestDraftPlace, newest = false): string | null {
+  const words = unsentWords(place)
+  if (!words.length) return null
+  if (newest && words.length > 1) unsent.set(keyOf(place), { place, words: words.slice(0, -1) })
+  else unsent.delete(keyOf(place))
+  changed()
+  return newest ? words.at(-1)! : words.reduce(joinWords, '')
 }
 
-export function keepUnsentWords(owner: string, bot: string, chat: string | null, text: string): void {
-  if (text.trim()) set([...kept, { id: (lastId += 1), text, owner, bot, chat: chat ?? 'new' }])
+export const boxWords = (place: GuestDraftPlace): string => boxes.get(keyOf(place))?.words ?? ''
+
+export function setBoxWords(place: GuestDraftPlace, words: string): void {
+  if (words) boxes.set(keyOf(place), { place, words })
+  else boxes.delete(keyOf(place))
 }
 
-/** Takes words out, to go in the box or to be thrown away; null when they're gone already. */
-export function takeUnsentWords(id: number): string | null {
-  const row = kept.find((r) => r.id === id)
-  if (!row) return null
-  set(kept.filter((r) => r.id !== id))
-  return row.text
+/** A new chat got its id: its words follow it. */
+export function moveWords(from: GuestDraftPlace, to: GuestDraftPlace): void {
+  if (keyOf(from) === keyOf(to)) return
+  const box = boxWords(from)
+  setBoxWords(from, '')
+  if (box) setBoxWords(to, box)
+  const words = unsentWords(from)
+  if (!words.length) return
+  unsent.delete(keyOf(from))
+  unsent.set(keyOf(to), { place: to, words: [...unsentWords(to), ...words] })
+  changed()
 }
 
-/** A new chat got its id: words refused before it did follow it. */
-export function moveUnsentWords(owner: string, bot: string, from: string | null, to: string): void {
-  const place = placeOf(owner, bot, from)
-  set(kept.map((row) => (placeOf(row.owner, row.bot, row.chat) === place && row.chat !== to ? { ...row, chat: to } : row)))
-}
-
-/** An owner left or revoked, or a bot no longer shared, takes its words along. */
-export function keepUnsentWordsOnlyFor(owners: readonly { inbox: string; joined: boolean; bots: readonly { id: string }[] }[]): void {
-  set(kept.filter((row) => owners.some((o) => o.inbox === row.owner && o.joined && o.bots.some((b) => b.id === row.bot))))
+/** An owner left or revoked, or a bot no longer shared (or shared anew), takes its words along. */
+export function keepWordsOnlyFor(owners: readonly { inbox: string; joined: boolean; bots: readonly { id: string; share?: string }[] }[]): void {
+  const stays = ({ place }: { place: GuestDraftPlace }) =>
+    owners.some((o) => o.inbox === place.owner && o.joined && o.bots.some((b) => b.id === place.bot && b.share === place.share))
+  for (const [key, box] of boxes) if (!stays(box)) boxes.delete(key)
+  const before = unsent.size
+  for (const [key, kept] of unsent) if (!stays(kept)) unsent.delete(key)
+  if (unsent.size !== before) changed()
 }
 
 const subscribe = (listener: () => void) => {
@@ -63,5 +77,4 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener) }
 }
 
-export const useUnsentWords = (owner: string, bot: string, chat: string | null) =>
-  useSyncExternalStore(subscribe, () => unsentWords(owner, bot, chat))
+export const useUnsentWords = (place: GuestDraftPlace) => useSyncExternalStore(subscribe, () => unsentWords(place))

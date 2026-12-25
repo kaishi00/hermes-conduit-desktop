@@ -2000,9 +2000,9 @@ function registerIpc(): void {
     typeof sendId === 'string' && sendId ? sendId.slice(0, 64) : null)))
   ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
   ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string, to: unknown) => {
-    const place = to && typeof to === 'object' ? (to as { chat?: unknown; bot?: unknown; voice?: unknown }) : null
+    const place = to && typeof to === 'object' ? (to as { chat?: unknown; bot?: unknown; share?: unknown; voice?: unknown }) : null
     return outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''),
-      typeof place?.chat === 'string' && typeof place.bot === 'string' ? { chat: place.chat, bot: place.bot, voice: place.voice === true } : undefined))
+      typeof place?.chat === 'string' && typeof place.bot === 'string' ? { chat: place.chat, bot: place.bot, voice: place.voice === true, ...(typeof place.share === 'string' ? { share: place.share } : {}) } : undefined))
   })
   ipcMain.handle(IPC.guestStaged, (_event, owner: string, chat: string, bot: string) => {
     try { return guests.staged(owner, String(chat ?? 'new'), String(bot ?? '')) } catch { return [] }

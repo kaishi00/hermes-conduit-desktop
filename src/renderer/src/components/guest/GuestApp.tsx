@@ -79,7 +79,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
         {open?.kind === 'settings' ? (
           <GuestSettings owners={owners} insideFullApp={insideFullApp} onConnectOwn={onConnectOwn} onJoinAnother={onJoinAnother} />
         ) : open?.kind === 'chat' && shown && shownBot ? (
-          <GuestChat key={`${open.owner}:${open.key}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} classic={open.classic}
+          <GuestChat key={`${open.owner}:${open.key}:${shownBot.share ?? ''}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} classic={open.classic}
             onChat={(chat) => setOpen((now) => (now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? { ...now, chat } : now))}
             onClosed={() => setOpen(now => now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? null : now)} />
         ) : (

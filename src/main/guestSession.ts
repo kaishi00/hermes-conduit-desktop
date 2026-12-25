@@ -295,6 +295,11 @@ export class GuestSession {
     const { bots, features } = await this.botsReply()
     if (JSON.stringify(bots) === JSON.stringify(this.access.bots)
       && JSON.stringify(features) === JSON.stringify(this.access.features ?? [])) return false
+    const old = new Set(this.access.bots.map((b) => b.id))
+    this.access.botShares = Object.fromEntries(bots.flatMap(({ id }) => {
+      const share = old.has(id) ? this.access.botShares?.[id] : randomId(12)
+      return share ? [[id, share]] : []
+    }))
     this.access.bots = bots
     this.access.features = features
     this.persist()

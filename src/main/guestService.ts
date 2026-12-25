@@ -6,7 +6,7 @@
  */
 import type { GuestFileOutcome, GuestInvitePreview, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
-import { GuestUploads, draftKey } from './guestUploads'
+import { GuestUploads, draftKey, type UploadDraft } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
@@ -36,7 +36,8 @@ export interface GuestServiceOptions {
 }
 
 const ownerOf = (access: GuestAccess): GuestOwner => ({
-  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
+  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId,
+  bots: access.bots.map((b) => (access.botShares?.[b.id] ? { ...b, share: access.botShares[b.id] } : b)),
   joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
 })
 
@@ -299,10 +300,17 @@ export class GuestService {
   stage(owner: string, name: string, mime: string, base64: string, to?: GuestStagePlace): GuestStagedRow {
     const session = this.session(owner)
     if (base64.length > 4 * Math.ceil((16 * 1024 * 1024) / 3) + 4) throw new GuestRequestError('too_large')
-    const on = to ? { draft: draftKey(to.chat, to.bot), bot: to.bot, device: session.access.deviceId } : undefined
+    // Read while the owner stopped sharing the bot, or stopped and shared it again: not this sharing's.
+    if (to && (!session.access.bots.some((b) => b.id === to.bot) || session.access.botShares?.[to.bot] !== to.share)) throw new GuestRequestError('not_yours')
+    const on = to ? this.draftOf(session, to.chat, to.bot) : undefined
     const kept = this.uploads(owner).stage(name, Buffer.from(base64, 'base64'), mime, on, to?.voice === true)
     this.options.onStaged?.(owner)
     return kept
+  }
+
+  private draftOf(session: GuestSession, chat: string, bot: string): UploadDraft {
+    const share = session.access.botShares?.[bot]
+    return { draft: draftKey(chat, bot), bot, device: session.access.deviceId, ...(share ? { share } : {}) }
   }
 
   /** The files waiting on a chat's draft (`new`: a new chat's with that bot), but for a send's own. Only for a bot shared now. */
@@ -310,7 +318,7 @@ export class GuestService {
     const session = this.session(owner)
     if (!session.access.bots.some((b) => b.id === bot)) return []
     const taken = new Set([...session.uploadsOnTheirWay(), ...[...(this.sends.get(owner)?.values() ?? [])].flatMap((send) => send.uploads)])
-    return this.uploads(owner).waiting({ draft: draftKey(chat, bot), bot, device: session.access.deviceId }, taken)
+    return this.uploads(owner).waiting(this.draftOf(session, chat, bot), taken)
   }
 
   /** A new chat got its id: what was picked for it is that chat's. */

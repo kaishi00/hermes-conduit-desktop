@@ -69,6 +69,8 @@ function computer() {
   launch()
   const safely = <T,>(run: () => T, otherwise: T) => { try { return run() } catch { return otherwise } }
   ;(window as unknown as { conduit: unknown }).conduit = {
+    // A call's bar, never started here.
+    wake: { onGuestHeard: () => () => undefined, guestListen: () => undefined, cancelDownload: () => undefined, stop: () => undefined, state: async () => null, status: async () => null, onState: () => () => undefined },
     guest: {
       onTurn: () => () => undefined, onOwners: () => () => undefined, onSendProgress: () => () => undefined,
       owners: async () => service.owners(), turns: async () => [], avatar: async () => null,
@@ -103,16 +105,23 @@ function computer() {
 type Computer = ReturnType<typeof computer>
 
 const open: (() => void)[] = []
-afterEach(() => { for (const close of open.splice(0)) close() })
+afterEach(async () => {
+  for (const close of open.splice(0)) close()
+  // The box's words are this window's: a test starts as a new one.
+  const path = '../src/renderer/src/state/guestUnsent.ts'
+  const words = await import(/* @vite-ignore */ path) as typeof import('../src/renderer/src/state/guestUnsent')
+  words.keepWordsOnlyFor([])
+})
 
-async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina') {
+async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina', classic = false) {
   const path = '../src/renderer/src/components/guest/GuestChat.tsx'
   const { GuestChat } = await import(/* @vite-ignore */ path) as { GuestChat: never }
   const owner = pc.service().owners()[0] as GuestOwner
+  const row = owner.bots.find((b) => b.id === bot) ?? { id: bot, name: bot }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(GuestChat, { owner, bot: { id: bot, name: bot }, chat, shared: false } as never)))
+  await act(async () => root.render(createElement(GuestChat, { owner, bot: row, chat, shared: false, classic } as never)))
   await wait(20)
   let closed = false
   const close = () => { if (!closed) act(() => root.unmount()); closed = true }
@@ -121,7 +130,7 @@ async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina
   return {
     host, box, close,
     chips: () => [...host.querySelectorAll('.guest-staged-file .guest-file-name')].map((c) => c.textContent),
-    unsent: () => [...host.querySelectorAll('.guest-unsent-words p')].map((p) => p.textContent),
+    unsent: () => [...host.querySelectorAll('.guest-unsent p')].map((p) => p.textContent),
     click: (within: string, label: string) => act(async () => {
       const button = [...host.querySelectorAll<HTMLButtonElement>(`${within} button`)].find((b) => b.textContent === label || b.getAttribute('aria-label') === label)
       if (!button) throw new Error(`no ${label}`)
@@ -260,7 +269,11 @@ describe("a guest's picked files", () => {
     const pc = computer()
     await pc.join()
     const place = { chat: 'c_1', bot: 'furina' }
-    for (let i = 0; i < 12; i += 1) pc.service().stage(OWNER.inbox, `f${String(i).padStart(2, '0')}`, 'text/plain', 'YQ==', place)
+    // In any window: an eleventh is refused, not kept where nothing shows it.
+    const keep = (i: number) => pc.service().stage(OWNER.inbox, `f${i}`, 'text/plain', 'YQ==', place)
+    for (let i = 0; i < 10; i += 1) keep(i)
+    expect(() => keep(10)).toThrow(expect.objectContaining({ code: 'too_many_files' }) as Error)
+    expect(pc.files()).toHaveLength(10)
     expect(pc.service().staged(OWNER.inbox, 'c_1', 'furina')).toHaveLength(10)
     for (const upload of pc.files()) {
       const path = join(pc.folder, upload, 'state.json')
@@ -281,11 +294,27 @@ describe("a guest's picked files", () => {
     await act(async () => { await pc.service().bots(OWNER.inbox) })
     await until(() => chat.chips().length === 0, 'gone from the open chat')
     expect(pc.files()).toHaveLength(1)
+    // Read before the sharing ended, kept after: refused.
+    const place = { chat: 'c_1', bot: 'furina' }
+    const late = () => outcome(() => pc.service().stage(OWNER.inbox, 'late.txt', 'text/plain', 'YQ==', place))
+    expect(await late()).toEqual({ ok: false, code: 'not_yours' })
     pc.owner.bots = ['furina', 'zhongli']
     await act(async () => { await pc.service().bots(OWNER.inbox) })
+    expect(await late()).toEqual({ ok: false, code: 'not_yours' })
     chat.close()
-    expect((await openChat(pc)).chips()).toEqual([])
+    const again = await openChat(pc)
+    expect(again.chips()).toEqual([])
     expect(kept.chips()).toEqual(['kept.txt'])
+    await again.pick('new.txt')
+    again.close()
+    // A copy a quit kept from being deleted: of the sharing that's over, so never shown.
+    const path = join(pc.folder, pc.files().find((f) => readFileSync(join(pc.folder, f, 'state.json'), 'utf8').includes('new.txt'))!, 'state.json')
+    const { share, ...state } = JSON.parse(readFileSync(path, 'utf8')) as { share?: string }
+    expect(share).toBeTruthy()
+    pc.launch()
+    expect(pc.service().staged(OWNER.inbox, 'c_1', 'furina')).toHaveLength(1)
+    writeFileSync(path, JSON.stringify(state))
+    expect(pc.service().staged(OWNER.inbox, 'c_1', 'furina')).toEqual([])
   })
 
   it('belong to the sign-in they were picked under, and leaving deletes them', async () => {
@@ -393,18 +422,79 @@ describe("a guest's refused words", () => {
     expect(pc.sends()).toHaveLength(1)
   })
 
-  it('follow a new chat to its id, and go with the bot’s sharing', async () => {
+  it('of a second refusal go in the box alone, and both can be put back', async () => {
+    const { pc, chat } = await refusedWhileTyping()
+    pc.owner.send = { refuse: 'busy' }
+    await chat.enter()
+    await until(() => chat.box().value === 'Next one', 'back')
+    expect(chat.unsent()).toEqual(['First message'])
+    chat.close()
+    const again = await openChat(pc)
+    expect([again.box().value, again.unsent()]).toEqual(['Next one', ['First message']])
+  })
+
+  it('typed and not sent are there when the chat opens again, and gone once sent', async () => {
+    const pc = computer()
+    await pc.join()
+    const chat = await openChat(pc)
+    await chat.type('Half a thought')
+    chat.close()
+    const other = await openChat(pc, 'c_2')
+    expect(other.box().value).toBe('')
+    const again = await openChat(pc)
+    expect(again.box().value).toBe('Half a thought')
+    pc.owner.send = 'hold'
+    await again.enter()
+    again.close()
+    expect((await openChat(pc)).box().value).toBe('')
+    await until(() => pc.owner.waiting !== null, 'on its way')
+    pc.answer({ ok: true, data: { turn: 't', chat: 'c_1' } })
+    await wait(50)
+    expect(pc.sends()).toHaveLength(1)
+  })
+
+  it('in the bot’s new chat stay there when a call, or a new chat closed earlier, gets its id', async () => {
+    const pc = computer()
+    await pc.join()
+    const first = await openChat(pc, null)
+    pc.owner.send = 'hold'
+    pc.owner.chat = 'c_9'
+    await first.type('Hello')
+    await first.enter()
+    await until(() => pc.owner.waiting !== null, 'on its way')
+    first.close()
+    const next = await openChat(pc, null)
+    await next.type('Another chat')
+    await next.pick('for-it.txt')
+    const call = await openChat(pc, null, 'furina', true)
+    expect(call.chips()).toEqual([])
+    call.close()
+    pc.answer({ ok: true, data: { turn: 't', chat: 'c_9' } })
+    await wait(50)
+    next.close()
+    const named = await openChat(pc, 'c_9')
+    expect([named.box().value, named.chips()]).toEqual(['', []])
+    const again = await openChat(pc, null)
+    expect([again.box().value, again.chips()]).toEqual(['Another chat', ['for-it.txt']])
+  })
+
+  it('go with the bot’s sharing, a refusal that comes later too', async () => {
     const path = '../src/renderer/src/state/guestUnsent.ts'
     const words = await import(/* @vite-ignore */ path) as typeof import('../src/renderer/src/state/guestUnsent')
-    words.keepUnsentWords('i_a', 'furina', null, 'First')
-    words.keepUnsentWords('i_a', 'zhongli', null, 'Other bot')
-    words.keepUnsentWords('i_a', 'furina', null, '  ')
-    words.moveUnsentWords('i_a', 'furina', null, 'c_9')
-    const texts = (bot: string, chat: string | null) => words.unsentWords('i_a', bot, chat).map((w) => w.text)
-    expect([texts('furina', null), texts('furina', 'c_9'), texts('zhongli', null)]).toEqual([[], ['First'], ['Other bot']])
-    words.keepUnsentWordsOnlyFor([{ inbox: 'i_a', joined: true, bots: [{ id: 'zhongli' }] }])
-    expect([texts('furina', 'c_9'), texts('zhongli', null)]).toEqual([[], ['Other bot']])
-    words.keepUnsentWordsOnlyFor([])
-    expect(texts('zhongli', null)).toEqual([])
+    const place = { owner: 'i_a', bot: 'furina', chat: 'c_1' }
+    const other = { ...place, bot: 'zhongli' }
+    for (const p of [place, other]) {
+      words.keepUnsentWords(p, 'First')
+      words.keepUnsentWords(p, '  ')
+      words.setBoxWords(p, 'Typed')
+    }
+    words.keepWordsOnlyFor([{ inbox: 'i_a', joined: true, bots: [{ id: 'zhongli' }] }])
+    expect([words.unsentWords(place), words.boxWords(place)]).toEqual([[], ''])
+    expect([words.unsentWords(other), words.boxWords(other)]).toEqual([['First'], 'Typed'])
+    words.keepUnsentWords(place, 'Refused late')
+    const again = { ...place, share: 's2' }
+    expect(words.unsentWords(again)).toEqual([])
+    words.keepWordsOnlyFor([{ inbox: 'i_a', joined: true, bots: [{ id: 'furina', share: 's2' }] }])
+    expect([words.unsentWords(place), words.unsentWords(other), words.boxWords(other)]).toEqual([[], [], ''])
   })
 })

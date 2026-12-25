@@ -20,8 +20,9 @@ const IN_FLIGHT = 4
 const ROUNDS = 3
 
 export interface StagedUpload { upload: string; name: string; size: number; mime: string; kind: GuestFileKind; voice?: boolean }
-/** The draft a file waits on: its chat (or a new chat with its bot), and the sign-in it was picked under. */
-export interface UploadDraft { draft: string; bot: string; device: string }
+/** The draft a file waits on: its chat (or a new chat with its bot), the sign-in it was picked under and which
+ * sharing of the bot (GuestAccess.botShares). It's only ever shown under those. */
+export interface UploadDraft { draft: string; bot: string; device: string; share?: string }
 interface UploadState extends Partial<UploadDraft> { name: string; size: number; mime: string; sha256: string; at: number; sent: boolean; voice?: boolean }
 
 /** A chat's draft, or a new chat's with one bot (GuestUploads.draftKey on iPhone). */
@@ -80,13 +81,16 @@ export class GuestUploads {
     })
   }
 
+  private onDraft(on: UploadDraft) {
+    return this.saved().filter(({ state }) => state.draft === on.draft && state.bot === on.bot && state.device === on.device && state.share === on.share
+      && this.now() - state.at <= UPLOAD_TTL_MS)
+  }
+
   /** The files waiting on a draft, oldest first. `taken`: the ones a send has, which are on no draft. */
   waiting(on: UploadDraft, taken: ReadonlySet<string> = new Set()): StagedUpload[] {
-    return this.saved()
-      .filter(({ upload, state }) => state.draft === on.draft && state.bot === on.bot && state.device === on.device
-        && !taken.has(upload) && this.now() - state.at <= UPLOAD_TTL_MS)
+    return this.onDraft(on)
+      .filter(({ upload }) => !taken.has(upload))
       .sort((a, b) => a.state.at - b.state.at || (a.upload < b.upload ? -1 : 1))
-      .slice(0, MAX_FILES_PER_SEND)
       .map(({ upload, state }) => ({ upload, name: state.name, size: state.size, mime: state.mime, kind: kindOfName(state.name), ...(state.voice ? { voice: true } : {}) }))
   }
 
@@ -103,6 +107,9 @@ export class GuestUploads {
   /** Keeps a picked, pasted or recorded file for a send. Refused `too_large` past 16 MB. */
   stage(name: string, data: Buffer, mime: string, on?: UploadDraft, voice = false): StagedUpload {
     if (data.length > MAX_FILE_BYTES) throw new GuestRequestError('too_large')
+    // Every window on the chat adds to the one draft, and a file being sent comes back if it's refused. A recording
+    // is one message of its own, and takes the place of the last one refused.
+    if (on && !voice && this.onDraft(on).length >= MAX_FILES_PER_SEND) throw new GuestRequestError('too_many_files')
     const clean = safeName(name)
     const upload = newUploadId(new Date(this.now()), randomBytes(16).toString('hex'))
     const dir = this.dir(upload)
@@ -110,7 +117,7 @@ export class GuestUploads {
     writeFileSync(join(dir, 'data'), data, { mode: 0o600 })
     this.lastAt = Math.max(this.now(), this.lastAt + 1)
     const state: UploadState = { name: clean, size: data.length, mime, sha256: createHash('sha256').update(data).digest('hex'), at: this.lastAt, sent: false,
-      ...(on ? { draft: on.draft, bot: on.bot, device: on.device } : {}), ...(voice ? { voice } : {}) }
+      ...(on ? on : {}), ...(voice ? { voice } : {}) }
     writeFileSync(join(dir, 'state.json'), JSON.stringify(state), { mode: 0o600 })
     return { upload, name: clean, size: data.length, mime, kind: kindOfName(clean), ...(voice ? { voice } : {}) }
   }

@@ -32,7 +32,11 @@ let stageAnswer: (name: string, size: number) => Promise<unknown>
 /** The first file is UPLOAD; each after it has an id of its own, as the main process gives them. */
 const uploadId = () => (stages.length > 1 ? UPLOAD.slice(0, -2) + String(stages.length).padStart(2, '0') : UPLOAD)
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The box's words are this window's: a test starts as a new one.
+  const path = '../src/renderer/src/state/guestUnsent.ts'
+  const words = await import(/* @vite-ignore */ path) as typeof import('../src/renderer/src/state/guestUnsent')
+  words.keepWordsOnlyFor([])
   sends.length = 0
   stages.length = 0
   stageAnswer = async (name, size) => ({ ok: true, value: { upload: uploadId(), name, size, mime: 'text/plain', kind: 'file' } })

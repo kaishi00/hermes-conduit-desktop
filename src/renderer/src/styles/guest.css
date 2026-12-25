@@ -125,13 +125,12 @@
 .guest-file-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .guest-staged { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px; }
 .guest-staged-file { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); }
-.guest-unsent { display: flex; flex-direction: column; gap: 6px; padding: 0 20px 6px; }
-.guest-unsent-words { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); animation: guest-unsent-in 0.2s ease-out; }
+.guest-unsent { margin: 0 20px 6px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); animation: guest-unsent-in 0.2s ease-out; }
 .guest-unsent-text { flex: 1; min-width: 0; }
-.guest-unsent-words .link-button { align-self: center; margin: 0; white-space: nowrap; }
+.guest-unsent .link-button { align-self: center; margin: 0; white-space: nowrap; }
 .guest-unsent-text p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 @keyframes guest-unsent-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .guest-unsent-words { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .guest-unsent { animation: none; } }
 .guest-chat .voice-strip { display: flex; gap: 8px; align-items: center; padding: 0 20px; }
 .guest-chat .guest-sending { display: flex; gap: 8px; align-items: center; padding: 0 20px; }
 
