@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { useFrontDialog } from '../src/renderer/src/state/dialogs'
-import { CHECK_IN_MS, CONNECT_MS, DROP_MS, GuestLiveCall, HeardWords, LATE_WORDS_MS, NO_WORDS_MS } from '../src/renderer/src/state/guestLive'
+import { CHECK_IN_MS, CONNECT_MS, DROP_MS, HANG_UP_MS, GuestLiveCall, HeardWords, LATE_WORDS_MS, NO_WORDS_MS } from '../src/renderer/src/state/guestLive'
 import { callUsageLine, guestsClient, liveProblem, parseGuest } from '../src/renderer/src/state/guests'
 import type { GuestLiveOver } from '../src/shared/guestTypes'
 
@@ -199,6 +199,42 @@ describe('guest Live call', () => {
     taken(true)
     await vi.advanceTimersByTimeAsync(0)
     expect(sent.at(-1)).toBe(true)
+  })
+
+  it.each([
+    [['Hang up.'], true], [['Okay, hang up please.'], true], [['Goodbye!'], true], [['Hang', ' up'], true],
+    [["Don't hang up, check the weather."], false], [['Hang up the laundry reminder.'], false], [['He said "hang up".'], false]
+  ] as [string[], boolean][])('ends on %j: %s, and never hands a hang-up over', async (said, ends) => {
+    for (const handedOver of [true, false]) {
+      const f = setup()
+      await f.call.start()
+      f.peer.become('connected')
+      f.say({ type: 'session.input_transcript.delta', delta: 'How are you?' })
+      f.say({ type: 'session.output_transcript.delta', delta: 'Fine, thanks.' })
+      await vi.advanceTimersByTimeAsync(5000)
+      for (const delta of said) f.say({ type: 'session.input_transcript.delta', delta })
+      if (handedOver) f.say({ type: 'session.delegation.created', delegation: { id: 'item_1', target: 'client' } })
+      await vi.advanceTimersByTimeAsync(HANG_UP_MS + LATE_WORDS_MS)
+      expect(f.phases.at(-1)).toBe(ends ? 'over:hung_up' : 'on')
+      expect(f.api.liveEnd).toHaveBeenCalledTimes(ends ? 1 : 0)
+      if (handedOver && !ends) expect(f.request).toHaveBeenCalledExactlyOnceWith(said.join(''), MARKER, f.call.id, 'item_1')
+      else expect(f.request).not.toHaveBeenCalled()
+      f.call.end()
+    }
+  })
+
+  it('waits for the rest of what sounds like a hang-up', async () => {
+    const f = setup()
+    await f.call.start()
+    f.peer.become('connected')
+    f.say({ type: 'session.input_transcript.delta', delta: 'Hang up' })
+    f.say({ type: 'session.delegation.created', delegation: { id: 'item_1', target: 'client' } })
+    await vi.advanceTimersByTimeAsync(1500)
+    f.say({ type: 'session.input_transcript.delta', delta: ' the laundry' })
+    await vi.advanceTimersByTimeAsync(HANG_UP_MS + LATE_WORDS_MS)
+    expect(f.phases.at(-1)).toBe('on')
+    expect(f.request).toHaveBeenCalledExactlyOnceWith('Hang up the laundry', MARKER, f.call.id, 'item_1')
+    f.call.end()
   })
 
   it('ends when OpenAI refuses to start it', async () => {

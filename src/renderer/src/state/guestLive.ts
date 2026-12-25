@@ -8,6 +8,7 @@
  * voice from there. None of the owner's own GPT-Live call (briefing, memory,
  * tools, jobs) is used.
  */
+import { asksToEndCall } from './endCall'
 import { DATA_CHANNEL, decode } from './gptLive'
 import type { GuestApi } from '../../../shared/guestTypes'
 
@@ -24,6 +25,8 @@ export const DROP_MS = 6000
 const MAX_WORDS = 32_000
 /** Words this soon after the last ones are the same thing being said, even when the voice cut in. */
 export const SAME_WORDS_MS = 2000
+/** Words that ask to hang up end the call once nothing more is said for this long ("Hang up… the laundry"). */
+export const HANG_UP_MS = SAME_WORDS_MS
 
 /**
  * What the guest is asking for: the last thing they said. What the voice answered itself doesn't go into the chat
@@ -31,17 +34,26 @@ export const SAME_WORDS_MS = 2000
  */
 export class HeardWords {
   private lines: string[] = []
+  /** The last thing said whole, handed over or not. */
+  private said = ''
   private at = 0
   private voice = ''
 
   heard(text: string, now = Date.now()): void {
-    if (!text.trim()) return void (this.lines.length && now - this.at <= SAME_WORDS_MS && (this.lines[this.lines.length - 1] += text))
-    const asked = /[?\uFF1F\u061F]\W*$/.test(this.voice)
     const last = this.lines.length - 1
+    const near = !!this.said && now - this.at <= SAME_WORDS_MS
+    if (!text.trim()) {
+      if (near) this.said += text
+      if (near && last >= 0) this.lines[last] += text
+      return
+    }
+    const asked = /[?\uFF1F\u061F]\W*$/.test(this.voice)
     // Words that finish a line the voice cut into: it has no end yet, and they don't start as new ones do
     // (the transcript puts the space first in words that go on).
-    const goesOn = last >= 0 && !/[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/.test(this.lines[last]) && !/^[\p{Lu}\p{Ll}]/u.test(text)
-    if (last >= 0 && now - this.at <= SAME_WORDS_MS && (!this.voice.trim() || goesOn)) this.lines[last] += text
+    const open = !/[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/.test(this.said) && !/^[\p{Lu}\p{Ll}]/u.test(text)
+    const goesOn = near && (!this.voice.trim() || open)
+    this.said = goesOn ? this.said + text : text
+    if (goesOn && last >= 0) this.lines[last] += text
     else {
       if (this.voice.trim() && !asked) this.lines = []
       this.lines.push(text)
@@ -57,6 +69,11 @@ export class HeardWords {
 
   get any(): boolean {
     return this.lines.some(line => line.trim())
+  }
+
+  /** The last thing said, all of it, asks to end the call. */
+  get hangUp(): boolean {
+    return asksToEndCall(this.said)
   }
 
   take(): string {
@@ -92,6 +109,7 @@ export class GuestLiveCall {
   private asked = false
   /** OpenAI's events reach this computer: without them nothing asked would ever be handed over. */
   private started = false
+  private hangUp: ReturnType<typeof setTimeout> | null = null
   private sent = false
   private reason: string | null = null
   private muted = false
@@ -119,9 +137,10 @@ export class GuestLiveCall {
     this.options.onPhase(phase, reason, this.sent)
   }
 
-  private after(ms: number, run: () => void): void {
+  private after(ms: number, run: () => void): ReturnType<typeof setTimeout> {
     const timer = setTimeout(() => { this.timers.delete(timer); if (!this.over) run() }, ms)
     this.timers.add(timer)
+    return timer
   }
 
   async start(): Promise<void> {
@@ -219,7 +238,7 @@ export class GuestLiveCall {
     if (type === 'session.paused') return this.set('standby')
     if (type === 'session.resumed') return this.set('on')
     const event = decode(text)
-    if (event?.type === 'input') this.words.heard(event.text)
+    if (event?.type === 'input') this.heard(event.text)
     else if (event?.type === 'output') this.words.spoke(event.text)
     else if (event?.type === 'delegation' && !this.handed.has(event.id)) {
       this.handed.add(event.id)
@@ -227,9 +246,17 @@ export class GuestLiveCall {
     } else if (event?.type === 'closed') this.end(event.reason === 'expired' ? 'expired' : 'voice_ended')
   }
 
+  /** The voice can't end the call, so Conduit reads a hang-up itself, whatever the voice makes of it. */
+  private heard(text: string): void {
+    this.words.heard(text)
+    if (this.hangUp) clearTimeout(this.hangUp)
+    this.hangUp = this.words.hangUp ? this.after(HANG_UP_MS, () => this.end()) : null
+  }
+
   private handOver(delegation: string, since: number): void {
     this.after(LATE_WORDS_MS, () => {
-      if (!this.words.any) {
+      // Words that ask to hang up are never a request: the call ends, or more words make them one.
+      if (!this.words.any || this.words.hangUp) {
         // The owner's Hermes tells the voice that nothing came of it.
         if (Date.now() - since < NO_WORDS_MS) this.handOver(delegation, since)
         return
