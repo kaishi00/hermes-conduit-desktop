@@ -99,7 +99,7 @@ function harness(hosts: SavedConnection[], opts: { refuse?: string[]; down?: str
     if (url.pathname.startsWith('/api/profiles/') || url.pathname === '/api/plugins/conduit_push/guests/invites')
       return json({ method: init?.method ?? 'GET', path: url.pathname })
     if (url.pathname.startsWith('/api/cron/jobs') || url.pathname.startsWith('/api/plugins/kanban/')) return json({ method: init?.method ?? 'GET', path: url.pathname })
-    if (url.pathname.startsWith('/api/sessions/') || url.pathname === '/api/plugins/conduit_push/conduit-prefs')
+    if (url.pathname.startsWith('/api/sessions/') || ['/api/plugins/conduit_push/conduit-prefs', '/api/plugins/conduit_push/workstreams/settings'].includes(url.pathname))
       return json({ method: init?.method ?? 'GET', path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     if (url.pathname === '/api/plugins/conduit_push/capabilities') return json({ ok: true, name: `Hermes at ${url.hostname}` })
     return json({ detail: 'Not Found' }, 404)
@@ -158,6 +158,10 @@ describe('combined dashboards in the main process', () => {
     expect(await h.kept.http('https://b.example', '/api/cron/jobs/j1/pause?profile=mira', 'POST', { profile: 'mira' })).toEqual({ method: 'POST', path: '/api/cron/jobs/j1/pause' })
     expect(await h.kept.http('https://b.example', '/api/plugins/kanban/tasks/t1', 'PATCH', { status: 'done' })).toEqual({ method: 'PATCH', path: '/api/plugins/kanban/tasks/t1' })
     await expect(h.kept.http('https://b.example', '/api/sessions/s1', 'DELETE')).rejects.toThrow(/Only reads/)
+    // Turning the new way of working on for that Hermes goes through; a bot's own work settings stay blocked.
+    const work = '/api/plugins/conduit_push/workstreams/settings'
+    expect(await h.kept.http('https://b.example', work, 'POST', { managed_work_host: 'on' })).toEqual({ method: 'POST', path: work, body: { managed_work_host: 'on' } })
+    await expect(h.kept.http('https://b.example', work, 'POST', { enabled: 'off' })).rejects.toThrow(/Only reads/)
     // Pinning/unpinning and syncing chats.pinned_order go through; rename, archive, delete, and other prefs stay blocked (issue 1427).
     expect(await h.kept.http('https://b.example', '/api/sessions/s1?profile=mira', 'PATCH', { pinned: true, profile: 'mira', expected_revision: 2 })).toEqual({
       method: 'PATCH',
