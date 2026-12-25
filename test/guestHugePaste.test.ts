@@ -29,10 +29,13 @@ let stageAnswer: (name: string, size: number) => Promise<unknown>
   },
 }
 
+/** The first file is UPLOAD; each after it has an id of its own, as the main process gives them. */
+const uploadId = () => (stages.length > 1 ? UPLOAD.slice(0, -2) + String(stages.length).padStart(2, '0') : UPLOAD)
+
 beforeEach(() => {
   sends.length = 0
   stages.length = 0
-  stageAnswer = async (name, size) => ({ ok: true, value: { upload: UPLOAD, name, size, mime: 'text/plain', kind: 'file' } })
+  stageAnswer = async (name, size) => ({ ok: true, value: { upload: uploadId(), name, size, mime: 'text/plain', kind: 'file' } })
 })
 
 const LEFT_OUT = "This text is too long for the message box and can't be attached as a file right now, so it wasn't added."

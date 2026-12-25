@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { GuestOwner, GuestTurnEvent, GuestTurnRow } from '../../../shared/guestTypes'
+import { keepUnsentWordsOnlyFor } from './guestUnsent'
 
 /** Settings > Multiplayer > Shared with you: the guest app over the full app (App.tsx listens). */
 export const OPEN_GUEST_APP_EVENT = 'conduit:open-guest-app'
@@ -55,6 +56,7 @@ class GuestState {
       this.hydrated.delete(owner)
       this.gone.delete(owner)
     }
+    keepUnsentWordsOnlyFor(this.owners)
     this.notify()
   }
 

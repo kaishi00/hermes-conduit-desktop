@@ -490,6 +490,11 @@ export class GuestSession {
     return { ...sent, chat: this.chatOfTurn.get(turn) ?? sent.chat, gone: false, snapshot: transcript.snapshot() }
   }
 
+  /** The uploads named by turns still on their way: sent already, or sent again as the same turn. */
+  uploadsOnTheirWay(): string[] {
+    return this.access.openTurns.flatMap((open) => [...(open.files ?? []).map((file) => file.upload), ...(open.voice ? [open.voice.upload] : [])])
+  }
+
   /** Every turn this session is placing or placed, with what it sent, for a window that opens late. */
   turnRows(): (GuestTurnMeta & { snapshot: GuestTurnSnapshot })[] {
     return [...this.transcripts.keys()].flatMap((turn) => this.row(turn) ?? [])

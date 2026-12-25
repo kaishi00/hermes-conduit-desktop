@@ -7,7 +7,11 @@ export const GUEST_WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
 /** The older invite form (guest_handlers.URL_PREFIX), which apps before the https link read; it still reads here. */
 export const GUEST_INVITE_PREFIX = 'conduit://guest#'
 
-export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind'] }
+export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind']
+  /** A recording, sent as a voice message however often it's tried. */
+  voice?: boolean }
+/** Where a picked file waits: a chat (`new`: a new one) with a bot. */
+export interface GuestStagePlace { chat: string; bot: string; voice?: boolean }
 export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
 
 export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
@@ -75,7 +79,11 @@ export interface GuestApi {
   /** Stops the files one send is still storing; it answers `cancelled` and keeps them staged. */
   cancelSend(owner: string, sendId: string): Promise<void>
   /** Keeps a picked, pasted, dropped or recorded file for a send (at most 16 MB). */
-  stage(owner: string, name: string, mime: string, base64: string): Promise<GuestOutcome<GuestStagedRow>>
+  stage(owner: string, name: string, mime: string, base64: string, to?: GuestStagePlace): Promise<GuestOutcome<GuestStagedRow>>
+  /** The files waiting on a chat's draft, left there by a chat closed or a quit; a send's own aren't. */
+  staged(owner: string, chat: string, bot: string): Promise<GuestStagedRow[]>
+  /** A new chat got its id: the files picked for it follow it. */
+  moveStaged(owner: string, uploads: string[], chat: string, bot: string): Promise<void>
   unstage(owner: string, upload: string): Promise<void>
   /** A file the guest is shown, fetched and checked: its address for the page, or why not. */
   file(owner: string, file: GuestFileRow): Promise<GuestFileOutcome>
@@ -92,6 +100,8 @@ export interface GuestApi {
   onRevoked(listener: (notice: GuestRevokedNotice) => void): () => void
   onOwners(listener: () => void): () => void
   onInvite(listener: (text: string) => void): () => void
+  /** The files waiting on an owner's drafts changed, here or in another window. */
+  onStaged(listener: (owner: string) => void): () => void
   /** How much of a send's files has been stored with the owner. */
   onSendProgress(listener: (progress: GuestSendProgress & { owner: string }) => void): () => void
 }

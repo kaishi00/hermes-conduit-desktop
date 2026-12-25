@@ -1149,6 +1149,7 @@ const guests = new GuestService({
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
+  onStaged: owner => send(IPC.guestStagedChanged, owner),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
   fileUrl: (path, name) => viewGuestFile(path, name),
@@ -1998,8 +1999,19 @@ function registerIpc(): void {
       : null,
     typeof sendId === 'string' && sendId ? sendId.slice(0, 64) : null)))
   ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
-  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
-    outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
+  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string, to: unknown) => {
+    const place = to && typeof to === 'object' ? (to as { chat?: unknown; bot?: unknown; voice?: unknown }) : null
+    return outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''),
+      typeof place?.chat === 'string' && typeof place.bot === 'string' ? { chat: place.chat, bot: place.bot, voice: place.voice === true } : undefined))
+  })
+  ipcMain.handle(IPC.guestStaged, (_event, owner: string, chat: string, bot: string) => {
+    try { return guests.staged(owner, String(chat ?? 'new'), String(bot ?? '')) } catch { return [] }
+  })
+  ipcMain.handle(IPC.guestMoveStaged, (_event, owner: string, uploads: unknown, chat: string, bot: string) => {
+    try {
+      guests.moveStaged(owner, Array.isArray(uploads) ? uploads.filter((u): u is string => typeof u === 'string') : [], String(chat ?? 'new'), String(bot ?? ''))
+    } catch { /* left or revoked: gone with it */ }
+  })
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })
   ipcMain.handle(IPC.guestFile, async (_event, owner: string, file: GuestFileRow) => {
     try { return await guests.file(owner, file) } catch { return { kind: 'failed' } }
