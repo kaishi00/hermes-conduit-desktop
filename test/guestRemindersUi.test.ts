@@ -58,6 +58,7 @@ function installConduit() {
       onReminder: (listener: (event: unknown) => void) => { reminderListener = listener; return () => { reminderListener = null } },
       onTurn: () => () => undefined,
       onOwners: () => () => undefined,
+      onStaged: () => () => undefined,
       owners: async () => ownersAnswer,
       turns: async () => [],
       bots: async () => ({ ok: true, value: [] }),

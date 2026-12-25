@@ -277,7 +277,9 @@ const api: ConduitApi = {
     send: (owner, chat, bot, text, retryOf, uploads, voice, sendId) =>
       ipcRenderer.invoke(IPC.guestSend, owner, chat, bot, text, retryOf ?? null, uploads ?? [], voice ?? null, sendId ?? null),
     cancelSend: (owner, sendId) => ipcRenderer.invoke(IPC.guestCancelSend, owner, sendId),
-    stage: (owner, name, mime, base64) => ipcRenderer.invoke(IPC.guestStage, owner, name, mime, base64),
+    stage: (owner, name, mime, base64, to) => ipcRenderer.invoke(IPC.guestStage, owner, name, mime, base64, to ?? null),
+    staged: (owner, chat, bot) => ipcRenderer.invoke(IPC.guestStaged, owner, chat, bot),
+    moveStaged: (owner, uploads, chat, bot) => ipcRenderer.invoke(IPC.guestMoveStaged, owner, uploads, chat, bot),
     unstage: (owner, upload) => ipcRenderer.invoke(IPC.guestUnstage, owner, upload),
     file: (owner, file) => ipcRenderer.invoke(IPC.guestFile, owner, file),
     avatar: (owner, bot) => ipcRenderer.invoke(IPC.guestAvatar, owner, bot),
@@ -295,6 +297,7 @@ const api: ConduitApi = {
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
     onInvite: listener => pendingInvites(wake => listen(IPC.guestInvite, wake), listener),
     onSendProgress: listener => listen(IPC.guestSendProgress, listener),
+    onStaged: listener => listen<string>(IPC.guestStagedChanged, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
   pairConfirm: () => ipcRenderer.invoke(IPC.pairConfirm),

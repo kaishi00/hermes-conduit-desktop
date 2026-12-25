@@ -4,10 +4,10 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
 import type { GuestReminderAction, GuestReminderCard, GuestRemindersData } from '../shared/guestReminders'
+import type { GuestFileOutcome, GuestInvitePreview, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
-import { GuestUploads } from './guestUploads'
+import { GuestUploads, draftKey, type UploadDraft } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
 import { inviteExpired, parseGuestInvite, type GuestBot } from './guestInvite'
@@ -27,6 +27,8 @@ export interface GuestServiceOptions {
   onSendProgress?: (owner: string, progress: GuestSendProgress) => void
   /** A new `guest.reminder` arrived for an owner (not a redelivery already seen). */
   onReminder?: (owner: string, reminder: GuestReminderCard) => void
+  /** The files waiting on an owner's drafts changed: every window reads its chat's again. */
+  onStaged?: (owner: string) => void
   clock?: JoinClock
   requestWait?: number
   /** The device's current IANA zone, read at each request (tests pass a fixed one). */
@@ -39,7 +41,8 @@ export interface GuestServiceOptions {
 }
 
 const ownerOf = (access: GuestAccess): GuestOwner => ({
-  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
+  inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId,
+  bots: access.bots.map((b) => (access.botShares?.[b.id] ? { ...b, share: access.botShares[b.id] } : b)),
   joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
   reminders: access.reminders ?? [],
 })
@@ -59,7 +62,7 @@ export class GuestService {
   private readonly uploadsFor = new Map<string, GuestUploads>()
   private readonly downloadsFor = new Map<string, GuestDownloads>()
   /** Sends storing files, by owner then send id: cancelling one stops its next chunk. */
-  private readonly sends = new Map<string, Map<string, { cancelled: boolean }>>()
+  private readonly sends = new Map<string, Map<string, { cancelled: boolean; uploads: string[] }>>()
 
   constructor(private readonly options: GuestServiceOptions) {
     this.clock = options.clock ?? realClock
@@ -102,6 +105,12 @@ export class GuestService {
     for (const access of this.options.store.list()) {
       if (this.options.uploadsRoot) {
         try { this.uploads(access.ownerInbox).sweep() } catch { /* swept next time */ }
+        // A quit after a send named its files and before their copies went: a turn is saved only once
+        // the owner holds its files, so they're that message's, and never wait on a draft again.
+        try {
+          this.uploads(access.ownerInbox).finished(access.openTurns.flatMap((open) => [
+            ...(open.files ?? []).map((file) => file.upload), ...(open.voice ? [open.voice.upload] : [])]))
+        } catch { /* left off the draft while the turn is on its way, all the same */ }
       }
       if (isJoined(access)) this.startSession(access)
       else if (access.pendingJoin) void this.finish(access).catch(() => undefined)
@@ -233,7 +242,13 @@ export class GuestService {
   /** The owner's current bots, kept; every window's list is read again when they changed. */
   async bots(owner: string): Promise<GuestBot[]> {
     const session = this.session(owner)
-    if (await session.refreshBots()) this.options.onOwners()
+    if (await session.refreshBots()) {
+      if (this.options.uploadsRoot) {
+        try { this.uploads(owner).dropBots(new Set(session.access.bots.map((b) => b.id))) } catch { /* swept later */ }
+        this.options.onStaged?.(owner)
+      }
+      this.options.onOwners()
+    }
     return session.access.bots
   }
 
@@ -256,12 +271,15 @@ export class GuestService {
     if (!uploads.length && !voice) return session.send(chat, bot, text, retryOf)
     const store = this.uploads(owner)
     const sendId = givenSendId || randomId(16)
-    const token = { cancelled: false }
-    const running = this.sends.get(owner) ?? new Map<string, { cancelled: boolean }>()
+    const all = [...uploads, ...(voice ? [voice.upload] : [])]
+    const token = { cancelled: false, uploads: all }
+    const running = this.sends.get(owner) ?? new Map<string, { cancelled: boolean; uploads: string[] }>()
+    // Another window is sending one of these: the same file never goes in two messages.
+    if ([...running.values()].some((send) => send.uploads.some((upload) => all.includes(upload)))) throw new GuestRequestError('busy')
     running.set(sendId, token)
     this.sends.set(owner, running)
+    this.options.onStaged?.(owner)
     try {
-      const all = [...uploads, ...(voice ? [voice.upload] : [])]
       const refs = await store.store(session, all, {
         onProgress: (done, total, name) => {
           if (!token.cancelled) this.options.onSendProgress?.(owner, { sendId, done, total, name })
@@ -278,6 +296,8 @@ export class GuestService {
     } finally {
       running.delete(sendId)
       if (!running.size) this.sends.delete(owner)
+      // Gone with the message, or back on the draft when it was refused.
+      this.options.onStaged?.(owner)
     }
   }
 
@@ -287,14 +307,41 @@ export class GuestService {
     if (token) token.cancelled = true
   }
 
-  stage(owner: string, name: string, mime: string, base64: string): GuestStagedRow {
-    this.session(owner)
+  /** `to`: the draft it waits on, so its chat still has it when it's opened again. */
+  stage(owner: string, name: string, mime: string, base64: string, to?: GuestStagePlace): GuestStagedRow {
+    const session = this.session(owner)
     if (base64.length > 4 * Math.ceil((16 * 1024 * 1024) / 3) + 4) throw new GuestRequestError('too_large')
-    return this.uploads(owner).stage(name, Buffer.from(base64, 'base64'), mime)
+    // Read while the owner stopped sharing the bot, or stopped and shared it again: not this sharing's.
+    if (to && (!session.access.bots.some((b) => b.id === to.bot) || session.access.botShares?.[to.bot] !== to.share)) throw new GuestRequestError('not_yours')
+    const on = to ? this.draftOf(session, to.chat, to.bot) : undefined
+    const kept = this.uploads(owner).stage(name, Buffer.from(base64, 'base64'), mime, on, to?.voice === true)
+    this.options.onStaged?.(owner)
+    return kept
+  }
+
+  private draftOf(session: GuestSession, chat: string, bot: string): UploadDraft {
+    const share = session.access.botShares?.[bot]
+    return { draft: draftKey(chat, bot), bot, device: session.access.deviceId, ...(share ? { share } : {}) }
+  }
+
+  /** The files waiting on a chat's draft (`new`: a new chat's with that bot), but for a send's own. Only for a bot shared now. */
+  staged(owner: string, chat: string, bot: string): GuestStagedRow[] {
+    const session = this.session(owner)
+    if (!session.access.bots.some((b) => b.id === bot)) return []
+    const taken = new Set([...session.uploadsOnTheirWay(), ...[...(this.sends.get(owner)?.values() ?? [])].flatMap((send) => send.uploads)])
+    return this.uploads(owner).waiting(this.draftOf(session, chat, bot), taken)
+  }
+
+  /** A new chat got its id: what was picked for it is that chat's. */
+  moveStaged(owner: string, uploads: string[], chat: string, bot: string): void {
+    this.session(owner)
+    this.uploads(owner).move(uploads, draftKey(chat, bot))
+    this.options.onStaged?.(owner)
   }
 
   unstage(owner: string, upload: string): void {
     this.uploads(owner).remove(upload)
+    this.options.onStaged?.(owner)
   }
 
   /** A path a file was fetched to, or why not. */

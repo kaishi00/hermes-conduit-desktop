@@ -64,6 +64,9 @@ export interface GuestAccess {
   reminders?: GuestReminderCard[]
   /** Reminder arrival ids already shown (redelivery dedupe), newest last (at most 50). Absent on older records. */
   reminderSeen?: string[]
+  /** Which sharing of a bot this is: an id made each time the owner shares one that wasn't on the list, none for
+   * those since the join. What waits in a chat's box belongs to one sharing (GuestAccess.botShares on iPhone). */
+  botShares?: Record<string, string>
 }
 
 export const isJoined = (a: GuestAccess) => a.sendToken !== null && a.guestId !== null

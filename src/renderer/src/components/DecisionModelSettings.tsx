@@ -50,9 +50,6 @@ export function DecisionModelSettings({ bot, botName, use, modelOnly, onOpened, 
     return () => controller.abort()
   }, [])
 
-  // As it mounts, with the list open: once.
-  useEffect(() => onOpened?.(), [])
-
   const entered = !!decision.endpoint
   const locked = disabled || busy !== ''
   const problem = decisionEntryProblem({ model, endpoint })
@@ -134,7 +131,7 @@ export function DecisionModelSettings({ bot, botName, use, modelOnly, onOpened, 
               defaultLabel={decision.automatic || decision.model ? t('Automatic') : null}
               emptyLabel={t('Choose a Model')}
               label={title}
-              startsOpen={!!onOpened}
+              onStartsOpen={onOpened}
               recommended={[
                 { title: t('Decision models'), picks: picks.decide },
                 { title: t('Small, fast chat models'), picks: picks.chat }
