@@ -139,8 +139,8 @@ export function useAwayBrowsers(): BrowserAwayTask[] {
       told = true
       setTasks(next)
     })
-    // What was said while this was asked is newer.
-    void window.conduit.browser.away().then(first => live && !told && setTasks(first))
+    // What was said while this was asked is newer; the website demo, which has no browser, answers with nothing.
+    void window.conduit.browser.away().then(first => live && !told && first && setTasks(first))
     return () => {
       live = false
       off()
