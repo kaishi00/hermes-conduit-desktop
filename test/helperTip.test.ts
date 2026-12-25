@@ -239,6 +239,16 @@ describe('the tip in the work panel', () => {
     }
   })
 
+  it('isn’t shown on an earlier list while the work can’t be read', async () => {
+    await panel([work('W1'), work('W2')])
+    expect(tip()).not.toBeNull()
+    await panel([work('W1'), work('W2')], { error: 'offline' })
+    expect(tip()).toBeNull()
+    expect(box.querySelectorAll('.work-card')).toHaveLength(2)
+    await panel([work('W1'), work('W2')])
+    expect(tip()).not.toBeNull()
+  })
+
   it('asks anew when work opens again, never showing on the old answer', async () => {
     await panel([work('W1'), work('W2')])
     await panel([work('W1')])
