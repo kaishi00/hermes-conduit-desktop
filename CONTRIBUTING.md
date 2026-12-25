@@ -43,6 +43,17 @@ hermes-conduit checked out beside this repo, you can see it before you push:
 
     git diff --no-renames --name-only origin/main... | python3 ../hermes-conduit/scripts/affected-features.py --prefix desktop/
 
+A PR that adds something people can do says in its **Discovery** section how
+they find it and get to a first success: None and why (a fix, a refactor,
+internal work, or what people already have), or Hint, Showcase or Guided and
+its guide. The guides are in hermes-conduit's
+[docs/guides/](https://github.com/kaishi00/hermes-conduit/blob/main/docs/guides/README.md),
+one for both apps: use one that exists, or add it there. This app's side of
+a guide stays `planned` until the change is merged here, then a hermes-conduit
+PR makes it `available`. The `Feature map section` check warns a PR that moves
+a tip, screen or text a guide names.
+CI only hints here, and a fix needs no tutorial.
+
 Keep this app compatible with the phone where it's cheap, but a Conduit
 feature is never held or narrowed for it (Eric, 2026-11-11).
 
