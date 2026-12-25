@@ -119,8 +119,8 @@ export function HelperModelTip({ profile, botName, openWork, onChoose }: { profi
           if (!left) setSettings(parseWorkSettings(answer))
         },
         (e: { code?: unknown }) => {
-          // 404: a plugin that has no such settings.
-          if (!left && e?.code !== 404) again = window.setTimeout(() => read(Math.min(wait * 2, 60_000)), wait)
+          // 404: a plugin that has no such settings. Nor once the tip is done.
+          if (!left && e?.code !== 404 && !doneTips().has('helperModel')) again = window.setTimeout(() => read(Math.min(wait * 2, 60_000)), wait)
         }
       )
     }
