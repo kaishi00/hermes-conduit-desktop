@@ -5084,7 +5084,7 @@ function Shell({
           <KeptPane away={section !== 'chats' && !codeRoot} onShown={() => botSideScroll.opened()}>
             {/* The side pane's Bots list opens at the spot it shares with a group chat page's, which may have moved it meanwhile (desktop#256). */}
             {/* Hidden, the list stays mounted, so its search and an open project are there when it comes back. */}
-            <div className="list-keeper" ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
+            <div className={`list-keeper${chatsListMotion.present ? ' shown' : ''}`} ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
               {projectsOpen ? (
                 <ProjectsPane
                   host={status.url ?? ''}
@@ -5648,7 +5648,7 @@ function Shell({
         {/* A group chat, New Bot and Edit Bot keep the bots beside them, as an open Bot Chat does, hidden and shown with it (its « and the rail's »). */}
         {/* Hidden, it stays mounted, so a group chat being started in it keeps its picked bots and name. */}
         {section === 'room' || section === 'bots' ? (
-          <div className="list-keeper" ref={botsListMotion.holder} hidden={!botsListMotion.present} inert={botsListMotion.leaving || undefined}>
+          <div className={`list-keeper${botsListMotion.present ? ' shown' : ''}`} ref={botsListMotion.holder} hidden={!botsListMotion.present} inert={botsListMotion.leaving || undefined}>
             <BotsHome
               {...botsHomeProps}
               side={{ openRoomId: section === 'room' ? (shownCopy?.roomId ?? openRoom?.roomId ?? dockedRoom?.roomId) : undefined, openHost: section === 'room' && !shownCopy && !openRoom ? dockedRoom?.host : undefined, openProfile: editingBot?.name }}
