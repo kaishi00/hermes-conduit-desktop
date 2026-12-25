@@ -14,7 +14,7 @@
  * same order as Hermes' `derive_pet_state`: a failed turn, a finished one,
  * something waiting on you, a step running, thinking, idle.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { atom, type ReadableAtom } from 'nanostores'
 import { t } from '../../../shared/i18n'
 import { gateway, keptGateway, shownHostRpc } from '../gateway'
@@ -303,6 +303,23 @@ export function forgetPets(host?: string) {
   const kept = Object.fromEntries(Object.entries(pets.get()).filter(([key]) => host !== undefined && keyParts(key).host !== host))
   pets.set(kept)
   rereadPets(host)
+}
+
+/**
+ * The main window's pets kept to its dashboards: `url` is the one on screen, `hosts` every saved one's address. Another
+ * one shown, or a saved one added or gone, forgets the pets that aren't this Hermes' any more. The first ones learned
+ * at a launch change nothing: a sheet already on its way is that dashboard's, and dropping it downloaded it again.
+ */
+export function usePetHosts(url: string | undefined, hosts: string | undefined): void {
+  const seen = useRef<{ url?: string; hosts?: string }>({})
+  useEffect(() => {
+    const last = seen.current
+    seen.current = { url, hosts: hosts ?? last.hosts }
+    if (last.hosts !== undefined && last.hosts !== seen.current.hosts) forgetPets()
+    else if (last.url !== undefined && last.url !== url) forgetPets('')
+    // A pet asked for before Hermes could be reached is asked for again.
+    else if (last.url !== url) rereadPets('')
+  }, [url, hosts])
 }
 
 /** A bot's pet, null until it's read or while the bot has none. `host`: another combined dashboard's bot. */
