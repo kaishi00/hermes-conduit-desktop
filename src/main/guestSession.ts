@@ -351,9 +351,15 @@ export class GuestSession {
     if (!reminder || !this.access.bots.some((b) => b.id === reminder.bot)) return
     const seen = this.access.reminderSeen ?? []
     if (seen.includes(reminder.id)) return
+    const before = { reminders: this.access.reminders, reminderSeen: this.access.reminderSeen }
     this.access.reminderSeen = [...seen, reminder.id].slice(-MAX_REMINDER_SEEN)
     this.access.reminders = [...(this.access.reminders ?? []), reminder].slice(-MAX_REMINDER_CARDS)
-    this.persist()
+    if (!this.persist()) {
+      // Nothing else holds its words: the page stays in the inbox and is read again (readLoop).
+      this.access.reminders = before.reminders
+      this.access.reminderSeen = before.reminderSeen
+      throw new Error('a reminder could not be saved')
+    }
     this.options.onReminder?.(this.access.ownerInbox, reminder)
   }
 
@@ -764,8 +770,9 @@ export class GuestSession {
     if (!this.leaving) this.options.onRevoked?.(this.access)
   }
 
-  private persist() {
-    if (this.revoked || this.stopped) return
-    this.store.save(this.access)
+  /** False when the record couldn't be saved. */
+  private persist(): boolean {
+    if (this.revoked || this.stopped) return false
+    return this.store.save(this.access)
   }
 }

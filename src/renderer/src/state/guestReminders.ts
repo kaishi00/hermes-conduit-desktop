@@ -42,7 +42,7 @@ const gate = (owner: GuestOwner) => owner.joined && (owner.features ?? []).inclu
  * A name or a picture isn't part of it.
  */
 export function reminderGrant(owner: GuestOwner): string {
-  return JSON.stringify([owner.guestId, owner.bots.map((bot) => ({ ...bot, name: undefined, avatar: undefined }))])
+  return JSON.stringify([owner.guestId, owner.bots.map((bot) => JSON.stringify({ ...bot, name: undefined, avatar: undefined })).sort()])
 }
 
 /** Why a reminder action was refused, in the person's words. */
@@ -52,7 +52,9 @@ export function reminderErrorMessage(code: string, owner: string | null): string
     case 'past': return t("This reminder's time has already passed.")
     case 'too_large': return t('This reminder is too long.')
     case 'not_yours': return t('This reminder is no longer shared with you.')
-    default: return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: ownerLabel(owner) })
+    case 'unavailable': case 'unreachable': case 'timeout':
+      return t("Couldn't reach {owner}'s Hermes. Check your connection and try again.", { owner: ownerLabel(owner) })
+    default: return t("Couldn't change that reminder. Try again.")
   }
 }
 
@@ -84,6 +86,9 @@ class GuestRemindersStore {
   private listeners = new Set<() => void>()
   private active: string | null = null
   private grants = new Map<string, string>()
+  /** Requests by the order they were asked in, and the one each shown list is from. */
+  private asked = 0
+  private shown = new Map<string, number>()
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -168,6 +173,7 @@ class GuestRemindersStore {
       if (running) return running
     }
     const epoch = this.epoch(owner.inbox)
+    const order = ++this.asked
     const bot = reminderBot(owner)
     this.patch(owner.inbox, (current) => ({ ...current, loading: true, error: null }))
     let run!: Promise<void>
@@ -175,6 +181,12 @@ class GuestRemindersStore {
       try {
         const outcome = await window.conduit.guest.reminders(owner.inbox, 'list')
         if (this.epoch(owner.inbox) !== epoch) return
+        if (order < (this.shown.get(owner.inbox) ?? 0)) {
+          // A later answer is shown already: this one says how things were before it.
+          this.patch(owner.inbox, (current) => ({ ...current, loading: false }))
+          return
+        }
+        if (outcome.ok) this.shown.set(owner.inbox, order)
         if (outcome.ok) {
           this.patch(owner.inbox, (current) => ({
             ...current, rows: sortReminderRows(outcome.value.reminders), others: outcome.value.others,
@@ -207,6 +219,7 @@ class GuestRemindersStore {
     const current = this.states.get(owner.inbox) ?? EMPTY
     if (current.busy[id]) return
     const epoch = this.epoch(owner.inbox)
+    const order = ++this.asked
     this.patch(owner.inbox, (state) => ({
       ...state,
       busy: { ...state.busy, [id]: action },
@@ -220,7 +233,12 @@ class GuestRemindersStore {
     try {
       const outcome = await window.conduit.guest.reminders(owner.inbox, action, id)
       if (this.epoch(owner.inbox) !== epoch) return
-      if (outcome.ok) {
+      if (outcome.ok && order < (this.shown.get(owner.inbox) ?? 0)) {
+        // Overtaken by a later answer, which may not know of this change.
+        this.patch(owner.inbox, clearBusy)
+        void this.load(owner, true)
+      } else if (outcome.ok) {
+        this.shown.set(owner.inbox, order)
         this.patch(owner.inbox, (state) => ({
           ...clearBusy(state),
           rows: sortReminderRows(outcome.value.reminders), others: outcome.value.others, loaded: true, loading: false, error: null,
@@ -260,6 +278,7 @@ class GuestRemindersStore {
     this.states.clear()
     this.epochs.clear()
     this.grants.clear()
+    this.shown.clear()
     this.inflight.clear()
     this.active = null
     this.notify()
@@ -319,10 +338,16 @@ export function useGuestReminderNotifications(enabled: boolean,
   useEffect(() => {
     const guest = window.conduit?.guest
     if (!enabled || !guest?.onReminder) return
-    return guest.onReminder((event) => {
+    return guest.onReminder((event) => { void (async () => {
       const reminder = event?.reminder
       if (!reminder || !event.owner) return
-      const key = `${event.owner}:${reminder.id}`
+      const find = () => guestState.owners?.find((o) => o.inbox === event.owner)
+      // One that comes before this window has read its owners isn't lost for it.
+      if (!find()) await guestState.refresh()
+      const owner = find()
+      if (!owner) return
+      // With the guest's own id: joined again, they're told again.
+      const key = `${event.owner}:${owner.guestId ?? ''}:${reminder.id}`
       if (seen.current.has(key)) return
       seen.current.add(key)
       if (seen.current.size > 200) {
@@ -330,7 +355,6 @@ export function useGuestReminderNotifications(enabled: boolean,
         if (oldest !== undefined) seen.current.delete(oldest)
       }
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
-      const owner = guestState.owners?.find((o) => o.inbox === event.owner)
       const spec = reminderNotificationSpec(owner, reminder, true)
       if (!spec) return
       const n = showSpec(spec)
@@ -339,6 +363,6 @@ export function useGuestReminderNotifications(enabled: boolean,
         if (reminder.chat) opener.current.chat(event.owner, reminder.bot, reminder.chat)
         else opener.current.home(event.owner)
       }
-    })
+    })() })
   }, [enabled])
 }

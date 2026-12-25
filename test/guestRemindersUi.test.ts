@@ -138,10 +138,11 @@ describe('GuestReminders list', () => {
   })
 
   it('tells a Shared guest with none of their own how to add one, beside the jobs the owner set', async () => {
-    reminderAnswer = async () => ({ ok: true, value: list([], [{ bot: 'furina', name: 'Morning news', at: 1797600000, paused: false }]) })
+    reminderAnswer = async () => ({ ok: true, value: list([], [{ bot: 'furina', name: 'Morning news', at: 1797600000, paused: true }]) })
     const GuestReminders = await component()
     const { host, unmount } = await mount(GuestReminders, { owner: owner() })
     try {
+      expect(host.querySelector('.guest-reminder-other')?.textContent).toContain('Paused')
       expect(host.textContent).toContain('No reminders yet')
       expect(host.textContent).toContain('Morning news')
       expect(host.querySelector('.guest-reminder-other')?.textContent).toContain('Furina')

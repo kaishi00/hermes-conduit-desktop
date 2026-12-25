@@ -8684,6 +8684,21 @@
     "zh-Hans": "无法添加",
     "zh-Hant": "無法加入"
   },
+  "Couldn't change that reminder. Try again.": {
+    "de": "Die Erinnerung konnte nicht geändert werden. Versuche es noch einmal.",
+    "es": "No se pudo cambiar ese recordatorio. Inténtalo de nuevo.",
+    "fr": "Impossible de modifier ce rappel. Réessayez.",
+    "id": "Tidak dapat mengubah pengingat itu. Coba lagi.",
+    "it": "Impossibile modificare quel promemoria. Riprova.",
+    "ja": "そのリマインダーを変更できませんでした。もう一度お試しください。",
+    "ko": "그 미리 알림을 변경할 수 없습니다. 다시 시도하세요.",
+    "pl": "Nie udało się zmienić tego przypomnienia. Spróbuj ponownie.",
+    "pt-BR": "Não foi possível alterar esse lembrete. Tente novamente.",
+    "ru": "Не удалось изменить это напоминание. Попробуйте ещё раз.",
+    "tr": "Bu hatırlatıcı değiştirilemedi. Tekrar deneyin.",
+    "zh-Hans": "无法更改该提醒。请重试。",
+    "zh-Hant": "無法變更該提醒。請再試一次。"
+  },
   "Couldn't check for updates": {
     "de": "Updates konnten nicht geprüft werden",
     "es": "No se pudieron buscar actualizaciones",

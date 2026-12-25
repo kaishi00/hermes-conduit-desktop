@@ -49,6 +49,29 @@ beforeEach(() => {
 })
 
 describe('guest reminders state', () => {
+  it('a read asked for before a delete and answered after it doesn\'t bring the reminder back', async () => {
+    const store = await state()
+    store.reset()
+    const eric = owner()
+    answer = async () => ({ ok: true, value: list([row(ROW_A)]) })
+    await store.load(eric)
+    const slow = deferred<unknown>()
+    answer = async (_owner, action) => action === 'list' ? slow.promise : { ok: true, value: list([]) }
+    const reading = store.load(eric, true)
+    await store.act(eric, 'delete', ROW_A)
+    slow.resolve({ ok: true, value: list([row(ROW_A)]) })
+    await reading
+    expect(store.snapshot('i_eric')).toMatchObject({ rows: [], loading: false, error: null })
+  })
+
+  it('the same bots in another order are the same sharing, and an odd refusal isn\'t the connection\'s fault', async () => {
+    const { reminderGrant, reminderErrorMessage } = await import('../src/renderer/src/state/guestReminders')
+    const a = { id: 'furina', name: 'Furina', share: 's1' }, b = { id: 'klee', name: 'Klee' }
+    expect(reminderGrant(owner({ bots: [a, b] }))).toBe(reminderGrant(owner({ bots: [b, a] })))
+    expect(reminderErrorMessage('busy', 'Eric')).not.toContain('connection')
+    expect(reminderErrorMessage('unreachable', 'Eric')).toContain('connection')
+  })
+
   it('nothing carries into a new sharing: not the rows, an answer on its way, nor a tap on an old row', async () => {
     const store = await state()
     store.reset()

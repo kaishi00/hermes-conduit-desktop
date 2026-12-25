@@ -122,7 +122,7 @@ function OtherRow({ job, bot }: { job: GuestReminderJob; bot: string }) {
           <div className="guest-reminder-words">{job.name}</div>
           <div className="guest-reminder-meta">
             <span className="guest-reminder-bot">{bot}</span>
-            <span>{job.at !== null ? instantTimeText(job.at) : t('Paused')}</span>
+            <span>{job.at !== null && !job.paused ? instantTimeText(job.at) : t('Paused')}</span>
           </div>
         </div>
       </div>

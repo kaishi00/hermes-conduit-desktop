@@ -277,6 +277,22 @@ describe('a bot taken back', () => {
   })
 })
 
+describe('a reminder that can\'t be saved', () => {
+  it('stays in the inbox, and is shown once it can be', async () => {
+    const body = { id: `${ROW_ID}.${START}`, bot: 'furina', text: 'Call Mum', due: START }
+    const { session, mailbox, store, reminders } = fixture(undefined, { features: ['reminders'] })
+    const real = store.save.bind(store)
+    store.save = () => false
+    expect(() => session.handle(mailbox.sealedForGuest('guest.reminder', body, 'dev_mei_mac', 900))).toThrow()
+    expect(session.access.reminders ?? []).toEqual([])
+    expect(reminders).toEqual([])
+    store.save = real
+    session.handle(mailbox.sealedForGuest('guest.reminder', body, 'dev_mei_mac', 900))
+    expect(store.access(OWNER.inbox)?.reminders?.map((r) => r.text)).toEqual(['Call Mum'])
+    expect(reminders).toHaveLength(1)
+  })
+})
+
 describe('guest.reminder arrivals', () => {
   const card = (id = `${ROW_ID}.${START + 60}`, over: Partial<GuestReminderCard> = {}): GuestReminderCard =>
     ({ id, bot: 'furina', text: 'Call Mum', due: START + 60, ...over })

@@ -161,7 +161,7 @@ function GuestOwnerGroup({ owner, open, onOpen, onReminders }: {
     <div className="guest-owner">
       <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
       <GuestBotFaces bots={owner.bots} owner={owner.joined ? owner.inbox : undefined} selected={bot?.id} onPick={(b) => setPicked(b.id)} />
-      {owner.features?.includes('reminders') ? (
+      {bot && owner.features?.includes('reminders') ? (
         <button className={`guest-row${open?.kind === 'reminders' && open.owner === owner.inbox ? ' selected' : ''}`} type="button" onClick={onReminders}>
           <span className="guest-row-title">{t('Reminders')}</span>
           <span className="guest-row-meta guest-reminders-summary">{reminderSummary}</span>
