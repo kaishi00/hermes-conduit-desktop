@@ -235,13 +235,28 @@ describe('Send button, a mode for one message', () => {
     expect(menu()).toBeNull()
   })
 
-  it('is not offered with a file in the draft', async () => {
-    await render({ running: true, chooseBusyMode: true, canAttach: true })
+  async function attach() {
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(['x'], 'a.txt', { type: 'text/plain' })
     Object.defineProperty(input, 'files', { value: [file], configurable: true })
     act(() => void input.dispatchEvent(new Event('change', { bubbles: true })))
     await act(async () => void (await wait(100)))
+  }
+
+  it.each([[0, 'queue'], [1, 'interrupt']])('with a file it offers Queue and Interrupt, never Steer, and choice %i sends %s', async (at, mode) => {
+    await render({ running: true, chooseBusyMode: true, canAttach: true, filesInterrupt: true })
+    await attach()
+    expect(sendButton().title).toBe('Send. Hold to queue or interrupt')
+    await hold()
+    expect(items().map(item => item.textContent)).toEqual(['Queue', 'Interrupt'])
+    fire(items()[at]!, 'click')
+    await settle()
+    expect(sent).toEqual([{ text: 'hello', extras: { busyMode: mode } }])
+  })
+
+  it('is not offered with a file where Hermes only queues files', async () => {
+    await render({ running: true, chooseBusyMode: true, canAttach: true })
+    await attach()
     fire(sendButton(), 'contextmenu', { button: 2 })
     expect(host.querySelector('.send-wrap, .composer-send-wrap')).not.toBeNull()
     expect(menu()).toBeNull()

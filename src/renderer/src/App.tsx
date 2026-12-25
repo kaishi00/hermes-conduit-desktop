@@ -5479,6 +5479,7 @@ function Shell({
               <Composer
                 stageFiles={petFiles}
                 chooseBusyMode
+                filesInterrupt={status.sessionAuthority === true}
                 pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
                 pluginPrimary
                 compressing={compressing}

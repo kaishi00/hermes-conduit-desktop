@@ -31,6 +31,23 @@ async function runningTurn(rpc: Rpc, sessionId: string, profile?: string): Promi
 }
 
 /**
+ * The admission a message with files may stop, for `prompt.submit`'s `interrupt_admission_id`: the turn running
+ * now, by the row the chat's snapshot lists as started. Read before the files go up, so a slow upload never stops
+ * a turn that began meanwhile. Null where nothing should be stopped: no turn runs, it waits on an answer of the
+ * user's (an approval, a question), or Hermes doesn't name it.
+ */
+export async function interruptibleAdmission(rpc: Rpc, sessionId: string, profile?: string): Promise<string | null> {
+  const params: Row = { session_id: sessionId, cols: 96, source: 'desktop', omit_messages: true }
+  if (profile) params.profile = profile
+  const snapshot = (await rpc('session.resume', params)) as Row | null
+  if (snapshot?.running !== true || (Array.isArray(snapshot.prompts) && snapshot.prompts.length)) return null
+  const rows = Array.isArray(snapshot.pending) ? (snapshot.pending as (Row | null)[]) : []
+  // A message on its way into the running turn is listed as started too: it isn't the turn.
+  const turn = rows.find(row => row?.status === 'started' && row.steering !== true)
+  return typeof turn?.admission_id === 'string' && turn.admission_id ? turn.admission_id : null
+}
+
+/**
  * Runs `verb` on the chat's running turn and gives Hermes' answer, or null
  * when no turn runs there to take it. `authority`: the chat is on the
  * Webapp; unknown, the dashboard's shape goes first and the authority's

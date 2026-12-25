@@ -94,7 +94,7 @@ import { pageOnItsWay } from './readAhead'
 import { knownChatLength } from './chatLength'
 import { noteChatOpening } from './chatOpens'
 import { profileBusyMode, sendIntoRunningTurn } from './busyMode'
-import { turnControl } from './turnControl'
+import { interruptibleAdmission, turnControl } from './turnControl'
 import { refusesUnknownParam } from './unknownParam'
 import {
   CATCH_UP_FOCUS_MS,
@@ -556,7 +556,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** Another app holds the chat and Take over automatically is off: the offer, naming who holds it. */
   const [takeover, setTakeover] = useState<{ surface?: string; busy: boolean } | null>(null)
   /** The open chat's queue on the Webapp; empty on `hermes dashboard`, which keeps none. */
-  const [queue, setQueue] = useState<QueuedPrompt[]>([])
+  const [queued, setQueue] = useState<QueuedPrompt[]>([])
+  // The message (by its submission id) that stopped the reply and goes next. Hermes lists it as waiting until that
+  // reply has ended: it is about to start, so the dock gives it the same moment before drawing it.
+  const [nextUp, setNextUp] = useState<string | null>(null)
+  const queue = useMemo(
+    () => (nextUp ? queued.map(row => (row.inputId === nextUp && row.status === 'queued' ? { ...row, starting: true } : row)) : queued),
+    [queued, nextUp]
+  )
   /** When each forwarded send was held (ms): a live-work read asked before that can't know it yet. */
   const heldAt = useRef(new Map<string, number>())
   /** Queued messages whose words a live-work read drew in: kept past a resume's reset, so they come in once. */
@@ -1476,6 +1483,18 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             replyEnded = taken === 'interrupted' || taken === 'idle'
           }
         }
+        // A message with files can't go into the running reply, which takes text alone. With Interrupt it stops that reply
+        // and goes next instead (`interrupt_admission_id`, hermes-agent 71ee94d9a1): Hermes keeps the message first, then
+        // stops only the turn named here, before the upload. With Steer or Queue, while Hermes compresses the chat or
+        // waits on the user, and on `hermes dashboard`, it waits its turn.
+        let stops: string | null = null
+        const turnNamed = transcriptRef.current.turnAdmission
+        if (sessionAuthority && attachments.length && !options.voiceWords && !options.spoken && hadInFlightTurn && !createdStoredId && !lostRows(queueRef.current).length) {
+          const stored = chatRef.current.storedId
+          const mode = options.busyMode ?? (await profileBusyMode(path => sendHttp('GET', path), profile))
+          // One that can't be read stops nothing: the message waits, which loses nothing.
+          if (mode === 'interrupt' && !isCompressing(stored ? keyOf(stored, profile, host) : null)) stops = await interruptibleAdmission(sendRpc, sid, profile).catch(() => null)
+        }
         if (attachments.length) uploaded ??= await upload()
         held = uploaded?.heldImagePaths ?? []
         // A voice message is bound to this chat's session from here, so the words still being transcribed follow it here
@@ -1492,10 +1511,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (profile) params.profile = profile
         if (sessionAuthority) params.submission_id = uuid()
         if (uploaded?.images.length) params.attachments = uploaded.images
+        if (stops) {
+          params.interrupt_admission_id = stops
+          setNextUp(params.submission_id as string)
+        }
         await continueConnection(sid)
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
         // send, and `hermes dashboard` applies the mode to the send itself (except explicit /steer or /queue overrides).
-        // Files always wait their turn.
+        // Files never go into the turn: they stop it (`stops`, above) or wait their turn.
         // A call's ordinary request is the NEXT turn. A turn that started while the mic was open
         // must not inherit a typed composer's steer/interrupt setting. Explicit job controls are separate.
         const sendMode = options.busyMode ?? (options.spoken ? 'queue' : undefined)
@@ -1544,10 +1567,21 @@ export function useChat(storedId: string | null, profile: string | undefined, se
               if (options.spoken && (busyCandidate || transcriptRef.current.running)) throw e
               delete params.queued
               receipt = await sendRpc('prompt.submit', params)
+            } else if ('interrupt_admission_id' in params && e instanceof GatewayError && e.reason === 'invalid_params') {
+              // A Hermes from before it (1.0.7) admitted nothing: under the same submission id, the message waits its turn.
+              delete params.interrupt_admission_id
+              receipt = await sendRpc('prompt.submit', params)
             } else {
               throw e
             }
           }
+          // It stopped the reply, so it's next and stays in the chat, not in the dock. A turn that began during the upload
+          // wasn't the one named: Hermes left it running, and the message waits behind it.
+          if ('interrupt_admission_id' in params) {
+            const now = transcriptRef.current.turnAdmission
+            joinsRunningTurn = now !== turnNamed && now !== stops && now !== receipt?.admission_id
+          }
+          if (stops && joinsRunningTurn) setNextUp(null)
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
             turnSurfaceNotSent(reportedFor, reportedText, surfaceSend)
