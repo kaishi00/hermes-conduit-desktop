@@ -2,8 +2,9 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { settle } from './hookHarness'
-import { CHECK_IN_MS, DROP_MS, GuestLiveCall, HeardWords, LATE_WORDS_MS, NO_WORDS_MS } from '../src/renderer/src/state/guestLive'
+import { renderHook, settle } from './hookHarness'
+import { useFrontDialog } from '../src/renderer/src/state/dialogs'
+import { CHECK_IN_MS, CONNECT_MS, DROP_MS, GuestLiveCall, HeardWords, LATE_WORDS_MS, NO_WORDS_MS } from '../src/renderer/src/state/guestLive'
 import { callUsageLine, guestsClient, liveProblem, parseGuest } from '../src/renderer/src/state/guests'
 import type { GuestLiveOver } from '../src/shared/guestTypes'
 
@@ -24,7 +25,11 @@ class FakePeer extends EventTarget {
   setLocalDescription = async (d: { sdp: string }) => { this.localDescription = d }
   setRemoteDescription = async (d: unknown) => { this.remote = d }
   close = () => { this.closed = true }
-  become(state: string) { this.connectionState = state; this.onconnectionstatechange?.() }
+  become(state: string) {
+    this.connectionState = state
+    this.onconnectionstatechange?.()
+    if (state === 'connected') this.channel.onmessage?.({ data: JSON.stringify({ type: 'session.started', session: { id: 's' } }) })
+  }
 }
 
 function setup(over: Record<string, unknown> = {}) {
@@ -158,8 +163,39 @@ describe('guest Live call', () => {
     answer({ ok: true, value: 'v=0 answer' })
     await starting
     expect(f.peer.remote).toBeNull()
-    expect(f.api.liveEnd).toHaveBeenCalledOnce()
+    // Again once the start is through: the first may have come before the call existed there.
+    expect(f.api.liveEnd).toHaveBeenCalledTimes(2)
     expect(f.track.stop).toHaveBeenCalled()
+  })
+
+  it("isn't on until OpenAI's events come in, and gives up without them", async () => {
+    const f = setup()
+    await f.call.start()
+    f.peer.connectionState = 'connected'
+    f.peer.onconnectionstatechange?.()
+    expect(f.phases).toEqual(['connecting'])
+    await vi.advanceTimersByTimeAsync(CONNECT_MS)
+    expect(f.phases.at(-1)).toBe('over:live_failed')
+    expect(f.api.liveEnd).toHaveBeenCalledOnce()
+  })
+
+  it('has one check-in out at a time', async () => {
+    let answer!: (value: unknown) => void
+    const f = setup({ liveOn: vi.fn(() => new Promise(resolve => { answer = resolve })) })
+    await f.call.start()
+    f.peer.become('connected')
+    await vi.advanceTimersByTimeAsync(CHECK_IN_MS * 4)
+    expect(f.api.liveOn).toHaveBeenCalledOnce()
+    answer({ ok: false, code: 'unreachable' })
+    await vi.advanceTimersByTimeAsync(CHECK_IN_MS)
+    expect(f.api.liveOn).toHaveBeenCalledTimes(2)
+    f.call.end()
+  })
+
+  it('ends a call the host answered for in a way this computer cannot use', async () => {
+    const f = setup({ liveStart: vi.fn(async () => ({ ok: false, code: 'live_failed' })) })
+    await f.call.start()
+    expect(f.api.liveEnd).toHaveBeenCalledOnce()
   })
 
   it('mutes, follows standby and gives a dropped connection a moment', async () => {
@@ -181,14 +217,22 @@ describe('guest Live call', () => {
     expect(f.phases.at(-1)).toBe('over:lost')
   })
 
-  it('keeps each thing said apart and forgets what was handed over', () => {
+  it('hands over the last thing asked, with what the voice asked back about', () => {
     const words = new HeardWords()
-    words.heard('Hi')
-    words.heard(' there')
-    words.answered()
-    words.heard('Dinner?')
-    expect(words.take()).toBe('Hi there\nDinner?')
+    words.heard('Tell me', 0)
+    words.heard(' a joke', 500)
+    words.spoke('Two muffins sat in an oven.')
+    words.heard('When is', 9000)
+    words.spoke('It')
+    words.heard(' dinner?', 10_000) // the voice cut in: still one question
+    expect(words.take()).toBe('When is dinner?')
     expect(words.any).toBe(false)
+    words.heard('Dinner is late', 20_000)
+    words.spoke('Shall I ask them?')
+    words.heard('Yes', 25_000)
+    expect(words.take()).toBe('Dinner is late\nYes')
+    words.heard('x'.repeat(33_000), 30_000)
+    expect(words.take()).toHaveLength(32_000)
   })
 })
 
@@ -213,8 +257,40 @@ describe('guest Live bar and owner settings', () => {
     await act(async () => root.unmount())
     expect(f.track.stop).toHaveBeenCalled()
     expect(f.api.liveEnd).toHaveBeenCalledOnce()
-    expect(liveOverText('hung_up')).toBeNull()
-    expect(liveOverText('access_changed')).toContain('access to this bot changed')
+    expect(liveOverText('hung_up', false)).toBe('The call ended.')
+    expect(liveOverText('lost', true)).toContain('in the chat')
+    expect(liveOverText('access_changed', true)).toContain('access to this bot changed')
+  })
+
+  it('turns Live calls on only after the cost is agreed to, and shows what the host has when an answer is lost', async () => {
+    vi.useRealTimers()
+    const off = { enabled: false, available: true, reason: null }
+    let now = off
+    const client = {
+      live: vi.fn(async () => new Map([['furina', now]])),
+      setLive: vi.fn(async () => { now = { ...off, enabled: true }; throw new Error('timed out') })
+    }
+    const path = '../src/renderer/src/components/OwnerGuests.tsx'
+    const { GuestLiveSwitch } = await import(/* @vite-ignore */ path)
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(GuestLiveSwitch, { bot: { id: 'furina', name: 'Furina' }, client, disabled: false })))
+    await settle()
+    const dialog = renderHook(useFrontDialog, undefined)
+    const flip = async (ok: boolean) => {
+      await act(async () => host.querySelector<HTMLInputElement>('input[role=switch]')!.click())
+      const front = dialog.result() as unknown as { body: string[]; settle: (ok: boolean) => void }
+      expect(front.body.join(' ')).toContain('$0.05 a minute')
+      expect(front.body.join(' ')).toContain('under 18')
+      await act(async () => front.settle(ok))
+      await settle()
+    }
+    await flip(false)
+    expect(client.setLive).not.toHaveBeenCalled()
+    await flip(true)
+    expect(client.setLive).toHaveBeenCalledExactlyOnceWith('furina', true)
+    expect(host.querySelector<HTMLInputElement>('input[role=switch]')!.checked).toBe(true)
+    await act(async () => root.unmount())
   })
 
   it('reads the setting and cost, and hides both on an older plugin', async () => {

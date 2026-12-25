@@ -365,6 +365,9 @@ export function GuestLiveSwitch({ bot, client, disabled }: { bot: OwnBot; client
       setSetting(await client.setLive(id, on))
     } catch (e) {
       setError(guestsMessage(e))
+      // A lost answer may still have changed it: the switch shows what the host has now.
+      const now = await client.live([id]).catch(() => null)
+      if (now?.get(id)) setSetting(now.get(id)!)
     } finally {
       setWorking(false)
     }

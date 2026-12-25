@@ -20,22 +20,33 @@ export const NO_WORDS_MS = 6000
 export const CHECK_IN_MS = 15_000
 export const CONNECT_MS = 20_000
 export const DROP_MS = 6000
-const MAX_WORDS = 4000
+/** The most a guest's message holds (guest_protocol.MAX_TEXT). */
+const MAX_WORDS = 32_000
+/** Words this soon after the last ones are the same thing being said, even when the voice cut in. */
+export const SAME_WORDS_MS = 2000
 
-/** What the guest said since the last handover: the next one's request. */
+/**
+ * What the guest is asking for: the last thing they said. What the voice answered itself doesn't go into the chat
+ * with the next request, unless the voice asked something back: then "yes" goes with what it was about.
+ */
 export class HeardWords {
   private lines: string[] = []
-  private open = false
+  private at = 0
+  private voice = ''
 
-  heard(text: string): void {
-    if (this.open && this.lines.length) this.lines[this.lines.length - 1] += text
-    else if (text.trim()) this.lines.push(text)
-    this.open = this.lines.length > 0
+  heard(text: string, now = Date.now()): void {
+    if (this.lines.length && (!this.voice.trim() || now - this.at <= SAME_WORDS_MS)) this.lines[this.lines.length - 1] += text
+    else if (text.trim()) {
+      if (!/[?\uFF1F\u061F]\W*$/.test(this.voice)) this.lines = []
+      this.lines.push(text)
+    } else return
+    this.voice = ''
+    this.at = now
   }
 
-  /** The voice spoke: what the guest says next is a line of its own. */
-  answered(): void {
-    this.open = false
+  /** The voice spoke. */
+  spoke(text: string): void {
+    this.voice = (this.voice + text).slice(-200)
   }
 
   get any(): boolean {
@@ -45,10 +56,12 @@ export class HeardWords {
   take(): string {
     const said = this.lines.map(line => line.trim()).filter(Boolean).join('\n')
     this.lines = []
-    this.open = false
-    return said.length > MAX_WORDS ? said.slice(-MAX_WORDS) : said
+    return said.slice(0, MAX_WORDS)
   }
 }
+
+/** Refusals that don't say there's no call: the owner's Hermes may have made one. */
+const MAY_BE_ON = new Set(['unreachable', 'unavailable', 'live_failed'])
 
 export interface GuestLiveOptions {
   api: Pick<GuestApi, 'classicGrant' | 'liveStart' | 'liveOn' | 'liveEnd' | 'onLiveOver'>
@@ -56,7 +69,8 @@ export interface GuestLiveOptions {
   bot: string
   /** Sends a handover's words as a turn of this chat. */
   request: (words: string, marker: string, call: string, delegation: string) => Promise<unknown>
-  onPhase: (phase: LivePhase, reason: string | null) => void
+  /** `sent`: something the guest asked went into the chat. */
+  onPhase: (phase: LivePhase, reason: string | null, sent: boolean) => void
   peer?: () => RTCPeerConnection
   microphone?: () => Promise<MediaStream>
   speaker?: () => HTMLAudioElement
@@ -70,13 +84,15 @@ export class GuestLiveCall {
   private pc: RTCPeerConnection | null = null
   private audio: HTMLAudioElement | null = null
   private asked = false
+  /** OpenAI's events reach this computer: without them nothing asked would ever be handed over. */
+  private started = false
+  private sent = false
   private muted = false
   private readonly words = new HeardWords()
   private readonly handed = new Set<string>()
   /** Requests go one after another, so the first names the chat the next go on in. */
   private sending: Promise<unknown> = Promise.resolve()
   private readonly timers = new Set<ReturnType<typeof setTimeout>>()
-  private beat: ReturnType<typeof setInterval> | null = null
   private drop: ReturnType<typeof setTimeout> | null = null
   private readonly unlisten: () => void
 
@@ -93,7 +109,7 @@ export class GuestLiveCall {
   private set(phase: LivePhase, reason: string | null = null): void {
     if (this.over || this.phase === phase) return
     this.phase = phase
-    this.options.onPhase(phase, reason)
+    this.options.onPhase(phase, reason, this.sent)
   }
 
   private after(ms: number, run: () => void): void {
@@ -125,16 +141,30 @@ export class GuestLiveCall {
       if (!offer) return this.end('live_failed', false)
       this.asked = true
       const answer = await api.liveStart(owner, this.id, bot, grant.value, offer)
-      if (this.over) return
-      // A Hermes that never answered may still have made the call: it's told to end it.
-      if (!answer.ok) return this.end(answer.code, answer.code === 'unreachable')
+      if (this.over) {
+        // Hung up meanwhile: the end may have reached the owner's Hermes before the call existed there.
+        if (answer.ok || MAY_BE_ON.has(answer.code)) this.tellOver()
+        return
+      }
+      // A Hermes that never answered, or not in a way that can be used, may still have made the call: it's told to end it.
+      if (!answer.ok) return this.end(answer.code, MAY_BE_ON.has(answer.code))
       await this.pc!.setRemoteDescription({ type: 'answer', sdp: answer.value })
       if (this.over) return
       this.after(CONNECT_MS, () => { if (this.phase === 'connecting') this.end('live_failed') })
-      this.beat = setInterval(() => void this.checkIn(), CHECK_IN_MS)
+      this.after(CHECK_IN_MS, () => void this.checkIn())
     } catch {
-      this.end('live_failed')
+      if (this.over) this.tellOver()
+      else this.end('live_failed')
     }
+  }
+
+  /** On, once the sound is connected and OpenAI's events come in. */
+  private ready(): void {
+    if (this.phase === 'connecting' && this.started && this.pc?.connectionState === 'connected') this.set('on')
+  }
+
+  private tellOver(): void {
+    if (this.asked) void this.options.api.liveEnd(this.options.owner, this.id).catch(() => undefined)
   }
 
   private async offer(stream: MediaStream): Promise<string | null> {
@@ -151,7 +181,7 @@ export class GuestLiveCall {
       if (this.over) return
       if (this.drop) clearTimeout(this.drop)
       this.drop = null
-      if (pc.connectionState === 'connected') this.set('on')
+      if (pc.connectionState === 'connected') this.ready()
       else if (pc.connectionState === 'failed') this.end('lost')
       else if (pc.connectionState === 'disconnected') this.drop = setTimeout(() => this.end('lost'), DROP_MS)
     }
@@ -170,11 +200,13 @@ export class GuestLiveCall {
     if (this.over) return
     let type: unknown
     try { type = (JSON.parse(text) as { type?: unknown } | null)?.type } catch { return }
+    this.started = true
+    this.ready()
     if (type === 'session.paused') return this.set('standby')
     if (type === 'session.resumed') return this.set('on')
     const event = decode(text)
     if (event?.type === 'input') this.words.heard(event.text)
-    else if (event?.type === 'output') this.words.answered()
+    else if (event?.type === 'output') this.words.spoke(event.text)
     else if (event?.type === 'delegation' && !this.handed.has(event.id)) {
       this.handed.add(event.id)
       this.handOver(event.id, Date.now())
@@ -191,14 +223,20 @@ export class GuestLiveCall {
       // Its refusal shows in the chat, and the owner's Hermes tells the voice.
       const said = this.words.take()
       const marker = this.marker
-      if (marker) this.sending = this.sending.then(() => this.over ? undefined : this.options.request(said, marker, this.id, delegation)).catch(() => undefined)
+      if (marker) this.sending = this.sending.then(() => {
+        if (this.over) return
+        this.sent = true
+        return this.options.request(said, marker, this.id, delegation)
+      }).catch(() => undefined)
     })
   }
 
   private async checkIn(): Promise<void> {
     const answer = await this.options.api.liveOn(this.options.owner, this.id).catch(() => null)
     // Unreachable passes: the owner's Hermes ends the call itself if it goes on.
-    if (answer && !answer.ok && answer.code !== 'unreachable' && answer.code !== 'unavailable') this.end(answer.code === 'call_ended' ? 'lost' : answer.code, false)
+    if (answer && !answer.ok && answer.code !== 'unreachable' && answer.code !== 'unavailable') return this.end(answer.code === 'call_ended' ? 'lost' : answer.code, false)
+    // One at a time: an unanswered one takes a while to give up.
+    this.after(CHECK_IN_MS, () => void this.checkIn())
   }
 
   mute(on: boolean): void {
@@ -209,12 +247,10 @@ export class GuestLiveCall {
   /** Ends the call here: the microphone and the sound at once, then the owner's Hermes is told, unless it ended it. */
   end(reason = 'hung_up', tell = true): void {
     if (this.over) return
-    const { api, owner } = this.options
     this.set('over', reason)
     this.phase = 'over'
     this.unlisten()
     for (const timer of this.timers) clearTimeout(timer)
-    if (this.beat) clearInterval(this.beat)
     if (this.drop) clearTimeout(this.drop)
     if (this.audio) {
       this.audio.pause()
@@ -226,6 +262,6 @@ export class GuestLiveCall {
       this.pc.ontrack = null
       this.pc.close()
     }
-    if (tell && this.asked) void api.liveEnd(owner, this.id).catch(() => undefined)
+    if (tell) this.tellOver()
   }
 }

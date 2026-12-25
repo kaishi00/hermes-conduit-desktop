@@ -81650,5 +81650,35 @@
     "tr": "Bu bot için Live arama kullanılamıyor.",
     "zh-Hans": "此机器人不支持 Live 通话。",
     "zh-Hant": "此機器人不支援 Live 通話。"
+  },
+  "The call ended.": {
+    "de": "Der Anruf ist beendet.",
+    "es": "La llamada terminó.",
+    "fr": "L'appel est terminé.",
+    "id": "Panggilan berakhir.",
+    "it": "La chiamata è terminata.",
+    "ja": "通話が終了しました。",
+    "ko": "통화가 끝났어요.",
+    "pl": "Rozmowa się zakończyła.",
+    "pt-BR": "A chamada terminou.",
+    "ru": "Звонок завершён.",
+    "tr": "Arama sona erdi.",
+    "zh-Hans": "通话已结束。",
+    "zh-Hant": "通話已結束。"
+  },
+  "The call ended before this could be sent, so it didn't run.": {
+    "de": "Der Anruf endete, bevor das gesendet werden konnte, und es wurde nicht ausgeführt.",
+    "es": "La llamada terminó antes de poder enviar esto, así que no se ejecutó.",
+    "fr": "L'appel s'est terminé avant l'envoi, donc rien n'a été exécuté.",
+    "id": "Panggilan berakhir sebelum ini terkirim, jadi tidak dijalankan.",
+    "it": "La chiamata è terminata prima dell’invio, quindi non è stato eseguito nulla.",
+    "ja": "送信する前に通話が終了したため、実行されませんでした。",
+    "ko": "보내기 전에 통화가 끝나서 실행되지 않았어요.",
+    "pl": "Rozmowa zakończyła się przed wysłaniem, więc nic nie zostało wykonane.",
+    "pt-BR": "A chamada terminou antes do envio, então nada foi executado.",
+    "ru": "Звонок завершился до отправки, поэтому запрос не выполнен.",
+    "tr": "Bu gönderilemeden arama sona erdi, bu yüzden çalıştırılmadı.",
+    "zh-Hans": "通话在发送前已结束，因此没有执行。",
+    "zh-Hant": "通話在傳送前已結束，因此沒有執行。"
   }
 }
