@@ -118,6 +118,35 @@ describe("a guest's huge paste", () => {
     c.unmount()
   })
 
+  it('measures as the owner does: an emoji counts once', async () => {
+    const c = await mount([])
+    expect(c.bring('paste', '😀'.repeat(32_000))).toBe(false)
+    expect(c.bring('paste', '😀'.repeat(32_001))).toBe(true)
+    await c.type('😀'.repeat(20_000))
+    expect(c.bring('paste', '😀'.repeat(12_001))).toBe(true)
+    c.box().setSelectionRange(0, 2)
+    expect(c.bring('paste', '😀'.repeat(12_001))).toBe(false)
+    c.unmount()
+  })
+
+  it('brings the notice into view each time, the same one too', async () => {
+    const c = await mount([])
+    let seen = 0
+    const real = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = () => { seen += 1 }
+    try {
+      c.bring('paste', REPORT)
+      await settle()
+      expect(seen).toBe(1)
+      c.bring('paste', REPORT)
+      await settle()
+      expect(seen).toBe(2)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = real
+    }
+    c.unmount()
+  })
+
   it('makes a fast Send wait for the file, then sends both', async () => {
     let release: (() => void) | null = null
     stageAnswer = (name, size) => new Promise((resolve) => { release = () => resolve({ ok: true, value: { upload: UPLOAD, name, size, mime: 'text/plain', kind: 'file' } }) })

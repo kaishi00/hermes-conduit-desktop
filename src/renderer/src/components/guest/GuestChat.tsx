@@ -9,7 +9,7 @@ import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
-import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, MAX_TEXT } from '@shared/guestFiles'
+import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, fitsMessage } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, pasteLeftOutMessage, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { LONG_PASTE_CHARACTERS, displayName, pastedTextName } from '../../state/attachments'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
@@ -89,6 +89,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /** Unique per chat mount and window: ids from another mount or window never collide in main's send map. */
   const sendPrefix = useRef(`${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Counts what was left out, so the same notice given again is brought into view again. */
+  const [leftOut, setLeftOut] = useState(0)
   const [draft, setDraft] = useState('')
   /** The files of a send still being stored with the owner: its progress, and a Cancel. */
   const [progress, setProgress] = useState<GuestSendProgress | null>(null)
@@ -348,18 +350,23 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     }
   }
 
+  function leaveOut(why: string) {
+    setNotice(why)
+    setLeftOut((n) => n + 1)
+  }
+
   /** Keeps files picked, pasted or dropped for the next send. True when every one was kept. */
   async function addFiles(list: readonly File[]): Promise<boolean> {
     if (!canAttach || !list.length) return false
     setNotice(null)
     let all = true
     if (staged.length + sendingFiles + pending + (stagedVoice ? 1 : 0) + list.length > MAX_FILES_PER_SEND) {
-      setNotice(tooManyFilesMessage())
+      leaveOut(tooManyFilesMessage())
       return false
     }
     for (const file of list) {
       if (file.size > MAX_FILE_BYTES) {
-        setNotice(stageErrorMessage('too_large', bot.name, owner.ownerName))
+        leaveOut(stageErrorMessage('too_large', bot.name, owner.ownerName))
         all = false
         continue
       }
@@ -368,7 +375,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         const kept = await api.stage(inbox, file.name || 'file', file.type || 'application/octet-stream', await blobToBase64(file))
         if (kept.ok) setStaged((rows) => [...rows, kept.value])
         else {
-          setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+          leaveOut(stageErrorMessage(kept.code, bot.name, owner.ownerName))
           all = false
         }
       } finally {
@@ -381,12 +388,13 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /**
    * Text that would make a message too long to send never goes in the box: it goes as a text file,
    * as a picked one would, or is left out and the notice says why. Short text always goes in.
-   * True when it was taken here; Send waits while the file is being kept.
+   * True when it was taken here; Send waits while the file is being kept. A drop goes in at the
+   * pointer and replaces nothing, so it passes no selection.
    */
   function takesLongText(added: string, from: number, to: number): boolean {
-    if (added.length <= LONG_PASTE_CHARACTERS || draft.length - (to - from) + added.length <= MAX_TEXT) return false
+    if (added.length <= LONG_PASTE_CHARACTERS || fitsMessage(draft.slice(0, from) + added + draft.slice(to))) return false
     if (!canAttach) {
-      setNotice(pasteLeftOutMessage())
+      leaveOut(pasteLeftOutMessage())
       return true
     }
     const before = draft
@@ -495,7 +503,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   // Why something didn't go, or a paste was left out, is under the last message: brought into view.
   useEffect(() => {
     if (notice) bottom.current?.scrollIntoView?.({ block: 'end' })
-  }, [notice])
+  }, [notice, leftOut])
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
