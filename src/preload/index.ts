@@ -271,6 +271,12 @@ const api: ConduitApi = {
     turns: owner => ipcRenderer.invoke(IPC.guestTurns, owner),
     classicGrant: (owner, bot) => ipcRenderer.invoke(IPC.guestClassicGrant, owner, bot),
     classicSend: (owner, chat, bot, text, marker) => ipcRenderer.invoke(IPC.guestClassicSend, owner, chat, bot, text, marker),
+    liveStart: (owner, call, bot, marker, offer) => ipcRenderer.invoke(IPC.guestLiveStart, owner, call, bot, marker, offer),
+    liveOn: (owner, call) => ipcRenderer.invoke(IPC.guestLiveOn, owner, call),
+    liveEnd: (owner, call) => ipcRenderer.invoke(IPC.guestLiveEnd, owner, call),
+    liveSend: (owner, chat, bot, text, marker, call, delegation) =>
+      ipcRenderer.invoke(IPC.guestLiveSend, owner, chat, bot, text, marker, call, delegation),
+    onLiveOver: listener => listen(IPC.guestLiveOver, listener),
     bots: owner => ipcRenderer.invoke(IPC.guestBots, owner),
     chats: (owner, bot) => ipcRenderer.invoke(IPC.guestChats, owner, bot),
     page: (owner, chat, before) => ipcRenderer.invoke(IPC.guestPage, owner, chat, before),

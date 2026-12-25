@@ -1,0 +1,231 @@
+/**
+ * A guest's Live call (guest access, stage 4B), after the phone's
+ * GuestLiveCall.swift: GPT-Live on the owner's OpenAI key. The owner's Hermes
+ * makes the call and holds it; this computer only sends its WebRTC offer and
+ * gets the answer, so there is no key here, and nothing it sends on the call
+ * but sound (OpenAI refuses this computer's events). What the voice hands over
+ * goes to the owner's Hermes as this guest's own turn; its reply reaches the
+ * voice from there. None of the owner's own GPT-Live call (briefing, memory,
+ * tools, jobs) is used.
+ */
+import { DATA_CHANNEL, decode } from './gptLive'
+import type { GuestApi } from '../../../shared/guestTypes'
+
+export type LivePhase = 'ready' | 'connecting' | 'on' | 'standby' | 'over'
+
+/** Transcription runs behind the voice, so a handover waits this long for its last words. */
+export const LATE_WORDS_MS = 600
+/** How long a handover with no words yet waits for them; after that there's nothing to send. */
+export const NO_WORDS_MS = 6000
+export const CHECK_IN_MS = 15_000
+export const CONNECT_MS = 20_000
+export const DROP_MS = 6000
+const MAX_WORDS = 4000
+
+/** What the guest said since the last handover: the next one's request. */
+export class HeardWords {
+  private lines: string[] = []
+  private open = false
+
+  heard(text: string): void {
+    if (this.open && this.lines.length) this.lines[this.lines.length - 1] += text
+    else if (text.trim()) this.lines.push(text)
+    this.open = this.lines.length > 0
+  }
+
+  /** The voice spoke: what the guest says next is a line of its own. */
+  answered(): void {
+    this.open = false
+  }
+
+  get any(): boolean {
+    return this.lines.some(line => line.trim())
+  }
+
+  take(): string {
+    const said = this.lines.map(line => line.trim()).filter(Boolean).join('\n')
+    this.lines = []
+    this.open = false
+    return said.length > MAX_WORDS ? said.slice(-MAX_WORDS) : said
+  }
+}
+
+export interface GuestLiveOptions {
+  api: Pick<GuestApi, 'classicGrant' | 'liveStart' | 'liveOn' | 'liveEnd' | 'onLiveOver'>
+  owner: string
+  bot: string
+  /** Sends a handover's words as a turn of this chat. */
+  request: (words: string, marker: string, call: string, delegation: string) => Promise<unknown>
+  onPhase: (phase: LivePhase, reason: string | null) => void
+  peer?: () => RTCPeerConnection
+  microphone?: () => Promise<MediaStream>
+  speaker?: () => HTMLAudioElement
+}
+
+export class GuestLiveCall {
+  readonly id = 'c' + crypto.randomUUID().replaceAll('-', '')
+  private phase: LivePhase = 'ready'
+  private marker: string | null = null
+  private stream: MediaStream | null = null
+  private pc: RTCPeerConnection | null = null
+  private audio: HTMLAudioElement | null = null
+  private asked = false
+  private muted = false
+  private readonly words = new HeardWords()
+  private readonly handed = new Set<string>()
+  /** Requests go one after another, so the first names the chat the next go on in. */
+  private sending: Promise<unknown> = Promise.resolve()
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>()
+  private beat: ReturnType<typeof setInterval> | null = null
+  private drop: ReturnType<typeof setTimeout> | null = null
+  private readonly unlisten: () => void
+
+  constructor(private readonly options: GuestLiveOptions) {
+    this.unlisten = options.api.onLiveOver(over => {
+      if (over.owner === options.owner && over.call === this.id) this.end(over.reason, false)
+    })
+  }
+
+  private get over(): boolean {
+    return this.phase === 'over'
+  }
+
+  private set(phase: LivePhase, reason: string | null = null): void {
+    if (this.over || this.phase === phase) return
+    this.phase = phase
+    this.options.onPhase(phase, reason)
+  }
+
+  private after(ms: number, run: () => void): void {
+    const timer = setTimeout(() => { this.timers.delete(timer); if (!this.over) run() }, ms)
+    this.timers.add(timer)
+  }
+
+  async start(): Promise<void> {
+    if (this.phase !== 'ready') return
+    this.set('connecting')
+    const { api, owner, bot } = this.options
+    try {
+      // Whether this guest may call at all, before the microphone opens.
+      const grant = await api.classicGrant(owner, bot)
+      if (this.over) return
+      if (!grant.ok) return this.end(grant.code, false)
+      this.marker = grant.value
+      let stream: MediaStream
+      try {
+        stream = await (this.options.microphone?.() ?? navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }))
+      } catch {
+        return this.end('no_microphone', false)
+      }
+      if (this.over) return stream.getTracks().forEach(track => track.stop())
+      this.stream = stream
+      const offer = await this.offer(stream)
+      if (this.over) return
+      if (!offer) return this.end('live_failed', false)
+      this.asked = true
+      const answer = await api.liveStart(owner, this.id, bot, grant.value, offer)
+      if (this.over) return
+      // A Hermes that never answered may still have made the call: it's told to end it.
+      if (!answer.ok) return this.end(answer.code, answer.code === 'unreachable')
+      await this.pc!.setRemoteDescription({ type: 'answer', sdp: answer.value })
+      if (this.over) return
+      this.after(CONNECT_MS, () => { if (this.phase === 'connecting') this.end('live_failed') })
+      this.beat = setInterval(() => void this.checkIn(), CHECK_IN_MS)
+    } catch {
+      this.end('live_failed')
+    }
+  }
+
+  private async offer(stream: MediaStream): Promise<string | null> {
+    const pc = this.pc = this.options.peer?.() ?? new RTCPeerConnection()
+    stream.getAudioTracks().forEach(track => { track.enabled = !this.muted; pc.addTrack(track, stream) })
+    pc.ontrack = event => {
+      if (this.over) return
+      const audio = this.audio ??= this.options.speaker?.() ?? new Audio()
+      audio.autoplay = true
+      audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
+      void audio.play().catch(() => undefined)
+    }
+    pc.onconnectionstatechange = () => {
+      if (this.over) return
+      if (this.drop) clearTimeout(this.drop)
+      this.drop = null
+      if (pc.connectionState === 'connected') this.set('on')
+      else if (pc.connectionState === 'failed') this.end('lost')
+      else if (pc.connectionState === 'disconnected') this.drop = setTimeout(() => this.end('lost'), DROP_MS)
+    }
+    pc.createDataChannel(DATA_CHANNEL).onmessage = event => { if (typeof event.data === 'string') this.received(event.data) }
+    await pc.setLocalDescription(await pc.createOffer())
+    if (pc.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
+      const done = () => { if (pc.iceGatheringState === 'complete' || this.over) resolve() }
+      pc.addEventListener('icegatheringstatechange', done)
+      setTimeout(resolve, 3000)
+    })
+    return pc.localDescription?.sdp || null
+  }
+
+  /** One event of the call. */
+  received(text: string): void {
+    if (this.over) return
+    let type: unknown
+    try { type = (JSON.parse(text) as { type?: unknown } | null)?.type } catch { return }
+    if (type === 'session.paused') return this.set('standby')
+    if (type === 'session.resumed') return this.set('on')
+    const event = decode(text)
+    if (event?.type === 'input') this.words.heard(event.text)
+    else if (event?.type === 'output') this.words.answered()
+    else if (event?.type === 'delegation' && !this.handed.has(event.id)) {
+      this.handed.add(event.id)
+      this.handOver(event.id, Date.now())
+    } else if (event?.type === 'closed') this.end(event.reason === 'expired' ? 'expired' : 'voice_ended')
+  }
+
+  private handOver(delegation: string, since: number): void {
+    this.after(LATE_WORDS_MS, () => {
+      if (!this.words.any) {
+        // The owner's Hermes tells the voice that nothing came of it.
+        if (Date.now() - since < NO_WORDS_MS) this.handOver(delegation, since)
+        return
+      }
+      // Its refusal shows in the chat, and the owner's Hermes tells the voice.
+      const said = this.words.take()
+      const marker = this.marker
+      if (marker) this.sending = this.sending.then(() => this.over ? undefined : this.options.request(said, marker, this.id, delegation)).catch(() => undefined)
+    })
+  }
+
+  private async checkIn(): Promise<void> {
+    const answer = await this.options.api.liveOn(this.options.owner, this.id).catch(() => null)
+    // Unreachable passes: the owner's Hermes ends the call itself if it goes on.
+    if (answer && !answer.ok && answer.code !== 'unreachable' && answer.code !== 'unavailable') this.end(answer.code === 'call_ended' ? 'lost' : answer.code, false)
+  }
+
+  mute(on: boolean): void {
+    this.muted = on
+    this.stream?.getAudioTracks().forEach(track => { track.enabled = !on })
+  }
+
+  /** Ends the call here: the microphone and the sound at once, then the owner's Hermes is told, unless it ended it. */
+  end(reason = 'hung_up', tell = true): void {
+    if (this.over) return
+    const { api, owner } = this.options
+    this.set('over', reason)
+    this.phase = 'over'
+    this.unlisten()
+    for (const timer of this.timers) clearTimeout(timer)
+    if (this.beat) clearInterval(this.beat)
+    if (this.drop) clearTimeout(this.drop)
+    if (this.audio) {
+      this.audio.pause()
+      this.audio.srcObject = null
+    }
+    this.stream?.getTracks().forEach(track => track.stop())
+    if (this.pc) {
+      this.pc.onconnectionstatechange = null
+      this.pc.ontrack = null
+      this.pc.close()
+    }
+    if (tell && this.asked) void api.liveEnd(owner, this.id).catch(() => undefined)
+  }
+}

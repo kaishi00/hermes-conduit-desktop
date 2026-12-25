@@ -13,7 +13,7 @@ import { useGuestReadiness, type OwnerClient } from '../state/guestReadiness'
 import { RoomSetupSection } from './RoomSetupSection'
 import {
   commandsCaption, DAILY_LIMITS, dailyLimitName, guestBotStatus, GuestsError, guestsCode, guestsMessage, lastSeen, MAX_GUEST_NAME, modeName, modeText,
-  permissionsNote, shareRiskNote, usageLine, type GuestBotStatus, type GuestInviteMade, type GuestMode, type OwnerGuest,
+  liveProblem, permissionsNote, shareRiskNote, usageLine, type GuestBotStatus, type GuestInviteMade, type GuestLiveSetting, type GuestMode, type OwnerGuest,
 } from '../state/guests'
 import { ask } from '../state/dialogs'
 import { keepLinkName, MAX_NAME_LENGTH, readLinkName } from '../state/roomLinks'
@@ -343,6 +343,43 @@ export function GuestsSection({ bots, owner, client, model }: { bots: OwnBot[]; 
   )
 }
 
+/** Whether guests can make Live calls with a bot: its own API billing switch, turned on only after the cost is read. */
+export function GuestLiveSwitch({ bot, client, disabled }: { bot: OwnBot; client: OwnerClient; disabled: boolean }) {
+  const [setting, setSetting] = useState<GuestLiveSetting | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [working, setWorking] = useState(false)
+  const { id } = bot
+  useEffect(() => {
+    let current = true
+    setSetting(null)
+    void client.live?.([id]).then((all) => { if (current) setSetting(all?.get(id) ?? null) }, () => undefined)
+    return () => { current = false }
+  }, [client, id])
+  if (!setting) return null
+  const change = async (on: boolean) => {
+    if (on && !(await ask(`${t('Let guests make Live calls with {bot}?', { bot: bot.name })}\n\n${t("OpenAI bills this Hermes' API key about $0.05 a minute, and the bot's own work costs extra. Conduit sets no time limit; you can set a spending limit in your OpenAI account. This also allows your own calls on the API key.")}\n\n${t("Guests talk to OpenAI. Its terms ask for a parent's or guardian's OK for anyone under 18, and don't allow personal data of children under 13 without its zero data retention.")}`,
+      { confirm: t('Turn on') }))) return
+    setWorking(true)
+    setError(null)
+    try {
+      setSetting(await client.setLive(id, on))
+    } catch (e) {
+      setError(guestsMessage(e))
+    } finally {
+      setWorking(false)
+    }
+  }
+  const problem = liveProblem(setting)
+  return (
+    <div className="guest-live-setting">
+      <SwitchRow label={t('Live calls')} checked={setting.enabled} disabled={disabled || working || (!setting.enabled && !setting.available)}
+        onChange={(on) => void change(on)} />
+      <p className={problem ? 'warning-text' : 'meta'}>{problem ?? t('For every guest of this bot. Calls run on your OpenAI API key.')}</p>
+      {error ? <p className="error-text">{error}</p> : null}
+    </div>
+  )
+}
+
 function ReadinessRow({ bot, client, readiness, disabled, state = 'present' }: {
   bot: OwnBot; client: OwnerClient; readiness: ReturnType<typeof useGuestReadiness>; disabled: boolean; state?: GuestBotStatus
 }) {
@@ -465,6 +502,7 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
                 void model.setBot(id, bot.id, on, readiness).finally(() => setSavingBots(false))
               }} />
             <ReadinessRow bot={bot} client={model.client} readiness={readiness} disabled={working} state={state} />
+            {granted && state === 'present' ? <GuestLiveSwitch bot={bot} client={model.client} disabled={working} /> : null}
           </div>
         )
       })}
@@ -677,6 +715,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
                   ) : null}
                 </div>
                 <ReadinessRow bot={each} client={client} readiness={readiness} disabled={working} state={state} />
+                {state === 'present' && readiness.status(each.id) === 'ready' ? <GuestLiveSwitch bot={each} client={client} disabled={working} /> : null}
               </div>
             )
           })}

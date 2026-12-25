@@ -10,7 +10,8 @@ export const GUEST_INVITE_PREFIX = 'conduit://guest#'
 export interface GuestStagedRow { upload: string; name: string; size: number; mime: string; kind: GuestFileRow['kind'] }
 export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
 
-export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar }
+/** `live`: the bot takes Live calls, on its owner's OpenAI key. */
+export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar; live?: true }
 
 /** An owner this computer is a guest of. `ownerName` null: the invite had none ("Your host"). `joined` false: its join is still finishing. */
 export interface GuestOwner { inbox: string; ownerName: string | null; guestName: string | null; guestId: string | null; bots: GuestBotRow[]; joined: boolean
@@ -49,6 +50,8 @@ export interface GuestTurnMeta {
 }
 export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
+/** The owner's Hermes ended a Live call: why, by its code. */
+export interface GuestLiveOver { owner: string; call: string; reason: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
 /** A send with files: chunks stored so far of all it names, and the file being sent. */
 export interface GuestSendProgress { sendId: string; done: number; total: number; name: string }
@@ -66,6 +69,14 @@ export interface GuestApi {
   turns(owner: string): Promise<GuestTurnRow[]>
   classicGrant(owner: string, bot: string): Promise<GuestOutcome<string>>
   classicSend(owner: string, chat: string, bot: string, text: string, marker: string): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** A Live call: the owner's Hermes makes it with OpenAI and answers this computer's offer. No key comes back. */
+  liveStart(owner: string, call: string, bot: string, marker: string, offer: string): Promise<GuestOutcome<string>>
+  /** This computer is still on the call; refused `call_ended` once it isn't. */
+  liveOn(owner: string, call: string): Promise<GuestOutcome<void>>
+  liveEnd(owner: string, call: string): Promise<GuestOutcome<void>>
+  /** What the voice handed over (`delegation`), as this guest's own turn. */
+  liveSend(owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  onLiveOver(listener: (over: GuestLiveOver) => void): () => void
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>

@@ -200,6 +200,13 @@ Only text goes to the shared bot. The person running it can read that text,
 including in Private chats. Mute pauses the microphone, Interrupt skips
 playback, and End call returns to chat. Use Stop to cancel a running turn.
 
+**Live calls for family guests.** When a bot's owner turns on Live calls
+(Settings > Multiplayer > Guests, or while sharing the bot), its guests also see
+Live call. The owner's Hermes makes a GPT-Live call on its own OpenAI API key,
+which OpenAI bills by the minute; the key never reaches the guest. What the
+guest asks runs as their own chat message, with the usual permissions and
+buttons for anything that needs an OK. Taking back access ends the call.
+
 ![Bots in Conduit for desktop](docs/media/bots.webp)
 
 Conduit talks to the web dashboard that comes with

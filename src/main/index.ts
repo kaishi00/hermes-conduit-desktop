@@ -1148,6 +1148,7 @@ const guests = new GuestService({
   onTurn: event => send(IPC.guestTurn, event),
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onLiveOver: over => send(IPC.guestLiveOver, over),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
@@ -1986,6 +1987,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestClassicGrant, (_event, owner: string, bot: string) => outcome(() => guests.classicGrant(owner, bot)))
   ipcMain.handle(IPC.guestClassicSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string) =>
     outcome(() => guests.classicSend(owner, chat, bot, text, marker)))
+  ipcMain.handle(IPC.guestLiveStart, (_event, owner: string, call: string, bot: string, marker: string, offer: string) =>
+    outcome(() => guests.liveStart(owner, call, bot, marker, offer)))
+  ipcMain.handle(IPC.guestLiveOn, (_event, owner: string, call: string) => outcome(() => guests.liveOn(owner, call)))
+  ipcMain.handle(IPC.guestLiveEnd, (_event, owner: string, call: string) => outcome(() => guests.liveEnd(owner, call)))
+  ipcMain.handle(IPC.guestLiveSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) =>
+    outcome(() => guests.liveSend(owner, chat, bot, String(text ?? ''), marker, call, delegation)))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
