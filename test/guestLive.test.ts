@@ -179,6 +179,28 @@ describe('guest Live call', () => {
     expect(f.api.liveEnd).toHaveBeenCalledOnce()
   })
 
+  it('says what was asked is in the chat only once it was taken', async () => {
+    const f = setup()
+    const sent: boolean[] = []
+    const options = (f.call as unknown as { options: { onPhase: (phase: string, reason: string | null, sent: boolean) => void } }).options
+    options.onPhase = (_phase, _reason, asked) => { sent.push(asked) }
+    let taken!: (ok: boolean) => void
+    f.request.mockResolvedValueOnce(false).mockImplementationOnce(() => new Promise<boolean>(resolve => { taken = resolve }))
+    await f.call.start()
+    f.peer.become('connected')
+    for (const [words, item] of [['When is dinner?', 'item_1'], ['And lunch?', 'item_2']]) {
+      f.say({ type: 'session.input_transcript.delta', delta: words })
+      f.say({ type: 'session.delegation.created', delegation: { id: item, target: 'client' } })
+      await vi.advanceTimersByTimeAsync(LATE_WORDS_MS)
+    }
+    expect(f.request).toHaveBeenCalledTimes(2)
+    f.call.end()
+    expect(sent.at(-1)).toBe(false) // the first was refused, the second isn't answered yet
+    taken(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent.at(-1)).toBe(true)
+  })
+
   it('has one check-in out at a time', async () => {
     let answer!: (value: unknown) => void
     const f = setup({ liveOn: vi.fn(() => new Promise(resolve => { answer = resolve })) })

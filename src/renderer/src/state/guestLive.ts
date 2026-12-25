@@ -70,7 +70,7 @@ export interface GuestLiveOptions {
   owner: string
   bot: string
   /** Sends a handover's words as a turn of this chat. */
-  request: (words: string, marker: string, call: string, delegation: string) => Promise<unknown>
+  request: (words: string, marker: string, call: string, delegation: string) => Promise<boolean>
   /** `sent`: something the guest asked went into the chat. */
   onPhase: (phase: LivePhase, reason: string | null, sent: boolean) => void
   peer?: () => RTCPeerConnection
@@ -89,6 +89,7 @@ export class GuestLiveCall {
   /** OpenAI's events reach this computer: without them nothing asked would ever be handed over. */
   private started = false
   private sent = false
+  private reason: string | null = null
   private muted = false
   private readonly words = new HeardWords()
   private readonly handed = new Set<string>()
@@ -190,9 +191,14 @@ export class GuestLiveCall {
     pc.createDataChannel(DATA_CHANNEL).onmessage = event => { if (typeof event.data === 'string') this.received(event.data) }
     await pc.setLocalDescription(await pc.createOffer())
     if (pc.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
-      const done = () => { if (pc.iceGatheringState === 'complete' || this.over) resolve() }
-      pc.addEventListener('icegatheringstatechange', done)
-      setTimeout(resolve, 3000)
+      const done = () => {
+        clearTimeout(timer)
+        pc.removeEventListener('icegatheringstatechange', changed)
+        resolve()
+      }
+      const changed = () => { if (pc.iceGatheringState === 'complete' || this.over) done() }
+      const timer = setTimeout(done, 3000)
+      pc.addEventListener('icegatheringstatechange', changed)
     })
     return pc.localDescription?.sdp || null
   }
@@ -225,10 +231,12 @@ export class GuestLiveCall {
       // Its refusal shows in the chat, and the owner's Hermes tells the voice.
       const said = this.words.take()
       const marker = this.marker
-      if (marker) this.sending = this.sending.then(() => {
+      if (marker) this.sending = this.sending.then(async () => {
         if (this.over) return
+        if (!(await this.options.request(said, marker, this.id, delegation))) return
         this.sent = true
-        return this.options.request(said, marker, this.id, delegation)
+        // Taken after the call ended: the words saying so change with it.
+        if (this.over) this.options.onPhase('over', this.reason, true)
       }).catch(() => undefined)
     })
   }
@@ -249,8 +257,8 @@ export class GuestLiveCall {
   /** Ends the call here: the microphone and the sound at once, then the owner's Hermes is told, unless it ended it. */
   end(reason = 'hung_up', tell = true): void {
     if (this.over) return
+    this.reason = reason
     this.set('over', reason)
-    this.phase = 'over'
     this.unlisten()
     for (const timer of this.timers) clearTimeout(timer)
     if (this.drop) clearTimeout(this.drop)

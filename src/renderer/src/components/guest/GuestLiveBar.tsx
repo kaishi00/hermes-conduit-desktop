@@ -19,7 +19,7 @@ export function GuestLiveBar({ owner, bot, botName, request, stop, close }: {
   owner: string
   bot: string
   botName: string
-  request: (words: string, marker: string, call: string, delegation: string) => Promise<unknown>
+  request: (words: string, marker: string, call: string, delegation: string) => Promise<boolean>
   /** Stops the request running now; absent while none is. */
   stop?: () => Promise<void>
   close: () => void
