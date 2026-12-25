@@ -44,6 +44,7 @@ import { botCloses, closedAddresses, drivenTabId, openTabs, sameAddress, tabBene
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { CertificateTrust, untrustedPage, type UntrustedPage } from './certificateTrust'
+import { windowLives } from './windowLives'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage, type HandsReload } from './sharedBrowserHands'
@@ -1807,7 +1808,7 @@ export function pageBounds(
 }
 
 function windowOf(contentsId: number): BrowserWindow | null {
-  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed() && window.webContents.id === contentsId) return window
+  for (const window of BrowserWindow.getAllWindows()) if (windowLives(window) && window.webContents.id === contentsId) return window
   return null
 }
 
