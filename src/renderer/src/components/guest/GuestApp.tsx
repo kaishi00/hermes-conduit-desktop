@@ -10,18 +10,25 @@ import { useCallback, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { ThemeChoice } from '@shared/ipc'
 import type { GuestBotRow, GuestChatEntry, GuestOwner } from '@shared/guestTypes'
+import type { GuestReminderCard } from '@shared/guestReminders'
+import { GUEST_OPEN_HOME_EVENT, instantTimeText } from '@shared/guestReminders'
 import { leaveNote, leaveQuestion, leaveTitle, noBotsSharedAnyNote, noBotsSharedNote, notifyCaption, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
+import { useGuestTurns } from '../../state/guestApp'
+import { isClosed } from '@shared/guestTranscript'
+import { dismissGuestReminder, guestReminders, useGuestReminderSummary } from '../../state/guestReminders'
 import { ask } from '../../state/dialogs'
 import { useValue } from '../../plugins/sdk'
 import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
 import { Icon } from '../icons'
 import { GuestBotFaces } from './GuestBotFaces'
 import { GuestChat } from './GuestChat'
+import { GuestReminders } from './GuestReminders'
 import { GUEST_OPEN_CHAT_EVENT, takePendingGuestOpen } from '../../state/guestNotify'
 import '../../styles/guest.css'
 
 type Open =
   | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number; classic?: boolean }
+  | { kind: 'reminders'; owner: string }
   | { kind: 'settings' }
   | null
 
@@ -44,11 +51,18 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
       takePendingGuestOpen()
       setOpen({ kind: 'chat', owner, bot, chat: chat === 'new' ? null : chat, shared: false, key: Date.now() })
     }
+    const onHome = () => setOpen(null)
+    window.addEventListener(GUEST_OPEN_HOME_EVENT, onHome)
     window.addEventListener(GUEST_OPEN_CHAT_EVENT, onOpen)
-    return () => window.removeEventListener(GUEST_OPEN_CHAT_EVENT, onOpen)
+    return () => {
+      window.removeEventListener(GUEST_OPEN_HOME_EVENT, onHome)
+      window.removeEventListener(GUEST_OPEN_CHAT_EVENT, onOpen)
+    }
   }, [])
+  // Leaving or revoking an owner drops its kept reminders/list (joining again starts clean).
+  useEffect(() => { guestReminders.syncOwners(owners) }, [owners])
   const ownerOf = (inbox: string) => owners.find((o) => o.inbox === inbox)
-  const shown = open?.kind === 'chat' ? ownerOf(open.owner) : undefined
+  const shown = open?.kind === 'chat' || open?.kind === 'reminders' ? ownerOf(open.owner) : undefined
   const shownBot = open?.kind === 'chat' ? shown?.bots.find((b) => b.id === open.bot) : undefined
 
   return (
@@ -63,6 +77,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
         <div className="guest-sidebar-list">
           {owners.map((owner) => owner.joined ? (
             <GuestOwnerGroup key={owner.inbox} owner={owner} open={open}
+              onReminders={() => setOpen({ kind: 'reminders', owner: owner.inbox })}
               onOpen={(bot, chat, shared, classic) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, classic, key: Date.now() })} />
           ) : (
             <div key={owner.inbox} className="guest-owner">
@@ -78,6 +93,8 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
       <main className="guest-main">
         {open?.kind === 'settings' ? (
           <GuestSettings owners={owners} insideFullApp={insideFullApp} onConnectOwn={onConnectOwn} onJoinAnother={onJoinAnother} />
+        ) : open?.kind === 'reminders' && shown && shown.joined && shown.features?.includes('reminders') ? (
+          <GuestReminders owner={shown} />
         ) : open?.kind === 'chat' && shown && shownBot ? (
           <GuestChat key={`${open.owner}:${open.key}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} classic={open.classic}
             onChat={(chat) => setOpen((now) => (now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? { ...now, chat } : now))}
@@ -93,16 +110,27 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
 }
 
 /** One owner's bots and the chosen bot's chats, read again when the bot changes or a chat opens. */
-function GuestOwnerGroup({ owner, open, onOpen }: {
+function GuestOwnerGroup({ owner, open, onOpen, onReminders }: {
   owner: GuestOwner
   open: Open
   onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean, classic?: boolean) => void
+  onReminders: () => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
   const bot = owner.bots.find((b) => b.id === picked) ?? owner.bots[0]
   const [chats, setChats] = useState<GuestChatEntry[]>([])
   const [failed, setFailed] = useState<string | null>(null)
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
+  const turns = useGuestTurns(owner.inbox)
+  // Read again after a reply (the bot may have set one), one that came round, and on leaving the list.
+  const closed = [...turns.values()].filter((row) => isClosed(row.snapshot.state)).length
+  const reminderSummary = useGuestReminderSummary(owner, `${closed}:${owner.reminders?.at(-1)?.id ?? ''}:${open?.kind === 'reminders'}`)
   const openChat = open?.kind === 'chat' && open.owner === owner.inbox ? open.chat : undefined
+  const cards = (owner.reminders ?? []).filter((card) => !dismissed.has(card.id)).slice().reverse()
+  async function dismiss(card: GuestReminderCard) {
+    setDismissed((now) => new Set(now).add(card.id))
+    await dismissGuestReminder(owner.inbox, card.id)
+  }
 
   // The owner's bots now, so one they add or take back shows without another invite (main tells every window).
   useEffect(() => { void window.conduit.guest.bots(owner.inbox) }, [owner.inbox])
@@ -133,6 +161,33 @@ function GuestOwnerGroup({ owner, open, onOpen }: {
     <div className="guest-owner">
       <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
       <GuestBotFaces bots={owner.bots} owner={owner.joined ? owner.inbox : undefined} selected={bot?.id} onPick={(b) => setPicked(b.id)} />
+      {owner.features?.includes('reminders') ? (
+        <button className={`guest-row${open?.kind === 'reminders' && open.owner === owner.inbox ? ' selected' : ''}`} type="button" onClick={onReminders}>
+          <span className="guest-row-title">{t('Reminders')}</span>
+          <span className="guest-row-meta guest-reminders-summary">{reminderSummary}</span>
+        </button>
+      ) : null}
+      {cards.map((card) => {
+        const cardBot = owner.bots.find((b) => b.id === card.bot) ?? { id: card.bot, name: card.bot }
+        const meta = `${cardBot.name} · ${instantTimeText(card.due)}`
+        const openCard = card.chat ? () => onOpen(cardBot, card.chat!, false) : undefined
+        return (
+          <div key={card.id} className="guest-reminder-card">
+            {openCard ? (
+              <button type="button" className="guest-reminder-card-open" onClick={openCard}>
+                <span className="guest-reminder-card-words">{card.text}</span>
+                <span className="guest-reminder-card-meta">{meta}</span>
+              </button>
+            ) : (
+              <div className="guest-reminder-card-body">
+                <span className="guest-reminder-card-words">{card.text}</span>
+                <span className="guest-reminder-card-meta">{meta}</span>
+              </div>
+            )}
+            <button type="button" className="secondary guest-reminder-done" onClick={() => void dismiss(card)}>{t('Done')}</button>
+          </div>
+        )
+      })}
       {bot ? (
         <>
           <div className="guest-chats-title">{t('Chats with {bot}', { bot: bot.name })}</div>

@@ -5,6 +5,7 @@
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
 import type { GuestFileOutcome, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagedRow, GuestTurnEvent, GuestTurnRow, GuestInvitePreview } from '../shared/guestTypes'
+import type { GuestReminderAction, GuestReminderCard, GuestRemindersData } from '../shared/guestReminders'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
@@ -24,8 +25,12 @@ export interface GuestServiceOptions {
   onOwners: () => void
   /** A send's files are being stored: how many chunks of the total have gone. */
   onSendProgress?: (owner: string, progress: GuestSendProgress) => void
+  /** A new `guest.reminder` arrived for an owner (not a redelivery already seen). */
+  onReminder?: (owner: string, reminder: GuestReminderCard) => void
   clock?: JoinClock
   requestWait?: number
+  /** The device's current IANA zone, read at each request (tests pass a fixed one). */
+  zone?: () => string
   /** Where staged uploads and fetched files live (under the app's data folder); each owner has a folder in each. */
   uploadsRoot?: string
   filesRoot?: string
@@ -36,6 +41,7 @@ export interface GuestServiceOptions {
 const ownerOf = (access: GuestAccess): GuestOwner => ({
   inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId, bots: access.bots,
   joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
+  reminders: access.reminders ?? [],
 })
 
 /** A thrown refusal as the renderer reads it: its code, never a stack. */
@@ -174,7 +180,12 @@ export class GuestService {
     const session = new GuestSession(access, this.options.store, this.options.mailboxFor(access.mailbox), {
       now: () => this.clock.now(),
       requestWait: this.options.requestWait,
+      zone: this.options.zone,
       onTurn: (owner, snapshot, meta) => this.options.onTurn({ owner, ...meta, snapshot }),
+      onReminder: (owner, reminder) => {
+        this.options.onReminder?.(owner, reminder)
+        this.options.onOwners()
+      },
       onRevoked: (revoked) => this.revoked(revoked),
     })
     this.sessions.set(access.ownerInbox, session)
@@ -318,6 +329,28 @@ export class GuestService {
       session.access.notify = on
       this.options.store.save(session.access)
     } else this.options.store.save({ ...access, notify: on })
+    this.options.onOwners()
+  }
+
+  /** Lists, pauses, resumes or deletes a reminder for one owner. */
+  reminders(owner: string, action: GuestReminderAction = 'list', id?: string): Promise<GuestRemindersData> {
+    return this.session(owner).reminders(action, id)
+  }
+
+  /** Dismisses one arrived reminder card on the guest's saved record; the record's copy goes with the rest on Leave/revoke. */
+  dismissReminder(owner: string, id: string): void {
+    this.checked(owner)
+    const session = this.sessions.get(owner)
+    if (session && !session.revoked) {
+      if (session.dismissReminder(id)) this.options.onOwners()
+      return
+    }
+    const access = this.options.store.access(owner)
+    if (!access) return
+    const current = access.reminders ?? []
+    const next = current.filter((row) => row.id !== id)
+    if (next.length === current.length) return
+    this.options.store.save({ ...access, reminders: next })
     this.options.onOwners()
   }
 

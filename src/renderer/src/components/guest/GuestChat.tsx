@@ -11,6 +11,7 @@ import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, fitsMessage } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, pasteLeftOutMessage, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { GUEST_CHAT_REFRESH_EVENT } from '@shared/guestReminders'
 import { LONG_PASTE_CHARACTERS, displayName, pastedTextName } from '../../state/attachments'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
@@ -229,6 +230,15 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
 
   useEffect(() => { void load() }, [inbox, chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A reminder written into this chat as a message while it's open: read the page again.
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const detail = (event as CustomEvent<{ owner: string; chat: string }>).detail
+      if (detail?.owner === inbox && chat && detail?.chat === chat) void load()
+    }
+    window.addEventListener(GUEST_CHAT_REFRESH_EVENT, onRefresh)
+    return () => window.removeEventListener(GUEST_CHAT_REFRESH_EVENT, onRefresh)
+  }, [inbox, chat, load])
   // This chat is on screen: its replies don't notify while the window has focus.
   useEffect(() => {
     const pending = chat === null || chat === 'new' ? newChatTurn ?? newTurn : null

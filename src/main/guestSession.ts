@@ -12,6 +12,8 @@ import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } f
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import { isUsableBot, type GuestBot } from './guestInvite'
 import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, fitsMessage, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
+import { MAX_REMINDER_CARDS, MAX_REMINDER_SEEN, REMINDER_ID, decodeReminderCard, decodeRemindersReply, deviceZone,
+  type GuestReminderAction, type GuestReminderCard, type GuestRemindersData } from '../shared/guestReminders'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
@@ -48,8 +50,12 @@ export interface GuestSessionOptions {
   requestWait?: number
   /** A turn's reply changed. */
   onTurn?: (ownerInbox: string, snapshot: GuestTurnSnapshot, meta: GuestTurnMeta) => void
+  /** A new `guest.reminder` arrived (redelivery already seen does not call it). */
+  onReminder?: (ownerInbox: string, reminder: GuestReminderCard) => void
   /** The owner revoked this guest (not on Leave). */
   onRevoked?: (access: GuestAccess) => void
+  /** The device's current IANA zone, read at each request; defaults to reading Intl now. */
+  zone?: () => string
 }
 
 const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
@@ -73,6 +79,7 @@ export class GuestSession {
 
   private readonly now: () => number
   private readonly requestWait: number
+  private readonly zone: () => string
   private reader: AbortController | null = null
   private watchdog: ReturnType<typeof setInterval> | null = null
   private waiting = new Map<string, (reply: Json | null) => void>()
@@ -99,6 +106,7 @@ export class GuestSession {
     this.access = structuredClone(access)
     this.now = options.now ?? (() => Date.now() / 1000)
     this.requestWait = options.requestWait ?? REQUEST_WAIT_S
+    this.zone = options.zone ?? deviceZone
     for (const open of access.openTurns) {
       this.transcripts.set(open.turn, new GuestTranscript(open.turn))
       this.sentTurns.set(open.turn, { chat: open.chat, bot: open.bot, text: open.text, sentAt: open.sentAt, retryOf: open.retryOf,
@@ -233,6 +241,10 @@ export class GuestSession {
         if (waiter.want && [...waiter.want].every((i) => waiter.chunks.has(i))) waiter.wake?.()
         return
       }
+      case 'guest.reminder': {
+        this.reminderArrived(body)
+        return
+      }
       case 'guest.revoked':
         this.revokedNow()
     }
@@ -295,10 +307,49 @@ export class GuestSession {
     const { bots, features } = await this.botsReply()
     if (JSON.stringify(bots) === JSON.stringify(this.access.bots)
       && JSON.stringify(features) === JSON.stringify(this.access.features ?? [])) return false
+    // A bot taken away takes its reminders along, so they aren't there if it's shared again.
+    if (this.access.reminders) this.access.reminders = this.access.reminders.filter((card) => bots.some((b) => b.id === card.bot))
     this.access.bots = bots
     this.access.features = features
     this.persist()
     return true
+  }
+
+  /** Reminder actions never leave this computer without the feature; every success answers with the whole list. */
+  async reminders(action: GuestReminderAction = 'list', id?: string): Promise<GuestRemindersData> {
+    if (!(this.access.features ?? []).includes('reminders')) throw new GuestRequestError('unavailable')
+    if (action !== 'list' && action !== 'pause' && action !== 'resume' && action !== 'delete') throw new GuestRequestError('unavailable')
+    if (action !== 'list' && !(typeof id === 'string' && REMINDER_ID.test(id))) throw new GuestRequestError('unavailable')
+    const fields: Json = { zone: this.zone(), do: action, ...(action !== 'list' ? { id } : {}) }
+    const data = await this.request('guest.reminders', fields)
+    const decoded = decodeRemindersReply(data)
+    // A malformed list is an error, never an empty list.
+    if (!decoded) throw new GuestRequestError('unavailable')
+    return decoded
+  }
+
+  /** Dismisses one arrived reminder card on the saved record; its id stays seen so redelivery never shows it again. */
+  dismissReminder(id: string): boolean {
+    if (this.stopped || this.revoked) return false
+    const current = this.access.reminders ?? []
+    const next = current.filter((row) => row.id !== id)
+    if (next.length === current.length) return false
+    this.access.reminders = next
+    this.persist()
+    return true
+  }
+
+  private reminderArrived(body: Json): void {
+    if (this.stopped || this.revoked || this.leaving) return
+    const reminder = decodeReminderCard(body)
+    // One of a bot that's no longer shared came round too late.
+    if (!reminder || !this.access.bots.some((b) => b.id === reminder.bot)) return
+    const seen = this.access.reminderSeen ?? []
+    if (seen.includes(reminder.id)) return
+    this.access.reminderSeen = [...seen, reminder.id].slice(-MAX_REMINDER_SEEN)
+    this.access.reminders = [...(this.access.reminders ?? []), reminder].slice(-MAX_REMINDER_CARDS)
+    this.persist()
+    this.options.onReminder?.(this.access.ownerInbox, reminder)
   }
 
   async chats(bot: string): Promise<GuestChatRow[]> {
@@ -498,6 +549,7 @@ export class GuestSession {
   private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null,
     files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null, classic?: string): Promise<Json> {
     return this.request(classic ? 'guest.classic' : 'guest.send', {
+      zone: this.zone(),
       ...(classic ? { classic } : {}),
       turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}),
       ...(files.length ? { files: files.map((f) => ({ upload: f.upload, name: f.name })) } : {}),

@@ -387,6 +387,8 @@ import { OPEN_GUEST_APP_EVENT, useGuestOwners } from './state/guestApp'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
+import { useGuestReminderNotifications } from './state/guestReminders'
+import { GUEST_OPEN_HOME_EVENT } from '@shared/guestReminders'
 import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
 import { ownerClient, type OwnerClient } from './state/guestReadiness'
@@ -459,6 +461,17 @@ export function App() {
   useGuestNotifications(!DASHBOARD_WINDOW, (owner, bot, chat) => {
     setGuestOver(true)
     openGuestChat({ owner, bot, chat })
+  })
+  // A reminder came round: a notification whose click opens its chat, or the guest home.
+  useGuestReminderNotifications(!DASHBOARD_WINDOW, {
+    chat: (owner, bot, chat) => {
+      setGuestOver(true)
+      openGuestChat({ owner, bot, chat })
+    },
+    home: () => {
+      setGuestOver(true)
+      window.dispatchEvent(new Event(GUEST_OPEN_HOME_EVENT))
+    },
   })
   useEffect(() => {
     const show = () => setGuestOver(true)

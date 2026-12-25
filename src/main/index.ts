@@ -1146,6 +1146,7 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
+  onReminder: (owner, reminder) => send(IPC.guestReminder, { owner, reminder }),
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
@@ -2021,6 +2022,12 @@ function registerIpc(): void {
     } catch { return 'failed' }
   })
   ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
+  ipcMain.handle(IPC.guestReminders, (_event, owner: string, action: unknown, id: unknown) =>
+    outcome(() => guests.reminders(String(owner ?? ''), typeof action === 'string' ? action as 'list' | 'pause' | 'resume' | 'delete' : 'list',
+      typeof id === 'string' ? id : undefined)))
+  ipcMain.handle(IPC.guestDismissReminder, (_event, owner: string, id: string) => {
+    try { guests.dismissReminder(String(owner ?? ''), String(id ?? '')) } catch { /* gone */ }
+  })
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))
