@@ -38,7 +38,7 @@ describe('a windowed transcript (desktop#291)', () => {
   it('takes on the rows above as the reader scrolls up, and gives them up at its start', () => {
     expect(olderStart(null, 1_018)).toBe(1_018 - WINDOW_ROWS - WINDOW_PAGE)
     expect(rowWindow(1_018, olderStart(null, 1_018))).toEqual({ start: 1_018 - (WINDOW_ROWS + WINDOW_PAGE), end: 1_018 })
-    expect(olderStart(100, 1_018)).toBe(0)
+    expect(olderStart(WINDOW_PAGE - 10, 1_018)).toBe(0)
     expect(olderStart(0, 1_018)).toBe(0)
   })
 
@@ -234,7 +234,7 @@ describe("the transcript's scroll listener (desktop#467)", () => {
 
   it('takes on the rows above near the top, and asks for the stored page once it holds the first row', () => {
     expect(scrollStep({ ...at, scrollTop: 100 })).toEqual({ follows: false, start: 300 - WINDOW_PAGE })
-    expect(scrollStep({ ...at, scrollTop: 100, start: 120 })).toEqual({ follows: false, start: 0 })
+    expect(scrollStep({ ...at, scrollTop: 100, start: WINDOW_PAGE - 10 })).toEqual({ follows: false, start: 0 })
     expect(scrollStep({ ...at, scrollTop: 0, start: 0 })).toEqual({ follows: false, older: true })
   })
 
