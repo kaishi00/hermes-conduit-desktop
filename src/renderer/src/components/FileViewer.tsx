@@ -167,7 +167,13 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         const text = stagedText(staged.base64)
         show(text === null ? { error: t("This file isn't text, so it can't be shown here.") } : { text })
       } else {
-        window.conduit.viewStagedFile(staged.name, staged.mime, staged.base64).then(answer => show('url' in answer ? { url: answer.url } : { error: answer.error }), failed)
+        // Closing the viewer, or its file changing, stops a copy still downloading, and lets a shown one go (desktop#2546).
+        const ticket = crypto.randomUUID()
+        window.conduit.viewStagedFile(staged.name, staged.mime, staged.base64, ticket).then(answer => show('url' in answer ? { url: answer.url } : { error: answer.error }), failed)
+        return () => {
+          live = false
+          window.conduit.cancelViewHostFile(ticket)
+        }
       }
     } else if (kind === 'page') {
       void pageAddress(path, profile).then(url => show(url ? { url } : { error: t("Couldn't open this file.") }), failed)
@@ -180,7 +186,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         })
         .catch(failed)
     } else {
-      // Closing the viewer, or its file changing, stops a copy still downloading.
+      // Closing the viewer, or its file changing, stops a copy still downloading, and lets the copy it showed go (desktop#2546).
       const ticket = crypto.randomUUID()
       window.conduit.viewHostFile(path, profile, ticket).then(answer => show('url' in answer ? { url: answer.url } : { error: answer.error }), failed)
       return () => {
