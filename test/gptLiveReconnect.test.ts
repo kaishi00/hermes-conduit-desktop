@@ -245,6 +245,29 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     }
   })
 
+  it('ends the call on a goodbye said while it reconnected, with no word that it is back', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    holds = 1
+    const asked: string[] = []
+    try {
+      const { root } = await startCall(text => asked.push(text))
+      deliver(channels[0]!, { type: 'session.started' })
+      fail(peers[0]!)
+      await nextSession()
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      release!('Hang up.')
+      for (let i = 0; i < 6; i++) await settle()
+      expect(said(channels[1]!).join('\n')).not.toContain('While the connection was down')
+      await act(async () => { await vi.waitFor(() => expect(peers[1]!.closed).toBe(true), { timeout: 3000, interval: 50 }) })
+      expect(savedTurns).toEqual([{ role: 'user', text: 'Hang up.' }])
+      expect(asked).toEqual([])
+      act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
   it('records the microphone while it reconnects and gives the new session those words', async () => {
     ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
     FakeMediaRecorder.made = 0

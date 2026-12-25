@@ -223,6 +223,19 @@ describe('guest Live call', () => {
     }
   })
 
+  it('never takes the end of a talked-over sentence for a hang-up', async () => {
+    const f = setup()
+    await f.call.start()
+    f.peer.become('connected')
+    f.say({ type: 'session.input_transcript.delta', delta: "Don't" })
+    f.say({ type: 'session.output_transcript.delta', delta: 'Shall I read it all out?' })
+    await vi.advanceTimersByTimeAsync(4000)
+    f.say({ type: 'session.input_transcript.delta', delta: ' hang up' })
+    await vi.advanceTimersByTimeAsync(HANG_UP_MS + LATE_WORDS_MS)
+    expect(f.phases.at(-1)).toBe('on')
+    f.call.end()
+  })
+
   it('waits for the rest of what sounds like a hang-up', async () => {
     const f = setup()
     await f.call.start()

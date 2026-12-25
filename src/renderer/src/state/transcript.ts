@@ -507,11 +507,19 @@ export function flaggedSummary(row: HistoryRow): boolean {
   return flag(row._compressed_summary) || flag(metadataOf(row.metadata)?._compressed_summary)
 }
 
+/** What a user row draws, before its markers are read. Hermes names it in `display_content` where the stored text also holds
+ *  what isn't the user's (a bot's note joined to their message); a page read by HTTP has both, `session.resume` only that.
+ *  It's the words themselves, so nothing in them is taken for scaffolding. Null when nothing is left to draw. */
+function drawnUserText(row: HistoryRow): string | null {
+  if (typeof row.text !== 'string' && typeof row.display_content === 'string') return row.display_content.trim() ? row.display_content : null
+  return withoutCompaction(rowText(row), flaggedSummary(row))
+}
+
 /** A user row's own words as the transcript draws them (Edit and resend, `/undo`'s prefill): the
  *  compaction scaffolding and a summary carrier dropped, Hermes' `typed_ask` preferred, stored
  *  attachment markers cleaned. Null when nothing of the person's is left. */
 export function userWords(row: HistoryRow): string | null {
-  const own = withoutCompaction(rowText(row), flaggedSummary(row))
+  const own = drawnUserText(row)
   if (own === null) return null
   const asked = metadataOf(row.display_metadata)?.typed_ask
   if (typeof asked === 'string' && asked.trim()) return cleanUserText(asked).text
@@ -912,7 +920,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
     const key = row.row_id != null ? `row-${row.row_id}` : nextKey('h')
     switch (row.role) {
       case 'user': {
-        const stored = withoutCompaction(rowText(row), flaggedSummary(row))
+        const stored = drawnUserText(row)
         const own = stored !== null && row.display_kind === 'steer' ? steerWords(stored) : stored
         const meta = metadataOf(row.display_metadata)
         const asked = meta?.typed_ask

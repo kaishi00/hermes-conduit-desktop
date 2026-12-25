@@ -1,6 +1,7 @@
 /** What the renderer and the main process pass about guest access (guestService.ts). Never keys or tokens. */
 import type { GuestTurnSnapshot } from './guestTranscript'
 import type { GuestAvatar, GuestCardsRow, GuestFileRow, GuestUploadRef, GuestVoiceRef } from './guestFiles'
+import type { GuestReminderAction, GuestReminderCard, GuestReminderEvent, GuestRemindersData } from './guestReminders'
 
 /** The invite the plugin makes now (guest_handlers.LINK_PREFIX): tappable anywhere, and the invite after `#` never reaches the site. */
 export const GUEST_WEB_INVITE_PREFIX = 'https://hermesconduit.app/join#'
@@ -25,7 +26,9 @@ export interface GuestOwner { inbox: string; ownerName: string | null; guestName
   /** What the owner's plugin takes past stage 2 (`files`, `push`): the composer's Attach and mic, and Notifications. */
   features: string[]
   /** This computer notifies for this owner's replies (Settings > Notifications). */
-  notify: boolean }
+  notify: boolean
+  /** Arrived `guest.reminder` cards kept on the saved record, newest last. Absent on older records. */
+  reminders?: GuestReminderCard[] }
 
 export interface GuestInvitePreview { ownerName: string | null; bots: GuestBotRow[]; expired: boolean; alreadyJoined: boolean }
 
@@ -106,6 +109,12 @@ export interface GuestApi {
   /** Saves a fetched file where the person picks; a bot's file is never opened by the system, so it can't run. */
   saveFile(owner: string, file: GuestFileRow): Promise<'saved' | 'cancelled' | 'failed'>
   setNotify(owner: string, on: boolean): Promise<void>
+  /** Lists, pauses, resumes or deletes a reminder; always answers with the whole list as it is now. */
+  reminders(owner: string, action?: GuestReminderAction, id?: string): Promise<GuestOutcome<GuestRemindersData>>
+  /** Dismisses an arrived reminder card on the guest's saved record. */
+  dismissReminder(owner: string, id: string): Promise<void>
+  /** A `guest.reminder` envelope arrived for an owner. */
+  onReminder(listener: (event: GuestReminderEvent) => void): () => void
   stop(owner: string, turn: string): Promise<GuestOutcome<void>>
   answer(owner: string, turn: string, prompt: string, choice: string): Promise<GuestOutcome<void>>
   sync(owner: string, turn: string, after: number): Promise<GuestOutcome<void>>
