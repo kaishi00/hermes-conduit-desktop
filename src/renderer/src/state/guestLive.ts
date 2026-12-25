@@ -37,7 +37,11 @@ export class HeardWords {
   heard(text: string, now = Date.now()): void {
     if (!text.trim()) return void (this.lines.length && now - this.at <= SAME_WORDS_MS && (this.lines[this.lines.length - 1] += text))
     const asked = /[?\uFF1F\u061F]\W*$/.test(this.voice)
-    if (this.lines.length && !asked && now - this.at <= SAME_WORDS_MS) this.lines[this.lines.length - 1] += text
+    const last = this.lines.length - 1
+    // Words that finish a line the voice cut into: it has no end yet, and they don't start as new ones do
+    // (the transcript puts the space first in words that go on).
+    const goesOn = last >= 0 && !/[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/.test(this.lines[last]) && !/^[\p{Lu}\p{Ll}]/u.test(text)
+    if (last >= 0 && now - this.at <= SAME_WORDS_MS && (!this.voice.trim() || goesOn)) this.lines[last] += text
     else {
       if (this.voice.trim() && !asked) this.lines = []
       this.lines.push(text)
@@ -208,6 +212,8 @@ export class GuestLiveCall {
     if (this.over) return
     let type: unknown
     try { type = (JSON.parse(text) as { type?: unknown } | null)?.type } catch { return }
+    // A call that can't start says why here; one that's on goes on, as the owner's own does.
+    if (type === 'error') return void (this.phase === 'connecting' && this.end('live_failed'))
     this.started = true
     this.ready()
     if (type === 'session.paused') return this.set('standby')

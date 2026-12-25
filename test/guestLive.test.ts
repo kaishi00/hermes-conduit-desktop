@@ -201,6 +201,13 @@ describe('guest Live call', () => {
     expect(sent.at(-1)).toBe(true)
   })
 
+  it('ends when OpenAI refuses to start it', async () => {
+    const f = setup()
+    await f.call.start()
+    f.say({ type: 'error', error: { message: 'no' } })
+    expect(f.phases.at(-1)).toBe('over:live_failed')
+  })
+
   it('has one check-in out at a time', async () => {
     let answer!: (value: unknown) => void
     const f = setup({ liveOn: vi.fn(() => new Promise(resolve => { answer = resolve })) })
@@ -259,7 +266,15 @@ describe('guest Live call', () => {
     words.spoke('For how many?')
     words.heard('Two', 33_000) // answered at once
     expect(words.take()).toBe('Book a table\nAnd a taxi\nTwo')
-    words.heard('x'.repeat(33_000), 40_000)
+    words.heard('When is', 60_000)
+    words.spoke('For how many?')
+    words.heard(' dinner?', 61_000) // a question cut in: still one question
+    expect(words.take()).toBe('When is dinner?')
+    words.heard('Hi', 70_000)
+    words.spoke('Hello.')
+    words.heard('Check the weather', 71_500) // small talk the voice answered stays out
+    expect(words.take()).toBe('Check the weather')
+    words.heard('x'.repeat(33_000), 80_000)
     expect(words.take()).toHaveLength(32_000)
   })
 })
