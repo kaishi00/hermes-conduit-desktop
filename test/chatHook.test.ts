@@ -812,6 +812,32 @@ describe('a send while the chat is still opening (desktop#298)', () => {
 })
 
 describe('a chat picked while offline (desktop#283)', () => {
+  // The chat's newest stored page can land before its session does, and holds neither.
+  it('keeps the reply and the message on their way as the connection comes back, until the session is in', async () => {
+    resumes = { a: { messages: history('one') } }
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    emit({ type: 'message.start', session_id: 'live-a' })
+    emit({ type: 'message.delta', session_id: 'live-a', payload: { text: 'so far' } })
+    await settle()
+    const midTurn = words(hook.result().transcript)
+    expect(midTurn.join(' ')).toContain('so far')
+    expect(hook.result().transcript.running).toBe(true)
+    hook.rerender({ storedId: 'a', connected: false, url: 'h1' })
+    await settle()
+    holdResumes = true
+    hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
+    await settle()
+    expect(hook.result().loading).toBe(true)
+    expect(words(hook.result().transcript)).toEqual(midTurn)
+    expect(hook.result().transcript.running).toBe(true)
+    holdResumes = false
+    resumes = { a: { messages: history('one', 'two') } }
+    pendingResumes.splice(0).forEach(answer => answer())
+    await settle()
+    expect(hook.result().loading).toBe(false)
+  })
+
   it("starts blank instead of showing the last chat's rows, and the open chat stays drawn through a drop", async () => {
     resumes.a = { messages: history('one') }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })

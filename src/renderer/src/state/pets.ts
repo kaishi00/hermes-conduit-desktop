@@ -184,7 +184,7 @@ function publishPet(key: string, info: PetInfo) {
 }
 
 /** Where a bot's pet is kept on disk between launches (keptLarge). */
-const keptPetPath = (profile: string) => `pet.info?profile=${profile}`
+const keptPetPath = (profile: string) => `pet.info?profile=${encodeURIComponent(profile)}`
 const isPet = (kept: unknown): kept is PetInfo => Boolean(kept && typeof kept === 'object' && (kept as PetInfo).enabled && (kept as PetInfo).spritesheetBase64)
 
 /**

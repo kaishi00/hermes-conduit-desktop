@@ -716,7 +716,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       })
     const opened = noteChatOpening()
     openingChat.current = openTranscript(params, storedId, profile, (rows, at) => {
-      if (ticket !== request.current || !opening) return
+      // A drop left the chat on screen, with its running reply and the message on its way, which no stored page holds.
+      if (ticket !== request.current || !opening || onScreen) return
       standing = joined(rowsStandIn(rows), at, [storedId]).state
       draw(standing)
     }, pageOnItsWay(storedId, profile, host))
