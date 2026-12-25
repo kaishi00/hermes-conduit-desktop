@@ -138,7 +138,7 @@ describe('the models suggested for it', () => {
   })
   it('reads small from whole words', () => {
     expect(['gpt-5-mini', 'claude-haiku-4.5', 'x/grok-5-fast'].every(isSmallChatModel)).toBe(true)
-    expect(['minimax-m3', 'gemini-3-pro', 'gpt-5-mini-tts', 'gemini-3-flash-image'].some(isSmallChatModel)).toBe(false)
+    expect(['minimax-m3', 'gemini-3-pro', 'gpt-5-mini-tts', 'gemini-3-flash-image', 'openai/o4-mini-deep-research'].some(isSmallChatModel)).toBe(false)
   })
 })
 
@@ -162,7 +162,7 @@ describe('the tip in the work panel', () => {
   })
 
   it('asks nothing with fewer than two open: finished work and other bots’ asks don’t count', async () => {
-    await panel([work('W1'), work('W2', { status: 'done' }), work('A1', { kind: 'ask_in' })])
+    await panel([work('W1'), work('W2', { status: 'done' }), work('A1', { kind: 'ask_in' }), work('W3', { from_call: 'phone' })])
     expect(tip()).toBeNull()
     expect(reads()).toEqual([])
   })
@@ -209,11 +209,37 @@ describe('the tip in the work panel', () => {
     expect(chose).not.toHaveBeenCalled()
   })
 
-  it('Choose a helper model opens the list and is done with', async () => {
+  it('tries a failed read again while the panel stays open', async () => {
+    vi.useFakeTimers()
+    try {
+      kept = new Error('restarting')
+      await act(async () => void panel([work('W1'), work('W2')]))
+      await act(async () => vi.advanceTimersByTimeAsync(4900))
+      expect(reads()).toHaveLength(1)
+      kept = base()
+      await act(async () => vi.advanceTimersByTimeAsync(200))
+      expect(reads()).toHaveLength(2)
+      expect(tip()).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks anew when work opens again, never showing on the old answer', async () => {
+    await panel([work('W1'), work('W2')])
+    await panel([work('W1')])
+    expect(tip()).toBeNull()
+    kept = base({ decision_model: JEV })
+    await panel([work('W1'), work('W2')])
+    expect(reads()).toHaveLength(2)
+    expect(tip()).toBeNull()
+  })
+
+  it('Choose a helper model leads to the list and stays until that opens', async () => {
     await panel([work('W1'), work('W2')])
     act(() => button('Choose a helper model', box).click())
     expect(chose).toHaveBeenCalledTimes(1)
-    expect(doneTips().has('helperModel')).toBe(true)
+    expect(doneTips().has('helperModel')).toBe(false)
     expect(calls.every(call => call.method === 'GET')).toBe(true)
   })
 
@@ -235,6 +261,7 @@ describe('Edit Bot > Work, led to by the tip', () => {
 
   it('opens the bot’s model list with the suggestions over the default and every provider kept', async () => {
     await editor({ opensHelper: true })
+    expect(doneTips().has('helperModel')).toBe(true)
     const text = list()!.textContent!
     for (const part of ['Automatic', 'Recommended', 'Decision models', 'jev-1.16', 'Small, fast chat models', 'OpenCode Go']) expect(text).toContain(part)
     expect(text.indexOf('Decision models')).toBeLessThan(text.indexOf('Small, fast chat models'))
@@ -252,6 +279,18 @@ describe('Edit Bot > Work, led to by the tip', () => {
     expect(calls.filter(call => call.path.startsWith('/api/model/set'))).toEqual([
       { method: 'POST', path: '/api/model/set?profile=nahida', body: { scope: 'auxiliary', task: 'conduit_work_watch', provider: 'opencode-go', model: 'jev-1.16' } }
     ])
+  })
+
+  it('keeps the tip when the list couldn’t open', async () => {
+    kept = new Error('offline')
+    await editor({ opensHelper: true })
+    expect(list()).toBeNull()
+    expect(doneTips().has('helperModel')).toBe(false)
+    kept = base()
+    await act(async () => button('Try Again', box).click())
+    await settle()
+    expect(list()).not.toBeNull()
+    expect(doneTips().has('helperModel')).toBe(true)
   })
 
   it('stays closed when opened any other way, and says what Automatic uses', async () => {

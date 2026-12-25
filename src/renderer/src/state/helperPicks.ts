@@ -15,7 +15,7 @@ export interface HelperPicks {
 const DECIDES: Record<string, RegExp> = { 'opencode-go': /^jev-(\d+(?:\.\d+)*)$/, openrouter: /^typesafe\/jev-(\d+(?:\.\d+)*)$/ }
 const SMALL = new Set(['flash', 'mini', 'nano', 'haiku', 'lite', 'fast', 'instant'])
 /** Small ones that don't chat. */
-const OTHER = new Set(['image', 'audio', 'tts', 'stt', 'transcribe', 'realtime', 'live', 'embed', 'embedding', 'embeddings', 'video', 'ocr', 'guard', 'rerank', 'search'])
+const OTHER = new Set(['image', 'audio', 'tts', 'stt', 'transcribe', 'realtime', 'live', 'embed', 'embedding', 'embeddings', 'video', 'ocr', 'guard', 'rerank', 'search', 'research'])
 export const CHAT_PICKS = 3
 
 const newer = (a: string, b: string) => {
@@ -29,7 +29,7 @@ export function isSmallChatModel(model: string): boolean {
   return words.some(word => SMALL.has(word)) && !words.some(word => OTHER.has(word))
 }
 
-/** One of each kind a provider, the bot's own provider first. `decides`: whether a model that only decides can do the job. */
+/** One of each kind a provider, the bot's own provider first: its newest decision model, and the small one Hermes lists first. `decides`: whether a model that only decides can do the job. */
 export function helperPicks(providers: readonly ModelProviderRow[] | null, decides: boolean, isHidden: (provider: string, model: string) => boolean = () => false): HelperPicks {
   const own = providers?.find(p => p.is_current)?.slug
   const groups = groupModels((providers ?? []).filter(p => p.authenticated !== false), '').sort((a, b) => Number(b.slug === own) - Number(a.slug === own))

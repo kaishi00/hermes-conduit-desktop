@@ -5,6 +5,7 @@ import { SummaryHost } from '../state/useStepSummaries'
 import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
 import { DecisionModelSettings } from './DecisionModelSettings'
+import { retireTip } from '../state/tips'
 import { WORK, workPath } from '../state/work'
 import {
   WATCH_BUDGET_LIMITS,
@@ -86,12 +87,12 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
     void load()
   }, [bot])
 
-  // Once: Coordination turned off and on again later doesn't open the list again.
-  useEffect(() => {
-    if (!settings || !helperFirst) return
+  // Its list is open: the tip is done, and Coordination turned off and on again later doesn't open it again.
+  const helperOpened = () => {
     coordinationRef.current?.scrollIntoView({ block: 'start' })
     setHelperFirst(false)
-  }, [settings, helperFirst])
+    retireTip('helperModel')
+  }
 
   // A draft follows the host's pair again when that pair changes (a preset saved). Another bot or host is
   // another form, by its key.
@@ -326,7 +327,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
               botName={botName}
               use={use ?? (settings.managedWork === false ? 'reads' : 'decides')}
               modelOnly={settings.coordination !== 'auto'}
-              startsOpen={helperFirst}
+              onOpened={helperFirst ? helperOpened : undefined}
               onSaved={load}
               decision={settings.decision}
               providers={providers}

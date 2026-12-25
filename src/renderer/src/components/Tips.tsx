@@ -103,7 +103,7 @@ export function AvatarShapeTip({ wanted, onOpenAppearance }: { wanted: boolean; 
  * The work panel's tip on the bot's coordination helper (the phone's HelperModelTip): with two or more workstreams open
  * and no helper picked, what it does, what does it now, and the way to its model list. The settings are read only then,
  * and nothing shows until they say so: a host that doesn't answer, or an older plugin, shows no tip. It goes for good,
- * for every bot, when closed, put off, or the list opens from it. It changes nothing itself.
+ * for every bot, when closed, put off, or the list has opened from it. It changes nothing itself.
  */
 export function HelperModelTip({ profile, botName, openWork, onChoose }: { profile?: string; botName: string; openWork: number; onChoose: () => void }) {
   const [settings, setSettings] = useState<WorkSettings | null>(null)
@@ -111,15 +111,25 @@ export function HelperModelTip({ profile, botName, openWork, onChoose }: { profi
   useEffect(() => {
     if (!several || doneTips().has('helperModel')) return
     let left = false
-    setSettings(null)
-    gateway.http('GET', workPath(`${WORK}/settings`, profile)).then(
-      answer => {
-        if (!left) setSettings(parseWorkSettings(answer))
-      },
-      () => undefined
-    )
+    let again = 0
+    // A read that fails is tried again, further apart each time: the panel can stay open past it.
+    const read = (wait: number) => {
+      gateway.http('GET', workPath(`${WORK}/settings`, profile)).then(
+        answer => {
+          if (!left) setSettings(parseWorkSettings(answer))
+        },
+        (e: { code?: unknown }) => {
+          // 404: a plugin that has no such settings.
+          if (!left && e?.code !== 404) again = window.setTimeout(() => read(Math.min(wait * 2, 60_000)), wait)
+        }
+      )
+    }
+    read(5000)
     return () => {
       left = true
+      window.clearTimeout(again)
+      // Asked anew next time: a pick made meanwhile counts.
+      setSettings(null)
     }
   }, [several, profile])
   if (!useTip('helperModel', wantsHelperTip(settings, openWork))) return null
@@ -138,10 +148,8 @@ export function HelperModelTip({ profile, botName, openWork, onChoose }: { profi
       <div className="tip-card-actions tip-card-choices">
         <button
           className="primary"
-          onClick={() => {
-            retireTip('helperModel')
-            onChoose()
-          }}
+          // The list retires the tip once it opens, so a read that fails on the way leaves the tip to try again.
+          onClick={onChoose}
         >
           {t('Choose a helper model')}
         </button>

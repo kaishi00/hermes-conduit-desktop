@@ -16,8 +16,8 @@ interface Props {
   use: 'decides' | 'reads'
   /** Under Ask Me First: only the model, which reads along whatever Let a Model Pass On Findings says. */
   modelOnly?: boolean
-  /** The tip led here: the model list is open from the start. */
-  startsOpen?: boolean
+  /** The tip led here: the model list is open from the start, and this is told so. */
+  onOpened?: () => void
   decision: DecisionModel
   providers: ModelProviderRow[] | null
   /** The page's calls, pinned to its dashboard. */
@@ -35,7 +35,7 @@ interface Props {
  * Edit Bot > Work > Coordination: the model that decides which workstreams should hear about a finding. Any model in
  * the picker, or a name, endpoint and key entered by hand. The host keeps the key and never sends it back.
  */
-export function DecisionModelSettings({ bot, botName, use, modelOnly, startsOpen, decision, providers, http, disabled, keyInTheOpen, onSwitch, onSaved }: Props) {
+export function DecisionModelSettings({ bot, botName, use, modelOnly, onOpened, decision, providers, http, disabled, keyInTheOpen, onSwitch, onSaved }: Props) {
   const [byHand, setByHand] = useState(false)
   const [model, setModel] = useState('')
   const [endpoint, setEndpoint] = useState('')
@@ -49,6 +49,9 @@ export function DecisionModelSettings({ bot, botName, use, modelOnly, startsOpen
     leaving.current = controller
     return () => controller.abort()
   }, [])
+
+  // As it mounts, with the list open: once.
+  useEffect(() => onOpened?.(), [])
 
   const entered = !!decision.endpoint
   const locked = disabled || busy !== ''
@@ -131,7 +134,7 @@ export function DecisionModelSettings({ bot, botName, use, modelOnly, startsOpen
               defaultLabel={decision.automatic || decision.model ? t('Automatic') : null}
               emptyLabel={t('Choose a Model')}
               label={title}
-              startsOpen={startsOpen}
+              startsOpen={!!onOpened}
               recommended={[
                 { title: t('Decision models'), picks: picks.decide },
                 { title: t('Small, fast chat models'), picks: picks.chat }

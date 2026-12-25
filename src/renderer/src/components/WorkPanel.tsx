@@ -814,7 +814,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                 key={`${host ?? ''}\n${profile ?? 'default'}`}
                 profile={profile}
                 botName={botName}
-                openWork={hidden ? 0 : snapshot.items.filter(item => item.kind === 'workstream' && isActive(item)).length}
+                openWork={hidden ? 0 : snapshot.items.filter(item => item.kind === 'workstream' && !item.fromCall && isActive(item)).length}
                 onChoose={onChooseHelper}
               />
             ) : null}
