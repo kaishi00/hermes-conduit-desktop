@@ -13,6 +13,7 @@ import {
   type MenuAction,
   type CallNoticeAction,
   type OpenChatRequest,
+  type PageNoticeEvent,
   type PairEvent,
   type PhoneSignInEvent,
   type PendingRequest,
@@ -196,6 +197,7 @@ const api: ConduitApi = {
   linksOpenIn: () => ipcRenderer.invoke(IPC.linksOpenIn),
   setLinksOpenIn: where => ipcRenderer.invoke(IPC.setLinksOpenIn, where),
   saveBytes: (name, bytes) => ipcRenderer.invoke(IPC.saveBytes, name, bytes),
+  cardPicture: (html, width) => ipcRenderer.invoke(IPC.cardPicture, html, width),
   copyImage: bytes => ipcRenderer.invoke(IPC.copyImage, bytes),
   saveKanbanAttachment: (id, board, filename) => ipcRenderer.invoke(IPC.saveKanbanAttachment, id, board, filename),
   saveChatExport: (id, profile, title) => ipcRenderer.invoke(IPC.saveChatExport, id, profile, title),
@@ -400,6 +402,11 @@ const api: ConduitApi = {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),
     onAction: listener => listen<CallNoticeAction>(IPC.callNoticeAction, listener)
+  },
+  notice: {
+    show: notice => ipcRenderer.send(IPC.noticeShow, notice),
+    close: id => ipcRenderer.send(IPC.noticeClose, id),
+    onEvent: listener => listen<PageNoticeEvent>(IPC.noticeEvent, listener)
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.windowMinimize),

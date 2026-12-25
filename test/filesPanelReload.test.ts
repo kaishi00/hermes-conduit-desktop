@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The host's file: its text and date move on as a scheduled job rewrites it.
 let version = 1
+// The text a save wrote, or null while the file reads `version <n>`.
+let written: string | null = null
+// While set, a save that fails writes the file all the same, as a host that answers too late does.
+let landsAnyway = false
+// While set, the file's text can't be read.
+let readFails = false
 let dateless = false
 let saveCode = 0
 const saves: unknown[] = []
@@ -35,8 +41,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (url.pathname.endsWith('/read-text')) {
         const file = url.searchParams.get('path')!
         reads.push(file)
-        if (file === '/r/data.tsv') return { path: file, text: 'Name\tCost\nA\t3\nB\t2' }
-        const text = `version ${version}`
+        if (readFails) throw new Error('Could not read the file.')
+        const text = written ?? (file === '/r/data.tsv' ? 'Name\tCost\nA\t3\nB\t2' : `version ${version}`)
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
         return { path: file, text }
       }
@@ -46,6 +52,10 @@ vi.mock('../src/renderer/src/gateway', () => ({
         if (saveCode) {
           const code = saveCode
           saveCode = 0
+          if (landsAnyway) {
+            written = (body as { content: string }).content
+            version += 1
+          }
           throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
         }
         return dateless ? {} : { entry: { mtime: 100 } }
@@ -71,6 +81,9 @@ beforeEach(() => {
   heldSave = null
   saveCode = 0
   version = 1
+  written = null
+  landsAnyway = false
+  readFails = false
   dateless = false
   saves.length = 0
   reads.length = 0
@@ -313,6 +326,44 @@ describe('a file open in the Folder shows what the host has now', () => {
     act(() => root.unmount())
   })
 
+  it('asks before Cancel throws away the words typed in a file, and leaves at once with none (desktop#2524)', async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    act(() => ([...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.txt')) as HTMLButtonElement).click())
+    await settle()
+    const press = async (label: string) => {
+      act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === label) as HTMLButtonElement).click())
+      await settle()
+    }
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.ws-editor')
+    await press('Edit')
+    await press('Cancel')
+    expect(asked).toEqual([])
+    expect(editor()).toBeNull()
+
+    await press('Edit')
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), 'half a thought')
+      editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    askAnswer = false
+    await press('Cancel')
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(editor()?.value).toBe('half a thought')
+
+    askAnswer = true
+    await press('Cancel')
+    expect(editor()).toBeNull()
+    expect(host.querySelector('.ws-code')?.textContent).toContain('version 1')
+    expect(saves).toEqual([])
+    act(() => root.unmount())
+  })
+
   it('the Folder plain-text editor indents two spaces on a bare Tab and leaves Shift+Tab to the window (desktop#2098)', async () => {
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
@@ -447,6 +498,108 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('replacement draft')
     await click(button('Save'))
     expect(saves[1]).toMatchObject({ content: 'replacement draft', expected_mtime: 2 })
+    act(() => root.unmount())
+  })
+
+  it('closing a tab asks only when words would go, as Cancel does', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    const closeShown = () => click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    expect(tabs()).toHaveLength(2)
+    askAnswer = false
+    await click(button('Edit'))
+    await type('half a thought')
+    await closeShown()
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    await type('version 1')
+    await closeShown()
+    expect(asked).toHaveLength(1)
+    expect(tabs()).toHaveLength(0)
+    act(() => root.unmount())
+  })
+
+  it('closing a tab still asks while a save runs', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    await click(button('Edit'))
+    await type('edited')
+    holdSaves = true
+    await click(button('Save'))
+    await type('version 1')
+    askAnswer = false
+    await click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(tabs()).toHaveLength(2)
+    holdSaves = false
+    act(() => heldSave!())
+    await settle()
+    act(() => root.unmount())
+  })
+
+  /** Saves `edited`, undoes it while the save runs, and has the host answer 504 after writing it. */
+  const undoTimedOutSave = async () => {
+    const folder = await mountFolder()
+    await folder.click(folder.row('notes.txt'))
+    await folder.click(folder.button('Edit'))
+    await folder.type('edited')
+    holdSaves = true
+    saveCode = 504
+    landsAnyway = true
+    await folder.click(folder.button('Save'))
+    await folder.type('version 1')
+    holdSaves = false
+    return { ...folder, answer: async () => { act(() => heldSave!()); await settle() } }
+  }
+  const editor = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value
+
+  it('keeps an undo unsaved when the save timed out but landed (hermes-conduit#5372)', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    await answer()
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(editor(host)).toBe('version 1')
+    await click(button('Save'))
+    expect(saves.at(-1)).toMatchObject({ content: 'version 1' })
+    act(() => root.unmount())
+  })
+
+  it('keeps an undo unsaved when saving it timed out too', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    readFails = true
+    await answer()
+    // Putting the original back over words the host may have: nobody can say whether that landed either.
+    landsAnyway = false
+    saveCode = 504
+    await click(button('Save'))
+    readFails = false
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(editor(host)).toBe('version 1')
+    act(() => root.unmount())
+  })
+
+  it('keeps an undo through a refresh when the file couldn’t be read after the timed-out save', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    readFails = true
+    await answer()
+    readFails = false
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(editor(host)).toBe('version 1')
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    // Discarded: the next refresh takes the host's text again.
+    askAnswer = true
+    await click(button('Cancel'))
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(shown(host)).toContain('edited')
     act(() => root.unmount())
   })
 

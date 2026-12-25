@@ -35,6 +35,14 @@ unchecked.
    Follow-up (an issue here, or the entry whose Desktop app line records the
    gap). A follow-up lands here as its own PR, naming that entry.
 
+CI lists the entries a PR likely touches, picked from its changed paths, in the
+summary of the `Feature map section` check, with their **Must preserve** lines:
+behavior a change broke, or nearly broke, before. It's a hint: it can name an
+entry your change doesn't touch and miss one, and it never fails a PR. With
+hermes-conduit checked out beside this repo, you can see it before you push:
+
+    git diff --no-renames --name-only origin/main... | python3 ../hermes-conduit/scripts/affected-features.py --prefix desktop/
+
 Keep this app compatible with the phone where it's cheap, but a Conduit
 feature is never held or narrowed for it (Eric, 2026-11-11).
 
@@ -49,8 +57,9 @@ feature is never held or narrowed for it (Eric, 2026-11-11).
 Two opencode reviewers review every PR, as in the phone's and the plugin's
 repos (`.github/workflows/opencode-review.yml`, models in `opencode.json`;
 hermes-conduit's feature map entry Review bots has the rulings). GLM-5.3-Flash
-reviews first, and the second reviewer (DeepSeek, then Beam) runs only when GLM
-finds no blockers. A PR that only touches docs and config gets GLM alone.
+reviews first, and the second reviewer (Hy4.1 Flash, then DeepSeek or Beam) runs
+only when GLM finds no blockers. A PR that only touches docs and config gets GLM
+alone.
 The workflow runs main's copy, so a change to it is first exercised by the
 review after it merges.
 

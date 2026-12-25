@@ -1,6 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
+import { workChat } from '../src/renderer/src/state/workSide'
 import { doing, parseItem, parseWork, sections, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
+
+it('shows managed waits without changing work controls or inferring a turn from late snapshots', () => {
+  for (const phase of ['waiting', 'working', 'recovering', 'waiting']) {
+    const item = parseItem({ ref: 'W1', kind: 'workstream', status: 'running', assignment_state: phase, actions: ['send', 'stop'] })!
+    expect(statusText(item)).toBe(phase === 'working' ? 'Working' : 'Waiting')
+    expect(item.actions).toEqual(['send', 'stop'])
+    expect(statusText({ ...item, closed: true })).toBe('Resolved')
+  }
+})
+
+it('names no activity on work put away while it needed the user', () => {
+  const item = parseItem({ ref: 'W1', kind: 'workstream', status: 'needs_you', checklist: [{ step: 'Ask which region', state: 'doing' }] })!
+  expect(doing(item)).toBe('Ask which region')
+  expect(doing({ ...item, closed: true })).toBeNull()
+  expect(statusText({ ...item, closed: true })).toBe('Resolved')
+})
+
+it('says when its bot still has to read what it left, never as waiting or a question for the user', () => {
+  const row = { ref: 'W1', kind: 'workstream', session_id: 's', status: 'waiting', assignment_state: 'blocked' }
+  const item = parseItem(row)!
+  expect(statusText(item)).toBe('Bot will check')
+  expect(workChat(item).note).toBe('Bot will check')
+  expect(needsYou(item)).toBe(false)
+  for (const other of [{ assignment_state: '' }, { status: 'running', assignment_state: 'waiting' }, { status: 'running', assignment_state: 'recovering' }])
+    expect(statusText(parseItem({ ...row, ...other })!)).toBe('Waiting')
+  expect(statusText(parseItem({ ...row, status: 'done' })!)).toBe('Done')
+  expect(statusText(parseItem({ ...row, status: 'interrupted' })!)).toBe('Interrupted')
+  expect(statusText({ ...item, closed: true })).toBe('Resolved')
+  expect(statusText(parseItem({ ...row, kind: 'ask_out', bot: 'Nahida' })!)).not.toBe('Bot will check')
+})
 
 const answer = {
   policy: 'on',
@@ -241,7 +272,7 @@ describe('workMenuItems', () => {
     ])
   })
 
-  it('lists Pin and Resolve for an answered ask card', () => {
+  it('lists Pin and Mark as resolved for an answered ask card', () => {
     const item = parseItem({
       ref: 'A94',
       kind: 'ask_in',
@@ -251,7 +282,7 @@ describe('workMenuItems', () => {
     })!
     expect(workMenuItems(item, 'Infra')).toEqual([
       { kind: 'manage', action: 'pin', label: 'Pin' },
-      { kind: 'manage', action: 'resolve', label: 'Resolve' }
+      { kind: 'manage', action: 'resolve', label: 'Mark as resolved' }
     ])
   })
 

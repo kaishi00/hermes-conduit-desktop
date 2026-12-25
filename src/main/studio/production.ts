@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
-import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   PAGE_STARTERS,
@@ -72,6 +72,7 @@ import {
   type Segment,
   type Render,
   slotVersion,
+  type ShelfApproval,
   type ShelfItem,
   type Need,
   EDITORIAL_ROLES,
@@ -99,6 +100,7 @@ import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, conformVideo, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
+import { cutDestination, saveCutCopy } from './saveCutCopy'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2095,10 +2097,14 @@ export class Production extends EventEmitter {
         continue
       }
       this.bases[p.id] = out[p.id]
-      const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
-      out[p.id] = createHash('sha1').update(`${out[p.id]} made ${what}`).digest('hex').slice(0, 12)
+      out[p.id] = this.madeHash(out[p.id], p, layers)
     }
     return out
+  }
+
+  private madeHash(base: string, p: PlanScene, layers: object[]): string {
+    const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
+    return createHash('sha1').update(`${base} made ${what}`).digest('hex').slice(0, 12)
   }
 
   /** The version of a scene's picture: what a render command or a scene page renders (the scene's own, unless Studio makes it). */
@@ -2357,7 +2363,8 @@ export class Production extends EventEmitter {
 
   private remove(f: string): boolean {
     try {
-      rmSync(f, { force: true })
+      // no wait before it gives up on an open file (as tidy)
+      rmSync(f, { force: true, retryDelay: 0 })
       return true
     } catch {
       return false
@@ -2648,7 +2655,11 @@ export class Production extends EventEmitter {
    * Cut is. A shot whose files changed since the Cut was made can't be made again as it was: it comes from its
    * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
-  async exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+  exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+    return this.exportAttempt(kind, dest, key)
+  }
+
+  private async exportAttempt(kind: 'working' | 'approved', dest: string, key?: string, destination?: ReturnType<typeof cutDestination>): Promise<ExportState> {
     // one at a time: a second never takes the place of the one under way
     if (this.exportBusy()) throw new Error(t('An export is already under way.'))
     const failed = (error: string) => {
@@ -2666,21 +2677,26 @@ export class Production extends EventEmitter {
     const cut = this.exportSelection(kind, key)!
     const fps = cut.fps ?? STUDIO_FPS
     const out = this.cutShots(cut, key !== undefined)!
-    const dir = join(this.data, 'export')
+    const root = join(this.data, 'export')
+    let dir: string | undefined
     // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
-    const rel = relative(fold(dir), fold(resolve(dest)))
+    const rel = relative(fold(root), fold(resolve(dest)))
     if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
     const state: ExportState = (this.exporting = { cut: kind, attempt: ++this.exportTries, progress: 0 })
     this.exportStop = false
-    const stopped = () => this.exportStop || this.closed
+    const stopped = () => this.exportStop || this.closed || this.exporting !== state
     const fromPreview: string[] = []
     let retryEncoding = false
     this.push()
     try {
-      // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
-      rmSync(dir, { recursive: true, force: true })
-      mkdirSync(join(dir, 'renders'), { recursive: true })
+      // An automatic encoder retry still belongs to the original Save dialog.
+      destination ??= cutDestination(dest)
+      // A film can reopen while the previous export winds down. Each attempt owns only its own files.
+      mkdirSync(root, { recursive: true })
+      if (!lstatSync(root).isDirectory()) throw new Error('Studio needs an export folder.')
+      dir = mkdtempSync(join(root, 'run-'))
+      mkdirSync(join(dir, 'renders'))
       // Verify before spending time on full-size shots. Keep watching the same source generations through the mix.
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
@@ -2708,9 +2724,12 @@ export class Production extends EventEmitter {
         }
         const file = join(dir, 'renders', `${item.id}-${item.hash}.mp4`)
         step(0)
-        const made = await this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false)
+        const make = () => this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false as const)
+        let made = await make()
+        // one more go, its files read and checked anew; a file still changing after that leaves the shot to its preview
+        if (made === 'touched' && !stopped()) made = await make()
         if (stopped()) throw new Error('stopped')
-        if (!made) {
+        if (made !== true) {
           // made from its preview, at the Cut's frames: the timing stays exact, only the picture is softer
           await conform(tools, item.file, file, this.s.stage, fps, true, enc)
           fromPreview.push(item.id)
@@ -2728,15 +2747,16 @@ export class Production extends EventEmitter {
       await checkSources()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix, undefined, enc)
       if (stopped()) throw new Error('stopped')
-      if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
-      await checkSources()
-      copyFileSync(a.file, dest)
+      await saveCutCopy(a.file, destination, async () => {
+        await checkSources()
+        if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
+      }, stopped)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
     } catch (e) {
       const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
-      if (!this.exportStop) this.log(`Export failed: ${why}`)
+      if (this.exporting === state && !this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
       // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so,
       // and an error that named no encoder (a source, layer or concat FFmpeg could not read) is not blamed on it
@@ -2753,11 +2773,17 @@ export class Production extends EventEmitter {
     } finally {
       // whichever way it ended, it isn't stopping any more
       delete state.stopping
-      this.exportStop = false
-      rmSync(dir, { recursive: true, force: true })
-      this.push()
+      if (dir) {
+        // A busy scratch file cannot turn a completed save into a failure or prevent an encoder retry.
+        try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+        try { rmdirSync(root) } catch { /* another attempt may still be using it */ }
+      }
+      if (this.exporting === state) {
+        this.exportStop = false
+        this.push()
+      }
     }
-    return retryEncoding ? this.exportCut(kind, dest, key) : state
+    return retryEncoding ? this.exportAttempt(kind, dest, key, destination) : state
   }
 
   private exportBusy(): boolean {
@@ -2810,9 +2836,12 @@ export class Production extends EventEmitter {
 
   /**
    * One shot made again at full size, as its render was: false when it can't be (its files changed since that
-   * render, or it has no source Studio can read at full size), so the export takes its preview instead.
+   * render, or it has no source Studio can read at full size), so the export takes its preview instead. 'touched'
+   * when a file it read was changed meanwhile: the picture can't be trusted, though the file may hold the same bytes
+   * (a chmod, a backup's hard link), so it's worth making once more. Comparing the bytes afterwards isn't enough:
+   * a file swapped and put back would pass, with the other picture already in the shot.
    */
-  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean> {
+  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean | 'touched'> {
     const sc = this.s.scenes[item.id]
     const plan = this.plan()
     const p = plan.scenes.find(x => x.id === item.id)
@@ -2821,8 +2850,20 @@ export class Production extends EventEmitter {
     if (this.isClip(item.id) && this.clipNow(item.id) !== this.baseOf(item.id)) return false
     const made = composes(p)
     const base = made ? this.bases[item.id] : item.hash
-    if (!base || (made && r.base !== base)) return false
+    // a render records its base only when Studio made it from one: a scene page whose last edit was taken out since
+    // has no source file to give that away
+    if (!base || r.base !== (made ? base : undefined)) return false
     const clip = this.isClip(item.id) ? this.clipFile(item.id) : null
+    // The scan cache can miss a same-size replacement with a preserved mtime. Check the
+    // original clip (including a still) against the reviewed base, even for a composed shot.
+    const clipStamp = clip && this.sourceVersion(clip)?.stamp
+    if (p.file && !clipStamp) return false
+    if (clip) {
+      const sum = await this.sourceDigest(clip, stopped)
+      if (stopped()) return false
+      if (this.sourceVersion(clip)?.stamp !== clipStamp) return 'touched'
+      if (this.clipVersion(sum) !== base) return false
+    }
     const still = !!clip && STILL.test(clip)
     const spec = this.renderOf(item.id)
     const raw = spec ? this.rawFile(item.id, base, spec) : null
@@ -2845,10 +2886,32 @@ export class Production extends EventEmitter {
       frames = res.frames
     }
     if (made) {
+      // A replacement can keep a layer's size and time. Check its bytes against the displayed render,
+      // and don't keep the shot if the file changes while the compositor reads it.
+      const files: Record<string, string> = {}
+      const inputs = new Map<string, { stamp: string; sum: string }>()
+      const layers: object[] = []
+      for (const op of p.ops ?? []) {
+        if (op.op !== 'layer') continue
+        const file = absOf(this.folder, op.file)
+        files[op.id!] = file
+        let input = inputs.get(file)
+        if (!input) {
+          const before = this.sourceVersion(file)
+          if (!before) return false
+          input = { stamp: before.stamp, sum: await this.sourceDigest(file, stopped) }
+          inputs.set(file, input)
+        }
+        layers.push({ ...op, file: input.sum })
+      }
+      const changed = () => [...inputs].some(([file, input]) => this.sourceVersion(file)?.stamp !== input.stamp)
+      // The plan can lose its last layer before the watcher updates the scene hash.
+      if (changed()) return 'touched'
+      if (this.madeHash(base, p, layers) !== item.hash) return false
       const n = await compose(tools, out, {
         base: still ? clip! : baseOut,
         scene: rangeOf(p, spec),
-        files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
+        files,
         stage: this.s.stage,
         fps,
         full: true,
@@ -2857,8 +2920,11 @@ export class Production extends EventEmitter {
         onProgress: x => step(0.5 + x / 2)
       })
       if (n === 'stale') return false
+      if (changed()) return 'touched'
       frames = n
     }
+    // The source may have changed while FFmpeg was reading it.
+    if (clip && this.sourceVersion(clip)?.stamp !== clipStamp) return 'touched'
     // the Cut's timing is the render's: a shot that came out another length can't stand in for it
     return frames === r.frames
   }
@@ -2894,7 +2960,8 @@ export class Production extends EventEmitter {
     // a file something still has open (Windows refuses to delete it) stays until a later tidy: never fail the Cut over it
     const remove = (f: string, recursive = false) => {
       try {
-        rmSync(f, { force: true, recursive })
+        // no wait before it gives up on an open file: the whole app, the players' files with it, would wait too
+        rmSync(f, { force: true, recursive, retryDelay: 0 })
       } catch {
         /* next time */
       }
@@ -2929,6 +2996,25 @@ export class Production extends EventEmitter {
     this.earlier = kept
   }
 
+  private sourceVersion(file: string) {
+    try {
+      const s = statSync(file, { bigint: true })
+      // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
+      return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
+    } catch {
+      return null
+    }
+  }
+
+  private async sourceDigest(file: string, stopped?: () => boolean) {
+    const hash = createHash('sha1')
+    for await (const chunk of createReadStream(file)) {
+      if (stopped?.()) throw new Error('stopped')
+      hash.update(chunk)
+    }
+    return hash.digest('hex')
+  }
+
   /**
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
@@ -2939,28 +3025,14 @@ export class Production extends EventEmitter {
     // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
     const sums = new Map<string, string>()
     const versions = new Map<string, { same: string; stamp: string }>()
-    const version = (file: string) => {
-      try {
-        const s = statSync(file, { bigint: true })
-        // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
-        return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
-      } catch {
-        return null
-      }
-    }
-    const digest = async (file: string) => {
-      const hash = createHash('sha1')
-      for await (const chunk of createReadStream(file)) hash.update(chunk)
-      return hash.digest('hex')
-    }
     for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
       if (file === null) continue
-      const before = version(file)
+      const before = this.sourceVersion(file)
       if (!before) return null
       versions.set(file, before)
       let sum: string
       try {
-        sum = await digest(file)
+        sum = await this.sourceDigest(file)
       } catch {
         // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
         // which a retry can still read. That is not a missing source.
@@ -2970,7 +3042,7 @@ export class Production extends EventEmitter {
     }
     const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {
-        const current = version(file)
+        const current = this.sourceVersion(file)
         if (!current) return 'unavailable'
         if (current.stamp === before.stamp) continue
         // A same-size replacement can keep the inode and timestamps: compare the bytes before calling it changed, so
@@ -2978,7 +3050,7 @@ export class Production extends EventEmitter {
         if (current.same !== before.same) return 'changed'
         let sum: string
         try {
-          sum = await digest(file)
+          sum = await this.sourceDigest(file)
         } catch {
           // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
           // which a retry can still read. That is not a missing source.
@@ -3902,9 +3974,15 @@ export class Production extends EventEmitter {
 
   // ---- shelf
 
-  approveAsset(id: string): void {
-    const e = this.s.shelf.find(x => x.id === id)
-    if (!e) return
+  approveAsset(id: string, slot?: string, version?: number): void {
+    // Older callers name only the file ID. The Shelf names the exact version, even
+    // when the same file also appears in another slot.
+    const byId = slot === undefined && version === undefined
+    const e = this.s.shelf.find(x => x.id === id && (byId || (x.slot === slot && x.version === version && x.bytes > 0)))
+    if (e) this.approveVersion(e)
+  }
+
+  private approveVersion(e: ShelfItem): void {
     // one approved version a slot: what an agent said about another one no longer stands either
     for (const x of this.s.shelf) if (x.slot === e.slot) Object.assign(x, { approved: false, saidApproved: false })
     Object.assign(e, { approved: true, declined: false, saidApproved: false, decided: this.now() })
@@ -3912,13 +3990,24 @@ export class Production extends EventEmitter {
     this.push()
   }
 
-  /** Every version an agent said was approved in its chat, approved here at once: the person confirms what they already said. */
-  confirmSaid(): number {
-    // a slot has one approved version: the newest one said approved
-    const said = new Map<string, ShelfItem>()
-    for (const e of this.s.shelf) if (e.saidApproved && !e.approved && !e.declined && (said.get(e.slot)?.version ?? 0) < e.version) said.set(e.slot, e)
-    for (const e of said.values()) this.approveAsset(e.id)
-    return said.size
+  /** Confirm only the version on each submitted card. Check the whole batch before changing any slot. */
+  confirmSaid(targets: ShelfApproval[]): number {
+    if (!Array.isArray(targets) || !targets.length) return 0
+    const slots = new Map<string, ShelfItem[]>()
+    for (const e of this.s.shelf) {
+      if (!slots.has(e.slot)) slots.set(e.slot, [])
+      slots.get(e.slot)!.push(e)
+    }
+    const batch: ShelfItem[] = []
+    for (const target of targets) {
+      const e = slotVersion(slots.get(target?.slot) ?? [])
+      if (!e || e.id !== target.id || e.version !== target.version || !e.saidApproved || e.approved || e.declined || !e.bytes) return 0
+      batch.push(e)
+      slots.delete(e.slot)
+    }
+    // IDs derive from file content. The same bytes can appear in more than one slot.
+    for (const e of batch) this.approveVersion(e)
+    return batch.length
   }
 
   /**

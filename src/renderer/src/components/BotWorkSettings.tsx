@@ -4,6 +4,7 @@ import { gateway, shownHostHttp } from '../gateway'
 import { SummaryHost } from '../state/useStepSummaries'
 import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
+import { DecisionModelSettings } from './DecisionModelSettings'
 import { WORK, workPath } from '../state/work'
 import {
   WATCH_BUDGET_LIMITS,
@@ -18,6 +19,7 @@ import {
   policyCaption,
   policyChoices,
   quickStepsChoices,
+  readableOnTheWay,
   watchBudgetBody,
   watchBudgetChoice,
   watchBudgetFromInput,
@@ -267,6 +269,27 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
         ) : null}
       </section>
 
+      {on && settings.managedWork !== undefined ? (
+        <section className="pset-section">
+          <h2>{t('New Way of Working (Beta)')}</h2>
+          <label className="toggle">
+            <input
+              type="checkbox" role="switch"
+              checked={settings.managedWork}
+              disabled={saving}
+              onChange={e => void save({ managed_work: e.target.checked ? 'on' : 'off' }, { managedWork: e.target.checked })}
+            />
+            {t('Use It for This Bot')}
+          </label>
+          <p className="meta">
+            {t(
+              'You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds of Conduit on iPhone turn this on. Work that’s already running carries on either way.',
+              { bot: botName }
+            )}
+          </p>
+        </section>
+      ) : null}
+
       {on && settings.coordination ? (
         <section className="pset-section">
           <h2>{t('Coordination')}</h2>
@@ -283,6 +306,17 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
             </Select>
           </div>
           <p className="meta">{coordinationCaption(settings.coordination, botName)}</p>
+          {settings.coordination === 'auto' && settings.decision ? (
+            <DecisionModelSettings
+              bot={bot}
+              decision={settings.decision}
+              providers={providers}
+              http={http}
+              disabled={saving}
+              keyInTheOpen={readableOnTheWay(pageHost)}
+              onSwitch={next => save({ impact_route: next ? 'on' : 'off' }, { decision: { ...settings.decision!, on: next } })}
+            />
+          ) : null}
           {settings.coordination !== 'off' && watchBudget ? (
             <>
               <div className="pset-row">

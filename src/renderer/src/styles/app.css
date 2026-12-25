@@ -9,6 +9,13 @@ body,
   margin: 0;
 }
 
+/* The window itself never scrolls, only what's in it. `overflow: hidden` (the body's) still lets the page be
+   scrolled by a focus: a side panel's message box takes it while the panel is sliding in from past the window's
+   edge, and the whole window, rail and all, jumped sideways to show it. */
+#root {
+  overflow: clip;
+}
+
 body {
   font-family: var(--font);
   font-size: 15px;
@@ -508,7 +515,7 @@ a:hover {
   border-radius: 50%;
   background: var(--accent);
   flex: none;
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse 1.4s steps(21) infinite;
 }
 
 @keyframes pulse {
@@ -846,7 +853,7 @@ a:hover {
 }
 .assistant.streaming .reply-head .bot-avatar,
 .assistant.streaming .reply-mark {
-  animation: reply-breath 2.2s ease-in-out infinite;
+  animation: reply-breath 2.2s steps(33) infinite;
 }
 @keyframes reply-breath {
   50% { transform: scale(1.06); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 42%, transparent)); }
@@ -1071,7 +1078,7 @@ a:hover {
   vertical-align: -2px;
   border-radius: 2px;
   background: var(--accent);
-  animation: pulse 1s ease-in-out infinite;
+  animation: pulse 1s steps(15) infinite;
 }
 
 .card {
@@ -1234,6 +1241,17 @@ a:hover {
   color: var(--text-3);
 }
 
+/* The thread a sent message leaves the message box on (state/sendMotion.ts), over the chat's pane. */
+.sent-thread {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  fill: var(--accent-fill-2);
+}
+
 /* Composer ----------------------------------------------------------- */
 
 /* The chat's column (Settings › Chat width, state/chatWidth.ts): the transcript, the docks above the
@@ -1367,7 +1385,7 @@ a:hover {
   display: none;
 }
 
-.composer-row:not([data-fold='0']) > .send {
+.composer-row:not([data-fold='0']) > :is(.send, .composer-send-wrap) {
   margin-left: auto;
 }
 
@@ -1430,6 +1448,21 @@ a:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+
+.composer-send-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.composer-row .composer-busy-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  width: max-content;
+  min-width: 120px;
 }
 
 .send {
@@ -3006,7 +3039,8 @@ html[data-window='quick'] body {
   letter-spacing: 0.02em;
 }
 
-.bot-avatar img {
+.bot-avatar img,
+.bot-avatar:not(.pet-picture) canvas {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -8242,6 +8276,13 @@ a.code-link code {
   gap: 8px;
 }
 
+.shown-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
 .shown-tabs {
   flex-wrap: wrap;
 }
@@ -8684,6 +8725,16 @@ a.code-link code {
   justify-content: flex-start;
 }
 
+.decision-model-form {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.decision-model-endpoint {
+  overflow-wrap: anywhere;
+}
+
 .watch-budget-field {
   display: flex;
   align-items: center;
@@ -8932,7 +8983,7 @@ a.code-link code {
   height: 10px;
   border-radius: 50%;
   background: var(--danger);
-  animation: voice-pulse 1.2s ease-in-out infinite;
+  animation: voice-pulse 1.2s steps(18) infinite;
 }
 
 @keyframes voice-pulse {
@@ -9649,6 +9700,68 @@ a.code-link code {
   color: var(--muted, inherit);
 }
 
+.coord-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.coord-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.coord-top strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coord-top svg {
+  align-self: center;
+  flex: none;
+  transition: transform 0.15s;
+}
+.coord-head[aria-expanded='true'] .coord-top svg {
+  transform: rotate(90deg);
+}
+.coord-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.coord-text.clipped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.coord-state {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.coord-state.late {
+  color: var(--warning);
+  opacity: 1;
+}
+.coord-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.coord-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .work-card-top {
   display: flex;
   align-items: flex-start;
@@ -9805,8 +9918,19 @@ a.code-link code {
 .work-progress .usage-meter > span {
   background: var(--working);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .work-progress .usage-meter > span {
+    transition: width 0.24s ease-out;
+  }
+}
+/* A reply that went: the button says so for a moment. */
+.work-reply .round.send.sent:disabled {
+  background: var(--success);
+  color: #fff;
+  opacity: 1;
+}
 
-/* Open chat with Pin and Resolve on one row (Eric 2026-11-20); Keep {bot} out of
+/* Open chat with Pin on one row (Eric 2026-11-20); Keep {bot} out of
    this on its own row under them (Eric 2026-11-21). */
 .work-buttons {
   display: flex;
@@ -9827,8 +9951,20 @@ a.code-link code {
   height: 15px;
 }
 
-/* Pin and Resolve go together: on Open chat's row when they fit, else both
-   on the next, never one left on a row of its own. */
+/* Mark as resolved (Reopen on the Resolved list), last on every card that allows it. */
+.work-file {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-file svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Pin: on Open chat's row when it fits, else on the next. */
 .work-manage {
   margin-left: auto;
   display: flex;
@@ -9975,7 +10111,7 @@ a.code-link code {
 }
 .spinner .spinner-arc {
   transform-origin: center;
-  animation: spin 0.75s linear infinite;
+  animation: spin 0.8s steps(24) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner .spinner-arc {
@@ -10500,6 +10636,10 @@ div.agent-tool {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+/* What the call was given, over what it returned. */
+.agent-tool-given {
+  color: var(--text-3);
 }
 .agent-steer {
   display: flex;
@@ -11408,6 +11548,11 @@ div.agent-tool {
   font-size: 11px;
   white-space: nowrap;
 }
+.cron-report-head .work-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .brief-card {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -11735,7 +11880,7 @@ div.agent-tool {
     animation: live-line-in 0.18s ease-out;
   }
   .live-line:not(.waiting) .live-line-icon {
-    animation: live-line-ring 1.6s ease-in-out infinite;
+    animation: live-line-ring 1.6s steps(24) infinite;
   }
   @keyframes live-line-in {
     from {
@@ -16528,7 +16673,7 @@ button.secondary.danger {
     color-mix(in srgb, var(--work-color, var(--working)) 45%, transparent) 78%,
     var(--work-color, var(--working))
   );
-  animation: work-ring-spin 1.4s linear infinite;
+  animation: work-ring-spin 1.4s steps(42) infinite;
 }
 .work-ring.needs {
   border: 2px solid var(--warning);
@@ -17225,8 +17370,12 @@ button.ghost:disabled {
 }
 
 /* The opened card's details: a box for the chevron's aria-controls, laid out as the card's own rows. */
+/* Its own column, the card's gap in it: it folds open as one (Unfold). */
 .work-details {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .work-activity-full {
@@ -19379,7 +19528,7 @@ button.rail-brand-button:hover {
   border-radius: 50%;
   border: 2px solid var(--line);
   border-top-color: var(--accent);
-  animation: sb-spin 0.8s linear infinite;
+  animation: sb-spin 0.8s steps(24) infinite;
 }
 
 @keyframes sb-spin {
@@ -19406,7 +19555,7 @@ button.rail-brand-button:hover {
 .sb-tab-bot.using {
   width: 8px;
   height: 8px;
-  animation: sb-tab-using 1.4s ease-in-out infinite;
+  animation: sb-tab-using 1.4s steps(21) infinite;
 }
 
 @keyframes sb-tab-using {
@@ -19573,7 +19722,7 @@ button.rail-brand-button:hover {
   margin: 0 6px;
   border-radius: 50%;
   background: var(--accent);
-  animation: sb-pulse 1.4s ease-in-out infinite;
+  animation: sb-pulse 1.4s steps(21) infinite;
 }
 
 .sb-working-dot.marking {
@@ -20069,7 +20218,8 @@ button.rail-brand-button:hover {
 }
 
 /* A panel's slide holder (PanelMotion.tsx): out of the layout, so the panel keeps its place in the row. */
-.panel-motion {
+.panel-motion,
+.dock-motion {
   display: contents;
 }
 
@@ -20156,6 +20306,13 @@ button.rail-brand-button:hover {
   padding-inline: 4px;
 }
 .bot-side-kids.with-face::before {
+  content: none;
+}
+/* Between jobs: the box waits, so the next row fades in and the last one could fade out. */
+.bot-side-kids.between-jobs {
+  margin-block: 0;
+}
+.bot-side-kids.between-jobs::before {
   content: none;
 }
 .bot-side-kid {
@@ -21162,6 +21319,11 @@ button.rail-brand-button:hover {
     --chart-8: #ec4647;
   }
 }
+.shown-chart-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .shown-chart-plot {
   position: relative;
 }
@@ -22055,7 +22217,7 @@ html[data-window='pet'][data-platform='linux'] body {
   background: var(--pb-fill);
   color: var(--pb-cloud-text);
   box-shadow: 0 0 0 2px var(--pb-cloud-line), 0 10px 24px rgba(40, 30, 70, 0.18);
-  animation: pet-bubble-float 3s ease-in-out infinite;
+  animation: pet-bubble-float 3s steps(45) infinite;
 }
 .pet-look[data-bubble='cloud'] .pet-said {
   font-style: italic;
@@ -22454,7 +22616,7 @@ html[data-window='pet'][data-platform='linux'] body {
   box-shadow: 0 0 0 1px var(--accent);
 }
 .pet-draft.waiting {
-  animation: pet-draft-wait 1.4s ease-in-out infinite;
+  animation: pet-draft-wait 1.4s steps(21) infinite;
 }
 @keyframes pet-draft-wait {
   50% {

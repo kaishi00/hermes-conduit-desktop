@@ -14,7 +14,7 @@ import { STATUS_PATH as PLUGIN_STATUS_PATH, pluginStatus } from './state/plugin'
 import { hostName, rememberHostNames } from './state/hostNames'
 import { brandAlert, useAway } from './state/connectionAlert'
 import { HOST_NAME_MAX } from '@shared/hostNames'
-import type { ConnectionStatus, DockedCallStart, HostSummary, LanguageChoice, MenuAction } from '@shared/ipc'
+import type { ConnectionStatus, DockedCallStart, HostSummary, LanguageChoice, MenuAction, OpenChatRequest } from '@shared/ipc'
 import { DOCKED_CALL_TTL_MS } from '@shared/ipc'
 import { BotsHome, useReplyFace, type BotAction, type BotsDraft } from './components/BotsHome'
 import { ProjectsPane } from './components/ProjectsPane'
@@ -76,7 +76,7 @@ import {
   type WorkspaceTab,
   type WorkspaceTabs
 } from './state/workspaceTabs'
-import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID } from '@shared/chatWindows'
+import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID, mainWindowTitle } from '@shared/chatWindows'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { terminalMenuRoute } from './state/terminalMenu'
@@ -152,6 +152,7 @@ import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
   askNotification,
+  BOT_CHAT_TITLE,
   inviteNotification,
   isWatching,
   keepChatRef,
@@ -167,6 +168,7 @@ import {
   type ChatRef,
   type NotificationSpec
 } from './state/notifications'
+import { notifiedOpen, notifiedRef, type ListedChats } from './state/notificationChat'
 import { cleanTitle } from './state/text'
 import { chatReadIds, closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from './state/notificationTracking'
 import { reportNotificationRead, useNotificationClears } from './state/notificationClears'
@@ -195,6 +197,7 @@ import { inboxProfileLabel, inboxProfilesFor } from './state/inbox'
 import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
 import { ControlDock } from './components/ControlDock'
+import { DockMotion } from './components/DockMotion'
 import { useAgents } from './state/useAgents'
 import { chatPlan } from './state/plan'
 import { BotEditor } from './components/BotEditor'
@@ -253,6 +256,8 @@ import {
   takeRoomAfterSwitch,
   newChatAfterSwitch,
   takeNewChatAfterSwitch,
+  openChatAfterSwitch,
+  takeChatAfterSwitch,
   useKeptBots,
   useKeptWork,
   useListedOthers,
@@ -338,7 +343,7 @@ import { NotificationSoundSetting } from './components/NotificationSoundSetting'
 import { loadNotificationSound, playNotificationSound, withNotificationSound } from './state/notificationSound'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
-import { useHiddenRowReads } from './state/hiddenRows'
+import { holdRunningTurns, useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
@@ -1099,31 +1104,50 @@ function Shell({
     } else if (action === 'live-call') startWindowCall()
     else if (action === 'live-call-here') startLiveCall()
   }
+  /** Opens a chat another window or a notification asks for. */
+  const openAskedChat = useRef<(ref: OpenChatRequest) => void>(() => undefined)
+  openAskedChat.current = ref => {
+    setArchivedOpen(false)
+    // A notification's chat on a dashboard switched away from since, and not kept beside this one: this window goes back to it.
+    if (ref.host && ref.host !== statusUrlRef.current && !DASHBOARD_WINDOW && !keptHosts.some(h => h.url === ref.host)) {
+      const host = ref.host
+      void switchEndingCall(hostName(host)).then(goes => {
+        if (!goes) return
+        openChatAfterSwitch(host, ref)
+        switchCarrying(host)
+      })
+      return
+    }
+    // Another combined dashboard's chat (back from its window, a docked chat's notification, a docked Pulse card) docks here.
+    if (ref.host && ref.host !== statusUrlRef.current) {
+      const fresh = ref.fresh === true || !ref.storedId
+      openDockedRef.current({
+        host: ref.host,
+        id: fresh ? `new-${Date.now()}` : ref.storedId,
+        profile: ref.profile,
+        title: ref.title,
+        ...(ref.botChat ? { botChat: true } : {}),
+        ...(ref.draft ? { draft: ref.draft } : {}),
+        ...(fresh ? { fresh: true } : {})
+      }, ref.fromWindow === true)
+      return
+    }
+    // A workstream's chat opened from a chat window's card lives with its bot: the bots sidebar shows beside it.
+    // The window read it from the bot's own work and says so, since the cross-bot read here can trail a
+    // workstream just started (#428).
+    // So does a Bot Chat, as Bots opens it.
+    if (ref.botChat || landsWithBots(ref, workSessionsRef.current)) setBotsSide(true)
+    setSelected({ id: ref.storedId, profile: ref.profile, title: ref.title, ...(ref.botChat ? { botChat: true } : {}) })
+    setSection('chats')
+  }
+  useEffect(() => {
+    if (!connected || !roster.bots) return
+    const chat = takeChatAfterSwitch(statusUrlRef.current ?? '')
+    if (chat) openAskedChat.current(chat)
+  }, [connected, status.url, roster.bots])
   useEffect(() => {
     const offMenu = window.conduit.onMenu(action => runShortcut.current(action))
-    const offOpen = window.conduit.onOpenChat(ref => {
-      setArchivedOpen(false)
-      // Another combined dashboard's chat (back from its window, a docked chat's notification, a docked Pulse card) docks here.
-      if (ref.host && ref.host !== statusUrlRef.current) {
-        const fresh = ref.fresh === true || !ref.storedId
-        openDockedRef.current({
-          host: ref.host,
-          id: fresh ? `new-${Date.now()}` : ref.storedId,
-          profile: ref.profile,
-          title: ref.title,
-          ...(ref.botChat ? { botChat: true } : {}),
-          ...(ref.draft ? { draft: ref.draft } : {}),
-          ...(fresh ? { fresh: true } : {})
-        }, ref.fromWindow === true)
-        return
-      }
-      // A workstream's chat opened from a chat window's card lives with its bot: the bots sidebar shows beside it.
-      // The window read it from the bot's own work and says so, since the cross-bot read here can trail a
-      // workstream just started (#428).
-      if (landsWithBots(ref, workSessionsRef.current)) setBotsSide(true)
-      setSelected({ id: ref.storedId, profile: ref.profile, title: ref.title, ...(ref.botChat ? { botChat: true } : {}) })
-      setSection('chats')
-    })
+    const offOpen = window.conduit.onOpenChat(ref => openAskedChat.current(ref))
     if (window.conduit.platform === 'darwin') {
       return () => {
         offMenu()
@@ -1860,7 +1884,7 @@ function Shell({
   /** The open bot's workstream whose chat this is, on its open list. */
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
-  const delegates = useAgents(chat.liveId, connected, running)
+  const delegates = useAgents(chat.liveId, connected, running, selectedProfile)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const [drafting, setDrafting] = useState(false)
@@ -2781,7 +2805,10 @@ function Shell({
   )
   // A bot's background work (hidden rows) doesn't make its chat unread (state/hiddenRows).
   const hiddenRowsHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
-  useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
+  const rowReads = useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
+  // The marks the dots are drawn from: a running turn's held back (below, once the live registry is read).
+  const drawnMarks = useRef(marks)
+  const drawsUnread = useCallback((row: ChatRow) => isRowUnread(drawnMarks.current, row), [])
   const openId = chat.storedId ?? selected.id
   const openRow = openId ? list.rows?.find(row => row.id === openId) : undefined
   // The open chat reads as read, unless it was marked unread while open (state/openChatRead).
@@ -2796,7 +2823,7 @@ function Shell({
   const dmBot = dmAuthor ? dmAuthorBot(dmAuthor, glowBots) : undefined
   const dmFace = useReplyFace(dmBot)
   const inboundAuthor = dmAuthor ? { name: dmBot?.title || dmAuthor, face: dmFace } : undefined
-  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
+  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected, drawsUnread)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
     [respondConnection, reissueConnection, wakeConnection]
@@ -2866,7 +2893,20 @@ function Shell({
     ? shownTitle(workItem)
     : selected.botChat && selected.title
       ? selected.title
-      : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
+      : openBotChat
+        ? openBotChat.title
+        : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
+
+  // A dashboard's own window keeps its Hermes' name.
+  const windowChatTitle = section === 'chats' ? (dockedChat ? cleanTitle(dockedChat.title ?? '') : title) : ''
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    document.title = mainWindowTitle(windowChatTitle)
+    // Locked, signed out or on a setup screen, no chat is open to name.
+    return () => {
+      document.title = mainWindowTitle('')
+    }
+  }, [windowChatTitle])
 
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
   const menuItemsFor = (row: ChatRow, more?: { skip?: Array<keyof ChatMenuSteps>; excludingProject?: string; folder?: string }) => {
@@ -2913,7 +2953,7 @@ function Shell({
         folder: more?.folder
       },
       category: categoryStep(chatCategories, filing.row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true), filing.unpin),
-      read: { unread: isRowUnread(marks, row), toggle: () => toggleRead(row) },
+      read: { unread: isRowUnread(drawnMarks.current, row), toggle: () => toggleRead(row) },
       copy: copyToClipboard,
       exportChat: connected ? () => void exportChat(row.id, row.profile, row.title, tell) : undefined,
       remove: async () => {
@@ -2924,10 +2964,6 @@ function Shell({
     for (const key of more?.skip ?? []) delete steps[key]
     return chatMenuItems(row, steps)
   }
-  // The open chat's header menu has the chat list row's lines, in its order (desktop issue 1244). Open Beside and Open in
-  // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
-  // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
-  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
   // A chat in the Projects view (issue 1172): the menu its row has in the chat list, built from that row when the list
   // holds it, else from what the project lists (a Pin or Archive line only where the project's data says which it is).
   const projectChatMenu = (item: ProjectChat, projectId: string) => {
@@ -3692,10 +3728,6 @@ function Shell({
   // A project's chats draw their dots as their chat rows do: the list's copy when it has one, and the
   // open chat only when marked unread by hand (Unread dot on projects).
   const shownOpenId = dockedChat ? null : openId
-  const projectChatUnread = useCallback(
-    (chat: ProjectChat) => projectChatUnreadIn(marks, chat, list.rows, shownOpenId),
-    [marks, list.rows, shownOpenId]
-  )
   const waitingIds = useMemo(() => {
     const ids = new Set<string>()
     for (const [id, state] of liveStatus) if (state === 'waiting') ids.add(id)
@@ -3703,6 +3735,20 @@ function Shell({
     if (openRequests.length && chat.storedId) ids.add(chat.storedId)
     return ids
   }, [liveStatus, waiting.rows, openRequests.length, chat.storedId])
+  const shownMarks = useMemo(
+    () => holdRunningTurns(marks, list.rows, rowReads, runningIds, waitingIds),
+    [marks, list.rows, rowReads, runningIds, waitingIds]
+  )
+  drawnMarks.current = shownMarks
+  // The open chat's header menu has the chat list row's lines, in its order (desktop issue 1244). Open Beside and Open in
+  // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
+  // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
+  // Built after `drawnMarks` holds this render's marks: its read line is worked out as it's built.
+  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
+  const projectChatUnread = useCallback(
+    (chat: ProjectChat) => projectChatUnreadIn(shownMarks, chat, list.rows, shownOpenId),
+    [shownMarks, list.rows, shownOpenId]
+  )
   // What each tab shows: its chat's title as the list has it (the open chat's as its header has it), its bot, and
   // whether it works or waits on you, as its row does.
   const tabLabel = (tab: WorkspaceTab): TabLabel => {
@@ -3730,13 +3776,14 @@ function Shell({
   // The pick's row title only while the pane holds the picked chat: for a render after a pick it still holds the
   // last one, whose untitled ref mustn't take the new row's title.
   const paneIsPick = isPanePick(chat.storedId, selected.id)
-  const notifyTitle = notificationTitleFor({ pick: paneIsPick, workItem, botChat: selected.botChat, title, chatTitle: chat.title, selectedTitle: selected.title })
+  const notifyTitle = notificationTitleFor({ pick: paneIsPick, workItem, botChat: selected.botChat === true || !!openBotChat, title, chatTitle: chat.title, selectedTitle: selected.title })
   // Kept only while the live session is the pick's profile's (keepChatRef).
   keepChatRef(chats.current, chat.liveId, chat.profile, selectedProfile, {
     storedId: chat.storedId,
     profile: selectedProfile,
     title: notifyTitle || undefined,
-    bot: botTitle
+    bot: botTitle,
+    ...((paneIsPick && (selected.botChat === true || !!openBotChat)) || chat.title?.trim() === BOT_CHAT_TITLE ? { botChat: true } : {})
   })
   const titleFor = useCallback(
     (sessionId: string) => chats.current.get(sessionId)?.title ?? waiting.rows.find(row => row.sessionIds.includes(sessionId))?.title,
@@ -3763,11 +3810,11 @@ function Shell({
       sources: hiddenSourcesReader(),
       host: markHost
     }
-    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(marks, row, row.id === readRow?.id))
+    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(shownMarks, row, row.id === readRow?.id))
     // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
     return badgeCount(badgeMode, needsCount, badgeWaiting, [...unreadIds, ...botsUnreadIds])
     // listHiding: read Show in All and the filters' choices again once the list changes one.
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, shownMarks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
@@ -3790,43 +3837,50 @@ function Shell({
   watching.current = { liveId: chat.liveId, onChats: section === 'chats' && !dockedChat }
   // A reply in the chat on screen sends the phone no push while a turn runs in it here (chatOnScreen.ts).
   useChatOnScreen(selectedProfile, [chat.liveId, chat.storedId], running, section === 'chats' && !dockedChat, connected, status.url ?? '')
+  const listedChats = useRef<() => ListedChats>(() => ({ host: '', bots: [], rows: [], waiting: [] }))
+  listedChats.current = () => ({ host: status.url ?? '', bots: rosterAll, rows: list.rows ?? [], waiting: waiting.rows })
+  /** What this window knows of the chat an event names: `ref` for one only the plugin could name (quietTurns.ts). */
+  const notifiedChat = useCallback((sessionId: string, ref?: ChatRef, host = statusUrlRef.current ?? '') => {
+    const kept = chats.current.get(sessionId) ?? ref
+    return notifiedRef({ sessionId, ids: chatIdsOf(sessionId, kept?.storedId, waitingRowsRef.current), ref: kept, host }, listedChats.current())
+  }, [])
   const notify = useCallback(
     async (
       spec: NotificationSpec,
       sessionId: string,
-      meta: { kind: 'completion' | 'waiting'; requestId?: string; profile?: string } = { kind: 'completion' }
+      meta: { kind: 'completion' | 'waiting'; requestId?: string; profile?: string; ref?: ChatRef } = { kind: 'completion' }
     ) => {
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
       // window does, and a click brings that window up: found by the ids this window knows the chat by, a chat it
       // never opened (popped out from a row) by a waiting row's.
-      const storedIds = chatIdsOf(sessionId, chats.current.get(sessionId)?.storedId, waitingRowsRef.current)
+      const storedIds = chatIdsOf(sessionId, (chats.current.get(sessionId) ?? meta.ref)?.storedId, waitingRowsRef.current)
       const where = await window.conduit.chatWindowOf(sessionId, false, storedIds)
       if (where === 'watching' || where === 'open') return
-      const n = showSpec(spec)
+      const host = statusUrlRef.current ?? ''
+      // The chat may move on before the click: compacted into a new session, or this window on another dashboard.
+      const opens = () => notifiedOpen(notifiedChat(sessionId, meta.ref, host), host)
+      const n = showSpec(spec, opens())
       trackNotification(n, {
         tag: spec.tag,
         kind: meta.kind,
         sessionIds: [...new Set([sessionId, ...storedIds].filter(Boolean))],
         ...(meta.requestId ? { requestId: meta.requestId } : {}),
-        host: statusUrlRef.current ?? '',
+        host,
         profile: meta.profile ?? chats.current.get(sessionId)?.profile,
         shownAt: Date.now()
       })
       n.onclick = async () => {
         // A chat in a window of its own opens there.
         if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return
+        const chat = opens()
+        // By way of the main process: this screen has gone once the window shows another dashboard, and it finds the one that's there.
+        if (chat) return window.conduit.openChat(chat)
         window.conduit.window.show()
-        const ref = chats.current.get(sessionId)
-        if (ref?.storedId) {
-          setSelected({ id: ref.storedId, profile: ref.profile, title: ref.title })
-          setSection('chats')
-        } else {
-          setSection('needs')
-        }
+        setSection('needs')
       }
     },
-    []
+    [notifiedChat]
   )
   const turnReplies = useRef(new TurnReplies())
   useEffect(
@@ -3844,9 +3898,10 @@ function Shell({
         if (event.type !== 'message.complete' || isWatching(sid, watching.current.liveId, watching.current.onChats)) return
         // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
         if (panelChatDrawn(sid, chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current))) return
-        const spec = turnNotification(sid, event.payload, chats.current.get(sid), end?.streamed)
+        // Named once the plugin has answered; asked first whether there is anything to tell.
+        const tells = turnNotification(sid, event.payload, undefined, end?.streamed)
         // Notifications off: the mutes aren't asked at all (desktop#539).
-        if (!spec || mutedRef.current(sid) || !notificationsEnabled()) return
+        if (!tells || mutedRef.current(sid) || !notificationsEnabled()) return
         // A mute set on another device since the last read: asked then, each
         // profile's answer shared for a few seconds by the turns after it. A
         // chat this window never opened is asked under what Needs you knows
@@ -3860,15 +3915,16 @@ function Shell({
           turnNotifies(muteHttp, chatMuteRef.current, target, muteProfilesRef.current, turnMuteReadsRef.current),
           turnDecision(muteHttp, ids, profiles, end?.startedAt ?? null)
         ]).then(([notifies, decision]) => {
+          if (!notifies || decision.quiet) return
+          // A chat this window never opened: the plugin says which it is.
+          const ref = decision.chat && { storedId: decision.chat.sessionId, profile: decision.chat.profile }
+          const known = notifiedChat(sid, ref)
+          const spec = turnNotification(sid, event.payload, known, end?.streamed)
           // Titled with where the chat lives, as the phone's push is (plugin 0.211+).
-          if (notifies && !decision.quiet)
-            void notify(placedNotification(spec, decision.place, chats.current.get(sid)), sid, {
-              kind: 'completion',
-              profile: target.profile ?? chats.current.get(sid)?.profile
-            })
+          if (spec) void notify(placedNotification(spec, decision.place, known), sid, { kind: 'completion', profile: target.profile ?? known?.profile, ref })
         })
       }),
-    [notify]
+    [notify, notifiedChat]
   )
   const notified = useRef(new Set<string>())
   useEffect(() => {
@@ -3878,7 +3934,7 @@ function Shell({
       if (isWatching(request.sessionId, watching.current.liveId, watching.current.onChats)) continue
       // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
       if (panelChatDrawn(request.sessionId, chatIdsOf(request.sessionId, chats.current.get(request.sessionId)?.storedId, waitingRowsRef.current))) continue
-      void notify(requestNotification(request, chats.current.get(request.sessionId)), request.sessionId, {
+      void notify(requestNotification(request, notifiedChat(request.sessionId)), request.sessionId, {
         kind: 'waiting',
         requestId: request.id,
         profile:
@@ -3887,7 +3943,7 @@ function Shell({
           waitingRowsRef.current.find(row => row.sessionIds.includes(request.sessionId))?.profile
       })
     }
-  }, [requests, notify])
+  }, [requests, notify, notifiedChat])
 
   const openWaiting = useCallback(
     (row: WaitingRow) => {
@@ -4466,7 +4522,7 @@ function Shell({
   useEffect(() => {
     if (missedRing) missBusyRing.current(missedRing)
   }, [missedRing?.id])
-  const answerRingChatRef = useRef<(call: Ring) => void>(() => undefined)
+  const missedChat = useRef<(call: Ring) => OpenChatRequest | null>(() => null)
   const declineRing = (call: Ring, missed: boolean) => {
     rings.dismiss(call)
     // A test ring declined or missed leaves no missed call and tells Hermes nothing: no chat has it.
@@ -4478,25 +4534,21 @@ function Shell({
       const n = showNotification(call.name ? t('Missed call from {name}', { name: call.name }) : t('Missed call from Hermes'), {
         body: call.body || call.reason,
         tag: `missed-${call.id}`
-      })
+      }, missedChat.current(call))
       trackNotification(n, { tag: `missed-${call.id}`, kind: 'other', sessionIds: call.sessionIds, host: statusUrlRef.current ?? '', profile: call.profile, shownAt: Date.now() })
       n.onclick = () => {
-        window.conduit.window.show()
-        answerRingChatRef.current(call)
+        // By way of the main process, as a reply's click: this screen may have gone with its dashboard.
+        const chat = missedChat.current(call)
+        if (chat) window.conduit.openChat(chat)
+        else window.conduit.window.show()
       }
     }
   }
-  const answerRingChat = (call: Ring) => {
+  /** A missed call's chat, on the dashboard it rang on. */
+  missedChat.current = call => {
     const target = ringChatTarget(call, statusUrl, list.rows ?? [], otherChats ?? [])
-    if (!target.id) return
-    if (target.far && target.host) {
-      openDocked(farChatWindow({ host: target.host, id: target.id, profile: target.profile, title: target.title }))
-      return
-    }
-    setSelected({ id: target.id, profile: target.profile, title: target.title })
-    setSection('chats')
+    return target.id ? { storedId: target.id, profile: target.profile, title: target.title, host: target.host ?? statusUrl } : null
   }
-  answerRingChatRef.current = answerRingChat
   // While an update started here has Hermes away, the banner follows it instead of a bare "reconnecting".
   const hostUpdate = useHostActions(status.url ?? '').update
   // A downloaded Conduit update waits for a restart: Settings' rail button says so with a dot.
@@ -5095,7 +5147,7 @@ function Shell({
                   onRename={(row, title) => void chatAction(row, { title })}
                   onArchive={connected ? row => changeArchived(row, true) : undefined}
                   onArchived={connected ? () => setArchivedOpen(true) : undefined}
-                  marks={marks}
+                  marks={shownMarks}
                   onStar={row => updateMarks(current => toggleStar(current, row))}
                   onToggleRead={toggleRead}
                   isDone={chatDone.available ? isRowDone : undefined}
@@ -5209,7 +5261,9 @@ function Shell({
                 menu={headerMenu}
               />
               {/* A question the bot asked here that waits past its turn. */}
-              <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+              <DockMotion chatKey={selected.id ?? 'new'}>
+                <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+              </DockMotion>
               <FileLinks.Provider value={fileLinks}>
                 <ReviewChatContext.Provider value={reviewChat}>
                 <CardChatContext.Provider value={cardChat}>
@@ -5218,6 +5272,7 @@ function Shell({
                   <ConnectionActionsContext.Provider value={connectionActions}>
                     <LiveTranscript
                       store={transcriptStore}
+                      coordinatorRows={workItem?.coordinatorRows}
                       chatId={selected.id || undefined}
                       keepsPlace={keepsPlace}
                       loading={loading}
@@ -5336,53 +5391,56 @@ function Shell({
                   </>
                 ) : null}
               </div>
-              <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
-              <BackgroundWorkDock
-                agents={delegates.agents}
-                running={running}
-                chatKey={selected.id ?? 'new'}
-                steer={delegates.steer}
-                stop={delegates.stop}
-                tail={delegates.tail}
-                processes={delegates.processes}
-                kill={delegates.kill}
-                tasks={chatTasks.tasks}
-                bots={roster.bots}
-                onTasksChanged={() => void chatTasks.refresh()}
-                onOpenTask={task => {
-                  setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
-                  setSection('tasks')
-                }}
-              />
-              <PlanDock plan={shownPlan} running={running} chatKey={selected.id ?? 'new'} />
-              {takeover ? (
-                <div className="takeover-offer" role="status">
-                  <span>{openElsewhereMessage(owner(takeover.surface))}</span>
-                  <button
-                    className="primary"
-                    disabled={takeover.busy || !connected}
-                    onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
-                  >
-                    {t('Take over this chat')}
-                  </button>
-                </div>
-              ) : null}
-              {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
-              <LiveWorkDock work={liveWork} running={running} />
-              <ChatQueueDock
-                rows={queue}
-                chatKey={selected.id ?? 'new'}
-                busyMode={running ? busyMode : undefined}
-                onSendNow={sendQueuedNow}
-                onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
-                onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
-                onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
-                onCancel={cancelQueued}
-                onDiscard={discardLost}
-                onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
-              />
+              <DockMotion chatKey={selected.id ?? 'new'}>
+                <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
+                <BackgroundWorkDock
+                  agents={delegates.agents}
+                  running={running}
+                  chatKey={selected.id ?? 'new'}
+                  steer={delegates.steer}
+                  stop={delegates.stop}
+                  tail={delegates.tail}
+                  processes={delegates.processes}
+                  kill={delegates.kill}
+                  tasks={chatTasks.tasks}
+                  bots={roster.bots}
+                  onTasksChanged={() => void chatTasks.refresh()}
+                  onOpenTask={task => {
+                    setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                    setSection('tasks')
+                  }}
+                />
+                <PlanDock plan={shownPlan} running={running} chatKey={selected.id ?? 'new'} />
+                {takeover ? (
+                  <div className="takeover-offer" role="status">
+                    <span>{openElsewhereMessage(owner(takeover.surface))}</span>
+                    <button
+                      className="primary"
+                      disabled={takeover.busy || !connected}
+                      onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
+                    >
+                      {t('Take over this chat')}
+                    </button>
+                  </div>
+                ) : null}
+                {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
+                <LiveWorkDock work={liveWork} running={running} />
+                <ChatQueueDock
+                  rows={queue}
+                  chatKey={selected.id ?? 'new'}
+                  busyMode={running ? busyMode : undefined}
+                  onSendNow={sendQueuedNow}
+                  onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+                  onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
+                  onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
+                  onCancel={cancelQueued}
+                  onDiscard={discardLost}
+                  onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
+                />
+              </DockMotion>
               <Composer
                 stageFiles={petFiles}
+                chooseBusyMode
                 pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
                 pluginPrimary
                 compressing={compressing}
@@ -6635,7 +6693,7 @@ function Settings({
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
-          after={config => <LiveActivitySetting cardsStayOpen={toolCardsOpen(config) === 'always'} />}
+          after={config => <LiveActivitySetting cardsStayOpen={!!config && toolCardsOpen(config) === 'always'} />}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}
