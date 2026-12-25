@@ -29,6 +29,7 @@ let reads: string[] = []
 const RUNNING = { admission_id: 'adm-running', input_id: 'i-1', text: 'first', status: 'started', steering: false }
 let rows: unknown[] = []
 let prompts: unknown[] = []
+let asked: unknown[] = []
 
 const refusal = (reason: string) => ({ ok: false, error: reason, code: 4001, reason })
 
@@ -43,6 +44,7 @@ beforeEach(() => {
   reads = []
   rows = [RUNNING]
   prompts = []
+  asked = []
   ;(window as unknown as { conduit: unknown }).conduit = {
     rpcOutcome: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params: { ...params } })
@@ -51,7 +53,7 @@ beforeEach(() => {
         return typeof answer === 'function' ? (answer as (p: Record<string, unknown>) => unknown)(params) : answer
       }
       if (method === 'session.resume') {
-        if (params.omit_messages) return { ok: true, result: { session_id: String(params.session_id), running, execution_generation: 7, pending: rows, prompts } }
+        if (params.omit_messages) return { ok: true, result: { session_id: String(params.session_id), running, execution_generation: 7, pending: rows, prompts, open_requests: asked } }
         return { ok: true, result: { session_id: 'live-a', stored_session_id: 'a', messages: [] } }
       }
       if (method === 'session.redirect') return params.execution_generation === 7 ? { ok: true, result: { status: 'redirected', text: params.text } } : refusal('invalid_params')
@@ -341,6 +343,24 @@ describe('a message with files into a running turn', () => {
     await say(hook)
     // `starting` is what the dock holds back for a moment; a message that really waits keeps showing.
     expect(hook.result().queue.filter(row => row.status === 'queued').map(row => [row.text, row.starting === true])).toEqual([['an older one', false], ['see this', true]])
+    // A Stop that holds the queue: no turn is ending any more, so it waits like any other.
+    const [, , mine] = [RUNNING, waiting, hook.result().queue.find(row => row.text === 'see this')!]
+    act(() => listeners.forEach(l => l({ type: 'session.info', session_id: 'live-a', payload: { running: false, queue_held: true, pending: [{ admission_id: 'adm-1', input_id: mine.inputId, text: 'see this', status: 'queued', sequence: 2 }] } })))
+    expect(hook.result().queue.map(row => [row.text, row.starting === true])).toEqual([['see this', false]])
+  })
+
+  it('sent again on a reopened chat, it still names the first turn, never a later one', async () => {
+    const hook = await runningChat()
+    let refused = false
+    answers['prompt.submit'] = () => {
+      if (refused) return { ok: true, result: { status: 'queued', admission_id: 'adm-1' } }
+      refused = true
+      rows = [{ ...RUNNING, admission_id: 'adm-later' }]
+      return { ok: false, error: 'permission_denied', code: 4001, reason: 'permission_denied', detail: 'resume required' }
+    }
+    await say(hook)
+    expect(sent('prompt.submit').map(c => c.params.interrupt_admission_id)).toEqual(['adm-running', 'adm-running'])
+    expect(sent('prompt.submit')[1]?.params.submission_id).toBe(sent('prompt.submit')[0]?.params.submission_id)
   })
 
   it('names the turn before the upload, so a slow one never stops a turn that began meanwhile', async () => {
@@ -379,6 +399,7 @@ describe('a message with files into a running turn', () => {
 
   it.each([
     ['an approval or question is open', () => void (prompts = [{ kind: 'approval', prompt_id: 'p' }])],
+    ['a password is asked for', () => void (asked = [{ id: 'srq-1', method: 'sudo', params: {} }])],
     ['Hermes names no running turn', () => void (rows = [{ ...RUNNING, status: 'queued' }])],
     ['only a message being steered in is listed', () => void (rows = [{ ...RUNNING, steering: true }])],
     ['the snapshot is refused', () => void (answers['session.resume'] = refusal('not_found'))]

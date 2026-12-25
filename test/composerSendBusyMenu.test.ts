@@ -254,6 +254,13 @@ describe('Send button, a mode for one message', () => {
     expect(sent).toEqual([{ text: 'hello', extras: { busyMode: mode } }])
   })
 
+  it('is offered with a file whose words start like a command, which go as a message', async () => {
+    await render({ running: true, chooseBusyMode: true, canAttach: true, filesInterrupt: true }, '/note this is the one')
+    expect(sendButton().title).toBe('Send')
+    await attach()
+    expect(sendButton().title).toBe('Send. Hold to queue or interrupt')
+  })
+
   it('is not offered with a file where Hermes only queues files', async () => {
     await render({ running: true, chooseBusyMode: true, canAttach: true })
     await attach()

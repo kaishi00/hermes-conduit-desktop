@@ -882,9 +882,10 @@ export function Composer({
   const dictating = recorder.recording || transcribing
   const canSend = !disabled && hasContent && staging === 0 && !dictating
   // Offered only where a mode means something: a chat's turn is running, the message can go, its files (if any) can stop
-  // the reply, and it is not a slash command (its send drops the mode). A reply takes no files, so those never steer.
+  // the reply, and it is not a slash command (its send drops the mode; with files it goes as a message). A reply takes
+  // no files, so those never steer.
   const hasFiles = attachments.length > 0
-  const busyOffered = !!chooseBusyMode && running && canSend && (!hasFiles || !!filesInterrupt) && !looksLikeSlashCommand(text)
+  const busyOffered = !!chooseBusyMode && running && canSend && (hasFiles ? !!filesInterrupt : !looksLikeSlashCommand(text))
   const busyModes: readonly BusyMode[] = hasFiles ? ['queue', 'interrupt'] : ['steer', 'queue', 'interrupt']
   busyOfferedRef.current = busyOffered
   // No longer offered, or another chat's draft: a hold under way, an open menu and a held-open mark all end.

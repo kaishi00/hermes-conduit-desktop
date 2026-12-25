@@ -558,10 +558,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** The open chat's queue on the Webapp; empty on `hermes dashboard`, which keeps none. */
   const [queued, setQueue] = useState<QueuedPrompt[]>([])
   // The message (by its submission id) that stopped the reply and goes next. Hermes lists it as waiting until that
-  // reply has ended: it is about to start, so the dock gives it the same moment before drawing it.
+  // reply has ended: it is about to start, so the dock gives it the same moment before drawing it. With no turn
+  // listed as started there (a Stop holding the queue, say), it really waits.
   const [nextUp, setNextUp] = useState<string | null>(null)
   const queue = useMemo(
-    () => (nextUp ? queued.map(row => (row.inputId === nextUp && row.status === 'queued' ? { ...row, starting: true } : row)) : queued),
+    () => (nextUp && queued.some(row => row.status === 'started' && !row.steering) ? queued.map(row => (row.inputId === nextUp && row.status === 'queued' ? { ...row, starting: true } : row)) : queued),
     [queued, nextUp]
   )
   /** When each forwarded send was held (ms): a live-work read asked before that can't know it yet. */
@@ -1417,6 +1418,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
           })
         let uploaded: UploadOutcome | null = null
+        /** The turn a message with files stops, once it was looked for; null for one that waits its turn. */
+        let stops: string | null | undefined
         const turnAhead = () =>
           transcriptRef.current.running ||
           transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
@@ -1487,9 +1490,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // and goes next instead (`interrupt_admission_id`, hermes-agent 71ee94d9a1): Hermes keeps the message first, then
         // stops only the turn named here, before the upload. With Steer or Queue, while Hermes compresses the chat or
         // waits on the user, and on `hermes dashboard`, it waits its turn.
-        let stops: string | null = null
+        // Named once: the same message sent again on a reopened chat never stops a later turn.
         const turnNamed = transcriptRef.current.turnAdmission
-        if (sessionAuthority && attachments.length && !options.voiceWords && !options.spoken && hadInFlightTurn && !createdStoredId && !lostRows(queueRef.current).length) {
+        if (sessionAuthority && attachments.length && !options.voiceWords && !options.spoken && hadInFlightTurn && !createdStoredId && !lostRows(queueRef.current).length && stops === undefined) {
+          stops = null
           const stored = chatRef.current.storedId
           const mode = options.busyMode ?? (await profileBusyMode(path => sendHttp('GET', path), profile))
           // One that can't be read stops nothing: the message waits, which loses nothing.
@@ -1567,7 +1571,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
               if (options.spoken && (busyCandidate || transcriptRef.current.running)) throw e
               delete params.queued
               receipt = await sendRpc('prompt.submit', params)
-            } else if ('interrupt_admission_id' in params && e instanceof GatewayError && e.reason === 'invalid_params') {
+            } else if ('interrupt_admission_id' in params && ((e instanceof GatewayError && e.reason === 'invalid_params') || refusesUnknownParam(e, 'interrupt_admission_id'))) {
               // A Hermes from before it (1.0.7) admitted nothing: under the same submission id, the message waits its turn.
               delete params.interrupt_admission_id
               receipt = await sendRpc('prompt.submit', params)
