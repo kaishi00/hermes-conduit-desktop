@@ -17,18 +17,18 @@ const unsent = new Map<string, Kept>()
 const boxes = new Map<string, { place: GuestDraftPlace; words: string }>()
 const listeners = new Set<() => void>()
 
-const keyOf = (place: GuestDraftPlace) => JSON.stringify([place.owner, place.bot, place.share ?? null, place.chat])
+export const placeKey = (place: GuestDraftPlace) => JSON.stringify([place.owner, place.bot, place.share ?? null, place.chat])
 const changed = () => { for (const listener of listeners) listener() }
 
 /** Returned words go after what's there, as everywhere in Conduit. */
 export const joinWords = (words: string, returned: string) => (words ? `${words}\n\n${returned}` : returned)
 
 /** Oldest first; the same array until it changes (a store's snapshot must be stable). */
-export const unsentWords = (place: GuestDraftPlace): readonly string[] => unsent.get(keyOf(place))?.words ?? NONE
+export const unsentWords = (place: GuestDraftPlace): readonly string[] => unsent.get(placeKey(place))?.words ?? NONE
 
 export function keepUnsentWords(place: GuestDraftPlace, text: string): void {
   if (!text.trim()) return
-  unsent.set(keyOf(place), { place, words: [...unsentWords(place), text] })
+  unsent.set(placeKey(place), { place, words: [...unsentWords(place), text] })
   changed()
 }
 
@@ -36,29 +36,29 @@ export function keepUnsentWords(place: GuestDraftPlace, text: string): void {
 export function takeUnsentWords(place: GuestDraftPlace, newest = false): string | null {
   const words = unsentWords(place)
   if (!words.length) return null
-  if (newest && words.length > 1) unsent.set(keyOf(place), { place, words: words.slice(0, -1) })
-  else unsent.delete(keyOf(place))
+  if (newest && words.length > 1) unsent.set(placeKey(place), { place, words: words.slice(0, -1) })
+  else unsent.delete(placeKey(place))
   changed()
   return newest ? words.at(-1)! : words.reduce(joinWords, '')
 }
 
-export const boxWords = (place: GuestDraftPlace): string => boxes.get(keyOf(place))?.words ?? ''
+export const boxWords = (place: GuestDraftPlace): string => boxes.get(placeKey(place))?.words ?? ''
 
 export function setBoxWords(place: GuestDraftPlace, words: string): void {
-  if (words) boxes.set(keyOf(place), { place, words })
-  else boxes.delete(keyOf(place))
+  if (words) boxes.set(placeKey(place), { place, words })
+  else boxes.delete(placeKey(place))
 }
 
 /** A new chat got its id: its words follow it. */
 export function moveWords(from: GuestDraftPlace, to: GuestDraftPlace): void {
-  if (keyOf(from) === keyOf(to)) return
+  if (placeKey(from) === placeKey(to)) return
   const box = boxWords(from)
   setBoxWords(from, '')
-  if (box) setBoxWords(to, box)
+  if (box) setBoxWords(to, joinWords(boxWords(to), box))
   const words = unsentWords(from)
   if (!words.length) return
-  unsent.delete(keyOf(from))
-  unsent.set(keyOf(to), { place: to, words: [...unsentWords(to), ...words] })
+  unsent.delete(placeKey(from))
+  unsent.set(placeKey(to), { place: to, words: [...unsentWords(to), ...words] })
   changed()
 }
 

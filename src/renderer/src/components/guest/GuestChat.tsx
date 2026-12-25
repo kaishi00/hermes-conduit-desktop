@@ -12,7 +12,7 @@ import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSend
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, fitsMessage } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, pasteLeftOutMessage, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
 import { LONG_PASTE_CHARACTERS, displayName, pastedTextName } from '../../state/attachments'
-import { boxWords, joinWords, keepUnsentWords, moveWords, setBoxWords, takeUnsentWords, useUnsentWords, type GuestDraftPlace } from '../../state/guestUnsent'
+import { boxWords, joinWords, keepUnsentWords, moveWords, placeKey, setBoxWords, takeUnsentWords, useUnsentWords, type GuestDraftPlace } from '../../state/guestUnsent'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestClassicBar } from './GuestClassicBar'
@@ -189,9 +189,17 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     return kept
   }, [api, inbox, bot.id, bot.share, newDraft])
 
-  // Words refused while this chat was closed are in its box when it opens again.
+  // Words refused while this chat was closed are in its box when it opens again. Taken once per place, outside
+  // the updater: StrictMode replays mount effects and runs updaters twice, and a second take would empty the strip.
+  const boxTakenFor = useRef<string | null>(null)
   useEffect(() => {
-    if (!draftRef.current) setDraft((now) => now || (takeUnsentWords(placeOf(chatRef.current), true) ?? ''))
+    const place = placeOf(chatRef.current)
+    const key = placeKey(place)
+    if (boxTakenFor.current === key) return
+    boxTakenFor.current = key
+    if (draftRef.current) return
+    const words = takeUnsentWords(place, true)
+    if (words) setDraft((now) => now || words)
   }, [placeOf])
 
   // One flight per open chat. Coalesce refreshes (including a turn closing while we
@@ -545,6 +553,12 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         }
         setStagedVoice(kept.value)
         return false
+      }
+      // Sent: the newer recording replaces the refused one, in the box too.
+      const older = stagedVoiceRef.current
+      if (older && older.upload !== kept.value.upload) {
+        void api.unstage(inbox, older.upload)
+        setStagedVoice((now) => (now?.upload === older.upload ? null : now))
       }
       return true
     } finally {

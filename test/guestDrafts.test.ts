@@ -9,7 +9,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { act, createElement } from 'react'
+import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GuestAccessStore, memoryVault } from '../src/main/guestAccess'
@@ -113,7 +113,7 @@ afterEach(async () => {
   words.keepWordsOnlyFor([])
 })
 
-async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina', classic = false) {
+async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina', classic = false, strict = false) {
   const path = '../src/renderer/src/components/guest/GuestChat.tsx'
   const { GuestChat } = await import(/* @vite-ignore */ path) as { GuestChat: never }
   const owner = pc.service().owners()[0] as GuestOwner
@@ -121,7 +121,8 @@ async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(GuestChat, { owner, bot: row, chat, shared: false, classic } as never)))
+  const element = createElement(GuestChat, { owner, bot: row, chat, shared: false, classic } as never)
+  await act(async () => root.render(strict ? createElement(StrictMode, null, element) : element))
   await wait(20)
   let closed = false
   const close = () => { if (!closed) act(() => root.unmount()); closed = true }
@@ -408,6 +409,12 @@ describe("a guest's refused words", () => {
     const pc = computer()
     await pc.join()
     const chat = await openChat(pc)
+    // An older refused message waits beside the one this chat will refuse.
+    const path = '../src/renderer/src/state/guestUnsent.ts'
+    const words = await import(/* @vite-ignore */ path) as typeof import('../src/renderer/src/state/guestUnsent')
+    const furina = pc.service().owners()[0].bots.find((b) => b.id === 'furina')!
+    const place = { owner: OWNER.inbox, bot: 'furina', chat: 'c_1', ...(furina.share ? { share: furina.share } : {}) }
+    words.keepUnsentWords(place, 'Older refused')
     pc.owner.send = 'hold'
     await chat.type('First message')
     await chat.enter()
@@ -415,10 +422,11 @@ describe("a guest's refused words", () => {
     chat.close()
     pc.answer({ ok: false, code: 'busy' })
     await wait(50)
-    const other = await openChat(pc, 'c_2')
+    // StrictMode runs the mount effect and its updaters twice: the refused words are taken once.
+    const other = await openChat(pc, 'c_2', 'furina', false, true)
     expect([other.box().value, other.unsent()]).toEqual(['', []])
-    const again = await openChat(pc)
-    expect([again.box().value, again.unsent()]).toEqual(['First message', []])
+    const again = await openChat(pc, 'c_1', 'furina', false, true)
+    expect([again.box().value, again.unsent()]).toEqual(['First message', ['Older refused']])
     expect(pc.sends()).toHaveLength(1)
   })
 
@@ -496,5 +504,19 @@ describe("a guest's refused words", () => {
     expect(words.unsentWords(again)).toEqual([])
     words.keepWordsOnlyFor([{ inbox: 'i_a', joined: true, bots: [{ id: 'furina', share: 's2' }] }])
     expect([words.unsentWords(place), words.unsentWords(other), words.boxWords(other)]).toEqual([[], [], ''])
+  })
+
+  it('moveWords joins both the box and the refused words where they land', async () => {
+    const path = '../src/renderer/src/state/guestUnsent.ts'
+    const words = await import(/* @vite-ignore */ path) as typeof import('../src/renderer/src/state/guestUnsent')
+    const from = { owner: 'i_move', bot: 'furina', chat: 'new' }
+    const to = { owner: 'i_move', bot: 'furina', chat: 'c_9' }
+    words.setBoxWords(from, 'Typed before')
+    words.setBoxWords(to, 'Already in the box')
+    words.keepUnsentWords(from, 'Refused before')
+    words.keepUnsentWords(to, 'Refused after')
+    words.moveWords(from, to)
+    expect([words.boxWords(from), words.boxWords(to)]).toEqual(['', 'Already in the box\n\nTyped before'])
+    expect([words.unsentWords(from), words.unsentWords(to)]).toEqual([[], ['Refused after', 'Refused before']])
   })
 })
