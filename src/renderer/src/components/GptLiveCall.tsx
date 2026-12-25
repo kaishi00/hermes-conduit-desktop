@@ -542,7 +542,7 @@ export function GptLiveCall({
   // `answers` false: work inside "Call me:", which never answers the chat's question.
   const delegate = (id: string, text: string, answers = true, reserved?: string) => {
     // A lookup isn't the work the user asked for.
-    if (!isLookupDelegation(text)) claim.current.acted()
+    if (!isLookupDelegation(text) && !markedPhoneRead(text, phoneRef.current.tools)) claim.current.acted()
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)
     if (!said) {
       const number = readChatMarker(text)

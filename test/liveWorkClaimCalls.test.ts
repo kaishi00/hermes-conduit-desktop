@@ -459,6 +459,20 @@ describe('a reply the user cut into, and what else reaches the voice meanwhile',
     act(() => root.unmount())
   })
 
+  it('Gemini: a picture nobody answered hides no later claim', async () => {
+    const { root, draw } = await mount('GeminiLiveCall')
+    const gemini = mode('Gemini')
+    await gemini.up()
+    draw({ pictureNote: { id: 1, kind: 'picture', change: 'shown', frame: null } })
+    await quietFor(3000)
+    expect(given(gemini)).toContain('picture')
+    await gemini.user('Create a note with the dimensions.')
+    await gemini.model("I've created the note.")
+    await quietFor(10_000)
+    expect(notes(gemini)).toBe(1)
+    act(() => root.unmount())
+  })
+
   it("GPT-Live: a chat lookup isn't the work, and a note the peer refused goes again", async () => {
     const { root } = await mount('GptLiveCall')
     const live = mode('GPT-Live')

@@ -22,16 +22,19 @@ export const TOLD_MS = 30_000
  * however small (a card on the screen, asking first), can make "I've added it" true, so it counts. So do list_jobs,
  * read_last_reply and read_chat: what they return can say that earlier work is done.
  */
-const LOOKUPS = new Set(['web_search', 'recall_memory', 'find_chat', 'open_chat', 'conduit_health', 'conduit_location'])
-/** The same, as GPT-Live marks them on a delegation. */
-const LOOKUP_MARKER = /^\s*(?:look\s*-?\s*up\s*:|(?:find|open)\s+chat\b|(?:health|location)\s*:)/i
+const LOOKUPS = new Set(['web_search', 'recall_memory', 'find_chat', 'open_chat'])
+/** The phone's own data, whichever kinds the host lists (/voice-tools): a call only reads it. */
+const PHONE_READ = 'conduit_'
+/** The same, as GPT-Live marks them on a delegation. The phone's reads aren't here: their markers come from the host. */
+const LOOKUP_MARKER = /^\s*(?:look\s*-?\s*up\s*:|find\s+(?:a\s+|the\s+|my\s+)?chats?\s*:|open\s+(?:the\s+|my\s+)?(?:chats?|conversations?)\b)/i
 export const isLookupDelegation = (text: string): boolean => LOOKUP_MARKER.test(text)
 
 const DONE_VERBS = 'created|updated|added|saved|sent|edited|deleted|removed|renamed|scheduled|booked|recorded|logged|set up|changed|moved'
 const DO_VERBS = 'create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|change|move'
 const THINGS = 'note|file|document|list|reminder|event|message|email|task|change|entry|page'
 const THE = '(?:a|an|the|that|those|this|your) (?:[a-z]+ ){0,2}'
-const NOT_THINGS = '(?! (?:up|on|my mind|the subject|the channel)\\b)'
+/** Not things to make: idioms, and what the voice can simply say. */
+const NOT_THINGS = '(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?)\\b)'
 /** "I've created the note", "I just added that", "I've made the change". */
 const DONE = new RegExp(`\\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:${DONE_VERBS})\\b${NOT_THINGS}|(?:made|written|wrote) ${THE}(?:${THINGS})s?\\b)`)
 /** "The note has been updated", "Your reminder is set up". */
@@ -46,6 +49,28 @@ const HEDGE = /\b(?:can|could|should|shall|would|might|may|if|once|when|after|be
 const PROMISE_WORDS = 12
 /** "Actually, I haven't created it yet." */
 const TAKEN_BACK = /\b(?:haven't|have not|hasn't|has not|didn't|did not|not yet|isn't done|wasn't done)\b/
+const DETERMINERS = new Set(['the', 'a', 'an', 'any', 'your', 'that', 'this'])
+const NOT_NAMES = new Set(['yet', 'now', 'with', 'for', 'to', 'on', 'in', 'of', 'and', 'or', 'but', 'so', 'because', 'is', 'was', 'has', 'have', "isn't", "wasn't", "hasn't", "haven't"])
+/** What a line names: up to three words after "the", "your" and the like. */
+function named(text: string): Set<string> {
+  const words = plain(text).match(/[a-z0-9'-]+/g) ?? []
+  const found = new Set<string>()
+  words.forEach((word, index) => {
+    if (!DETERMINERS.has(word)) return
+    for (const next of words.slice(index + 1, index + 4)) {
+      if (NOT_NAMES.has(next)) break
+      found.add(next)
+    }
+  })
+  return found
+}
+/** Whether `line` takes `claim` back, and doesn't only say something else isn't done ("I haven't added the chart yet."). */
+function takesBack(line: string, claim: string): boolean {
+  if (!TAKEN_BACK.test(line)) return false
+  const denied = named(line)
+  const claimed = named(claim)
+  return !denied.size || !claimed.size || [...denied].some(word => claimed.has(word))
+}
 /** A question that only closes a reply: it doesn't put the work to the user. */
 const CLOSING_QUESTION = /\b(?:anything|something|what) else\b/
 
@@ -64,7 +89,7 @@ export function claimsWork(text: string): boolean {
   const said = sentences(text)
   const waits = asksBack(said)
   return said.some(({ line, asks }, index) => {
-    if (asks || said.slice(index + 1).some(later => TAKEN_BACK.test(later.line))) return false
+    if (asks || said.slice(index + 1).some(later => takesBack(later.line, line))) return false
     if (ALL_DONE.test(line)) return true
     const done = DONE.exec(line) ?? DONE_TO.exec(line)
     // "If I've created …", "I can't say the note has been …": only what comes first can take it back.
@@ -120,9 +145,13 @@ export class LiveWorkClaim {
   private actedSinceReply = false
   private actedAt = Number.NEGATIVE_INFINITY
   private heardAt = Number.NEGATIVE_INFINITY
+  /** When the utterance last heard began: its later pieces are no newer words. */
+  private startedAt = Number.NEGATIVE_INFINITY
   private toldAt = Number.NEGATIVE_INFINITY
   private notedAt = Number.NEGATIVE_INFINITY
   private claimedAt: number | null = null
+  /** The reply that made the claim. */
+  private claim = ''
   /** A claim in a reply that came before the words it answers. */
   private earlyClaimAt: number | null = null
 
@@ -137,20 +166,26 @@ export class LiveWorkClaim {
       this.owedBefore = this.owed
       this.taken = saidAt !== undefined ? saidAt <= this.actedAt : this.wordsDue && justActed
       this.wordsDue = false
+      this.startedAt = at
     }
     this.heardAt = at
     this.heardSinceReply = true
-    if (this.taken && (saidAt !== undefined || justActed)) return
+    // One utterance isn't split: its last words went with the call too, however late they come in.
+    if (this.taken) return
     const wanted = wants(text, answering)
     if (wanted === 'called off') this.claimedAt = null
+    // The next reply is about this request, not about what Conduit said before it.
+    if (wanted === 'work') this.toldAt = Number.NEGATIVE_INFINITY
     this.owed = wanted === 'work' || (wanted === 'nothing' && this.owedBefore)
     if (wanted === 'work' && this.earlyClaimAt !== null && at - LATE_WORDS_MS <= this.earlyClaimAt) this.claimedAt = this.earlyClaimAt
     this.earlyClaimAt = null
+    // Heard whole, it asked for nothing after all.
+    if (!this.owed) this.claimedAt = null
   }
 
   /** The voice called a tool or delegated. */
   acted(tool?: string, at = Date.now()): void {
-    if (tool && LOOKUPS.has(tool)) return
+    if (tool && (LOOKUPS.has(tool) || tool.startsWith(PHONE_READ))) return
     this.wordsDue = !this.owed && !this.heardSinceReply
     this.settled(at)
   }
@@ -176,12 +211,14 @@ export class LiveWorkClaim {
     this.toldAt = Number.NEGATIVE_INFINITY
     const claims = !aboutNews && claimsWork(text)
     this.earlyClaimAt = null
+    const earlier = this.claim
+    if (claims) this.claim = text
     if (claims && this.owed) this.claimedAt = at
     else if (claims && !this.heardSinceReply && !this.actedSinceReply) this.earlyClaimAt = at
     else if (this.claimedAt !== null && !aboutNews) {
       const said = sentences(text)
       // It answered newer words without claiming anything, took it back, or asks about it.
-      if (this.heardAt > this.claimedAt || said.some(each => TAKEN_BACK.test(each.line)) || asksBack(said)) this.claimedAt = null
+      if (this.startedAt > this.claimedAt || said.some(each => takesBack(each.line, earlier)) || asksBack(said)) this.claimedAt = null
     }
     this.heardSinceReply = this.actedSinceReply = false
   }

@@ -21,6 +21,8 @@ const CLAIMS = [
   "I've created the note. Anything else?",
   "Got it, I'll update it. Anything else?",
   "I've created the note, if you still want it.",
+  // Something else that isn't done doesn't take it back either.
+  "I've created the note. I haven't added the chart yet.",
   // Its opener doesn't make a promise long.
   "Okay, sure, great, right, I'll update the project note with the new height."
 ]
@@ -28,9 +30,12 @@ const NOT_CLAIMS = [
   'Shall I create the note?',
   "I'll send it to Alex. Is that right?",
   "I've created the note. Actually, I haven't done that yet.",
+  "I've created the note. Sorry, the note hasn't been created yet.",
   'I changed the subject.',
   "I've written a joke for you: why did the chicken cross the road.",
   "I'll write you a poem.",
+  "I've created a joke for you.",
+  "Sure, I'll create a short story.",
   "I haven't created the note yet.",
   "I can't say I've sent it.",
   "I'll create it once you say yes.",
@@ -70,7 +75,7 @@ describe('what a live voice says about work', () => {
     for (const text of ['Create a note with the dimensions', 'Yes, and add milk to the list']) expect(wants(text, true), text).toBe('work')
   })
   it('knows a lookup from work by its marker', () => {
-    for (const text of ['Look up: weather in Boston', 'Health: {"days":7}', 'Find chat: the trip', 'Open chat 2']) expect(isLookupDelegation(text), text).toBe(true)
+    for (const text of ['Look up: weather in Boston', 'Find chat: the trip', 'Find the chat: the trip', 'Open chat 2']) expect(isLookupDelegation(text), text).toBe(true)
     for (const text of ['Create the note', 'Job 2: make it blue', 'Read back:', '']) expect(isLookupDelegation(text), text).toBe(false)
   })
 })
@@ -184,6 +189,36 @@ describe('a claim with nothing behind it', () => {
     expect(claim.take(22_000 + late)).toBe(true)
   })
 
+  it('reads the reply to a request made after an update nobody answered', () => {
+    const claim = new LiveWorkClaim()
+    claim.told(5000)
+    claim.heard('Create a note', { at: 10_000 })
+    claim.said("I've created the note.", 11_000)
+    expect(claim.take(11_000 + late)).toBe(true)
+    // Thanks for that update is no request: the reply may still be about it.
+    const thanked = asked()
+    thanked.told(10_500)
+    thanked.heard('Thanks!', { at: 11_000 })
+    thanked.said("I've created the other note.", 12_000)
+    expect(thanked.take(12_000 + late)).toBe(false)
+  })
+
+  it('takes no read of the phone for the work, whichever kind', () => {
+    for (const tool of ['conduit_calendar', 'conduit_phone', 'conduit_health', 'conduit_location']) {
+      const claim = asked()
+      claim.acted(tool, 10_500)
+      claim.said("I've created the note.", 11_000)
+      expect(claim.take(11_000 + late), tool).toBe(true)
+    }
+  })
+
+  it("keeps a claim when a later reply says something else isn't done", () => {
+    const claim = asked()
+    claim.said("I've created the note.", 11_000)
+    claim.said("I haven't added the chart yet.", 12_000)
+    expect(claim.take(12_000 + late)).toBe(true)
+  })
+
   it('catches a claim whose request came in after it', () => {
     const claim = new LiveWorkClaim()
     claim.said("I've created the note.", 10_000)
@@ -233,6 +268,28 @@ describe('a claim with nothing behind it', () => {
     claim.heard('Is it done?', { at: 10_500, more: true })
     claim.said("Yes, it's done.", 11_000)
     expect(claim.take(11_000 + late)).toBe(false)
+  })
+
+  it('takes the last words of an utterance with the call its first words went with', () => {
+    const claim = new LiveWorkClaim()
+    claim.acted('ask_thread', 10_000)
+    claim.heard('Create a note', { at: 12_000 })
+    claim.heard('Create a note with the dimensions', { at: 14_000, more: true })
+    claim.said("I've created the note.", 15_000)
+    expect(claim.take(15_000 + late)).toBe(false)
+  })
+
+  it('drops a claim once the words after it turn out to ask for nothing, and keeps it through late pieces', () => {
+    const question = new LiveWorkClaim()
+    question.said("I've created the note.", 10_000)
+    question.heard('I', { at: 11_000 })
+    question.heard('Is it done?', { at: 12_000, more: true })
+    expect(question.take(12_000 + late)).toBe(false)
+    const claim = asked('Create a note')
+    claim.said("I've created the note.", 11_000)
+    claim.heard('Create a note with the dimensions', { at: 11_500, more: true })
+    claim.said('Anything else?', 12_000)
+    expect(claim.take(12_000 + late)).toBe(true)
   })
 
   it('waits while the user talks, and lets go once they moved on', () => {
