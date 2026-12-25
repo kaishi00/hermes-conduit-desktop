@@ -40,7 +40,8 @@ function spoken(text: string): string {
     if (found) words.splice(from(found.length), found.length)
     return !!found
   }
-  while (strip(BEFORE, () => 0) || strip(AFTER, length => words.length - length));
+  let more = true
+  while (more) more = strip(BEFORE, () => 0) || strip(AFTER, length => words.length - length)
   return words.join('')
 }
 

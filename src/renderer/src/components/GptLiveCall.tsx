@@ -588,7 +588,9 @@ export function GptLiveCall({
     if (ending.current) return
     if (isEndCall(text)) return endCall()
     const open = words.current.open.trim()
-    if (!whole && !reserved && open && dialect.current !== 'ga' && (asksToEndCall(open) || asksToEndCall(text))) return holdForWords(id, text)
+    // The GA events close the user's turn before a handoff, so its words are all in.
+    const unfinished = !whole && !reserved && open && dialect.current !== 'ga'
+    if (unfinished && (asksToEndCall(open) || asksToEndCall(text))) return holdForWords(id, text)
     // A lookup isn't the work the user asked for.
     if (!isLookupDelegation(text) && !markedPhoneRead(text, phoneRef.current.tools)) claim.current.acted()
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)

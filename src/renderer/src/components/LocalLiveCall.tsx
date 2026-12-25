@@ -483,8 +483,10 @@ export function LocalLiveCall({
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
-      claim.current.heard(words)
       userLine(null, words, true)
+      // They asked to hang up while it was down.
+      if (asksToEndCall(words)) return endCall()
+      claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
     })
@@ -494,6 +496,7 @@ export function LocalLiveCall({
   const endCall = (reply = 250) => {
     if (ending.current) return
     ending.current = true
+    mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
       if (ended.current) return
@@ -797,7 +800,7 @@ export function LocalLiveCall({
       return
     }
     checking.current = false
-    // Words that end the call are no turn for Hermes.
+    // Words that end the call are no turn for Hermes, whether the server sends them as a turn or a transcript first.
     if (ending.current || asksToEndCall(words)) {
       send(turnDone(id))
       return endCall()

@@ -29,7 +29,7 @@ import {
   joinSpoken,
   type ScreenCard
 } from '../state/liveCall'
-import { LastUtterance } from '../state/endCall'
+import { asksToEndCall, LastUtterance } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   DEFAULT_MODEL,
@@ -384,9 +384,11 @@ export function GeminiLiveCall({
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current || !socket.current) return gap.current.carry(words)
       keep('user', words)
-      claim.current.heard(words)
       addLine('user', words)
       closeLines()
+      // They asked to hang up while it was down.
+      if (asksToEndCall(words)) return endCall()
+      claim.current.heard(words)
       send(textTurn(gapNote(words)))
     })
   }
@@ -474,6 +476,7 @@ export function GeminiLiveCall({
     if (ending.current) return
     ending.current = true
     setPhase('ending')
+    mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
       if (ended.current) return

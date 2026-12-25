@@ -88,7 +88,10 @@ describe.each(MODES)('$name asked to hang up', live => {
     const call = await start(live)
     try {
       await live.user('Hang up.')
-      await wait(6000)
+      await wait(3000)
+      // Off while the goodbye may still play, before the call is gone.
+      expect(mic.enabled).toBe(false)
+      await wait(3000)
       expect(call.ends()).toBe(1)
     } finally {
       call.close()

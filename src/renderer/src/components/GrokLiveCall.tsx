@@ -315,8 +315,10 @@ export function GrokLiveCall({
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
-      claim.current.heard(words)
       userLine(null, words, true)
+      // They asked to hang up while it was down.
+      if (asksToEndCall(words)) return endCall()
+      claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
     })
@@ -392,6 +394,7 @@ export function GrokLiveCall({
     if (ending.current) return
     ending.current = true
     setPhase('ending')
+    mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
       if (ended.current) return
