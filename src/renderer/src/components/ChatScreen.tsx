@@ -245,6 +245,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     chat,
     loading,
     chatOpening,
+    switching,
     error,
     chatGone,
     send,
@@ -1293,6 +1294,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 coordinatorRows={workItem?.coordinatorRows}
                 store={transcriptStore}
                 chatId={request.id || undefined}
+                switching={switching}
                 loading={loading}
                 error={error}
                 requests={openRequests}

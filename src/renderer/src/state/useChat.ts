@@ -481,6 +481,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const [loading, setLoading] = useState(false)
   /** The chat, profile and connection the open effect last ran for (chatOpening). */
   const openedFor = useRef<string | null>(null)
+  /** The chat whose rows the transcript holds: the open effect swaps them, a render after another one is picked. */
+  const rowsKey = `${storedId ?? ''}\n${profile ?? ''}\n${host}`
+  const rowsFor = useRef(rowsKey)
   /** Failed opens being read again (reloadHistory with no live id): a jump waits for them (desktop#520). */
   const [reopening, setReopening] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -599,6 +602,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   useEffect(() => {
     // From here on `loading` says whether this chat is opening (a chat made here opens nothing).
     openedFor.current = `${storedId ?? ''}\n${profile ?? ''}\n${connected}`
+    rowsFor.current = rowsKey
     // What was kept stays through a dropped connection, so any chat still opens on it, but not the older
     // pages it holds (desktop#201), those of the chat this re-run's cleanup just kept included.
     if (!connected) forgetOlderPages(host)
@@ -2490,6 +2494,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
      * reach Hermes ahead of the chat's resume (useCommands). A chat made here opens nothing.
      */
     chatOpening: connected && !!storedId && storedId !== created.current && (loading || openedFor.current !== `${storedId}\n${profile ?? ''}\n${connected}`),
+    /**
+     * True on the one render that moves to another chat, while the transcript still holds the last one's rows. Drawn
+     * there they would all be made again as the new chat's, for nothing: up to 200 ms of it before the open was even
+     * sent, and every picture among them read again from the new chat's bot (LiveTranscript draws none).
+     */
+    switching: rowsFor.current !== rowsKey && !(storedId && storedId === created.current),
     liveSession,
     /**
      * The live session of the chat asked for. In the render that moves to another chat `chat` is still the last one's,

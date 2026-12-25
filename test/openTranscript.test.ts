@@ -138,6 +138,50 @@ describe('opening a chat asks for its session and its newest page at once', () =
   })
 })
 
+describe('the render that moves to another chat', () => {
+  it('is told apart, so the last chat’s rows aren’t drawn as the next one’s', async () => {
+    const seen: { id: string | null; switching: boolean; rows: number }[] = []
+    const hook = renderHook(({ id, profile }: { id: string | null; profile?: string }) => {
+      const chat = useChat(id, profile, true, true, false, undefined, HOST)
+      const transcript = useTranscript(chat.transcriptStore)
+      seen.push({ id, switching: chat.switching, rows: transcript.items.length })
+      return { ...chat, transcript }
+    }, { id: 'a' } as { id: string | null; profile?: string })
+    mounted.push(hook)
+    await answer('page', page(rows(1, 4)))
+    await answer('session', session())
+    expect(seen.some(render => render.switching)).toBe(false)
+
+    seen.length = 0
+    hook.rerender({ id: 'b' })
+    // Its rows are still the last chat's there, and every render after holds the new one's.
+    expect(seen[0]).toEqual({ id: 'b', switching: true, rows: 4 })
+    expect(seen.slice(1).every(render => !render.switching && render.rows === 0)).toBe(true)
+    seen.length = 0
+    hook.rerender({ id: 'b', profile: 'nahida' })
+    expect(seen[0]!.switching).toBe(true)
+    expect(seen.at(-1)!.switching).toBe(false)
+  })
+
+  it('is not one for a chat made here, whose first message is already drawn', async () => {
+    const conduit = (window as unknown as { conduit: { rpcOutcome: (m: string, p: Record<string, unknown>) => Promise<unknown> } }).conduit
+    const base = conduit.rpcOutcome
+    conduit.rpcOutcome = (method, params) =>
+      method === 'session.create' ? Promise.resolve({ ok: true, result: { session_id: 'live-new', stored_session_id: 'new' } }) : base(method, params)
+    const seen: boolean[] = []
+    const hook = renderHook(({ id }: { id: string | null }) => {
+      const chat = useChat(id, undefined, true, true, false, undefined, HOST)
+      seen.push(chat.switching)
+      return { ...chat, transcript: useTranscript(chat.transcriptStore) }
+    }, { id: null } as { id: string | null })
+    mounted.push(hook)
+    await act(async () => void (await hook.result().send('hello')))
+    hook.rerender({ id: 'new' })
+    expect(seen).not.toContain(true)
+    expect(texts(hook as ReturnType<typeof open>)).toEqual(['hello'])
+  })
+})
+
 describe('the whole resume still runs where the page can’t stand for the chat', () => {
   const whole = (count: number, running = false): Outcome => ({
     ok: true,

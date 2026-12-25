@@ -14,7 +14,8 @@ import {
   showLatest,
   startAt,
   WINDOW_PAGE,
-  WINDOW_ROWS
+  WINDOW_ROWS,
+  windowRows
 } from '../src/renderer/src/state/rowWindow'
 import type { Row } from '../src/renderer/src/state/runs'
 import type { ToolItem, TranscriptItem } from '../src/renderer/src/state/transcript'
@@ -27,6 +28,11 @@ describe('a windowed transcript (desktop#291)', () => {
     expect(rowWindow(12, null)).toEqual({ start: 0, end: 12 })
     expect(rowWindow(WINDOW_ROWS, null)).toEqual({ start: 0, end: WINDOW_ROWS })
     expect(rowWindow(1_018, null)).toEqual({ start: 1_018 - WINDOW_ROWS, end: 1_018 })
+  })
+
+  it('holds enough rows to fill a tall screen and scroll, whatever they draw', () => {
+    expect(windowRows(900)).toBe(WINDOW_ROWS)
+    expect(windowRows(2_160) * 16).toBeGreaterThanOrEqual(2_160)
   })
 
   it('takes on the rows above as the reader scrolls up, and gives them up at its start', () => {

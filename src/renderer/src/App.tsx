@@ -838,6 +838,7 @@ function Shell({
     chat,
     loading,
     chatOpening,
+    switching,
     error,
     send,
     stop,
@@ -5281,6 +5282,7 @@ function Shell({
                       coordinatorRows={workItem?.coordinatorRows}
                       chatId={selected.id || undefined}
                       keepsPlace={keepsPlace}
+                      switching={switching}
                       loading={loading}
                       error={error}
                       requests={openRequests}
