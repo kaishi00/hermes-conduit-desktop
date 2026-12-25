@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEvent, attributedItem, attributedItems, emptyTranscript, fromHistory, workstreamBrief, type CoordinatorReceipt } from '../src/renderer/src/state/transcript'
+import { applyEvent, attributedItem, attributedItems, attributedState, editTurns, emptyTranscript, fromHistory, runningTurnStart, workstreamBrief, type CoordinatorReceipt } from '../src/renderer/src/state/transcript'
 import { parseItem, isWorking, botDoing, doing } from '../src/renderer/src/state/work'
 import { workChat } from '../src/renderer/src/state/workSide'
 import { quotedWords, workResultNote } from '../src/renderer/src/state/workNotes'
@@ -178,6 +178,32 @@ describe('a row Hermes joined from several messages', () => {
     expect(whole([start, { row_id: 7, kind: 'joined', bytes, parts: [{ kind: 'send', bytes: sizes[0]!.bytes - 1 }, { kind: 'answer', bytes: sizes[1]!.bytes + 1 }] }])).toEqual(['user'])
     for (const damaged of [{ parts: undefined }, { parts: [] }, { parts: [null] }, { parts: [{ kind: 'send', bytes }, { kind: 'peer', bytes: 1 }] }, { parts: [{ kind: 'other', bytes }] }, { kind: 'send' }])
       expect(rows(receipt(parts, damaged)), JSON.stringify(damaged)).toEqual([start])
+  })
+  it('counts as the one row it is for Edit and resend', () => {
+    const parts: Part[] = [['user', 'mine'], ['send', NOTE], ['user', 'then this']]
+    const items = [{ kind: 'user' as const, key: 'row-1', text: 'first' }, steer(text(parts)), { kind: 'user' as const, key: 'row-9', text: 'last' }]
+    const state = attributedState({ items, running: false }, rows(receipt(parts)))
+    expect(state.items).toHaveLength(5)
+    // From the stored rows: Hermes takes three back to reach the first.
+    expect([...editTurns(items)]).toEqual([['row-9', 1], ['row-1', 3]])
+  })
+  it('keeps the place where the running turn begins', () => {
+    const parts: Part[] = [['send', NOTE], ['answer', answer], ['peer', fact]]
+    const items = [steer(text(parts)), { kind: 'user' as const, key: 'row-9', text: 'go' }, { kind: 'assistant' as const, key: 'a', text: 'on it', streaming: true }]
+    const start = (proofs: CoordinatorReceipt[] | undefined) => {
+      const state = attributedState({ items, running: true, turnFrom: 2, turnAt: 1 }, proofs)
+      return state.items.slice(runningTurnStart(state)).map(i => i.key)
+    }
+    expect(start(rows(receipt(parts)))).toEqual(['a'])
+    expect(start(rows())).toEqual(['a'])
+    const plain = { items: items.slice(1), running: true, turnFrom: 1, turnAt: 1 }
+    expect(attributedState(plain, rows())).toBe(plain)
+  })
+  it("draws the agent's tapback once, on the user's words", () => {
+    const parts: Part[] = [['send', NOTE], ['user', 'mine'], ['answer', answer], ['user', 'more']]
+    const reactions = [{ emoji: '👍', author: 'agent' }]
+    const drawn = attributedItems([{ ...(steer(text(parts)) as object), reactions } as never], rows(receipt(parts)))
+    expect(drawn.map(i => ('reactions' in i ? i.reactions : undefined))).toEqual([undefined, reactions, undefined, undefined])
   })
   it('leaves the other proofs as they were', () => {
     const item = parseItem({ ref: 'W1', kind: 'workstream', coordinator_rows: [{ row_id: 1, kind: 'send', bytes: 5 }], joined_rows: [receipt([['send', NOTE], ['peer', fact]]), 'x'] })!

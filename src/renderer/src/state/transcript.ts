@@ -573,14 +573,16 @@ function joinedItems(item: TranscriptItem, rows: CoordinatorReceipt[]): Transcri
     if (n && bytes[from++] !== 10) return null
     const words = new TextDecoder().decode(bytes.subarray(from, (from += part.bytes)))
     // The first keeps the row's key: a jump to the row lands there.
-    const key = drawn.length ? `${item.key}-part${n}` : item.key
+    const key = drawn.length ? `${item.key}-part${from - part.bytes}` : item.key
     if (part.kind !== 'user') {
       const card = noteCard(part.kind, words, key, proof.item.at)
       if (!card) return null
       drawn.push(card)
     } else if (words.trim()) {
       const own = userItem(key, words, proof.item.at, undefined, true)
-      if (own) drawn.push({ ...own, steer: true })
+      // The agent's tapbacks sit once, on the first of the user's words.
+      const reactions = drawn.some(i => i.kind === 'user') ? undefined : proof.item.reactions
+      if (own) drawn.push({ ...own, ...(proof.item.steer ? { steer: true as const } : {}), ...(reactions ? { reactions } : {}) })
     }
   }
   return from === bytes.length && drawn.length ? drawn : null
@@ -610,6 +612,14 @@ export function attributedItems(items: TranscriptItem[], rows?: CoordinatorRecei
   const joined = rows?.filter(r => r.kind === 'joined') ?? []
   const drawn = items.flatMap(item => (joined.length && joinedItems(item, joined)) || [attributedItem(item, rows)])
   return drawn.length === items.length && drawn.every((item, n) => item === items[n]) ? items : drawn
+}
+
+/** The transcript as it's drawn. `turnFrom` is a place in its items, so it moves with the rows above it that draw as several. */
+export function attributedState(state: TranscriptState, rows?: CoordinatorReceipt[]): TranscriptState {
+  const items = attributedItems(state.items, rows)
+  if (items === state.items) return state
+  const { turnFrom } = state
+  return { ...state, items, ...(turnFrom === undefined ? {} : { turnFrom: attributedItems(state.items.slice(0, turnFrom), rows).length }) }
 }
 
 /** The exact words of a row Conduit may have written, when the bubble would show fewer. */
@@ -1980,6 +1990,8 @@ export function sideAgentAnswer(event: { type: string; payload?: unknown }): str
  * on its way isn't sent yet, a steer is part of its turn). A steer offers none: `/undo`
  * takes back the whole turn it steers, not the correction alone (desktop#1633). Nor does a
  * message with files, pictures or a recording, which can't come back as they were.
+ * Give it the chat's stored rows, not the drawn ones: a note drawn as a card is a turn to
+ * Hermes too, and a row drawn as several pieces is one.
  */
 export function editTurns(items: readonly TranscriptItem[]): Map<string, number> {
   const turns = new Map<string, number>()
