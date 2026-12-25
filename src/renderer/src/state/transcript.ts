@@ -567,6 +567,8 @@ function joinedItems(item: TranscriptItem, rows: CoordinatorReceipt[]): Transcri
   if (proof?.receipt.kind !== 'joined' || !proof.receipt.parts) return null
   const bytes = new TextEncoder().encode(proof.carrier)
   const drawn: TranscriptItem[] = []
+  const files = new Set<string>()
+  let notes = ''
   let from = 0
   for (const [n, part] of proof.receipt.parts.entries()) {
     // One line break between two parts, as Hermes joins them.
@@ -578,13 +580,17 @@ function joinedItems(item: TranscriptItem, rows: CoordinatorReceipt[]): Transcri
       const card = noteCard(part.kind, words, key, proof.item.at)
       if (!card) return null
       drawn.push(card)
+      notes += `${words}\n`
     } else if (words.trim()) {
       const own = userItem(key, words, proof.item.at, undefined, true)
+      for (const file of own?.attachments ?? []) files.add(file.value)
       // The agent's tapbacks sit once, on the first of the user's words.
       const reactions = drawn.some(i => i.kind === 'user') ? undefined : proof.item.reactions
       if (own) drawn.push({ ...own, ...(proof.item.steer ? { steer: true as const } : {}), ...(reactions ? { reactions } : {}) })
     }
   }
+  // A file of the row's that no piece draws and no note names is the user's: whole, the row still shows it.
+  if (proof.item.attachments?.some(a => !files.has(a.value) && !(a.value && notes.includes(a.value)))) return null
   return from === bytes.length && drawn.length ? drawn : null
 }
 

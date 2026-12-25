@@ -205,6 +205,17 @@ describe('a row Hermes joined from several messages', () => {
     const drawn = attributedItems([{ ...(steer(text(parts)) as object), reactions } as never], rows(receipt(parts)))
     expect(drawn.map(i => ('reactions' in i ? i.reactions : undefined))).toEqual([undefined, reactions, undefined, undefined])
   })
+  it('loses none of the files in the row', () => {
+    const picture = 'like this\n@image:/c/mine.png'
+    const parts: Part[] = [['send', NOTE], ['user', picture]]
+    expect(draw(parts)).toMatchObject([{ kind: 'brief' }, { kind: 'user', text: 'like this', attachments: [{ kind: 'image', value: '/c/mine.png' }] }])
+    // One a note quotes is the note's, as on a card of its own.
+    const quoting: Part[] = [['send', `${NOTE}\n[Image attached at: /c/theirs.png]`], ['user', 'mine']]
+    expect(draw(quoting).map(i => i.kind)).toEqual(['brief', 'user'])
+    // One nothing in the row names would go missing, so the row stays whole.
+    const item = { ...(steer(text([['send', NOTE], ['user', 'mine']])) as object), carrier: text([['send', NOTE], ['user', 'mine']]), attachments: [{ kind: 'image', value: '/c/other.png' }] } as never
+    expect(attributedItems([item], rows(receipt([['send', NOTE], ['user', 'mine']])))).toEqual([item])
+  })
   it('leaves the other proofs as they were', () => {
     const item = parseItem({ ref: 'W1', kind: 'workstream', coordinator_rows: [{ row_id: 1, kind: 'send', bytes: 5 }], joined_rows: [receipt([['send', NOTE], ['peer', fact]]), 'x'] })!
     expect(item.coordinatorRows!.map(r => r.kind)).toEqual(['send', 'joined'])
