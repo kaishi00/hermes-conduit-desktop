@@ -90,6 +90,35 @@ const url = '/api/plugins/conduit_push/terminals'
 const socket = url + '/socket'
 
 describe('Code terminal handoff', () => {
+  it('opens folder Code without a chat and starts only after an explicit new session click', async () => {
+    http.mockResolvedValue(list())
+    const { div, root, render } = await mount()
+    await render()
+    expect(div.textContent).toContain('Sessions')
+    click(div, 'New Session')
+    const input = div.querySelector('input')!
+    const type = (value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    type('relative')
+    act(() => { div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    expect(http).toHaveBeenCalledTimes(1)
+    type('/work/engine')
+    act(() => { div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await settle()
+    expect(http.mock.calls.at(-1)?.slice(0, 3)).toEqual([studio, 'GET', url + '?root=%2Fwork%2Fengine&profile=dev'])
+    expect(open).not.toHaveBeenCalled()
+    expect(http.mock.calls.every(call => call[1] === 'GET')).toBe(true)
+    http.mockResolvedValueOnce({ terminal: row('new') })
+    click(div, 'New Session')
+    await settle()
+    expect(http.mock.calls.at(-1)).toEqual([studio, 'POST', url + '?profile=dev', { root: '/work/engine', cols: 100, rows: 24 }])
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(shellInput).not.toHaveBeenCalled()
+    act(() => root.unmount())
+  })
+
   it('discovers all live folders without opening a shell, then attaches the exact existing id and replays output', async () => {
     http.mockResolvedValue(list(row('other', '/work/web'), row('chosen'), row('ended', '/work/web', true), row('duplicate'), row('duplicate', '/work/web')))
     const { div, render, leave } = await mount()

@@ -77,6 +77,7 @@ import {
   type WorkspaceTabs
 } from './state/workspaceTabs'
 import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID, mainWindowTitle } from '@shared/chatWindows'
+import { useWindowChoices } from './state/terminalSessions'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { terminalMenuRoute } from './state/terminalMenu'
@@ -732,6 +733,7 @@ function Shell({
   // Before any picture is read for this host: its pictures are kept under it.
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
+  const windowChoices = useWindowChoices(status)
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
   /** Files dropped on the floating pet, for the chat's composer to attach (FloatingPet's onFiles). */
   const [petFiles, setPetFiles] = useState<{ id: number; files: File[] } | null>(null)
@@ -5594,6 +5596,8 @@ function Shell({
               {workspaceRoot ? (
                 <Workbench
                   root={workspaceRoot}
+                  account={status.username}
+                  windowChoices={windowChoices}
                   codeHost={codeRoot ? hostName(status.url ?? '') : undefined}
                   onResumeTerminal={codeRoot && resumeHost ? () => setResumeCode(true) : undefined}
                   waiting={benchWaiting}
@@ -5760,6 +5764,8 @@ function Shell({
             <CodeTerminalResume
               key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}
               connected={connected}
+              account={status.username}
+              windowChoices={windowChoices}
               host={resumeHost}
               hostLabel={hostName(resumeHost)}
               profile={selected.profile}
