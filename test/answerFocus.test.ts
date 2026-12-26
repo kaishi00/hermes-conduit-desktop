@@ -47,6 +47,22 @@ const approval = { id: 'a1', method: 'approval', sessionId: 's1', receivedAt: 1,
 const password = { id: 'p1', method: 'sudo', sessionId: 's1', receivedAt: 1, params: { command: 'apt install ffmpeg' } } as PendingRequest
 
 describe('an approval', () => {
+  it('gone to by hand past a draft, gives the keyboard to the message box once it is answered', async () => {
+    document.body.innerHTML = '<main><div class="cards"></div><div class="composer-wrap"><textarea></textarea></div></main>'
+    composer = document.querySelector('textarea')!
+    composer.value = 'half a sentence'
+    composer.focus()
+    root = createRoot(document.querySelector('.cards')!)
+    show(approval)
+    expect(document.activeElement).toBe(composer)
+    press(button('Allow once'))
+    await act(async () => settle(true))
+    show(null)
+    await settled()
+    expect(document.activeElement).toBe(composer)
+    expect(composer.value).toBe('half a sentence')
+  })
+
   it('keeps the keyboard while its answer is on the way, sends it once, and gives the keyboard back', async () => {
     show(approval)
     const allow = button('Allow once')

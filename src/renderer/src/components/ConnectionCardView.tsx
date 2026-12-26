@@ -7,7 +7,9 @@ import { openAppsDirectory } from '../state/appsDirectory'
 import {
   appTitle,
   asksApproval,
+  connectionTitle,
   hasRequiredValues,
+  installs,
   isResolved,
   opensPage,
   reissues,
@@ -28,7 +30,6 @@ export interface ConnectionActions {
 
 export const ConnectionActionsContext = createContext<ConnectionActions | null>(null)
 
-const installs = (target: ConnectionTarget) => target.kind === 'plugin' || target.kind === 'skill'
 
 /**
  * The card Hermes waits on while the model connects something, after the
@@ -88,11 +89,7 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
         : card.targets.some(target => target.state === 'connected') && !display
           ? t('CONNECTED')
           : t('DONE')
-  const title = display
-    ? t('Apps Hermes can use for you')
-    : card.targets.length && card.targets.every(installs)
-      ? t('Install for Hermes')
-      : t('Connect for Hermes')
+  const title = connectionTitle(card)
 
   return (
     <section className={`ask connection-card${live ? '' : ' settled'}`} aria-label={title}>

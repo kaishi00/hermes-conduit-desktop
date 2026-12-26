@@ -343,7 +343,7 @@ function InputPromptCard({ request, view, chatTitle, arrives = false }: CardProp
   const respond = async (sent: string) => {
     setBusy(true)
     setError(null)
-    const ok = await window.conduit.answerRequest(request.id, { value: sent })
+    const ok = await window.conduit.answerRequest(request.id, { value: sent }).catch(() => false)
     // What was typed goes with the card either way.
     setValue('')
     setIdentifier('')

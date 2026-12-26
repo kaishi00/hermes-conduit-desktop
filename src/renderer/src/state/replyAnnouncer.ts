@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { runningTurnStart, type AssistantItem, type TranscriptItem, type TranscriptState } from './transcript'
+import { connectionTitle } from './connections'
 import { liveDoing } from './liveDoing'
 import { readsRepliesAloud } from './readAloud'
 import { spokenText } from './voice'
@@ -66,7 +67,7 @@ export function arrivedNotes(prev: TranscriptState, next: TranscriptState): stri
       case 'result':
         return [`${t('Report')}: ${[item.ref, item.title].filter(Boolean).join(' ')}`]
       case 'connection':
-        return item.card.settled ? [] : [t('Connect for Hermes')]
+        return item.card.settled ? [] : [connectionTitle(item.card)]
       default:
         return []
     }
