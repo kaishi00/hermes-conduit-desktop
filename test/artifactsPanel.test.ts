@@ -1356,6 +1356,25 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('draws a table for an artifact on another dashboard too, read through that dashboard', async () => {
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) =>
+        path === '/api/profiles'
+          ? { ok: true, result: { profiles: [{ name: 'default' }] } }
+          : { ok: true, result: path.includes('read-text') ? { text: 'Name,Amount\nFar,2' } : { ok: true, items: [{ ...row('/far/data.csv', 1_000), kind: 'document' }], next_before: null } }
+    }
+    const { host, root } = await draw([], () => undefined, {
+      kept: [{ url: FAR, state: 'live' }],
+      dashboards: [
+        { url: 'https://here.example', name: 'Here', badge: null },
+        { url: FAR, name: 'Far', badge: null }
+      ]
+    })
+    await openRow(host, 'data.csv')
+    expect([...host.querySelectorAll('tbody td')].map(cell => cell.textContent)).toEqual(['Far', '2'])
+    act(() => root.unmount())
+  })
+
   it('closes a file left open when the panel moves to another chat, so its Edit can’t save it there', async () => {
     const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) =>
       path.includes('read-text') ? { text: '# Notes' } : undefined

@@ -468,6 +468,28 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     act(() => root.unmount())
   })
 
+  it('keeps the filter and the sort when Hermes adds rows to the table on screen, and starts over on other columns', async () => {
+    const { host, root, row, click } = await mountFolder()
+    await click(row('data.tsv'))
+    await click(host.querySelectorAll('thead button')[1])
+    const input = host.querySelector<HTMLInputElement>('.dt-tools input[type=search]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'b')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const names = () => [...host.querySelectorAll('tbody td:nth-child(2)')].map(cell => cell.textContent)
+    expect(names()).toEqual(['B'])
+    written = 'Name\tCost\nA\t3\nB\t2\nBee\t1'
+    await click(host.querySelector('button[aria-label="Refresh"]'))
+    expect(names()).toEqual(['Bee', 'B'])
+    expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=search]')?.value).toBe('b')
+    written = 'Name\tCost\tNote\nA\t3\t\nB\t2\t'
+    await click(host.querySelector('button[aria-label="Refresh"]'))
+    expect(names()).toEqual(['A', 'B'])
+    expect(host.querySelector('th[aria-sort]')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('a save held while its tab is closed and reopened leaves the replacement tab’s text and date alone', async () => {
     const { host, root, row, button, tabs, click, type } = await mountFolder()
     await click(row('notes.md'))

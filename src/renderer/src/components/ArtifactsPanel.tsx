@@ -1342,7 +1342,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           ) : (
             <DelimitedPreview
               key={viewer.item.id}
-              path={elsewhere(viewer.item) ? '' : openablePath(viewer.item) ?? ''}
+              path={openablePath(viewer.item) ?? ''}
               text={viewer.text}
               truncated={viewer.truncated}
             >

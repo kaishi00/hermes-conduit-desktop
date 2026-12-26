@@ -23,16 +23,21 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
   const [page, setPage] = useState(0)
   const scroll = useRef<HTMLDivElement>(null)
   const [previous, setPrevious] = useState(rows)
-  // A reread of the same path may have different columns and fewer pages.
+  // The same file read again: rows Hermes added keep the filter and the sort, and other columns start over.
   if (previous !== rows) {
     setPrevious(rows)
-    setHeader(rows.length > 1)
-    setQuery('')
-    setSort(null)
-    setPage(0)
+    if (previous.length < 2 || rows.length < 2) setHeader(rows.length > 1)
+    if (previous[0].length !== rows[0].length) {
+      setHeader(rows.length > 1)
+      setQuery('')
+      setSort(null)
+      setPage(0)
+    }
   }
   const records = useMemo(() => tableRecords(rows, header, query, sort), [rows, header, query, sort])
   const pages = Math.max(1, Math.ceil(records.length / pageSize))
+  // A shorter reread can leave the page shown past the end.
+  const shown = Math.min(page, pages - 1)
   const go = (index: number) => {
     if (scroll.current) scroll.current.scrollTop = 0
     setPage(index)
@@ -45,7 +50,7 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
   return (
     <>
       <div className="dt-tools">
-        <button type="button" className="secondary" onClick={() => setSource(!source)}>{source ? t('Table') : t('Source')}</button>
+        <button type="button" className="secondary" onClick={() => setSource(!source)}>{source ? t('Show Formatted') : t('Show Source')}</button>
         {!source && (
           <>
             <input type="search" aria-label={t('Filter')} placeholder={t('Filter')} value={query}
@@ -53,7 +58,7 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
             {rows.length > 1 && (
               <label>
                 <input type="checkbox" checked={header} onChange={e => { setHeader(e.target.checked); go(0) }} />
-                #1 · {t('Heading')}
+                {t('First row is the header')}
               </label>
             )}
             <span role="status">{records.length} / {rows.length - Number(header)}</span>
@@ -82,7 +87,7 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
                 </tr>
               </thead>
               <tbody>
-                {records.slice(page * pageSize, (page + 1) * pageSize).map(index => (
+                {records.slice(shown * pageSize, (shown + 1) * pageSize).map(index => (
                   <tr key={index}>
                     <th scope="row">{index + 1}</th>
                     {rows[index].map((value, column) => <td dir="auto" key={column}>{value}</td>)}
@@ -94,9 +99,9 @@ function TableView({ rows, children }: { rows: string[][]; children: ReactNode }
           </div>
           {pages > 1 && (
             <div className="dt-tools">
-              <button type="button" className="secondary" disabled={!page} onClick={() => go(page - 1)}>{t('Back')}</button>
-              <span>{t('Page')} {page + 1} / {pages}</span>
-              <button type="button" className="secondary" disabled={page + 1 >= pages} onClick={() => go(page + 1)}>{t('Forward')}</button>
+              <button type="button" className="secondary" disabled={!shown} onClick={() => go(shown - 1)}>{t('Previous Page')}</button>
+              <span>{t('Page')} {shown + 1} / {pages}</span>
+              <button type="button" className="secondary" disabled={shown + 1 >= pages} onClick={() => go(shown + 1)}>{t('Next Page')}</button>
             </div>
           )}
         </>

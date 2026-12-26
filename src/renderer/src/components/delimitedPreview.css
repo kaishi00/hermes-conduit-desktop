@@ -20,6 +20,12 @@
   border-radius: 8px;
 }
 
+.dt-tools .secondary {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
 .dt-tools label {
   display: flex;
   align-items: center;
@@ -115,4 +121,31 @@ div.dt-scroll > table {
 
 .dt-scroll > p {
   text-align: center;
+}
+
+/* On the Artifacts screen, as a page there (desktop#882): the window's width, and its height, so the headings,
+   the page buttons and the sideways scrollbar stay in view while the rows scroll. */
+.artifacts-section .needs-inner:has(.dt-tools) {
+  max-width: none;
+}
+
+.artifacts-section .needs-inner:has(.dt-scroll) {
+  height: 100%;
+}
+
+/* In a short window the rows keep a height worth reading, and the screen scrolls. */
+.artifacts-section .dt-scroll {
+  min-height: 200px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dt-scroll {
+    animation: dt-in 0.16s ease-out;
+  }
+
+  @keyframes dt-in {
+    from {
+      opacity: 0;
+    }
+  }
 }

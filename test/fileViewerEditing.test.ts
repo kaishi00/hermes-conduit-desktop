@@ -144,7 +144,7 @@ describe('a staged table opens from its bytes', () => {
     try {
       sort()
       expect(numbers().slice(0, 4)).toEqual([4, 3, 6, 5])
-      click('Forward')
+      click('Next Page')
       expect(numbers()).toEqual([2])
       const input = document.querySelector<HTMLInputElement>('input[type=search]')!
       act(() => {
@@ -152,9 +152,9 @@ describe('a staged table opens from its bytes', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
       expect(numbers()).toEqual([4, 3, 6, 5])
-      click('Source')
+      click('Show Source')
       expect(document.querySelector('pre')?.textContent).toBe(text)
-      click('Table')
+      click('Show Formatted')
       expect(numbers()).toEqual([4, 3, 6, 5])
       sort()
       expect(numbers()).toEqual([5, 6, 3, 4])
@@ -179,7 +179,7 @@ describe('a staged table opens from its bytes', () => {
     const numbers = () => [...document.querySelectorAll('tbody th')].map(cell => cell.textContent)
     const click = (name: string) => act(() => [...document.querySelectorAll('button')].find(b => b.textContent === name)!.click())
     expect(numbers()).toHaveLength(25)
-    click('Forward')
+    click('Next Page')
     expect(numbers()).toEqual(['27'])
     const input = document.querySelector<HTMLInputElement>('input[type=search]')!
     act(() => {
@@ -187,9 +187,9 @@ describe('a staged table opens from its bytes', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(numbers()).toEqual(['16'])
-    click('Source')
+    click('Show Source')
     expect(document.querySelector('pre')?.textContent).toBe(text)
-    click('Table')
+    click('Show Formatted')
     expect(numbers()).toEqual(['16'])
     show(btoa('one,two,three\nx,y,3\nx,y,2'))
     act(() => document.querySelectorAll<HTMLButtonElement>('thead button')[2].click())
