@@ -163,6 +163,9 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'keys.quickAsk', label: t('Quick Ask'), page: 'keys', terms: [t('Opens a small window to ask Hermes from anywhere.')] },
     { id: 'keys.liveCall', label: t('Live Call'), page: 'keys' },
     { id: 'keys.liveCallHere', label: t('Call in This Chat'), page: 'keys' },
+    { id: 'keys.voiceControl', label: t('Talk key'), page: 'keys', section: t('Voice Control'), terms: [t('Scrolling')] },
+    { id: 'keys.voiceSpeech', label: t('Speech recognition'), page: 'keys', section: t('Voice Control'), terms: [t('Hermes dictation'), t('Only on this computer')] },
+    { id: 'keys.voiceAnswers', label: t('Spoken answers'), page: 'keys', section: t('Voice Control'), terms: [t('When a screen reader is on'), t('Sounds only')] },
     { id: 'keys.enterSends', label: t('Enter sends'), page: 'keys', terms: [t('Return key'), t('New line'), t('Send')] },
     { id: 'keys.keyboard', label: t('Keyboard'), page: 'keys', terms: [t('Keyboard Shortcuts')] },
     // Browser & this computer: Control from Hermes, then each bot's guard in the browser it shares with the user.

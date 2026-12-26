@@ -159,7 +159,8 @@ export function shortcutGroups(
   sections: readonly GoTo[] = GO_TO,
   quickAsk?: string | null,
   liveCall?: string | null,
-  liveCallHere?: string | null
+  liveCallHere?: string | null,
+  voiceControl?: string | null
 ): { title: string; rows: ShortcutRow[] }[] {
   const row = (title: string, action: MenuAction): ShortcutRow => ({ title, keys: [glyphs(action, mac)] })
   return [
@@ -187,7 +188,8 @@ export function shortcutGroups(
         // From anywhere, with the keys Settings holds; each left out while it's off or another app has its keys.
         ...(quickAsk ? [{ title: t('Quick Ask'), keys: [quickAsk] }] : []),
         ...(liveCall ? [{ title: t('Start Live Call'), keys: [liveCall] }] : []),
-        ...(liveCallHere ? [{ title: t('Call in This Chat'), keys: [liveCallHere] }] : [])
+        ...(liveCallHere ? [{ title: t('Call in This Chat'), keys: [liveCallHere] }] : []),
+        ...(voiceControl ? [{ title: t('Voice Control'), keys: [voiceControl] }] : [])
       ]
     },
     {
