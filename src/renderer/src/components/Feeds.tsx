@@ -12,6 +12,7 @@ import { formatDate, locale, t } from '@shared/i18n'
 import { dashboardHttp } from '../gateway'
 import { ask, tell, useFrontDialog } from '../state/dialogs'
 import {
+  INBOX_DOTS,
   PUSHES,
   SEVERITIES,
   feedAddress,
@@ -20,6 +21,7 @@ import {
   feedRows,
   feedStoreKey,
   feedsBackoffTicks,
+  feedsBadge,
   feedsPath,
   feedsUnread,
   folderNames,
@@ -42,6 +44,7 @@ import {
   shownReports,
   storesToPage,
   type FeedBind,
+  type FeedInboxDot,
   type FeedListener,
   type FeedPush,
   type FeedRow,
@@ -80,6 +83,7 @@ const http = (store: FeedStore) => dashboardHttp(store.host)
 
 export const severityTitle = (severity: FeedSeverity) => (severity === 'critical' ? t('Critical') : severity === 'warning' ? t('Warning') : t('Info'))
 const pushTitle = (push: FeedPush) => (push === 'off' ? t('Off') : push === 'badge' ? t('Badge only') : push === 'notify' ? t('Notify') : t('Time-sensitive'))
+const inboxDotTitle = (dot: FeedInboxDot) => (dot === 'all' ? t('All reports') : dot === 'warning' ? t('Warning and critical') : dot === 'critical' ? t('Critical only') : t('Never'))
 const days = (count: number) => new Intl.NumberFormat(locale(), { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(count)
 
 // --- The feeds of every store -----------------------------------------------------------
@@ -230,6 +234,7 @@ export const useFeeds: UseFeeds = (connected, own, ownServed, farHosts) => {
     loading,
     failure,
     unread: feedsUnread(rows),
+    badge: feedsBadge(rows),
     reload,
     replace,
     remove,
@@ -909,6 +914,22 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
             {t('Muted')}
           </label>
           <p className="meta">{t('A muted feed sends no notifications and stays out of All unread.')}</p>
+          {/* Only where the feed's plugin keeps the choice. */}
+          {feed.inboxDot ? (
+            <>
+              <label className="field">
+                {t('Inbox badge')}
+                <Select value={feed.inboxDot} onChange={value => void save({ inbox_dot: value })}>
+                  {INBOX_DOTS.map(dot => (
+                    <option key={dot} value={dot}>
+                      {inboxDotTitle(dot)}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <p className="meta">{t("Which unread reports the badge on Inbox counts. The feed's own count and its notifications don't change.")}</p>
+            </>
+          ) : null}
           <label className="field">
             {t('Notifications')}
             <Select value={feed.push} onChange={value => void save({ push: value })}>

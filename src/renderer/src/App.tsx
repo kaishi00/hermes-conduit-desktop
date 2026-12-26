@@ -5082,7 +5082,7 @@ function Shell({
           showSidebarButton={(section === 'chats' || section === 'room' || section === 'bots') && listHidden}
           onShowSidebar={() => hideList(false)}
           pulseUnseen={pulse.feed?.unseen ?? 0}
-          inboxUnread={inbox.unreadCount + feeds.unread}
+          inboxUnread={inbox.unreadCount + feeds.badge}
           inboxAvailable={inboxOffered}
           pagesAvailable={pagesAvailable}
           studioOn={studioOn}

@@ -4,6 +4,7 @@ import {
   feedCurl,
   feedRows,
   feedsBackoffTicks,
+  feedsBadge,
   feedsPath,
   feedSections,
   feedsUnread,
@@ -50,6 +51,8 @@ const feed = (id: string, name: string, more: Partial<FeedSummary> = {}): FeedSu
   reports: 0,
   unread: 0,
   criticalUnread: 0,
+  inboxDot: 'all',
+  dotUnread: more.unread ?? 0,
   latest: null,
   path: '/p/default/feeds/' + id,
   ...more
@@ -125,6 +128,19 @@ describe('A Pulse card about a report', () => {
   })
 })
 
+describe("A feed's Inbox badge setting", () => {
+  const read = (more: Record<string, unknown>) => parseFeeds({ ok: true, feeds: [{ id: 'f_0123456789ab', name: 'Backups', unread: 6, critical_unread: 3, ...more }] })!.feeds[0]
+
+  it('reads each choice and the count the host keeps for it', () => {
+    for (const choice of ['all', 'warning', 'critical', 'never']) expect(read({ inbox_dot: choice, dot_unread: 2 })).toMatchObject({ inboxDot: choice, dotUnread: 2, unread: 6 })
+  })
+
+  it('shows no choice for an older plugin, whose every unread report counts, nor for one this build has no name for', () => {
+    expect(read({})).toMatchObject({ inboxDot: null, dotUnread: 6 })
+    expect(read({ inbox_dot: 'weekdays', dot_unread: 1 })).toMatchObject({ inboxDot: null, dotUnread: 1 })
+  })
+})
+
 describe('Feeds of several stores', () => {
   const here: FeedStore = { host: null, profile: 'default' }
   const far: FeedStore = { host: 'https://nas.example', profile: 'default', label: 'NAS' }
@@ -156,6 +172,22 @@ describe('Feeds of several stores', () => {
     ])
     expect(orderedFeeds(rows).map(r => r.feed.name)).toEqual(['Pinned', 'Beta', 'Alpha', 'zeta', 'Quiet'])
     expect(feedsUnread(rows)).toBe(1)
+  })
+
+  it("counts on the badge what each feed's setting lets it, a muted feed's left out, while All unread keeps every report", () => {
+    const rows = feedRows([
+      {
+        store: here,
+        feeds: [
+          feed('f_000000000001', 'Backups', { unread: 6, dotUnread: 0, inboxDot: 'never' }),
+          feed('f_000000000002', 'Server', { unread: 4, dotUnread: 1, inboxDot: 'critical' }),
+          feed('f_000000000003', 'Quiet', { unread: 7, dotUnread: 7, muted: true })
+        ]
+      },
+      { store: far, feeds: [feed('f_000000000001', 'Old host', { unread: 2, inboxDot: null })] }
+    ])
+    expect(feedsBadge(rows)).toBe(3)
+    expect(feedsUnread(rows)).toBe(12)
   })
 
   it('lists feeds sharing a group under one folder, across stores and casings; pinned on top and muted outside', () => {
