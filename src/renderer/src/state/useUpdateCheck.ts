@@ -34,6 +34,7 @@ interface State {
   hubFinished: boolean
   plugins: Checked<PluginUpdates>
   runs: Record<string, PluginRun>
+  /** One plugin update at a time: a batch, or one whose lines were accepted, is on its way. */
   pluginsUpdating: boolean
   restart: boolean
 }
@@ -50,7 +51,6 @@ const EMPTY: State = {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const working = (runs: Record<string, PluginRun>) => Object.values(runs).some(run => run.kind === 'running')
 
 export type UpdateCheck = ReturnType<typeof useUpdateCheck>
 
@@ -102,16 +102,20 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
     [profile, host, put]
   )
 
-  /** Both halves, each showing its own answer as it comes. One whose check or update is on its way is left to it. */
-  const check = useCallback(async () => {
+  /**
+   * Both halves, or only the ones that failed, so trying one again keeps what the other says. Each
+   * shows its own answer as it comes, and one whose check or update is on its way is left to it.
+   */
+  const check = useCallback(async (onlyFailed = false) => {
     const mine = generation.current
-    const { hub, hubUpdating, plugins, pluginsUpdating, runs } = now.current
+    const { hub, hubUpdating, plugins, pluginsUpdating } = now.current
+    const asked = (half: Checked<unknown>) => half.kind !== 'checking' && (!onlyFailed || half.kind === 'failed')
     const asks: Promise<void>[] = []
-    if (hub.kind !== 'checking' && !hubUpdating) {
+    if (asked(hub) && !hubUpdating) {
       put(mine, { hubProblem: null })
       asks.push(checkHub(mine))
     }
-    if (plugins.kind !== 'checking' && !pluginsUpdating && !working(runs)) asks.push(checkPlugins(mine))
+    if (asked(plugins) && !pluginsUpdating) asks.push(checkPlugins(mine))
     await Promise.all(asks)
   }, [checkHub, checkPlugins, put])
 
@@ -142,8 +146,7 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
   }, [profile, host, put, checkHub])
 
   const runOne = useCallback(
-    async (mine: number, plugin: PluginUpdate, accept = false) => {
-      if (now.current.runs[plugin.folder]?.kind === 'running') return
+    async (mine: number, plugin: PluginUpdate, accept: boolean) => {
       const set = (run: PluginRun, more: Partial<State> = {}) => put(mine, s => ({ runs: { ...s.runs, [plugin.folder]: run }, ...more }))
       set({ kind: 'running' })
       try {
@@ -161,31 +164,33 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
     [profile, host, put]
   )
 
-  /** The plugins picked, one after another: one that fails or asks for more never stops the rest. */
-  const updatePlugins = useCallback(
-    async (plugins: PluginUpdate[]) => {
+  const runAll = useCallback(
+    async (plugins: PluginUpdate[], accept: boolean) => {
       const mine = generation.current
       if (now.current.pluginsUpdating) return
       put(mine, { pluginsUpdating: true })
       for (const plugin of plugins) {
         if (generation.current !== mine) return
-        await runOne(mine, plugin)
+        await runOne(mine, plugin, accept)
       }
       put(mine, { pluginsUpdating: false })
     },
     [put, runOne]
   )
 
+  /** The plugins picked, one after another: one that fails or asks for more never stops the rest. */
+  const updatePlugins = useCallback((plugins: PluginUpdate[]) => runAll(plugins, false), [runAll])
+
   /** Applies an update that asked for more, once its lines were accepted. */
   const approve = useCallback(
     async (plugin: PluginUpdate) => {
-      if (now.current.runs[plugin.folder]?.kind === 'approval') await runOne(generation.current, plugin, true)
+      if (now.current.runs[plugin.folder]?.kind === 'approval') await runAll([plugin], true)
     },
-    [runOne]
+    [runAll]
   )
 
   const restarted = useCallback(() => put(generation.current, { restart: false }), [put])
 
-  const updating = state.hubUpdating || state.pluginsUpdating || working(state.runs)
+  const updating = state.hubUpdating || state.pluginsUpdating
   return { ...state, updating, checking: state.hub.kind === 'checking' || state.plugins.kind === 'checking', check, updateHub, updatePlugins, approve, restarted }
 }

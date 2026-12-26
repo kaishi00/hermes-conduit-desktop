@@ -206,6 +206,53 @@ describe('Check for Updates on Skills & tools', () => {
     expect(line('widened')).toContain('Updated')
   })
 
+  it('never sends a second plugin update while one is on its way, from a batch or from a review', async () => {
+    const release: (() => void)[] = []
+    check = () => ok({ check_results: ['widened', 'slow', 'later'].map(name => row(name, 'git', true)), plugins: [] })
+    update = (name, accept) =>
+      name === 'widened' && !accept
+        ? ok({ ok: false, consent_required: true, delta_lines: ['Adds a tool'] })
+        : new Promise(resolve => release.push(() => resolve(ok({ ok: true, restart_required: false }))))
+    await dialogs()
+    await page()
+    await press('Check for Updates')
+    act(() => part('plugins').querySelectorAll('input')[2]!.click())
+    await press('Update Selected (2)')
+    // The batch is on its second plugin; the first one waits for a review.
+    expect(calls('plugins.manage update').map(c => c.body!.name)).toEqual(['widened', 'slow'])
+    expect(button('Review Update').disabled).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+
+    act(() => part('plugins').querySelectorAll('input')[0]!.click())
+    await press('Review Update')
+    await press('Apply Update')
+    expect(calls('plugins.manage update')).toHaveLength(3)
+    expect(button('Update Selected (1)').disabled).toBe(true)
+    await press('Update Selected (1)')
+    expect(calls('plugins.manage update')).toHaveLength(3)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(line('widened')).toContain('Updated')
+    expect(button('Update Selected (1)').disabled).toBe(false)
+  })
+
+  it('tries only the half that failed again, so the plugins keep how their updates went', async () => {
+    const found = hub
+    hub = () => ({ ok: false, error: 'Update check failed', code: 502 })
+    await page()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(line('weather')).toContain('Updated')
+    hub = found
+    await press('Try Again')
+    expect(part('hub').textContent).toContain('pdf and mine')
+    expect(line('weather')).toContain('Updated')
+    expect(calls('plugins.manage check')).toHaveLength(1)
+  })
+
   it('updates the hub skills in one run and lists what Hermes left', async () => {
     await page()
     await press('Check for Updates')

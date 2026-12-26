@@ -239,6 +239,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   // The apps card's Browse Apps: Connectors, on the card's bot, with its picks first.
   useEffect(() => {
     if (!apps) return
+    // Its page draws over the tab, and coming back shouldn't find the sheet up again.
+    setUpdatesOpen(false)
     setTab('connectors')
     const target = apps.profile && bots.some(bot => bot.name === apps.profile) ? apps.profile : profile
     if (target !== profile) {
@@ -608,7 +610,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         <SettingsBack onBack={onBack} />
         <h1>{t('Skills & tools')}</h1>
         <span className="spacer" />
-        <button className="secondary" data-check-updates onClick={checkForUpdates}>
+        <button className="secondary" onClick={checkForUpdates}>
           {updates.updating ? t('Updating…') : updates.checking ? t('Checking…') : t('Check for Updates')}
         </button>
         {bots.length > 1 ? (

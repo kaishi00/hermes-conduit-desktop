@@ -182,7 +182,13 @@ export function UpdatesSheet({ updates, host, onClose }: { updates: UpdateCheck;
                   <strong>{plugin.name}</strong>
                 )}
                 {run?.kind === 'approval' ? (
-                  <button type="button" className="secondary" aria-label={`${t('Review Update')} ${plugin.name}`} onClick={() => void review(plugin, run.lines)}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label={`${t('Review Update')} ${plugin.name}`}
+                    disabled={updates.pluginsUpdating}
+                    onClick={() => void review(plugin, run.lines)}
+                  >
                     {t('Review Update')}
                   </button>
                 ) : null}
@@ -224,7 +230,7 @@ export function UpdatesSheet({ updates, host, onClose }: { updates: UpdateCheck;
         ) : null}
         {canTryAgain ? (
           <div className="pset-actions">
-            <button type="button" className="secondary" onClick={() => void updates.check()}>
+            <button type="button" className="secondary" onClick={() => void updates.check(true)}>
               {t('Try Again')}
             </button>
           </div>
