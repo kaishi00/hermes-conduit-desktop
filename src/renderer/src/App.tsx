@@ -3445,7 +3445,7 @@ function Shell({
     for (const name of botNames) {
       const work = workByBot.get(name)
       const needsYou = profileWaits(waiting.rows, name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
+      if (work || needsYou) out.set(name, { working: work?.working ?? 0, capacity: work?.capacity, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [botNames, workByBot, waiting.rows])
@@ -3455,7 +3455,7 @@ function Shell({
       const key = keptWorkKey(host, bot.name)
       const work = otherWork.get(key)
       const needsYou = profileWaits(keptWaiting.filter(row => row.host === host), bot.name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
+      if (work || needsYou) out.set(key, { working: work?.working ?? 0, capacity: work?.capacity, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [otherBots, otherWork, keptWaiting])

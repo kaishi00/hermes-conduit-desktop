@@ -75,11 +75,26 @@ export interface WorkItem {
   fromCall?: boolean
 }
 
+/** A bot's places for workstreams, by the count its plugin starts one by. */
+export interface WorkCapacity {
+  limit: number
+  held: number
+  /** How many more it could start now. */
+  free: number
+  /** Those that go on by themselves (a background job, an answer, their agents), which keep their place meanwhile. */
+  waiting: number
+  /** Those whose records the plugin can't read, counted as in use. */
+  unclear: number
+}
+
 export interface WorkSnapshot {
   /** "off" when the bot's workstreams are off. */
   policy: string
   items: WorkItem[]
+  /** Those in a turn now, a call's jobs too. A plugin before 0.350.0 counts healthy waits in. */
   working: number
+  /** How much more the bot can take on (plugin 0.350.0+); null when it doesn't say, and then no free number shows. */
+  capacity: WorkCapacity | null
   needsYou: number
   ready: number
   /** Background processes the Bot Chat and its open workstreams started that still run (plugin 0.248.0+; 0 before). */
@@ -357,6 +372,24 @@ export function forgetHeldSessions(): void {
   heldSessions.clear()
 }
 
+/** The plugin's count, or null for one that's missing or doesn't add up: a place is never called free on a guess. */
+export function parseCapacity(raw: unknown): WorkCapacity | null {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Row
+  const [limit, held, free, waiting, unclear] = [o.limit, o.held, o.free, o.waiting, o.unclear]
+  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
+  if (!whole(limit) || !whole(held) || !whole(free) || !whole(waiting) || !whole(unclear)) return null
+  return free === Math.max(0, limit - held) && waiting + unclear <= held ? { limit, held, free, waiting, unclear } : null
+}
+
+/** "5 free · 7 of 12 in use", with any the plugin couldn't read. */
+export function capacityText(capacity: WorkCapacity): string {
+  return [
+    t('{count} free', { count: capacity.free }),
+    t('{held} of {limit} in use', { held: capacity.held, limit: capacity.limit }),
+    ...(capacity.unclear ? [t('{count} unclear', { count: capacity.unclear })] : [])
+  ].join(' · ')
+}
+
 export function parseWork(raw: unknown): WorkSnapshot {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
   const counts = (o.counts && typeof o.counts === 'object' ? o.counts : {}) as Row
@@ -372,7 +405,8 @@ export function parseWork(raw: unknown): WorkSnapshot {
   return {
     policy: str(o.policy),
     items,
-    working: num(counts.working),
+    working: num(counts.at_work ?? counts.working),
+    capacity: parseCapacity(o.capacity),
     needsYou: num(counts.needs_you),
     ready: num(counts.ready),
     background: Math.max(0, num(counts.background)),
@@ -567,6 +601,8 @@ export function sameBotWork(a: ReadonlyMap<string, BotWork>, b: ReadonlyMap<stri
   if (a.size !== b.size) return false
   for (const [bot, work] of a) {
     const other = b.get(bot)
+    const [places, otherPlaces] = [work.capacity, other?.capacity]
+    if ((places?.waiting ?? 0) !== (otherPlaces?.waiting ?? 0) || (places ? capacityText(places) : '') !== (otherPlaces ? capacityText(otherPlaces) : '')) return false
     if (!other || other.working !== work.working || other.needsYou !== work.needsYou || (other.doing ?? null) !== (work.doing ?? null)) return false
     if (!sameWorkChats(work.chats, other.chats)) return false
     const [ids, otherIds] = [work.sessions ?? [], other.sessions ?? []]

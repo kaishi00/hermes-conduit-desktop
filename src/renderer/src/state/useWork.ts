@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
-import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
+import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkCapacity, type WorkItem, type WorkSnapshot } from './work'
 import { chatsOpened } from './chatOpens'
 import { everyWhileVisible, readOnChanges } from './visibility'
 import { dashboardHost } from './dashboardProfile'
@@ -123,6 +123,8 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
  */
 export interface BotWork {
   working: number
+  /** How many wait on their own jobs, and how many more it could start (plugin 0.350.0+). */
+  capacity?: WorkCapacity | null
   needsYou: number
   /** What it's doing now (botDoing), shown under its name while it works. */
   doing?: string | null
@@ -131,6 +133,9 @@ export interface BotWork {
   /** The chats of every workstream it ever had, resolved ones too. */
   sessions?: readonly string[]
 }
+
+/** Whether a bot's work changes by itself: it works, or waits on something that starts it again. */
+const goesOn = (work: Pick<BotWork, 'working' | 'capacity'> | undefined) => !!work && (work.working > 0 || (work.capacity?.waiting ?? 0) > 0)
 
 /** How often the Bots list reads work again while a bot works, for the step it's on. */
 export const DOING_POLL_MS = 5000
@@ -156,7 +161,8 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         refreshRosterAgain ||= all
         return
       }
-      const targets = all ? profiles : profiles.filter(profile => (last.get(profile)?.working ?? 0) > 0)
+      // One that waits goes on with no event of its own, so it's read on as one that works.
+      const targets = all ? profiles : profiles.filter(profile => goesOn(last.get(profile)))
       if (!targets.length) return
       reading = true
       try {
@@ -191,13 +197,13 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         for (const profile of profiles) {
           const answer = last.get(profile)
           if (!answer) continue
-          byBot.set(profile, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
+          byBot.set(profile, { working: answer.working, capacity: answer.capacity, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
           for (const id of answer.sessionIds) sessions.add(id)
         }
         // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).
         setState(current => (sameWork(current, sessions, byBot) ? current : { sessions, byBot }))
         // While any bot works, read the working ones every few seconds, so each row follows the step it's on.
-        const busy = [...byBot.values()].some(work => work.working > 0)
+        const busy = [...byBot.values()].some(goesOn)
         if (busy && !poll) {
           ticks = 0
           // Refresh active steps at full speed; periodically discover changes without an event.

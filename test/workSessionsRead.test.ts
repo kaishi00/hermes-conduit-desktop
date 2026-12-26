@@ -77,6 +77,30 @@ describe("the bots' workstreams read", () => {
     }
   })
 
+  it('keeps reading a bot whose workstreams only wait: they carry on with no event', async () => {
+    vi.useFakeTimers()
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    const capacity = { limit: 12, held: 2, free: 10, waiting: 2, unclear: 0 }
+    http.mockImplementation(async (_method, path: string) => (path.includes('atlas') ? { counts: { working: 2, at_work: 0 }, capacity, work: [] } : { counts: { working: 0, at_work: 0 }, work: [] }))
+    const { useWorkSessions, DOING_POLL_MS } = await import('../src/renderer/src/state/useWork')
+    let seen: ReturnType<typeof useWorkSessions> = { sessions: new Set(), byBot: new Map() }
+    function Probe() {
+      seen = useWorkSessions(['atlas', 'beacon'], true)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      await act(flush)
+      expect([seen.byBot.get('atlas')?.working, seen.byBot.get('atlas')?.capacity?.waiting]).toEqual([0, 2])
+      http.mockClear()
+      await act(async () => { await vi.advanceTimersByTimeAsync(DOING_POLL_MS) })
+      expect(http.mock.calls.map(call => String(call[1]).includes('atlas'))).toEqual([true])
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('reads every bot once more when the last working one stops, so one that started without an event is found', async () => {
     vi.useFakeTimers()
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }

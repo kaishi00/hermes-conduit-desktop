@@ -119,6 +119,21 @@
     "zh-Hans": "此机器人的 Live 通话已关闭。",
     "zh-Hant": "此機器人的 Live 通話已關閉。"
   },
+  "One waiting on its own background job counts too, since it carries on by itself.": {
+    "de": "Einer, der auf seinen eigenen Hintergrundjob wartet, zählt auch, denn er macht von selbst weiter.",
+    "es": "Uno que espera a su propia tarea en segundo plano también cuenta, porque sigue por sí solo.",
+    "fr": "Celui qui attend sa propre tâche en arrière-plan compte aussi, car il reprend tout seul.",
+    "id": "Yang menunggu tugas latar belakangnya sendiri juga dihitung, karena akan lanjut dengan sendirinya.",
+    "it": "Conta anche chi attende un proprio processo in background, perché riprende da solo.",
+    "ja": "自分のバックグラウンドジョブを待っているものも、自動で再開するため数に含まれます。",
+    "ko": "자체 백그라운드 작업을 기다리는 것도 스스로 이어서 진행하므로 함께 셉니다.",
+    "pl": "Liczy się też ten, który czeka na własne zadanie w tle, bo sam ruszy dalej.",
+    "pt-BR": "Um que espera a própria tarefa em segundo plano também conta, pois continua sozinho.",
+    "ru": "Тот, что ждёт своего фонового задания, тоже считается: он продолжит сам.",
+    "tr": "Kendi arka plan işini bekleyen de sayılır, çünkü kendiliğinden devam eder.",
+    "zh-Hans": "等待自己后台任务的也计算在内，因为它会自行继续。",
+    "zh-Hant": "等待自己背景工作的也計算在內，因為它會自行繼續。"
+  },
   "This bot has no more Live calls today. Its host's settings limit them.": {
     "de": "Für diesen Bot gibt es heute keine Live-Anrufe mehr. Die Einstellungen deines Gastgebers begrenzen sie.",
     "es": "A este bot no le quedan llamadas Live hoy. Las limita la configuración de su anfitrión.",
@@ -268,6 +283,21 @@
     "tr": "Bu botun tüm konukları için. Aramalar OpenAI API anahtarınızı kullanır.",
     "zh-Hans": "适用于此机器人的所有访客。通话使用你的 OpenAI API 密钥。",
     "zh-Hant": "適用於此機器人的所有訪客。通話使用你的 OpenAI API 金鑰。"
+  },
+  "{count} free": {
+    "de": "{count} frei",
+    "es": "{count} libres",
+    "fr": "{count} libres",
+    "id": "{count} kosong",
+    "it": "{count} liberi",
+    "ja": "空き{count}件",
+    "ko": "{count}개 비어 있음",
+    "pl": "{count} wolnych",
+    "pt-BR": "{count} livres",
+    "ru": "{count} свободно",
+    "tr": "{count} boş",
+    "zh-Hans": "{count} 个空闲",
+    "zh-Hant": "{count} 個空閒"
   },
   "{count} min on Live calls this month, at most {cost}": {
     "de": "{count} Min. Live-Anrufe diesen Monat, höchstens {cost}",
@@ -8248,6 +8278,51 @@
     "tr": "Bir dakikanın altında tut.",
     "zh-Hans": "控制在一分钟以内。",
     "zh-Hant": "控制在一分鐘以內。"
+  },
+  "{count} unclear": {
+    "de": "{count} unklar",
+    "es": "{count} sin confirmar",
+    "fr": "{count} à vérifier",
+    "id": "{count} tidak jelas",
+    "it": "{count} da verificare",
+    "ja": "不明{count}件",
+    "ko": "{count}개 확인 불가",
+    "pl": "{count} niejasnych",
+    "pt-BR": "{count} sem confirmação",
+    "ru": "{count} неясно",
+    "tr": "{count} belirsiz",
+    "zh-Hans": "{count} 个状态不明",
+    "zh-Hant": "{count} 個狀態不明"
+  },
+  "{count} waiting": {
+    "de": "{count} wartend",
+    "es": "{count} en espera",
+    "fr": "{count} en attente",
+    "id": "{count} menunggu",
+    "it": "{count} in attesa",
+    "ja": "{count}件 待機中",
+    "ko": "{count}개 대기 중",
+    "pl": "{count} oczekuje",
+    "pt-BR": "{count} aguardando",
+    "ru": "{count} в ожидании",
+    "tr": "{count} bekliyor",
+    "zh-Hans": "{count} 项等待中",
+    "zh-Hant": "{count} 項等待中"
+  },
+  "{held} of {limit} in use": {
+    "de": "{held} von {limit} belegt",
+    "es": "{held} de {limit} en uso",
+    "fr": "{held} sur {limit} utilisés",
+    "id": "{held} dari {limit} terpakai",
+    "it": "{held} di {limit} in uso",
+    "ja": "{limit}件中{held}件を使用中",
+    "ko": "{limit}개 중 {held}개 사용 중",
+    "pl": "{held} z {limit} w użyciu",
+    "pt-BR": "{held} de {limit} em uso",
+    "ru": "занято {held} из {limit}",
+    "tr": "{limit} yerden {held} dolu",
+    "zh-Hans": "已用 {held}/{limit}",
+    "zh-Hant": "已用 {held}/{limit}"
   },
   "“When we were kids, Mia pushed me off the dock, then jumped in to save me. That’s how she loves people: first the surprise, then the rescue. To Mia and Dan.”": {
     "de": "„Als wir klein waren, hat Mia mich vom Steg geschubst und ist dann hinterhergesprungen, um mich zu retten. So liebt sie: erst die Überraschung, dann die Rettung. Auf Mia und Dan.“",

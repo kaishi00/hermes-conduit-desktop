@@ -277,7 +277,8 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
               </Select>
             </div>
             <p className="meta">
-              {t('When this many are running, {bot} waits for one to finish or sends new work to one that’s already on it.', { bot: botName })}
+              {t('When this many are running, {bot} waits for one to finish or sends new work to one that’s already on it.', { bot: botName })}{' '}
+              {t('One waiting on its own background job counts too, since it carries on by itself.')}
             </p>
           </>
         ) : null}

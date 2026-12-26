@@ -9689,6 +9689,11 @@ a.code-link code {
   flex-wrap: wrap;
 }
 
+.work-places {
+  margin: -2px 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .work-chip {
   padding: 3px 10px;
   border-radius: 12px;
@@ -17289,6 +17294,11 @@ button.ghost[aria-disabled='true'] {
   background: var(--working);
 }
 
+.chat-head-dot.waiting {
+  background: var(--text);
+  opacity: 0.45;
+}
+
 /* The side panel floats: one rounded surface with a gap around it, no line. */
 .ws-panel {
   margin: 12px 12px 12px 0;
@@ -17357,6 +17367,11 @@ button.ghost[aria-disabled='true'] {
 .panel-tab-count.working {
   background: var(--working);
   color: #0b0d12;
+}
+
+.panel-tab-count.waiting {
+  background: var(--line-strong);
+  color: var(--text);
 }
 
 /* Under the tabs, the panel's own line is quieter: its tab already names it. */

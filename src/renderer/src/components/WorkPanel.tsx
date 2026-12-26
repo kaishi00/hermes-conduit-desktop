@@ -18,6 +18,7 @@ import {
   needsYou,
   workMenuItems,
   workTone,
+  capacityText,
   parseWork,
   sections,
   shownTitle,
@@ -820,6 +821,11 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
               <span className="work-chip tone-working">
                 {t('Working')} <strong>{snapshot.working}</strong>
               </span>
+              {snapshot.capacity ? (
+                <span className="work-chip">
+                  {t('Waiting')} <strong>{snapshot.capacity.waiting}</strong>
+                </span>
+              ) : null}
               <span className="work-chip tone-ready">
                 {t('Ready')} <strong>{snapshot.ready}</strong>
               </span>
@@ -830,6 +836,12 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                 </span>
               ) : null}
             </div>
+            {/* How much more it can take on, by the count it starts one by. */}
+            {snapshot.capacity && snapshot.policy !== 'off' ? (
+              <p className="meta work-places" title={t('One waiting on its own background job counts too, since it carries on by itself.')}>
+                {capacityText(snapshot.capacity)}
+              </p>
+            ) : null}
             {onChooseHelper ? (
               <HelperModelTip
                 key={`${host ?? ''}\n${profile ?? 'default'}`}
