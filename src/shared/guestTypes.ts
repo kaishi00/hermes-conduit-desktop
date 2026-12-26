@@ -16,6 +16,8 @@ export interface GuestStagePlace { chat: string; bot: string; share?: string; vo
 export type GuestFileOutcome = { kind: 'ready'; url: string } | { kind: 'unavailable' } | { kind: 'failed' }
 
 export interface GuestBotRow { id: string; name: string; avatar?: GuestAvatar
+  /** It takes Live calls, on its owner's OpenAI key. */
+  live?: true
   /** Which sharing of the bot this is: another one starts with empty boxes. */
   share?: string }
 
@@ -58,6 +60,8 @@ export interface GuestTurnMeta {
 }
 export interface GuestTurnRow extends GuestTurnMeta { snapshot: GuestTurnSnapshot }
 export interface GuestTurnEvent extends GuestTurnRow { owner: string }
+/** The owner's Hermes ended a Live call: why, by its code. */
+export interface GuestLiveOver { owner: string; call: string; reason: string }
 export interface GuestRevokedNotice { owner: string; ownerName: string | null; bots: string[] }
 /** A send with files: chunks stored so far of all it names, and the file being sent. */
 export interface GuestSendProgress { sendId: string; done: number; total: number; name: string }
@@ -75,6 +79,14 @@ export interface GuestApi {
   turns(owner: string): Promise<GuestTurnRow[]>
   classicGrant(owner: string, bot: string): Promise<GuestOutcome<string>>
   classicSend(owner: string, chat: string, bot: string, text: string, marker: string): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  /** A Live call: the owner's Hermes makes it with OpenAI and answers this computer's offer. No key comes back. */
+  liveStart(owner: string, call: string, bot: string, marker: string, offer: string): Promise<GuestOutcome<string>>
+  /** This computer is still on the call; refused `call_ended` once it isn't. */
+  liveOn(owner: string, call: string): Promise<GuestOutcome<void>>
+  liveEnd(owner: string, call: string): Promise<GuestOutcome<void>>
+  /** What the voice handed over (`delegation`), as this guest's own turn. */
+  liveSend(owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string): Promise<GuestOutcome<{ turn: string; chat: string }>>
+  onLiveOver(listener: (over: GuestLiveOver) => void): () => void
   bots(owner: string): Promise<GuestOutcome<GuestBotRow[]>>
   chats(owner: string, bot: string): Promise<GuestOutcome<GuestChatEntry[]>>
   page(owner: string, chat: string, before?: number): Promise<GuestOutcome<GuestPageRows>>

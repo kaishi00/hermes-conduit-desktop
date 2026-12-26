@@ -7,7 +7,7 @@
  * snapshots. Conduit on iPhone's twin is Conduit/Services/Guests/GuestSession.swift.
  */
 import { GuestTranscript, guestReplyAfter, PAGE_CLOCK_GRACE_S, isClosed, type GuestTurnSnapshot } from '../shared/guestTranscript'
-import type { GuestAccess, GuestAccessStore } from './guestAccess'
+import type { GuestAccess, GuestAccessStore, GuestOpenTurn } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import { isUsableBot, type GuestBot } from './guestInvite'
@@ -54,6 +54,8 @@ export interface GuestSessionOptions {
   onReminder?: (ownerInbox: string, reminder: GuestReminderCard) => void
   /** The owner revoked this guest (not on Leave). */
   onRevoked?: (access: GuestAccess) => void
+  /** The owner's Hermes ended a Live call. */
+  onLiveOver?: (ownerInbox: string, call: string, reason: string) => void
   /** The device's current IANA zone, read at each request; defaults to reading Intl now. */
   zone?: () => string
 }
@@ -241,6 +243,9 @@ export class GuestSession {
         if (waiter.want && [...waiter.want].every((i) => waiter.chunks.has(i))) waiter.wake?.()
         return
       }
+      case 'guest.live.over':
+        if (typeof body.call === 'string') this.options.onLiveOver?.(this.ownerInbox, body.call, typeof body.reason === 'string' ? body.reason : 'lost')
+        return
       case 'guest.reminder': {
         this.reminderArrived(body)
         return
@@ -285,6 +290,21 @@ export class GuestSession {
       throw new GuestRequestError('unavailable')
     }
     return classic
+  }
+
+  /** Starts a Live call: the answer to this computer's WebRTC offer, never a key. A repeat is the same call. */
+  async liveStart(call: string, bot: string, marker: string, offer: string): Promise<string> {
+    const { sdp } = await this.request('guest.live', { call, bot, classic: marker, sdp: offer })
+    if (typeof sdp !== 'string' || !sdp.startsWith('v=0')) throw new GuestRequestError('live_failed')
+    return sdp
+  }
+
+  async liveOn(call: string): Promise<void> {
+    await this.request('guest.live.on', { call })
+  }
+
+  async liveEnd(call: string): Promise<void> {
+    await this.request('guest.live.end', { call })
   }
 
   private async botsReply(bot?: string): Promise<{ bots: GuestBot[]; features: string[]; classic: unknown }> {
@@ -420,7 +440,7 @@ export class GuestSession {
    * turn stays open and is asked after, so this returns "new" then).
    */
   async send(chat: string, bot: string | null, text: string, retryOf: string | null = null,
-    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null, classic?: string): Promise<{ turn: string; chat: string }> {
+    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null, classic?: string, live?: GuestOpenTurn['live']): Promise<{ turn: string; chat: string }> {
     if (text.startsWith('/')) throw new GuestRequestError('slash_refused')
     // A retry names the files and recording its message sent: they're still with the owner, so the same refs go again.
     const retried = retryOf && !files.length && !voice ? this.sentTurns.get(retryOf) : undefined
@@ -430,13 +450,13 @@ export class GuestSession {
     }
     if ((!text && !files.length && !voice) || !fitsMessage(text)) throw new GuestRequestError('too_large')
     const turn = 't' + randomId(21)
-    this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic } : {}) })
+    this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic } : {}), ...(live ? { live } : {}) })
     this.transcripts.set(turn, new GuestTranscript(turn))
     this.sentTurns.set(turn, { chat, bot: bot ?? '', text, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic: true } : {}) })
     this.persist()
     this.changed(turn)
     try {
-      const data = await this.sendTurn(turn, chat, bot, text, retryOf, files, voice, classic)
+      const data = await this.sendTurn(turn, chat, bot, text, retryOf, files, voice, classic, live)
       const accepted = typeof data.chat === 'string' ? data.chat : chat
       this.accept(turn, accepted)
       return { turn, chat: accepted }
@@ -563,10 +583,10 @@ export class GuestSession {
   }
 
   private sendTurn(turn: string, chat: string, bot: string | null, text: string, retryOf: string | null,
-    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null, classic?: string): Promise<Json> {
-    return this.request(classic ? 'guest.classic' : 'guest.send', {
+    files: GuestUploadRef[] = [], voice: GuestVoiceRef | null = null, classic?: string, live?: GuestOpenTurn['live']): Promise<Json> {
+    return this.request(live ? 'guest.live.turn' : classic ? 'guest.classic' : 'guest.send', {
       zone: this.zone(),
-      ...(classic ? { classic } : {}),
+      ...(classic ? { classic } : {}), ...(live ?? {}),
       turn, chat, text, ...(bot ? { bot } : {}), ...(retryOf ? { retry_of: retryOf } : {}),
       ...(files.length ? { files: files.map((f) => ({ upload: f.upload, name: f.name })) } : {}),
       ...(voice ? { voice: { upload: voice.upload, name: voice.name, ...(voice.words ? { words: voice.words } : {}) } } : {}),
@@ -640,7 +660,7 @@ export class GuestSession {
       }
       if (error instanceof GuestMailboxError) {
         // Even an oversized success receipt can mean the turn went through. Keep its id for sync.
-        const uncertainSend = (kind === 'guest.send' || kind === 'guest.classic') && error.status !== null && error.status >= 200 && error.status < 300
+        const uncertainSend = ['guest.send', 'guest.classic', 'guest.live.turn'].includes(kind) && error.status !== null && error.status >= 200 && error.status < 300
         throw new GuestRequestError(error.retryable || uncertainSend ? 'unreachable' : 'unavailable')
       }
       throw error
@@ -749,7 +769,7 @@ export class GuestSession {
         return
       }
       this.resentUnknown.add(turn)
-      this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf, open.files ?? [], open.voice ?? null, open.classic)
+      this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf, open.files ?? [], open.voice ?? null, open.classic, open.live)
         .then((data) => this.accept(turn, typeof data.chat === 'string' ? data.chat : open.chat))
         .catch(() => undefined)
     } else if (code === 'not_yours' || code === 'revoked') {

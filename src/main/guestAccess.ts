@@ -21,6 +21,8 @@ export interface GuestOpenTurn {
   sentAt: number
   retryOf: string | null
   classic?: string
+  /** The Live call and handover this turn answers: a resend stays that call's, so it never runs after it. */
+  live?: { call: string; delegation: string }
   /** The uploads the send named (stage 3): a resend names the same ones. Absent on a stage 2 record. */
   files?: GuestUploadRef[]
   voice?: GuestVoiceRef | null

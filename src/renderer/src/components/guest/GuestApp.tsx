@@ -21,13 +21,13 @@ import { useValue } from '../../plugins/sdk'
 import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
 import { Icon } from '../icons'
 import { GuestBotFaces } from './GuestBotFaces'
-import { GuestChat } from './GuestChat'
+import { GuestChat, type GuestCallKind } from './GuestChat'
 import { GuestReminders } from './GuestReminders'
 import { GUEST_OPEN_CHAT_EVENT, takePendingGuestOpen } from '../../state/guestNotify'
 import '../../styles/guest.css'
 
 type Open =
-  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number; classic?: boolean }
+  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number; call?: GuestCallKind }
   | { kind: 'reminders'; owner: string }
   | { kind: 'settings' }
   | null
@@ -78,7 +78,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
           {owners.map((owner) => owner.joined ? (
             <GuestOwnerGroup key={owner.inbox} owner={owner} open={open}
               onReminders={() => setOpen({ kind: 'reminders', owner: owner.inbox })}
-              onOpen={(bot, chat, shared, classic) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, classic, key: Date.now() })} />
+              onOpen={(bot, chat, shared, call) => setOpen({ kind: 'chat', owner: owner.inbox, bot: bot.id, chat, shared, call, key: Date.now() })} />
           ) : (
             <div key={owner.inbox} className="guest-owner">
               <h2>{t('Shared by {owner}', { owner: ownerLabel(owner.ownerName) })}</h2>
@@ -96,7 +96,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
         ) : open?.kind === 'reminders' && shown && shown.joined && shown.features?.includes('reminders') ? (
           <GuestReminders owner={shown} />
         ) : open?.kind === 'chat' && shown && shownBot ? (
-          <GuestChat key={`${open.owner}:${open.key}:${shownBot.share ?? ''}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} classic={open.classic}
+          <GuestChat key={`${open.owner}:${open.key}:${shownBot.share ?? ''}`} owner={shown} bot={shownBot} chat={open.chat} shared={open.shared} call={open.call}
             onChat={(chat) => setOpen((now) => (now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? { ...now, chat } : now))}
             onClosed={() => setOpen(now => now?.kind === 'chat' && now.key === open.key && now.owner === open.owner ? null : now)} />
         ) : (
@@ -113,7 +113,7 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
 function GuestOwnerGroup({ owner, open, onOpen, onReminders }: {
   owner: GuestOwner
   open: Open
-  onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean, classic?: boolean) => void
+  onOpen: (bot: GuestBotRow, chat: string | null, shared: boolean, call?: GuestCallKind) => void
   onReminders: () => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -194,9 +194,12 @@ function GuestOwnerGroup({ owner, open, onOpen, onReminders }: {
           <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false)}>
             <Icon name="plus" />{t('New chat')}
           </button>
-          <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false, true)}>
+          <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false, 'classic')}>
             <Icon name="phone" />{t('Call {bot}', { bot: bot.name })}
           </button>
+          {bot.live ? <button className="guest-row" type="button" onClick={() => onOpen(bot, null, false, 'live')}>
+            <Icon name="phone" />{t('Live call with {bot}', { bot: bot.name })}
+          </button> : null}
           {chats.map((row) => (
             <button key={row.id} type="button" className={`guest-row${openChat === row.id ? ' selected' : ''}`} onClick={() => onOpen(bot, row.id, !row.mine)}>
               <span className="guest-row-title">{row.title || t('New chat')}</span>

@@ -5,7 +5,7 @@
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
 import type { GuestReminderAction, GuestReminderCard, GuestRemindersData } from '../shared/guestReminders'
-import type { GuestFileOutcome, GuestInvitePreview, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
+import type { GuestFileOutcome, GuestInvitePreview, GuestLiveOver, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads, draftKey, type UploadDraft } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
@@ -15,12 +15,17 @@ import { finishJoin, GuestJoinError, joinAsGuest, randomId, realClock, type Join
 import type { GuestMailboxing } from './guestMailbox'
 import { GuestRequestError, GuestSession, type GuestChatRow, type GuestPage } from './guestSession'
 
+/** A Live call's id, as the page made it (guestLive.ts). */
+const CALL_ID = /^[A-Za-z0-9_-]{8,64}$/
+
 export interface GuestServiceOptions {
   store: GuestAccessStore
   mailboxFor: (url: string) => GuestMailboxing
   deviceName: () => string
   onTurn: (event: GuestTurnEvent) => void
   onRevoked: (notice: GuestRevokedNotice) => void
+  /** The owner's Hermes ended a Live call. */
+  onLiveOver?: (over: GuestLiveOver) => void
   /** The owners changed: joined, left or revoked. */
   onOwners: () => void
   /** A send's files are being stored: how many chunks of the total have gone. */
@@ -196,6 +201,7 @@ export class GuestService {
         this.options.onOwners()
       },
       onRevoked: (revoked) => this.revoked(revoked),
+      onLiveOver: (owner, call, reason) => this.options.onLiveOver?.({ owner, call, reason }),
     })
     this.sessions.set(access.ownerInbox, session)
     session.start()
@@ -237,6 +243,28 @@ export class GuestService {
   async classicSend(owner: string, chat: string, bot: string, text: string, marker: string) {
     if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker)) throw new GuestRequestError('unavailable')
     return this.session(owner).send(chat, bot, text, null, [], null, marker)
+  }
+
+  async liveStart(owner: string, call: string, bot: string, marker: string, offer: string) {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker) || !CALL_ID.test(call) || typeof offer !== 'string' || offer.length > 64 * 1024) {
+      throw new GuestRequestError('unavailable')
+    }
+    return this.session(owner).liveStart(call, bot, marker, offer)
+  }
+
+  async liveOn(owner: string, call: string) {
+    return this.session(owner).liveOn(String(call))
+  }
+
+  async liveEnd(owner: string, call: string) {
+    return this.session(owner).liveEnd(String(call))
+  }
+
+  async liveSend(owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker) || !CALL_ID.test(call) || typeof delegation !== 'string' || !delegation) {
+      throw new GuestRequestError('unavailable')
+    }
+    return this.session(owner).send(chat, bot, text, null, [], null, marker, { call, delegation })
   }
 
   /** The owner's current bots, kept; every window's list is read again when they changed. */

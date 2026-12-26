@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GuestAccessStore, memoryVault } from '../src/main/guestAccess'
 import { GuestService, outcome } from '../src/main/guestService'
 import { UPLOAD_TTL_MS } from '../src/main/guestUploads'
@@ -113,7 +113,7 @@ afterEach(async () => {
   words.keepWordsOnlyFor([])
 })
 
-async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina', classic = false) {
+async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina', call?: 'classic' | 'live') {
   const path = '../src/renderer/src/components/guest/GuestChat.tsx'
   const { GuestChat } = await import(/* @vite-ignore */ path) as { GuestChat: never }
   const owner = pc.service().owners()[0] as GuestOwner
@@ -121,7 +121,7 @@ async function openChat(pc: Computer, chat: string | null = 'c_1', bot = 'furina
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(GuestChat, { owner, bot: row, chat, shared: false, classic } as never)))
+  await act(async () => root.render(createElement(GuestChat, { owner, bot: row, chat, shared: false, call } as never)))
   await wait(20)
   let closed = false
   const close = () => { if (!closed) act(() => root.unmount()); closed = true }
@@ -453,7 +453,69 @@ describe("a guest's refused words", () => {
     expect(pc.sends()).toHaveLength(1)
   })
 
-  it('in the bot’s new chat stay there when a call, or a new chat closed earlier, gets its id', async () => {
+  it('in the bot’s new chat stay there when what a Live call asks names its chat', async () => {
+    const pc = computer()
+    await pc.join()
+    const next = await openChat(pc, null)
+    await next.type('Another chat')
+    await next.pick('for-it.txt')
+    next.close()
+
+    let deliver!: (event: { data: string }) => void
+    const channel = { set onmessage(listener: typeof deliver) { deliver = listener } }
+    const track = { enabled: true, stop: () => undefined }
+    vi.stubGlobal('RTCPeerConnection', class {
+      connectionState = 'connected'
+      iceGatheringState = 'complete'
+      localDescription = { sdp: 'v=0 offer' }
+      addTrack() {}
+      createDataChannel() { return channel }
+      async createOffer() { return {} }
+      async setLocalDescription() {}
+      async setRemoteDescription() {}
+      close() {}
+    })
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) } })
+    const marker = 'a'.repeat(64)
+    const respond = pc.mailbox.respond
+    pc.mailbox.respond = (o) => o.kind === 'guest.live' ? reply(o, { ok: true, data: { call: o.body.call, sdp: 'v=0 answer' } })
+      : o.kind === 'guest.live.turn' ? reply(o, { ok: true, data: { turn: o.body.turn, chat: 'c_call' } })
+        : o.kind.startsWith('guest.live') ? reply(o, { ok: true, data: {} }) : respond(o)
+    Object.assign((window as unknown as { conduit: { guest: object } }).conduit.guest, {
+      classicGrant: async () => ({ ok: true, value: marker }), onLiveOver: () => () => undefined,
+      liveStart: (...args: Parameters<GuestService['liveStart']>) => outcome(() => pc.service().liveStart(...args)),
+      liveOn: (...args: Parameters<GuestService['liveOn']>) => outcome(() => pc.service().liveOn(...args)),
+      liveEnd: (...args: Parameters<GuestService['liveEnd']>) => outcome(() => pc.service().liveEnd(...args)),
+      liveSend: (...args: Parameters<GuestService['liveSend']>) => outcome(() => pc.service().liveSend(...args)),
+    })
+    try {
+      const call = await openChat(pc, null, 'furina', 'live')
+      expect(call.chips()).toEqual([])
+      await call.click('.guest-live', 'Call')
+      await until(() => pc.mailbox.sent.some((s) => s.opened?.kind === 'guest.live'), 'the call starts')
+      await wait(20)
+      await act(async () => {
+        for (const event of [{ type: 'session.started' }, { type: 'session.input_transcript.delta', delta: 'When is dinner?' },
+          { type: 'session.delegation.created', delegation: { id: 'item_1', target: 'client' } }]) deliver({ data: JSON.stringify(event) })
+      })
+      const asked = () => pc.mailbox.sent.find((s) => s.opened?.kind === 'guest.live.turn')?.opened!.body
+      await until(() => asked() !== undefined, 'the request goes')
+      expect(asked()).toMatchObject({ text: 'When is dinner?', chat: 'new', delegation: 'item_1' })
+      expect(asked()).not.toHaveProperty('files')
+      await wait(50)
+      await call.click('.guest-live', 'End call')
+      call.close()
+      const named = await openChat(pc, 'c_call')
+      expect([named.box().value, named.chips()]).toEqual(['', []])
+      const again = await openChat(pc, null)
+      expect([again.box().value, again.chips()]).toEqual(['Another chat', ['for-it.txt']])
+    } finally {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(navigator, 'mediaDevices')
+    }
+  })
+
+  it.each(['classic', 'live'] as const)('in the bot’s new chat stay there when a %s call, or a new chat closed earlier, gets its id', async (kind) => {
     const pc = computer()
     await pc.join()
     const first = await openChat(pc, null)
@@ -466,7 +528,7 @@ describe("a guest's refused words", () => {
     const next = await openChat(pc, null)
     await next.type('Another chat')
     await next.pick('for-it.txt')
-    const call = await openChat(pc, null, 'furina', true)
+    const call = await openChat(pc, null, 'furina', kind)
     expect(call.chips()).toEqual([])
     call.close()
     pc.answer({ ok: true, data: { turn: 't', chat: 'c_9' } })

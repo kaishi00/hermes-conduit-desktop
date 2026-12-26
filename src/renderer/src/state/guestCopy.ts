@@ -69,6 +69,7 @@ export function refusal(code: string, bot: string): string | null {
     case 'slash_refused': return t("Commands aren't available to guests.")
     case 'too_large': return t('This message is too long to send.')
     case 'already_retried': return t('This reply was already retried.')
+    case 'call_ended': return t("The call ended before this could be sent, so it didn't run.")
     case 'not_sent': return t("This message didn't reach the bot. Retry to send it again.")
     case 'upload_budget': return t("You've sent a lot of files today. Try again tomorrow.")
     case 'bad_upload': return t("A file didn't arrive whole. Try sending it again.")
