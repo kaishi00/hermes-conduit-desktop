@@ -296,6 +296,34 @@ describe('Check for Updates on Skills & tools', () => {
     expect([...sheet().querySelectorAll('button')].some(b => b.textContent === 'Try Again')).toBe(false)
   })
 
+  it("holds the Plugins tab's restart while a plugin's own update runs, also once another one's is done", async () => {
+    const release: (() => void)[] = []
+    const row = (name: string) => ({ name, source: 'user', runtime_status: 'enabled', can_remove: true, path: `/h/plugins/${name}` })
+    installed = [row('notes'), row('timer')]
+    await dialogs()
+    await page()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
+    update = () => new Promise(resolve => release.push(() => resolve(ok({ ok: true, unchanged: true }))))
+    for (const name of ['notes', 'timer']) {
+      act(() => [...document.querySelectorAll<HTMLButtonElement>('.cap-row-text')].find(b => b.querySelector('strong')?.textContent === name)!.click())
+      await settle()
+      await press('Update')
+    }
+    expect(release).toHaveLength(2)
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
+  })
+
   it("holds the Plugins tab's restart until no update is on its way", async () => {
     const release: (() => void)[] = []
     installed = [{ name: 'notes', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/plugins/notes' }]
