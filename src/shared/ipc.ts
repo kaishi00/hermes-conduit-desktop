@@ -380,6 +380,8 @@ export interface ConduitApi {
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
   /** The wake phrase: its offline model and the listener (hidden window, on this computer only). */
   wake: {
+    localTalk(id: string, action: LocalTalkAction, scope?: string, keepModel?: boolean): void
+    onLocalTalk(listener: (event: LocalTalkEvent) => void): () => void
     guestListen(id: string, action: 'listen' | 'mute' | 'end'): void
     onGuestHeard(listener: (event: { id: string; text?: string; ready?: boolean }) => void): () => void
     models(): Promise<WakeModelsState>
@@ -933,6 +935,11 @@ export interface ChatWindowRequest {
   reopened?: boolean
 }
 
+export type LocalTalkAction = 'hold' | 'release' | 'cancel' | 'clear-warm'
+export type LocalTalkEvent = { id: string } & (
+  { kind: 'listening' } | { kind: 'words'; text: string } | { kind: 'ended'; reason: 'missing' | 'busy' | 'interrupted' }
+)
+
 export const IPC = {
   menu: 'conduit:menu',
   dockedCallStart: 'conduit:docked-call-start',
@@ -1059,6 +1066,10 @@ export const IPC = {
   guestLiveEnd: 'conduit:guest-live-end',
   guestLiveSend: 'conduit:guest-live-send',
   guestLiveOver: 'conduit:guest-live-over',
+  localTalk: 'conduit:local-talk',
+  localTalkEvent: 'conduit:local-talk-event',
+  wakeRelease: 'conduit:wake-release',
+  wakeNextHold: 'conduit:wake-next-hold',
   guestListen: 'conduit:guest-listen',
   guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',

@@ -16,6 +16,7 @@
  * outline and the ask are pcPoint.ts's; the frames here are in the driver's
  * screen coordinates, which pcPoint maps to Electron's.
  */
+import { RISKY } from '../shared/talkClick'
 import type { ToolResult } from './pcDriver'
 
 export interface DriverClient {
@@ -47,6 +48,28 @@ export interface PcResult {
   delivery?: string
   escalation?: { target: string; reason: string }
   hint?: string
+}
+
+/** The current native target. Never send its token to the renderer. */
+export interface TalkButton {
+  token: string
+  pid: number
+  windowId: number
+  app: string
+  title: string
+  label: string
+  bounds: Box
+  box: Box
+}
+
+function sameBox(a: Box, b: Box): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}
+
+export function sameTalkButton(a: TalkButton, b: TalkButton): boolean {
+  // The token, including its row number, belongs to this latest snapshot only.
+  return a.pid === b.pid && a.windowId === b.windowId && a.app === b.app && a.title === b.title &&
+    a.label === b.label && sameBox(a.bounds, b.bounds) && sameBox(a.box, b.box)
 }
 
 /** How type and key reach the window: without raising it, or brought forward. */
@@ -243,6 +266,15 @@ function done(result: ToolResult, fallback: string): PcResult {
 export const NEEDS_PERMISSION = 'needs_permission'
 class PermissionsPending extends Error {}
 
+/** Use the same typed refusal for ordinary actions and Talk’s named access path. */
+export function permissionRefusal(error: unknown): (PcResult & { message: string; code: typeof NEEDS_PERMISSION }) | undefined {
+  if (!(error instanceof PermissionsPending)) return undefined
+  return { ok: false,
+    message: 'macOS hasn’t let Cua Driver, which runs these actions, see and control this Mac yet, so nothing was done. Ask the user to turn on Cua Driver under Accessibility and Screen Recording in System Settings › Privacy & Security on that Mac (its own window there shows the steps), then try again.',
+    code: NEEDS_PERMISSION
+  }
+}
+
 export class Executor {
   private targets = new Map<string, Target>()
 
@@ -284,11 +316,9 @@ export class Executor {
     try {
       return await this.act(session, request, confirmClick)
     } catch (error) {
-      if (!(error instanceof PermissionsPending)) throw error
-      return fail(
-        'macOS hasn’t let Cua Driver, which runs these actions, see and control this Mac yet, so nothing was done. Ask the user to turn on Cua Driver under Accessibility and Screen Recording in System Settings › Privacy & Security on that Mac (its own window there shows the steps), then try again.',
-        NEEDS_PERMISSION
-      )
+      const result = permissionRefusal(error)
+      if (!result) throw error
+      return result
     }
   }
 
@@ -521,6 +551,92 @@ export class Executor {
     const target = this.targets.get(session)
     const capture = await this.capture(session, 'som', app || target?.app || '')
     return { ...capture, message: [result.message, capture.message].filter(Boolean).join(' ') }
+  }
+
+  /** Talk's one exactly named, top visible window; never pick an ambiguous ordering. */
+  private async topTalkWindow(session: string, app: string): Promise<Record<string, unknown> | null> {
+    const target = app.trim()
+    if (this.platform !== 'darwin' || !target || /^screen$/i.test(target)) return null
+    const result = await this.client.callTool('list_windows', { app: target, on_screen_only: true, session })
+    if (result.isError || !Array.isArray(result.structuredContent?.windows)) return null
+    const wanted = target.toLowerCase()
+    let highest = -Infinity
+    let top: Record<string, unknown> | null = null
+    for (const w of result.structuredContent.windows as Record<string, unknown>[]) {
+      if (!w || w.is_on_screen !== true || w.minimized === true || w.on_current_space === false ||
+        str(w.app_name).toLowerCase() !== wanted || OWN_TITLES.includes(str(w.title))) continue
+      const rank = num(w.z_index)
+      if (rank === null) return null
+      // A tie stays ambiguous unless a strictly higher window appears.
+      if (rank > highest) {
+        highest = rank
+        top = w
+      } else if (rank === highest) top = null
+    }
+    return top
+  }
+
+  /**
+   * Talk's macOS-only narrow lane. Use a separate native snapshot session so this
+   * AX read cannot invalidate a bot's current snapshot.
+   */
+  async findTalkButton(session: string, app: string, label: string): Promise<TalkButton | null> {
+    const window = await this.topTalkWindow(session, app)
+    if (!window) return null
+    const pid = num(window.pid), windowId = num(window.window_id), bounds = boxOf(window.bounds)
+    const title = str(window.title)
+    if (pid === null || windowId === null || !bounds || !title || RISKY.test(title)) return null
+    const captured = await this.client.callTool('get_window_state', {
+      pid, window_id: windowId, include_screenshot: false, tree_format: 'elements', session
+    })
+    const tree = captured.structuredContent ?? {}
+    const snapshot = str(tree.snapshot_id)
+    if (captured.isError || captured.content?.some(part => part.type === 'image') ||
+      tree.truncated === true || tree.degraded_reason || tree.on_current_space === false || tree.off_space_staleness ||
+      tree.pid !== pid || tree.window_id !== windowId || tree.window_title !== title || tree.app_name !== window.app_name ||
+      !/^s[0-9a-f]{8}$/.test(snapshot) || !Array.isArray(tree.elements)) return null
+    // Title/description are actual accessible names, unlike the driver's generic label fallback
+    // to a value or identifier. Count all same-name buttons, even the disabled entries.
+    const normalize = (s: string) => s.normalize('NFC').trim().replace(/ +/g, ' ').toLowerCase()
+    const name = (row: Record<string, unknown>) => str(row.title) || str(row.description)
+    const wanted = normalize(label)
+    let row: Record<string, unknown> | null = null
+    for (const candidate of tree.elements as Record<string, unknown>[]) {
+      if (candidate?.role !== 'AXButton' || normalize(name(candidate)) !== wanted) continue
+      if (row) return null
+      row = candidate
+    }
+    if (!row) return null
+    const box = boxOf(row.frame), index = num(row.element_index)
+    const token = str(row.element_token), found = name(row)
+    if (index === null || !Number.isSafeInteger(index) || index < 0 || token !== snapshot + ':' + index ||
+      row.enabled !== true || !Array.isArray(row.actions) || !row.actions.includes('AXPress') ||
+      row.subrole || RISKY.test(found) || RISKY.test(str(row.help)) ||
+      !box || box.width < 2 || box.height < 2 ||
+      box.x < bounds.x || box.y < bounds.y ||
+      box.x + box.width > bounds.x + bounds.width || box.y + box.height > bounds.y + bounds.height
+    ) return null
+    return { token, pid, windowId, app: str(window.app_name), title, label: found, bounds, box }
+  }
+
+  /** An AX read is tied to a window id, not to the front order. Verify that independently at dispatch. */
+  async verifyTalkWindow(session: string, button: TalkButton): Promise<boolean> {
+    const top = await this.topTalkWindow(session, button.app)
+    if (!top) return false
+    const bounds = boxOf(top.bounds)
+    return !!bounds && str(top.app_name) === button.app && str(top.title) === button.title &&
+      num(top.pid) === button.pid && num(top.window_id) === button.windowId && sameBox(bounds, button.bounds)
+  }
+
+  /** No coordinate fallback; a refused or stale native token ends this request. */
+  async pressTalkButton(session: string, button: TalkButton): Promise<PcResult> {
+    const result = await this.client.callTool('click', {
+      element_token: button.token, button: 'left', action: 'press', delivery_mode: 'background', post_action_wait: 'none', session
+    })
+    if (result.structuredContent?.status === 'refused' || result.structuredContent?.refusal) {
+      return fail('The driver refused the button press.', 'refused')
+    }
+    return done(result, '')
   }
 
   private async capture(session: string, mode: string, app: string): Promise<PcResult> {

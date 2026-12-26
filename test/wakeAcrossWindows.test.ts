@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -103,6 +103,7 @@ const env = vi.hoisted(() => {
 
   const electronStub = {
     app: { getPath: () => state.home, on: () => undefined },
+    powerMonitor: { on: (event: string, fn: Listener) => events.set('power:' + event, [fn]) },
     BrowserWindow,
     ipcMain: {
       handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
@@ -120,7 +121,7 @@ const env = vi.hoisted(() => {
         throw new Error('no network in the test')
       }
     },
-    protocol: { handle: () => undefined }
+    protocol: { handle: vi.fn<(_scheme: string, serve: (request: Request) => Promise<Response>) => void>() }
   }
 
   return { state, windows, handles, events, sent, makeWindow, electronStub }
@@ -166,9 +167,12 @@ async function harness() {
   const classic = (window: typeof mainWindow, action: string) => {
     for (const fn of env.events.get(IPC.guestListen) ?? []) fn({ sender: window.webContents }, 'call', action)
   }
+  const local = (window: typeof mainWindow, id: string, action: string, scope?: string, keep?: boolean) => {
+    for (const fn of env.events.get(IPC.localTalk) ?? []) fn({ sender: window.webContents }, id, action, scope, keep)
+  }
   const models = () => env.handles.get(IPC.wakeModels)!({ sender: mainWindow.webContents })
   const download = (lang: string) => env.handles.get(IPC.wakeDownload)!({ sender: mainWindow.webContents }, lang) as Promise<unknown>
-  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener, classic, models, download }
+  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener, classic, local, models, download }
 }
 
 const phrasesHeard = (ipc: { wakePhrases: string }) => env.sent.filter(s => s.channel === ipc.wakePhrases).map(s => s.value)
@@ -466,5 +470,170 @@ describe('whose phrase a heard index belongs to', () => {
     ]
     expect(wakeOwner(wants, 0, null)).toMatchObject({ page: alive, index: 1 })
     expect(wakeOwner(wants, 5, null)).toBeNull()
+  })
+})
+
+
+describe('Talk uses one local owner and installed models only', () => {
+  it('hands only the current archive view directly to the local model response', async () => {
+    const h = await harness()
+    h.mainWindow.focused = true
+    h.local(h.mainWindow, 'take', 'hold')
+    await vi.waitFor(() => expect(env.windows.filter(h.isListener)).toHaveLength(1))
+    const worker = env.windows.find(h.isListener)!
+    const url = await env.handles.get(h.IPC.wakeModelUrl)!({ sender: worker.webContents }) as string
+    const serve = env.electronStub.protocol.handle.mock.calls.at(-1)![1]
+    const { WakeModels } = await import('../src/main/wakeModels')
+    const bytes = Buffer.from('xabcdey').subarray(1, 6)
+    const read = vi.spyOn(WakeModels.prototype, 'read').mockResolvedValue(bytes)
+    let body: unknown
+    vi.stubGlobal('Response', class extends Response {
+      constructor(...args: ConstructorParameters<typeof Response>) {
+        super(...args)
+        body = args[0]
+      }
+    })
+    try {
+      expect((await serve(new Request(url.replace('.tar.gz', '-old.tar.gz')))).status).toBe(404)
+      expect(read).not.toHaveBeenCalled()
+      const result = await serve(new Request(url))
+      expect(result.status).toBe(200)
+      expect(result.headers.get('Content-Length')).toBe('5')
+      expect(result.headers.get('Content-Type')).toBe('application/gzip')
+      expect(result.headers.get('Cache-Control')).toBe('no-store')
+      expect(await result.text()).toBe('abcde')
+      // Response already snapshots its input. Avoid another model-sized copy before that.
+      expect(body).toBe(bytes)
+    } finally {
+      vi.unstubAllGlobals()
+      read.mockRestore()
+      h.local(h.mainWindow, 'take', 'cancel')
+    }
+  })
+
+  it('never calls the catalog, opens the facade, or falls back when its archive is missing', async () => {
+    const h = await harness()
+    h.mainWindow.focused = true
+    unlinkSync(join(env.state.home, 'wake-model', 'model.tar.gz'))
+    const fetch = vi.fn(async (_url: string) => new Response('unexpected'))
+    env.state.fetch = fetch
+    h.local(h.mainWindow, 'take', 'hold')
+    await vi.waitFor(() => expect(env.sent.at(-1)).toMatchObject({ channel: h.IPC.localTalkEvent, value: { id: 'take', kind: 'ended', reason: 'missing' } }))
+    expect(env.windows.filter(h.isListener)).toHaveLength(0)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('only drains the current owner and prevents endpoint, foreign scratch, and cancelled or suspended words from reaching it', async () => {
+    const h = await harness()
+    h.mainWindow.focused = true
+    h.local(h.mainWindow, 'a', 'hold')
+    await vi.waitFor(() => expect(env.windows.filter(h.isListener)).toHaveLength(1))
+    const worker = env.windows.find(h.isListener)!
+    h.classic(h.dashboard, 'listen')
+    expect(env.sent.at(-1)).toMatchObject({ channel: h.IPC.guestHeard, to: h.dashboard.webContents.id })
+    h.report(worker.webContents, { kind: 'listening' })
+    h.report(worker.webContents, { kind: 'words', text: 'endpoint too early' })
+    h.local(h.dashboard, 'a', 'release')
+    h.local(h.mainWindow, 'other', 'release')
+    expect(env.sent.some(s => s.channel === h.IPC.wakeRelease)).toBe(false)
+    h.local(h.mainWindow, 'a', 'release')
+    expect(env.sent.filter(s => s.channel === h.IPC.wakeRelease).map(s => s.to)).toEqual([worker.webContents.id])
+    h.report(h.dashboard.webContents, { kind: 'words', text: 'foreign worker' })
+    h.report(worker.webContents, { kind: 'words', text: 'click play preview' })
+    expect(worker.destroyed).toBe(true)
+    expect(env.sent.filter(s => (s.value as {kind?: string})?.kind === 'words')).toEqual([
+      { to: h.mainWindow.webContents.id, channel: h.IPC.localTalkEvent, value: { id: 'a', kind: 'words', text: 'click play preview' } }
+    ])
+    h.local(h.mainWindow, 'b', 'hold')
+    await vi.waitFor(() => expect(env.windows.filter(h.isListener)).toHaveLength(1))
+    const second = env.windows.find(h.isListener)!
+    h.report(second.webContents, { kind: 'listening' })
+    h.local(h.mainWindow, 'b', 'release')
+    for (const suspend of env.events.get('power:suspend') ?? []) suspend()
+    expect(second.destroyed).toBe(true)
+    h.report(second.webContents, { kind: 'words', text: 'late suspended take' })
+    expect(env.sent.filter(s => (s.value as {kind?: string})?.kind === 'words')).toHaveLength(1)
+    expect(env.sent.at(-1)).toMatchObject({ value: { id: 'b', kind: 'ended', reason: 'interrupted' } })
+  })
+})
+
+
+describe('Talk retains only a clean, explicitly opted-in local model', () => {
+  type H = Awaited<ReturnType<typeof harness>>
+  async function bright(h: H, id = 'first', scope = 'scope', keep = true, clean = true) {
+    h.mainWindow.focused = true
+    h.local(h.mainWindow, id, 'hold', scope, keep)
+    await vi.waitFor(() => expect(env.windows.filter(h.isListener)).toHaveLength(1))
+    const worker = env.windows.find(h.isListener)!
+    h.report(worker.webContents, { kind: 'listening' })
+    h.local(h.mainWindow, id, 'release')
+    h.report(worker.webContents, { kind: 'words', text: 'click play preview', clean })
+    return worker
+  }
+
+  it('waits for a second explicit hold from the same page/scope and never treats an earlier take as a new hold', async () => {
+    const h = await harness()
+    const worker = await bright(h)
+    expect(worker.destroyed).toBe(false)
+    expect(env.sent.filter(s => s.channel === h.IPC.wakeNextHold)).toHaveLength(0)
+    h.local(h.mainWindow, 'first', 'hold', 'scope', true)
+    expect(env.sent.filter(s => s.channel === h.IPC.wakeNextHold)).toHaveLength(0)
+    h.report(worker.webContents, { kind: 'words', text: 'forbidden idle words', clean: true })
+    h.local(h.mainWindow, 'second', 'hold', 'scope', true)
+    await vi.waitFor(() => expect(env.sent.filter(s => s.channel === h.IPC.wakeNextHold).map(s => s.to)).toEqual([worker.webContents.id]))
+    expect(env.windows.filter(h.isListener)).toEqual([worker])
+    h.report(worker.webContents, { kind: 'listening' })
+    h.local(h.mainWindow, 'second', 'cancel')
+    expect(worker.destroyed).toBe(true)
+    expect(env.sent.filter(s => (s.value as {kind?: string})?.kind === 'words')).toHaveLength(1)
+  })
+
+  it.each([[false,true],[true,false]])('does not retain without opt-in and a clean worker proof (%s,%s)', async (keep,clean) => {
+    const h = await harness()
+    const worker = await bright(h,'first','scope',keep,clean)
+    expect(worker.destroyed).toBe(true)
+  })
+
+  it.each(['clear', 'classic', 'wake', 'suspend', 'lock-screen', 'did-start-loading', 'different owner', 'different scope', 'changed model', 'expired'])('preempts the idle worker on %s', async reason => {
+    const h = await harness()
+    const worker = await bright(h)
+    expect(worker.destroyed).toBe(false)
+    if (reason === 'clear') h.local(h.mainWindow, 'scope', 'clear-warm', 'scope')
+    if (reason === 'classic') h.classic(h.dashboard, 'listen')
+    if (reason === 'wake') h.listen(h.dashboard, ['hey ana'])
+    if (reason === 'suspend' || reason === 'lock-screen') for (const f of env.events.get('power:' + reason) ?? []) f()
+    if (reason === 'did-start-loading') h.mainWindow.webContents.emit(reason)
+    if (reason === 'different owner') {
+      h.mainWindow.focused = false
+      h.dashboard.focused = true
+      h.local(h.dashboard, 'other', 'hold', 'scope', true)
+    }
+    if (reason === 'different scope') h.local(h.mainWindow, 'other', 'hold', 'other-scope', true)
+    if (reason === 'changed model') {
+      writeFileSync(join(env.state.home, 'wake-model', 'model.tar.gz'), 'different installed bytes')
+      h.local(h.mainWindow, 'other', 'hold', 'scope', true)
+    }
+    if (reason === 'expired') {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 45_000)
+      try { h.local(h.mainWindow, 'other', 'hold', 'scope', true) } finally { vi.restoreAllMocks() }
+    }
+    await vi.waitFor(() => expect(worker.destroyed).toBe(true))
+    expect(env.sent.filter(s => s.channel === h.IPC.wakeNextHold)).toHaveLength(0)
+    h.local(h.mainWindow, 'other', 'cancel')
+    h.local(h.dashboard, 'other', 'cancel')
+    h.classic(h.dashboard, 'end')
+    h.listen(h.dashboard, null)
+  })
+
+  it('evicts automatically at exactly 45 seconds even without another request', async () => {
+    const h = await harness()
+    vi.useFakeTimers()
+    try {
+      const worker = await bright(h)
+      await vi.advanceTimersByTimeAsync(44_999)
+      expect(worker.destroyed).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(worker.destroyed).toBe(true)
+    } finally { vi.useRealTimers() }
   })
 })

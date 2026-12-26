@@ -105,6 +105,42 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
     expect(now).toContain('clicks=0')
   }, 30_000)
 
+  it('previews, confirms, and presses one exact named native button once', async () => {
+    const fixturePid = fixture.pid
+    const scoped = {
+      run: guarded.run,
+      async findTalkButton(session: string, app: string, label: string) {
+        const target = await executor.findTalkButton(session, app, label)
+        if (target && (target.pid !== fixturePid || !target.title.startsWith('Talk fixture'))) {
+          throw new Error('Refusing a named-button target outside this disposable fixture.')
+        }
+        return target
+      },
+      verifyTalkWindow: (session: string, button: import('../src/main/pcExecutor').TalkButton) => executor.verifyTalkWindow(session, button),
+      async pressTalkButton(session: string, button: import('../src/main/pcExecutor').TalkButton) {
+        if (button.pid !== fixturePid || !button.title.startsWith('Talk fixture') || button.label !== 'Find') {
+          throw new Error('Refusing a named-button press outside this disposable fixture.')
+        }
+        return executor.pressTalkButton(session, button)
+      }
+    }
+    const before = await title()
+    const dryRun = await runTalk('click Find', { ...deps('dry-run'), executor: scoped })
+    log('named-button preview', { ok: dryRun.ok, message: dryRun.message })
+    expect(dryRun).toMatchObject({ ok: true, steps: [{ verdict: 'confirm', ran: false }] })
+    expect(await title()).toBe(before)
+    const declined = await runTalk('click Find', { ...deps('live'), executor: scoped, confirm: async () => false })
+    expect(declined.ok).toBe(false)
+    expect(await title()).toBe(before)
+    const approved = await runTalk('click Find', {
+      ...deps('live'), executor: scoped,
+      confirm: async (_step, app, box) => !!box && app === APP
+    })
+    expect(approved).toMatchObject({ ok: true, steps: [{ ran: true }] })
+    await settle()
+    expect(await title()).toContain('clicks=1')
+  }, 30_000)
+
   it('scrolls the fixture', async () => {
     const run = await runTalk('scroll down 5', deps('live'))
     await settle()

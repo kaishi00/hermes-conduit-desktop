@@ -59,6 +59,8 @@ const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
 const OPEN_NAME = /^[\w .'&+~/-]+$/
 const POLITE = /^(?:please\s+|hey\s+conduit[,\s]+|conduit[,\s]+|can you\s+|could you\s+)+/i
 const SCROLL = /^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
+// Offline speech returns words. Accept exact counts only, never homophones like “to” or “for”.
+const SPOKEN_SCROLL = /^scroll\s+(up|down)\s+(?:by\s+)?(?:(one)(?:\s+(?:time|notch|step|line))?|(two|three|four|five)(?:\s+(?:times|notches|steps|lines))?)$/i
 const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }
 const PAGE_SCROLL =
   /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
@@ -163,6 +165,12 @@ export function matchInstant(
     return { kind: 'scroll', notches: sign * notches }
   }
 
+  m = SPOKEN_SCROLL.exec(low)
+  if (m) {
+    const count = NUM[m[2] ?? m[3]]
+    return { kind: 'scroll', notches: m[1] === 'down' ? count : -count }
+  }
+
   m = PAGE_SCROLL.exec(low)
   if (m) {
     const sign = m[1] === 'down' ? 1 : -1
@@ -221,6 +229,18 @@ export function matchInstant(
 export function routeUtterance(text: string, options: Parameters<typeof matchInstant>[1] = {}): TalkRoute {
   const intent = matchInstant(text, options)
   return intent ? { route: 'instant', intent } : { route: 'hermes', prompt: text.trim() }
+}
+
+/** undefined: not a named click. null: a click request we must not reinterpret. */
+export function namedClickText(text: string): string | null | undefined {
+  const request = clean(text)
+  const match = /^click\s+([\s\S]+)$/i.exec(request)
+  if (!match || CLICK.test(request)) return undefined
+  const target = (quoted(match[1]!) ?? match[1]!).trim()
+  return target.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{N}\p{M} '-]*$/u.test(target) &&
+    !/\b(?:and|then|or|before|after|until|when|unless)\b/i.test(target) && !RISKY.test(target)
+    ? target
+    : null
 }
 
 export class InstantError extends Error {}

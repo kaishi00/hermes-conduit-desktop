@@ -125,6 +125,8 @@ const api: ConduitApi = {
   setGraphics: on => ipcRenderer.invoke(IPC.setGraphics, on),
   restartApp: () => ipcRenderer.send(IPC.restartApp),
   wake: {
+    localTalk: (id, action, scope, keepModel) => ipcRenderer.send(IPC.localTalk, id, action, scope, keepModel),
+    onLocalTalk: listener => listen(IPC.localTalkEvent, listener),
     guestListen: (id, action) => ipcRenderer.send(IPC.guestListen, id, action),
     onGuestHeard: listener => listen(IPC.guestHeard, listener),
     models: () => ipcRenderer.invoke(IPC.wakeModels),
