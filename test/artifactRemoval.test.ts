@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { changeRemoved, checkFiles, deleteFiles } from '../src/renderer/src/state/artifactRemoval'
-import { listPath, parseItem, type ArtifactItem } from '../src/renderer/src/state/artifacts'
+import { feedItems, listPath, nextStore, parseItem, withoutRows, type ArtifactItem } from '../src/renderer/src/state/artifacts'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 import { setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
 import { expectAccessible } from './axe'
@@ -341,6 +341,20 @@ describe('where neither is offered', () => {
     expect(rowOf('c.pdf').querySelector<HTMLInputElement>('.artifact-pick')!.disabled).toBe(true)
     await press('Select All')
     expect(button('Delete from Host… (2)')).toBeTruthy()
+  })
+})
+
+describe('the list after a removal', () => {
+  it('hides no other store’s rows when a store still paging loses its own, and pages on from where it was', () => {
+    const paging = { read: [item(file('/w/new', 9)), item(file('/w/old', 5))], cursor: 40 }
+    const whole = { read: [item(file('/x/a', 8)), item(file('/x/b', 6)), item(file('/x/c', 2))], cursor: null }
+    const paths = (stores: Parameters<typeof feedItems>[0]) => feedItems(stores).map(one => one.path)
+    expect(paths([paging, whole])).toEqual(['/w/new', '/x/a', '/x/b', '/w/old'])
+    expect(paths([withoutRows(paging, new Set(['/w/old'])), whole])).toEqual(['/w/new', '/x/a', '/x/b'])
+    const emptied = withoutRows(withoutRows(paging, new Set(['/w/old'])), new Set(['/w/new']))
+    expect(paths([emptied, whole])).toEqual(['/x/a', '/x/b'])
+    expect(nextStore([emptied, whole])).toBe(0)
+    expect(paths([{ ...emptied, read: [item(file('/w/older', 1))], cursor: null }, whole])).toEqual(['/x/a', '/x/b', '/x/c', '/w/older'])
   })
 })
 

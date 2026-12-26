@@ -23,7 +23,8 @@ import {
   unpinPath,
   type ArtifactFilter,
   type ArtifactItem,
-  type FeedStore
+  type FeedStore,
+  withoutRows
 } from '../state/artifacts'
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { dayLabel } from '../state/groups'
@@ -780,13 +781,13 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       return setReload(n => n + 1)
     }
     const gone = new Set(items.map(item => item.id))
-    dropKept(items)
     if (action === 'restore') return setReload(n => n + 1)
+    dropKept(items)
     // Out of the rows at once: reading the list again would open on its kept rows, these among them.
     setFeed(current => ({
       ...current,
       stores: current.stores.map(s =>
-        s.dashboard ? s : { ...s, read: showRemoved ? s.read.map(row => (gone.has(row.id) ? { ...row, removed: true } : row)) : s.read.filter(row => !gone.has(row.id)) }
+        s.dashboard ? s : showRemoved ? { ...s, read: s.read.map(row => (gone.has(row.id) ? { ...row, removed: true } : row)) } : withoutRows(s, gone)
       )
     }))
     setPicked(new Set())
@@ -824,7 +825,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const left = done.filter(({ status }) => !isGone(status))
     setFeed(current => ({
       ...current,
-      stores: current.stores.map(s => (s.dashboard ? s : { ...s, read: showMissing ? s.read.map(row => (gone.has(row.id) ? { ...row, exists: false } : row)) : s.read.filter(row => !gone.has(row.id)) }))
+      stores: current.stores.map(s =>
+        s.dashboard ? s : showMissing ? { ...s, read: s.read.map(row => (gone.has(row.id) ? { ...row, exists: false } : row)) } : withoutRows(s, gone)
+      )
     }))
     dropKept(files.filter(file => gone.has(file.item.id)).map(file => file.item))
     forgetPageCache()

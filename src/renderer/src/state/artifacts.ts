@@ -308,9 +308,19 @@ export const openablePath = (item: ArtifactItem) => (item.exists ? item.path : (
 export interface FeedStore {
   read: ArtifactItem[]
   cursor: number | null
+  /** How far back it was read, once rows were taken out of `read`: the oldest may be one of those. */
+  reach?: number
 }
 
-const oldest = (items: readonly ArtifactItem[]) => items.reduce((least, item) => Math.min(least, item.at), Infinity)
+/** How far back a store was read, by its oldest row; Infinity with none read yet. */
+const reachOf = (store: FeedStore) => store.read.reduce((least, item) => Math.min(least, item.at), store.reach ?? Infinity)
+
+/** The store without the rows `gone` names. They were read all the same, so the list's cutoff stays where reading got to. */
+export const withoutRows = <S extends FeedStore>(store: S, gone: ReadonlySet<string>): S => ({
+  ...store,
+  read: store.read.filter(item => !gone.has(item.id)),
+  reach: reachOf(store)
+})
 
 /**
  * Rows older than this wait: a store still paging may hold newer ones. A
@@ -321,8 +331,7 @@ function horizon(stores: readonly FeedStore[]): number | null {
   let line: number | null = null
   for (const store of stores) {
     if (store.cursor === null) continue
-    if (!store.read.length) return Infinity
-    line = Math.max(line ?? -Infinity, oldest(store.read))
+    line = Math.max(line ?? -Infinity, reachOf(store))
   }
   return line
 }
@@ -381,8 +390,8 @@ export function nextStore(stores: readonly FeedStore[]): number | null {
   let bestOldest = -Infinity
   for (const [index, store] of stores.entries()) {
     if (store.cursor === null) continue
-    if (!store.read.length) return index
-    const reach = oldest(store.read)
+    const reach = reachOf(store)
+    if (reach === Infinity) return index
     if (best === null || reach > bestOldest) {
       best = index
       bestOldest = reach
