@@ -12580,6 +12580,104 @@ div.agent-tool {
   text-decoration: line-through;
 }
 
+.artifact-row.removed .artifact-main {
+  opacity: 0.55;
+}
+
+.artifact-row.picked {
+  background: var(--surface-hover);
+}
+
+.artifact-pick {
+  flex: none;
+  margin: 0 2px 0 8px;
+}
+
+/* Select, and what it does with the rows picked: its words wrap rather than squeeze in a narrow panel. */
+.artifact-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+}
+
+.artifacts-page .artifact-select-bar {
+  padding: 4px 0;
+}
+
+.artifact-select-bar .spacer {
+  flex: 1;
+}
+
+.artifact-select-bar .on {
+  color: var(--accent);
+}
+
+.artifact-put-back {
+  white-space: nowrap;
+}
+
+.artifact-pick,
+.artifact-removed-note {
+  animation: artifact-tool-in 140ms ease-out;
+}
+
+@keyframes artifact-tool-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artifact-pick,
+  .artifact-removed-note {
+    animation: none;
+  }
+}
+
+.artifact-delete-sheet h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+/* The files scroll; what the sheet asks and its buttons stay in sight. */
+.artifact-delete-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.artifact-delete-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.artifact-delete-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcuts-sheet .artifact-delete-list li {
+  display: grid;
+  justify-content: stretch;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.artifact-delete-list .meta {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.artifact-delete-warning {
+  font-size: 12px;
+  color: var(--danger);
+}
+
 .artifact-main {
   flex: 1;
   min-width: 0;

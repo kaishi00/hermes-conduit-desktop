@@ -33,7 +33,11 @@ export interface ArtifactItem {
   name: string
   path?: string
   url?: string
+  /** The address as the host gave it, where `url` spells it another way: what the host knows the link by. */
+  hostUrl?: string
   host?: string
+  /** Taken out of the lists with Remove from Artifacts, and listed because Show Removed is on. */
+  removed?: boolean
   exists: boolean
   size?: number
   sessionId: string
@@ -100,6 +104,8 @@ export function parseItem(raw: unknown): ArtifactItem | null {
     messageId,
     at: timestamp * 1000
   }
+  if (!path && typeof r.url === 'string' && r.url !== url) item.hostUrl = r.url
+  if (r.removed === true) item.removed = true
   const savedAt = num(r.pinned_at)
   if (savedAt !== undefined) item.savedAt = savedAt * 1000
   const note = str(r.note)
@@ -127,7 +133,7 @@ export function parsePage(response: unknown, showMissing = true): ArtifactPage {
   return { items: merged([], items), nextBefore: typeof r.next_before === 'number' ? r.next_before : null }
 }
 
-const withProfile = (path: string, profile?: string | null) =>
+export const withProfile = (path: string, profile?: string | null) =>
   profile && profile !== 'default' ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path
 
 /** The list's request: a chat's ids (none for every chat), the chip, the search, and the page before `before`. */
@@ -137,6 +143,7 @@ export function listPath(options: {
   filter?: ArtifactFilter
   query?: string
   showMissing?: boolean
+  showRemoved?: boolean
   before?: number | null
 }): string {
   const params = [`limit=${PAGE_SIZE}`]
@@ -145,6 +152,7 @@ export function listPath(options: {
   const words = (options.query ?? '').trim()
   if (words) params.push(`q=${encodeURIComponent(words)}`)
   if (options.showMissing === false) params.push('missing=hide')
+  if (options.showRemoved) params.push('removed=show')
   if (options.before !== undefined && options.before !== null) params.push(`before=${options.before}`)
   return withProfile(`${ARTIFACTS_PATH}?${params.join('&')}`, options.profile)
 }

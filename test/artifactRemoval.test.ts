@@ -1,0 +1,396 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { changeRemoved, checkFiles, deleteFiles } from '../src/renderer/src/state/artifactRemoval'
+import { listPath, parseItem, type ArtifactItem } from '../src/renderer/src/state/artifacts'
+import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
+import { setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
+import { expectAccessible } from './axe'
+import { settle } from './hookHarness'
+
+const http = vi.fn()
+vi.mock('../src/renderer/src/gateway', () => ({
+  gateway: { http: (...args: unknown[]) => http(...args) },
+  GatewayError: class extends Error {}
+}))
+
+const HERE = 'https://here.example'
+const FAR = 'https://far.example'
+const PLUGIN = '/api/plugins/conduit_push/artifacts'
+type Row = Record<string, unknown>
+const file = (path: string, seconds: number, extra: Row = {}): Row => ({
+  kind: 'document',
+  source: 'written',
+  session_id: 's1',
+  session_title: 'Chat',
+  message_id: seconds,
+  timestamp: seconds,
+  path,
+  exists: true,
+  size: 10,
+  ...extra
+})
+const link = (url: string, seconds: number): Row => ({ kind: 'link', source: 'link', session_id: 's1', session_title: 'Chat', message_id: seconds, timestamp: seconds, url })
+const item = (row: Row) => parseItem(row) as ArtifactItem
+
+/** A host with files, lists by profile, and what each request asked of it. */
+let lists: Record<string, Row[]>
+let removed: Record<string, Set<string>>
+let pins: Row[]
+let disk: Map<string, string>
+let capabilities: string[]
+let sent: { path: string; profile: string; body: Record<string, unknown>; host: unknown }[]
+let refuse: (path: string, profile: string) => unknown
+
+const answer = async (method: string, address: string, body: Record<string, unknown>, _ms?: number, _signal?: unknown, host?: unknown) => {
+  const url = new URL(address, 'https://x')
+  const profile = url.searchParams.get('profile') ?? 'default'
+  if (address.includes('/capabilities')) return { ok: true, version: '0.350.0', capabilities }
+  if (method === 'GET' && url.pathname === `${PLUGIN}/pins`) return { ok: true, pins: profile === 'default' ? pins.map(pin => ({ ...pin, exists: disk.has(pin.path as string) })) : [] }
+  if (method === 'GET') {
+    const gone = removed[profile] ?? new Set()
+    const show = url.searchParams.get('removed') === 'show'
+    const rows = (lists[profile] ?? [])
+      .map((row): Row => ({ ...row, ...(row.path ? { exists: disk.has(row.path as string) } : {}), ...(gone.has((row.path ?? row.url) as string) ? { removed: true } : {}) }))
+      .filter(row => (show || !row.removed) && (url.searchParams.get('missing') !== 'hide' || row.exists !== false))
+    return { ok: true, items: rows, next_before: null }
+  }
+  const path = url.pathname.slice(PLUGIN.length)
+  sent.push({ path, profile, body, host })
+  const failure = refuse(path, profile)
+  if (failure) throw failure
+  if (path === '/removed') {
+    const set = (removed[profile] ??= new Set())
+    for (const id of (body.remove as string[]) ?? []) set.add(id)
+    for (const id of (body.restore as string[]) ?? []) set.delete(id)
+    return { ok: true, changed: 1 }
+  }
+  if (path === '/files/check')
+    return {
+      ok: true,
+      files: (body.ids as string[]).map(id =>
+        id.endsWith('.env') ? { id, refused: 'protected' } : disk.has(id) ? { id, path: `/real${id}`, size: 10, link: id.includes('link'), version: disk.get(id) } : { id, refused: 'gone' }
+      )
+    }
+  return {
+    ok: true,
+    results: (body.files as { id: string; version: string }[]).map(({ id, version }) => {
+      if (disk.get(id) !== version) return { id, status: disk.has(id) ? 'changed' : 'gone' }
+      disk.delete(id)
+      return { id, status: 'deleted' }
+    })
+  }
+}
+
+let host: HTMLElement
+let unmount: () => void
+const draw = async (props: Record<string, unknown> = {}) => {
+  const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+  const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const render = (more: Record<string, unknown>) => act(() => root.render(createElement(ArtifactsPanel as never, { page: true, sessionIds: [], ...props, ...more } as never)))
+  render({})
+  unmount = () => act(() => root.unmount())
+  await settle()
+  return render
+}
+const names = () => [...host.querySelectorAll('.artifact-name')].map(n => n.textContent)
+const button = (text: string, within: Element = host) => [...within.querySelectorAll('button')].find(b => (b.textContent || b.getAttribute('aria-label')) === text)
+const press = async (text: string, within?: Element) => {
+  const found = button(text, within)
+  if (!found) throw new Error(`No "${text}" among ${[...(within ?? host).querySelectorAll('button')].map(b => b.textContent || b.getAttribute('aria-label')).join(' | ')}`)
+  act(() => found.click())
+  await settle()
+}
+const rowOf = (name: string) => [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === name)!
+const pick = (name: string) => act(() => rowOf(name).querySelector<HTMLInputElement>('.artifact-pick')!.click())
+const sheet = () => host.querySelector('.artifact-delete-sheet')!
+const sentTo = (path: string) => sent.filter(one => one.path === path)
+
+beforeEach(() => {
+  localStorage.clear()
+  setPictureHost(HERE)
+  setKeptAnswersHost(HERE)
+  lists = { default: [file('/w/a.pdf', 9), file('/w/b.pdf', 8), link('https://example.com', 7)] }
+  removed = {}
+  pins = []
+  disk = new Map([
+    ['/w/a.pdf', 'v:a'],
+    ['/w/b.pdf', 'v:b']
+  ])
+  capabilities = ['artifacts', 'artifact-pins', 'artifact-remove', 'artifact-delete']
+  sent = []
+  refuse = () => null
+  http.mockReset()
+  http.mockImplementation(answer)
+  ;(window as unknown as { conduit: unknown }).conduit = {
+    keptHttp: async (_url: string, path: string) =>
+      path === '/api/profiles' ? { ok: true, result: { profiles: [{ name: 'default' }] } } : { ok: true, result: { ok: true, items: [file('/far/c.pdf', 6)], next_before: null } }
+  }
+})
+afterEach(() => {
+  unmount?.()
+  host?.remove()
+  setPictureHost('')
+  setKeptAnswersHost('')
+  vi.restoreAllMocks()
+})
+
+describe('Remove from Artifacts', () => {
+  it('takes one out of the lists without asking the host to touch a file, and Undo puts it back', async () => {
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(names()).toEqual(['b.pdf', 'example.com'])
+    expect(sent.map(one => [one.path, one.body, one.host])).toEqual([['/removed', { remove: ['/w/a.pdf'] }, HERE]])
+    expect(disk.has('/w/a.pdf')).toBe(true)
+    expect(host.textContent).toContain('Nothing on your Hermes host was deleted.')
+    await press('Undo')
+    expect(names()).toEqual(['a.pdf', 'b.pdf', 'example.com'])
+    expect(host.querySelector('.artifact-removed-note')).toBeNull()
+  })
+
+  it('stays out when the list opens again on what it kept, before Hermes answers', async () => {
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    unmount()
+    http.mockImplementation(() => new Promise(() => undefined))
+    await draw()
+    expect(names()).toEqual(['b.pdf', 'example.com'])
+  })
+
+  it('stays out when a refresh asked before the removal answers after it', async () => {
+    await draw()
+    const before = await answer('GET', `${PLUGIN}?missing=hide`, {})
+    let release = () => undefined as void
+    let held = false
+    http.mockImplementation((...args: Parameters<typeof answer>) => {
+      if (held || args[0] !== 'GET' || !/artifacts\?/.test(args[1])) return answer(...args)
+      held = true
+      return new Promise(done => (release = () => done(before)))
+    })
+    await press('↻')
+    expect(held).toBe(true)
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    release()
+    await settle()
+    expect(names()).toEqual(['b.pdf', 'example.com'])
+  })
+
+  it('removes several at once in every profile the list reads, a link by the address the host gave', async () => {
+    lists.atlas = [file('/w/a.pdf', 5)]
+    await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await press('Select')
+    pick('a.pdf')
+    pick('example.com')
+    await press('Remove from Artifacts (2)')
+    expect(sent.map(one => [one.profile, one.body])).toEqual([
+      ['default', { remove: ['/w/a.pdf', 'https://example.com'] }],
+      ['atlas', { remove: ['/w/a.pdf', 'https://example.com'] }]
+    ])
+    expect(names()).toEqual(['b.pdf'])
+    expect(host.querySelector('.artifact-pick')).toBeNull()
+  })
+
+  it('lists what was removed with Show Removed, to put back', async () => {
+    removed.default = new Set(['/w/b.pdf'])
+    await draw()
+    expect(names()).toEqual(['a.pdf', 'example.com'])
+    await press('Show Removed')
+    expect(names()).toEqual(['a.pdf', 'b.pdf', 'example.com'])
+    expect(rowOf('b.pdf').textContent).toContain('Removed from Artifacts')
+    await press('Put Back', rowOf('b.pdf'))
+    expect(sent[0]!.body).toEqual({ restore: ['/w/b.pdf'] })
+    expect(button('Put Back')).toBeUndefined()
+  })
+
+  it('says so and lists again when a profile refuses', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    refuse = path => (path === '/removed' ? new Error('busy') : null)
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(host.textContent).toContain('Couldn’t remove from Artifacts')
+    expect(names()).toContain('a.pdf')
+    expect(button('Undo')).toBeUndefined()
+  })
+})
+
+describe('Delete from Host', () => {
+  it('shows each file’s real place first, deletes nothing on Cancel, and deletes only once agreed', async () => {
+    pins = [file('/w/a.pdf', 9, { pinned_at: 10, kept_path: '/kept/a.pdf' })]
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    expect(sheet().textContent).toContain('/real/w/a.pdf')
+    expect(sheet().textContent).toContain('Copies kept in Saved stay.')
+    expect(document.activeElement?.textContent).toBe('Cancel')
+    await expectAccessible(host)
+    await press('Cancel', sheet())
+    expect(host.querySelector('.artifact-delete-sheet')).toBeNull()
+    expect(sentTo('/files/delete')).toEqual([])
+
+    await press('More', rowOf('a.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    await press('Delete from Host', sheet())
+    expect(sentTo('/files/delete')).toEqual([{ path: '/files/delete', profile: 'default', host: HERE, body: { files: [{ id: '/w/a.pdf', version: 'v:a' }] } }])
+    expect([...disk.keys()]).toEqual(['/w/b.pdf'])
+    expect(names()).toEqual(['b.pdf', 'example.com'])
+    // The saved copy still opens, from Saved.
+    await press('Saved 1')
+    expect(rowOf('a.pdf').textContent).toContain('Kept copy')
+    expect(sentTo('/removed')).toEqual([])
+  })
+
+  it('says which picks stay and why, and what a link and a saved file without a copy lose', async () => {
+    lists.default = [file('/w/a.pdf', 9), file('/w/link.pdf', 8), file('/w/.env', 7), link('https://example.com', 6)]
+    disk.set('/w/link.pdf', 'v:l').set('/w/.env', 'v:e')
+    pins = [file('/w/a.pdf', 9, { pinned_at: 10, not_kept: 'too_large' })]
+    await draw()
+    await press('Select')
+    await press('Select All')
+    expect(button('Remove from Artifacts (4)')).toBeTruthy()
+    await press('Delete from Host… (3)')
+    const [go, stay] = [...sheet().querySelectorAll('.artifact-delete-list')].map(list => list.textContent!)
+    expect(go).toContain('Only the link goes, and the file it points to stays.')
+    expect(go).toContain('Saved without a copy')
+    expect(stay).toContain('Protected, because it can hold keys or passwords')
+    expect(stay).toContain('A web link, with no file on the host')
+    await press('Delete from Host', sheet())
+    expect(disk.has('/w/.env')).toBe(true)
+    expect(disk.has('/w/a.pdf') || disk.has('/w/link.pdf')).toBe(false)
+  })
+
+  it('keeps a file replaced after the check, says so, and leaves it picked', async () => {
+    await draw()
+    await press('Select')
+    await press('Select All')
+    await press('Delete from Host… (2)')
+    disk.set('/w/a.pdf', 'v:another')
+    await press('Delete from Host', sheet())
+    expect(sheet().textContent).toContain('Some files weren’t deleted')
+    expect(sheet().textContent).toContain('Changed since you looked')
+    expect(sheet().textContent).not.toContain('b.pdf')
+    await press('OK', sheet())
+    expect(names()).toEqual(['a.pdf', 'example.com'])
+    expect(button('Delete from Host… (1)')).toBeTruthy()
+  })
+
+  it('never acts on a pick the search took off the screen', async () => {
+    vi.useFakeTimers()
+    try {
+      await draw()
+      await press('Select')
+      await press('Select All')
+      // Images holds none of them.
+      await press('Images')
+      expect(button('Delete from Host…')!.disabled).toBe(true)
+      expect(button('Remove from Artifacts')!.disabled).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('deletes nothing when the check fails, and drops an answer that lands after the profile moved', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    refuse = path => (path === '/files/check' ? new Error('away') : null)
+    const render = await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    expect(host.querySelector('.artifact-delete-sheet')).toBeNull()
+    expect(host.textContent).toContain('Nothing was deleted.')
+
+    refuse = () => null
+    let release = () => undefined as void
+    http.mockImplementation((...args: Parameters<typeof answer>) => (args[1].includes('/files/check') ? new Promise(done => (release = () => done(answer(...args)))) : answer(...args)))
+    await press('More', rowOf('a.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    expect(sheet().textContent).toContain('Checking which files would go…')
+    render({ profile: 'atlas' })
+    release()
+    await settle()
+    expect(host.querySelector('.artifact-delete-sheet')).toBeNull()
+    expect(sentTo('/files/delete')).toEqual([])
+  })
+})
+
+describe('where neither is offered', () => {
+  it('hides both from a plugin that doesn’t serve them', async () => {
+    capabilities = ['artifacts', 'artifact-pins']
+    await draw()
+    expect(button('Select')).toBeUndefined()
+    expect(button('More', rowOf('a.pdf'))).toBeUndefined()
+    expect(http.mock.calls.some(call => String(call[1]).includes('removed='))).toBe(false)
+  })
+
+  it('leaves another dashboard’s rows to that dashboard', async () => {
+    await draw({
+      kept: [{ url: FAR, state: 'live' }],
+      dashboards: [
+        { url: HERE, name: 'Here', badge: null },
+        { url: FAR, name: 'Far', badge: null }
+      ]
+    })
+    expect(button('More', rowOf('c.pdf'))).toBeUndefined()
+    await press('Select')
+    expect(rowOf('c.pdf').querySelector<HTMLInputElement>('.artifact-pick')!.disabled).toBe(true)
+    await press('Select All')
+    expect(button('Delete from Host… (2)')).toBeTruthy()
+  })
+})
+
+describe('the requests', () => {
+  it('asks each file in its own profile, a page at a time', async () => {
+    const bodies: [string, number][] = []
+    const send = async (path: string, body: unknown) => {
+      const { ids } = body as { ids: string[] }
+      bodies.push([path, ids.length])
+      return { files: ids.map(id => ({ id, path: id, link: false, version: '1' })) }
+    }
+    const items = Array.from({ length: 101 }, (_, n) => item(file(`/w/${n}`, n + 1)))
+    const checked = await checkFiles(send, [...items, item(file('/a', 1))], one => (one.path === '/a' ? 'atlas' : 'default'))
+    expect(bodies).toEqual([
+      [`${PLUGIN}/files/check`, 100],
+      [`${PLUGIN}/files/check`, 1],
+      [`${PLUGIN}/files/check?profile=atlas`, 1]
+    ])
+    expect(checked.every(one => one.version === '1')).toBe(true)
+  })
+
+  it('calls a delete the host refused failed, and one with no answer unknown, sending neither again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const checked = [{ item: item(file('/w/a', 1)), profile: 'default', version: '1' }]
+    for (const [error, status] of [
+      [Object.assign(new Error('no'), { code: 403 }), 'failed'],
+      [Object.assign(new Error('slow'), { code: 504 }), 'unknown'],
+      [new Error('lost'), 'unknown']
+    ] as const) {
+      const send = vi.fn(async () => {
+        throw error
+      })
+      expect((await deleteFiles(send, checked)).map(one => one.status)).toEqual([status])
+      expect(send).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('tries every profile before saying a removal failed', async () => {
+    const asked: string[] = []
+    const send = async (path: string) => {
+      asked.push(path)
+      if (!path.includes('profile=')) throw new Error('busy')
+    }
+    await expect(changeRemoved(send, 'remove', [item(file('/w/a', 1))], [undefined, 'default', 'atlas'])).rejects.toThrow('busy')
+    expect(asked).toEqual([`${PLUGIN}/removed`, `${PLUGIN}/removed?profile=atlas`])
+  })
+
+  it('asks for what was removed only when it’s shown', () => {
+    expect(listPath({ showMissing: true, showRemoved: true })).toContain('&removed=show')
+    expect(listPath({ showMissing: true })).not.toContain('removed')
+    expect(item({ ...link('https://example.com', 1), removed: true })).toMatchObject({ removed: true, hostUrl: 'https://example.com', url: 'https://example.com/' })
+  })
+})
