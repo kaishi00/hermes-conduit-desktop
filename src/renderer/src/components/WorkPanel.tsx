@@ -835,13 +835,13 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                   {t('Background')} <strong>{snapshot.background}</strong>
                 </span>
               ) : null}
+              {snapshot.capacity && snapshot.policy !== 'off' ? (
+                // How many more it could start, by the count it starts one by.
+                <span className="work-chip work-free" title={t('One waiting on its own background job counts too, since it carries on by itself.')}>
+                  {capacityText(snapshot.capacity)}
+                </span>
+              ) : null}
             </div>
-            {/* How much more it can take on, by the count it starts one by. */}
-            {snapshot.capacity && snapshot.policy !== 'off' ? (
-              <p className="meta work-places" title={t('One waiting on its own background job counts too, since it carries on by itself.')}>
-                {capacityText(snapshot.capacity)}
-              </p>
-            ) : null}
             {onChooseHelper ? (
               <HelperModelTip
                 key={`${host ?? ''}\n${profile ?? 'default'}`}

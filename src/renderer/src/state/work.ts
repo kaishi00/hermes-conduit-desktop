@@ -381,11 +381,10 @@ export function parseCapacity(raw: unknown): WorkCapacity | null {
   return free === Math.max(0, limit - held) && waiting + unclear <= held ? { limit, held, free, waiting, unclear } : null
 }
 
-/** "5 free · 7 of 12 in use", with any the plugin couldn't read. */
+/** "5 free", with any the plugin couldn't read. The limit itself stays in Edit Bot (Eric, 2026-11-01). */
 export function capacityText(capacity: WorkCapacity): string {
   return [
     t('{count} free', { count: capacity.free }),
-    t('{held} of {limit} in use', { held: capacity.held, limit: capacity.limit }),
     ...(capacity.unclear ? [t('{count} unclear', { count: capacity.unclear })] : [])
   ].join(' · ')
 }

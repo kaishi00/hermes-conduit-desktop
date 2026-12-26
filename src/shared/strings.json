@@ -8309,21 +8309,6 @@
     "zh-Hans": "{count} 项等待中",
     "zh-Hant": "{count} 項等待中"
   },
-  "{held} of {limit} in use": {
-    "de": "{held} von {limit} belegt",
-    "es": "{held} de {limit} en uso",
-    "fr": "{held} sur {limit} utilisés",
-    "id": "{held} dari {limit} terpakai",
-    "it": "{held} di {limit} in uso",
-    "ja": "{limit}件中{held}件を使用中",
-    "ko": "{limit}개 중 {held}개 사용 중",
-    "pl": "{held} z {limit} w użyciu",
-    "pt-BR": "{held} de {limit} em uso",
-    "ru": "занято {held} из {limit}",
-    "tr": "{limit} yerden {held} dolu",
-    "zh-Hans": "已用 {held}/{limit}",
-    "zh-Hant": "已用 {held}/{limit}"
-  },
   "“When we were kids, Mia pushed me off the dock, then jumped in to save me. That’s how she loves people: first the surprise, then the rescue. To Mia and Dan.”": {
     "de": "„Als wir klein waren, hat Mia mich vom Steg geschubst und ist dann hinterhergesprungen, um mich zu retten. So liebt sie: erst die Überraschung, dann die Rettung. Auf Mia und Dan.“",
     "es": "«De pequeños, Mia me empujó del muelle y luego saltó a salvarme. Así quiere ella: primero la sorpresa, luego el rescate. Por Mia y Dan.»",

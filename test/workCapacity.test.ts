@@ -21,7 +21,7 @@ describe('the count', () => {
   it('tells work from waits, and says what is free', () => {
     const snapshot = read()
     expect([snapshot.working, snapshot.capacity?.waiting, snapshot.capacity?.free]).toEqual([1, 6, 5])
-    expect(capacityText(snapshot.capacity!)).toBe('5 free · 7 of 12 in use')
+    expect(capacityText(snapshot.capacity!)).toBe('5 free')
   })
 
   it('never calls a place free on a guess', () => {
@@ -33,9 +33,9 @@ describe('the count', () => {
   })
 
   it('shows none free at the limit and past it, and names what the plugin could not read', () => {
-    expect(capacityText(parseCapacity({ ...capacity, held: 12, free: 0 })!)).toBe('0 free · 12 of 12 in use')
-    expect(capacityText(parseCapacity({ ...capacity, held: 14, free: 0 })!)).toBe('0 free · 14 of 12 in use')
-    expect(capacityText(parseCapacity({ ...capacity, unclear: 1 })!)).toBe('5 free · 7 of 12 in use · 1 unclear')
+    expect(capacityText(parseCapacity({ ...capacity, held: 12, free: 0 })!)).toBe('0 free')
+    expect(capacityText(parseCapacity({ ...capacity, held: 14, free: 0 })!)).toBe('0 free')
+    expect(capacityText(parseCapacity({ ...capacity, unclear: 1 })!)).toBe('5 free · 1 unclear')
   })
 
   it('counts as news when only the places changed', () => {
@@ -59,11 +59,12 @@ describe('where it shows', () => {
     const html = await panel(read())
     expect(html).toMatch(/Working <strong>1</)
     expect(html).toMatch(/Waiting <strong>6</)
-    expect(html).toContain('5 free · 7 of 12 in use')
+    expect(html).toMatch(/work-free[^>]*>5 free</)
+    expect(html).not.toContain('12')  // the limit is a setting, in Edit Bot (Eric, 2026-11-01)
     const old = await panel(parseWork({ policy: 'lookups', counts: { working: 6 }, work: [] }))
     expect(old).toMatch(/Working <strong>6</)
-    expect(old).not.toMatch(/Waiting <strong>|in use/)
-    expect(await panel(read({ policy: 'off' }))).not.toContain('in use')
+    expect(old).not.toMatch(/Waiting <strong>|work-free/)
+    expect(await panel(read({ policy: 'off' }))).not.toContain('work-free')
   })
 
   it('gives the tab and the bot what works first, then what waits, never a wait as work', async () => {
@@ -91,7 +92,7 @@ describe('where it shows', () => {
       )
     const waits = row(0)
     expect(waits).toContain('6 waiting')
-    expect(waits).toContain('Herta · 6 waiting · 5 free · 7 of 12 in use')
+    expect(waits).toContain('Herta · 6 waiting · 5 free')
     expect(waits).not.toContain('bot-side-working')
     expect(waits).not.toContain('work-ring')
     expect(row(1)).toContain('bot-side-working')

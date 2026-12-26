@@ -9689,17 +9689,18 @@ a.code-link code {
   flex-wrap: wrap;
 }
 
-.work-places {
-  margin: -2px 2px 0;
-  font-variant-numeric: tabular-nums;
-}
-
 .work-chip {
   padding: 3px 10px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 12px;
+}
+
+/* What it could still take on isn't work: no fill. */
+.work-chip.work-free {
+  background: none;
+  font-weight: 600;
 }
 
 .work-chip.tone-needs strong {
