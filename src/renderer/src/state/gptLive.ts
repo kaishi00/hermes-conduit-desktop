@@ -2,7 +2,7 @@
  * GPT-Live on the desktop, after the phone's GPTLive (plugin `gpt-live/*`):
  * a live call attached to the open chat. The WebRTC offer goes to the Hermes
  * host, which starts the call on the path the user chose (the ChatGPT plan it
- * is signed in to, or its OpenAI API key) and returns GPT-Live's answer. The
+ * is signed in to, its OpenAI API key, or its Nous credits) and returns GPT-Live's answer. The
  * model has no tools: it hands work to Conduit with a delegation, which goes
  * to Hermes as the chat's next message, and Hermes' reply goes back on that
  * delegation for the model to tell. Pure, so every message shape is testable.
@@ -18,12 +18,17 @@ import { namingFiles } from './media'
 import { phoneContextBlock } from './phoneReads'
 import { vocabularyNote } from './dictationVocabulary'
 
-export type Billing = 'subscription' | 'api'
+/** Who pays, as the host's `billing` and `auth` name it. */
+export type Billing = 'subscription' | 'api' | 'nous'
+/** Billed by call time, unlike the ChatGPT plan: chosen after a confirmation, with a time limit, on the GA events. */
+export const isMetered = (billing: Billing) => billing !== 'subscription'
 export type Dialect = 'frameless' | 'ga'
 export type Channel = 'speakable' | 'commentary' | 'instructions'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/gpt-live/status'
 export const SESSION_PATH = '/api/plugins/conduit_push/gpt-live/session'
+/** Ends a call on Nous credits, billed until the host closes it, by the `start_id` its request named. */
+export const RELEASE_PATH = '/api/plugins/conduit_push/gpt-live/release'
 /** The host gives OpenAI 30 s and itself 32 s: a little longer, so its own message is the one shown. */
 export const SESSION_TIMEOUT_MS = 40_000
 export const DATA_CHANNEL = 'oai-events'
@@ -70,7 +75,7 @@ export type Availability = { ok: true; model: string; voice: string | null } | {
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
-/** The host's readiness for `billing`: the subscription at the top level, the API key under `api`. */
+/** The host's readiness for `billing`: the subscription at the top level, the API key under `api`, Nous credits under `nous`. */
 export function availability(response: unknown, billing: Billing): Availability {
   const r = (response ?? {}) as Row
   const reason = str(r.reason) ?? str(r.detail) ?? str(r.error)
@@ -80,6 +85,12 @@ export function availability(response: unknown, billing: Billing): Availability 
     if (!api || typeof api !== 'object') return { ok: false, reason: t('GPT-Live on an API key needs the Hermes notifier plugin 0.22 or newer.') }
     if (api.available !== true || api.auth !== 'api') return { ok: false, reason: str(api.reason) }
     return { ok: true, model: str(api.model) ?? 'gpt-live-1', voice: str(api.voice) }
+  }
+  if (billing === 'nous') {
+    const nous = r.nous as Row | undefined
+    if (!nous || typeof nous !== 'object') return { ok: false, reason: t('GPT-Live on Nous credits needs a newer Hermes notifier plugin.') }
+    if (nous.available !== true || nous.auth !== 'nous') return { ok: false, reason: str(nous.reason) }
+    return { ok: true, model: str(nous.model) ?? 'gpt-live-1.2', voice: str(nous.voice) }
   }
   // Only the subscription route: anything else (or a host that doesn't say) isn't GPT-Live on this plan.
   if (r.available !== true || r.auth !== 'subscription') return { ok: false, reason }
@@ -129,13 +140,15 @@ export function sessionAnswer(response: unknown, billing: Billing): SessionAnswe
     throw new Error(
       billing === 'subscription'
         ? t('Hermes did not start GPT-Live on the ChatGPT subscription, so Conduit did not connect.')
-        : t('Hermes did not start GPT-Live on the API key, so Conduit did not connect.')
+        : billing === 'nous'
+          ? t('Hermes did not start GPT-Live on Nous credits, so Conduit did not connect.')
+          : t('Hermes did not start GPT-Live on the API key, so Conduit did not connect.')
     )
   }
   const transport = (r.transport ?? {}) as Row
   const sdp = str(transport.sdp)
   if (transport.type !== 'webrtc' || !sdp || !sdp.startsWith('v=0')) throw new Error(t('Hermes returned an invalid GPT-Live answer.'))
-  const ga = billing === 'api' || r.events === 'ga'
+  const ga = isMetered(billing) || r.events === 'ga'
   // Codex's GA endpoint drops the request's instructions: the briefing goes after the start there.
   const applied = r.briefing_applied === true && !(billing === 'subscription' && r.events === 'ga')
   const rest = applied ? str(r.briefing_rest) : null
@@ -155,11 +168,11 @@ export function sessionAnswer(response: unknown, billing: Billing): SessionAnswe
 /**
  * Whether a call is taught the phone's read markers: only where a delegation
  * carries its text. GA's carries none (the request is in the transcript), so
- * an API-key call never is, and a subscription call only while its host
+ * an API-key or Nous-credits call never is, and a subscription call only while its host
  * hasn't answered with GA events.
  */
 export function teachesPhoneReads(billing: Billing, dialect?: Dialect): boolean {
-  return billing !== 'api' && dialect !== 'ga'
+  return !isMetered(billing) && dialect !== 'ga'
 }
 
 // MARK: Server → client
@@ -903,12 +916,14 @@ export const TIME_LIMIT_GOODBYE =
 
 const VOICE_KEY = 'conduit.gptLiveVoice'
 const API_VOICE_KEY = 'conduit.gptLiveApiVoice'
+const NOUS_VOICE_KEY = 'conduit.gptLiveNousVoice'
 const LIMIT_KEY = 'conduit.gptLiveApiMaxMinutes'
+const voiceKey = (billing: Billing) => (billing === 'api' ? API_VOICE_KEY : billing === 'nous' ? NOUS_VOICE_KEY : VOICE_KEY)
 
 /** The voice for calls on `billing`; '' is the one set on the Hermes server. */
 export function gptLiveVoice(billing: Billing): string {
   try {
-    return localStorage.getItem(billing === 'api' ? API_VOICE_KEY : VOICE_KEY) ?? ''
+    return localStorage.getItem(voiceKey(billing)) ?? ''
   } catch {
     return ''
   }
@@ -916,14 +931,14 @@ export function gptLiveVoice(billing: Billing): string {
 
 export function setGptLiveVoice(billing: Billing, voice: string): void {
   try {
-    if (voice) localStorage.setItem(billing === 'api' ? API_VOICE_KEY : VOICE_KEY, voice)
-    else localStorage.removeItem(billing === 'api' ? API_VOICE_KEY : VOICE_KEY)
+    if (voice) localStorage.setItem(voiceKey(billing), voice)
+    else localStorage.removeItem(voiceKey(billing))
   } catch {
     // The server's voice next time.
   }
 }
 
-/** Minutes an API-key call may run; 0 is no limit. */
+/** Minutes an API-key or Nous-credits call may run; 0 is no limit. */
 export function apiLimitMinutes(): number {
   try {
     const raw = localStorage.getItem(LIMIT_KEY)
@@ -1019,9 +1034,22 @@ export function voiceModeTitle(mode: VoiceMode): string {
   }
 }
 
+/** Who pays, as Settings and the call screen say it. */
+export function billingBadge(billing: Billing): string {
+  switch (billing) {
+    case 'api':
+      return t('API key · billed per minute')
+    case 'nous':
+      return t('Nous credits · billed per second')
+    default:
+      return t('ChatGPT plan')
+  }
+}
+
 export function gptLiveBilling(): Billing {
   try {
-    return localStorage.getItem(BILLING_KEY) === 'api' ? 'api' : 'subscription'
+    const saved = localStorage.getItem(BILLING_KEY)
+    return saved === 'api' || saved === 'nous' ? saved : 'subscription'
   } catch {
     return 'subscription'
   }
@@ -1041,10 +1069,10 @@ const readDialects = (): Record<string, Dialect> => {
 /**
  * The events a dashboard last answered a ChatGPT-plan call with, kept on this computer: only a call knows
  * them, and What Conduit sends shows the phone's read rules only where the next call would get them
- * (desktop#363). An API-key call says nothing, since it always gets GA events.
+ * (desktop#363). A metered call says nothing, since it always gets GA events.
  */
 export function rememberGptLiveDialect(host: string, billing: Billing, dialect: Dialect): void {
-  if (!host || billing === 'api') return
+  if (!host || isMetered(billing)) return
   const dialects = readDialects()
   if (dialects[host] === dialect) return
   try {

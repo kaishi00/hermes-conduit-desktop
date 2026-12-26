@@ -35,7 +35,10 @@ import {
   briefingClosing,
   closeMessage,
   decode,
+  billingBadge,
   gptLiveBilling,
+  isMetered,
+  RELEASE_PATH,
   history,
   TIME_LIMIT_GOODBYE,
   apiLimitMinutes,
@@ -417,6 +420,16 @@ export function GptLiveCall({
     return () => window.clearInterval(timer)
   }, [])
 
+  // The Nous-credits session the host may have open, by the name its request gave it: billed until it's told to close
+  // it. Told whether or not the host's answer came, once per session. Best effort: the gateway settles a missed one.
+  const nousStart = useRef<string | null>(null)
+  const releaseNous = () => {
+    const id = nousStart.current
+    if (!id) return
+    nousStart.current = null
+    void gateway.http('POST', withProfile(RELEASE_PATH, profile), { release_id: id }, 10_000, undefined, host || undefined).catch(() => {})
+  }
+
   const teardown = () => {
     memory.current?.stop()
     gap.current.cancel()
@@ -434,6 +447,7 @@ export function GptLiveCall({
     } catch {
       // Closing anyway.
     }
+    releaseNous()
     channel.current?.close()
     pc.current?.close()
     mic.current?.getTracks().forEach(track => track.stop())
@@ -555,14 +569,14 @@ export function GptLiveCall({
     )
   }
 
-  // An API-key call is billed by the minute: at the limit set, it says goodbye and ends.
+  // An API-key or Nous-credits call is billed by its length: at the limit set, it says goodbye and ends.
   const limitTimer = useRef(0)
   const startLimit = () => {
-    const minutes = billing === 'api' ? apiLimitMinutes() : 0
+    const minutes = isMetered(billing) ? apiLimitMinutes() : 0
     if (!minutes || limitTimer.current) return
     limitTimer.current = window.setTimeout(() => {
       if (ended.current || ending.current) return
-      setNote(t('This call reached its time limit on the API key.'))
+      setNote(billing === 'nous' ? t('This call reached its time limit on Nous credits.') : t('This call reached its time limit on the API key.'))
       append(TIME_LIMIT_GOODBYE, 'speakable', null)
       memory.current?.stop()
       ending.current = true
@@ -1017,6 +1031,7 @@ export function GptLiveCall({
       turns.current = new TurnAssembler()
       delegatedTurn.current.reset()
       delegatedRecord.current = null
+      releaseNous()
       channel.current?.close()
       pc.current?.close()
       channel.current = null
@@ -1177,6 +1192,7 @@ export function GptLiveCall({
       const body: Record<string, unknown> = { sdp: peer.localDescription?.sdp ?? '', billing, briefing: briefedText }
       if (seeded.length) body.history = seeded
       if (voice) body.voice = voice
+      if (billing === 'nous') body.start_id = nousStart.current = crypto.randomUUID()
       trace.current?.step(`Session requested (${String(billing)}, ${peer.iceGatheringState} ICE, ${seeded.length} history items)`)
       // Credentials and retries can hold the offer in main. Don't give it
       // private text until the actual send, and rebuild after a withdrawal.
@@ -1336,7 +1352,7 @@ export function GptLiveCall({
           : phase === 'ending'
             ? t('Speaking')
             : t('Interrupted')
-  const badge = billing === 'api' ? t('API key · billed per minute') : t('ChatGPT plan')
+  const badge = billingBadge(billing)
 
   // A picture on the call's chat: GPT-Live sees none, so it hears that Hermes has it.
   useEffect(() => {
