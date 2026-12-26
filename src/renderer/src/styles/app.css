@@ -23116,3 +23116,125 @@ html[data-window='pet'][data-platform='linux'] body {
     animation: none;
   }
 }
+
+/* Voice Control's strip (main/voiceControl.ts): over every app, in a see-through window that never takes the keyboard. */
+html[data-window='voice'],
+html[data-window='voice'] body {
+  background: transparent;
+  overflow: hidden;
+}
+.voice-window {
+  padding: 12px;
+  animation: voice-strip-in 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition: opacity 160ms ease-out;
+}
+.voice-window.leaving {
+  opacity: 0;
+}
+@keyframes voice-strip-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.voice-strip {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--menu);
+  color: var(--text);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  transition: border-color 180ms ease-out;
+}
+.voice-strip.at-ask {
+  border-color: var(--accent);
+}
+.voice-strip.bad {
+  border-color: var(--danger);
+}
+.voice-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.voice-strip-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: background-color 180ms ease-out;
+}
+.at-listening .voice-strip-dot {
+  background: var(--danger);
+  animation: voice-strip-dot 1.2s steps(18) infinite;
+}
+.at-ask .voice-strip-dot,
+.at-scrolling .voice-strip-dot {
+  background: var(--accent);
+}
+@keyframes voice-strip-dot {
+  50% {
+    opacity: 0.45;
+  }
+}
+.voice-strip-title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.voice-strip-body {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.voice-strip-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.voice-strip-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.voice-strip-actions kbd {
+  margin-left: 6px;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+}
+/* Linux's window isn't see-through: the strip fills it. */
+html[data-window='voice'][data-platform='linux'],
+html[data-window='voice'][data-platform='linux'] body {
+  background: var(--backdrop);
+}
+html[data-window='voice'][data-platform='linux'] .voice-window {
+  padding: 0;
+  animation: none;
+}
+html[data-window='voice'][data-platform='linux'] .voice-strip {
+  border-radius: 0;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-window,
+  .at-listening .voice-strip-dot {
+    animation: none;
+  }
+  .voice-window,
+  .voice-strip,
+  .voice-strip-dot {
+    transition: none;
+  }
+}

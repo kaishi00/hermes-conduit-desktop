@@ -362,6 +362,7 @@ import { HotkeySetting } from './components/HotkeySetting'
 import { LoginItemSetting } from './components/LoginItemSetting'
 import { ReopenChatWindowsSetting } from './components/ReopenChatWindowsSetting'
 import { PcControlSetting } from './components/PcControlSetting'
+import { VoiceControlSettings } from './components/VoiceControlSettings'
 import { ThisComputerSetting } from './components/ThisComputerSetting'
 import { StudioSetting } from './components/StudioSetting'
 import { WorkbenchSetting } from './components/WorkbenchSetting'
@@ -1207,7 +1208,7 @@ function Shell({
     const reserved = reservedCombos(mac)
     let live = true
     if (typeof window.conduit.hotkey === 'function') {
-      void Promise.all([window.conduit.hotkey('quickAsk'), window.conduit.hotkey('liveCall'), window.conduit.hotkey('liveCallHere')]).then(states => {
+      void Promise.all([window.conduit.hotkey('quickAsk'), window.conduit.hotkey('liveCall'), window.conduit.hotkey('liveCallHere'), window.conduit.hotkey('voiceControl')]).then(states => {
         if (!live) return
         for (const { accelerator, registered } of states) {
           const name = accelerator && registered ? acceleratorComboName(accelerator, mac) : null
@@ -7022,6 +7023,7 @@ function Settings({
             <EnterSendsSetting />
             <SettingsLink setting="keys.keyboard" label={t('Keyboard')} detail={t('Keyboard Shortcuts')} onOpen={onShortcuts} />
           </dl>
+          <VoiceControlSettings pc={pcControlState} />
         </SettingsSubpage>
       </>)
     )

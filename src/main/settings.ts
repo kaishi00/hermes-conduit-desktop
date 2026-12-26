@@ -24,6 +24,7 @@ interface StoredSettings {
   quickAsk?: unknown
   liveCall?: unknown
   liveCallHere?: unknown
+  voiceControl?: unknown
   hideDock?: unknown
   menuBarIcon?: unknown
   graphics?: unknown
@@ -236,7 +237,7 @@ export function chooseGraphics(choice: GraphicsChoice): boolean {
 /** A global shortcut: the keys picked in Settings, null when it's turned off, its default for this system until either (storedHotkey). */
 export function hotkeyAccelerator(which: HotkeyName): string | null {
   const settings = read()
-  const stored = { quickAsk: settings.quickAsk, liveCall: settings.liveCall, liveCallHere: settings.liveCallHere }
+  const stored = { quickAsk: settings.quickAsk, liveCall: settings.liveCall, liveCallHere: settings.liveCallHere, voiceControl: settings.voiceControl }
   return storedHotkey(which, stored, process.platform)
 }
 

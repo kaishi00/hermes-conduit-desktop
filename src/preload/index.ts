@@ -387,6 +387,17 @@ const api: ConduitApi = {
   setQuickAskExpanded: expanded => ipcRenderer.send(IPC.quickAskExpanded, expanded),
   onQuickAskShown: listener => listen<void>(IPC.quickAskShown, () => listener()),
   quickAskAim: () => ipcRenderer.invoke(IPC.quickAskAim),
+  quickAskWords: () => ipcRenderer.invoke(IPC.quickAskWords),
+  voiceControl: {
+    ready: () => ipcRenderer.send(IPC.voiceControlReady),
+    needs: needs => ipcRenderer.invoke(IPC.voiceControlNeeds, needs),
+    scroll: text => ipcRenderer.invoke(IPC.voiceControlScroll, text),
+    stopScroll: () => ipcRenderer.send(IPC.voiceControlStopScroll),
+    send: words => ipcRenderer.invoke(IPC.voiceControlSend, words),
+    onPress: listener => listen(IPC.voiceControlPress, listener),
+    onCancel: listener => listen<void>(IPC.voiceControlCancel, () => listener()),
+    onYes: listener => listen<void>(IPC.voiceControlYes, () => listener())
+  },
   setPetsOut: pets => ipcRenderer.send(IPC.petsOut, pets),
   onPetAction: listener => listen<PetOutAction>(IPC.petAction, listener),
   petWindowState: () => ipcRenderer.invoke(IPC.petWindowReady),

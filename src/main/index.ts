@@ -86,6 +86,8 @@ import { createFileStore } from './store'
 import { createCloudFileStorage } from './cloudStore'
 import { HermesCloud, type CloudStatus } from './hermesCloud'
 import { QuickAsk } from './quickAsk'
+import { VoiceControl } from './voiceControl'
+import { frontWindow as windowInFront } from './pcExecutor'
 import { PetWindows, petPlacesPath } from './petWindows'
 import { GlobalHotkey } from './hotkey'
 import { CallWindowClose } from './callWindowClose'
@@ -116,7 +118,7 @@ import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } fr
 import { answerDeviceRequest, deviceAuthority, initThisComputer, pluginPhoneAsks, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath, stopDriver } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
-import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
+import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, runVoiceScroll, setPcControl, showScreenBar, endScreenBar, stopControl, stopVoiceScroll } from './pcControl'
 import {
   appIconChoice,
   askHostAtLaunch,
@@ -338,8 +340,23 @@ const petWindows = new PetWindows({
 const hotkeys: Record<HotkeyName, GlobalHotkey> = {
   quickAsk: new GlobalHotkey(() => toggleQuickAsk()),
   liveCall: new GlobalHotkey(() => sendToFront('live-call')),
-  liveCallHere: new GlobalHotkey(() => sendToFront('live-call-here'))
+  liveCallHere: new GlobalHotkey(() => sendToFront('live-call-here')),
+  voiceControl: new GlobalHotkey(() => voiceControl.press(), !isMac)
 }
+const voiceControl = new VoiceControl({
+  preload: join(__dirname, '../preload/index.js'),
+  load: window => {
+    confineNavigation(window.webContents)
+    if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(`${process.env.ELECTRON_RENDERER_URL}#voice`)
+    else void window.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'voice' })
+  },
+  calling: () => windowCallRunning || callingPages.size > 0,
+  key: () => hotkeys.voiceControl.accelerator,
+  scroll: (text, window) => runVoiceScroll(text, window, windowInFront(process.pid, BrowserWindow.getFocusedWindow()?.getTitle() ?? null)),
+  stopScroll: () => stopVoiceScroll(),
+  // On the dashboard on screen, whose bot its page named.
+  ask: words => quickAsk.send(words, contents => aimQuickAsk(contents, null))
+})
 const HOTKEY_NAMES = Object.keys(hotkeys) as HotkeyName[]
 const showHotkeys = () => tray.setHotkeys(hotkeys.quickAsk.held, hotkeys.liveCall.held)
 /** The window Settings is listening in for new keys: the shortcuts stay aside while it picks. */
@@ -363,7 +380,7 @@ const callNoticePages = new Set<number>()
 const dockPresence = isMac && app.dock
   ? new DockPresence(
       { hide: () => app.dock!.hide(), show: () => app.dock!.show(), isVisible: () => app.dock!.isVisible() },
-      () => BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && !quickAsk.owns(window) && !petWindows.owns(window) && (window.isVisible() || window.isMinimized()))
+      () => BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && !quickAsk.owns(window) && !voiceControl.owns(window) && !petWindows.owns(window) && (window.isVisible() || window.isMinimized()))
     )
   : null
 
@@ -1535,7 +1552,8 @@ function registerIpc(): void {
   ipcMain.on(IPC.setTheme, (_event, choice: ThemeChoice) => {
     chooseTheme(choice)
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7')
+      // Voice Control's strip keeps its see-through one.
+      if (!window.isDestroyed() && !voiceControl.owns(window)) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7')
     }
   })
   ipcMain.handle(IPC.appLock, async () => ({ kind: await lockKind(), on: lockOnLaunch() }))
@@ -1803,6 +1821,12 @@ function registerIpc(): void {
     if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone' || what === 'open') petWindows.act(event.sender, what, host, line)
   })
   ipcMain.on(IPC.petWindowHold, (event, still: unknown) => petWindows.hold(event.sender, still === true))
+  ipcMain.handle(IPC.quickAskWords, event => (event.sender === quickAsk.contents() ? quickAsk.takeWords() : null))
+  ipcMain.on(IPC.voiceControlReady, event => voiceControl.pageReady(event.sender))
+  ipcMain.handle(IPC.voiceControlNeeds, (event, needs: unknown) => voiceControl.needs(event.sender, needs))
+  ipcMain.handle(IPC.voiceControlScroll, (event, text: unknown) => voiceControl.scroll(event.sender, text))
+  ipcMain.on(IPC.voiceControlStopScroll, event => voiceControl.stopScroll(event.sender))
+  ipcMain.handle(IPC.voiceControlSend, (event, words: unknown) => voiceControl.send(event.sender, words))
   ipcMain.handle(IPC.quickAskAim, event => (event.sender === quickAsk.contents() ? quickAsk.takeAim() : null))
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
@@ -1819,7 +1843,7 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.quickAskExpanded, (_event, expanded: unknown) => quickAsk.setExpanded(typeof expanded === 'number' ? expanded : expanded === true))
   const hotkeyName = (which: unknown): HotkeyName | null =>
-    which === 'quickAsk' || which === 'liveCall' || which === 'liveCallHere' ? which : null
+    which === 'quickAsk' || which === 'liveCall' || which === 'liveCallHere' || which === 'voiceControl' ? which : null
   const hotkeyState = (keys: GlobalHotkey) => ({ accelerator: keys.accelerator, registered: keys.registered })
   ipcMain.handle(IPC.hotkey, (_event, which: unknown) => {
     const name = hotkeyName(which)
@@ -1843,6 +1867,8 @@ function registerIpc(): void {
     const clash = !!takenBy
     const changed = next !== undefined && !clash && keys.change(next)
     if (changed) chooseHotkeyAccelerator(name, next)
+    // Other keys, or none: what it was doing ends, and with none its window goes too.
+    if (changed && name === 'voiceControl') next ? voiceControl.cancel() : voiceControl.destroy()
     // Also after a refusal: taking the keys before back may have just worked where it hadn't at launch.
     showHotkeys()
     return { ...hotkeyState(keys), changed, ...(takenBy ? { takenBy } : {}) }
@@ -2670,6 +2696,7 @@ if (!app.requestSingleInstanceLock()) {
     keepChatWindowsForNextLaunch()
     saveWindowPlaces()
     quickAsk.destroy()
+    voiceControl.destroy()
     petWindows.destroy()
     guests.stopAll()
   })
