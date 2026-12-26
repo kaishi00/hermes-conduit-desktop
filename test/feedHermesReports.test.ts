@@ -11,16 +11,27 @@ const FEED = 'f_0123456789ab'
 let kept: Record<string, unknown> = {}
 let report: Record<string, unknown> = {}
 let refuse = false
+// The host takes a change, but its answer never comes.
+let unanswered = false
+// Holds the next list read until it's let go.
+let hold: Promise<void> | null = null
 const sent: { method: string; body: unknown }[] = []
 const row = () => ({ id: FEED, name: 'Papers', unread: 2, push: 'notify', inbox_dot: 'critical', dot_unread: 0, ...kept })
 vi.mock('../src/renderer/src/gateway', () => ({
   dashboardHttp: () => async (method: string, path: string, body?: Record<string, unknown>) => {
     if (path.includes('/reports/r_')) return { ok: true, report }
-    if (method === 'GET') return { ok: true, feeds: [row()], listener: {} }
+    if (method === 'GET') {
+      const answer = { ok: true, feeds: [row()], listener: {} }
+      const wait = hold
+      hold = null
+      if (wait) await wait
+      return answer
+    }
     if (method !== 'PATCH') return { ok: true, changed: 0 }
     sent.push({ method, body })
     if (refuse) throw Object.assign(new Error('refused'), { detail: 'The feed is gone' })
     kept = { ...kept, ...body }
+    if (unanswered) throw new Error('timed out')
     return { ok: true, feed: row() }
   }
 }))
@@ -39,19 +50,23 @@ const own: readonly FeedStore[] = [store]
 let unmount: () => void = () => {}
 beforeEach(() => {
   sent.length = 0
-  refuse = false
+  refuse = unanswered = false
+  hold = null
 })
 afterEach(() => {
   unmount()
   document.body.innerHTML = ''
 })
 
-async function openSettings() {
+async function openSettings(meanwhile: () => void = () => {}) {
   const hook = renderHook(() => useFeeds(true, own, true, []), undefined)
   await settle()
+  meanwhile()
   const box = document.body.appendChild(document.createElement('div'))
   const root = createRoot(box)
   const draw = () => act(() => root.render(createElement(FeedSettingsSheet, { feeds: hook.result(), row: hook.result().rows[0], dashboardUrl: null, onClose: () => {} })))
+  draw()
+  await settle()
   draw()
   unmount = () => {
     act(() => root.unmount())
@@ -99,6 +114,39 @@ describe('letting Hermes file reports in a feed', () => {
     await flip('Let Hermes file reports')
     expect(toggle('Let Hermes file reports')!.checked).toBe(true)
     expect(box.querySelector('.error')?.textContent).toContain('The feed is gone')
+  })
+
+  it('shows a permission given in a chat since the last read, so one tap takes it back', async () => {
+    kept = { hermes_reports: false }
+    const { toggle, flip } = await openSettings(() => {
+      kept = { hermes_reports: true }
+    })
+    expect(toggle('Let Hermes file reports')!.checked).toBe(true)
+    await flip('Let Hermes file reports')
+    expect(sent).toEqual([{ method: 'PATCH', body: { hermes_reports: false } }])
+    expect(toggle('Let Hermes file reports')!.checked).toBe(false)
+  })
+
+  it('shows what the host kept when its answer never came', async () => {
+    kept = { hermes_reports: false }
+    const { box, toggle, flip } = await openSettings()
+    unanswered = true
+    await flip('Let Hermes file reports')
+    expect(toggle('Let Hermes file reports')!.checked).toBe(true)
+    expect(box.querySelector('.error')).not.toBeNull()
+  })
+
+  it('keeps a change over a read that began before it', async () => {
+    kept = { hermes_reports: false }
+    let release = () => {}
+    const { toggle, flip, hook } = await openSettings(() => {
+      hold = new Promise(resolve => (release = resolve))
+    })
+    await flip('Let Hermes file reports')
+    release()
+    await settle()
+    expect(hook.result().rows[0].feed.hermesReports).toBe(true)
+    expect(toggle('Let Hermes file reports')!.checked).toBe(true)
   })
 
   it("isn't offered by a plugin without it, whose other settings still save", async () => {

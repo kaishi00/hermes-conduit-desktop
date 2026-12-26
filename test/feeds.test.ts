@@ -382,7 +382,9 @@ describe('Reports Hermes files itself', () => {
     const hers = read({ by: 'hermes', body: signed })
     expect([hers.byHermes, shownBody(hers)]).toEqual([true, '- One\n- Two'])
     expect(shownBody(read({ by: 'hermes', body: '*Filed by Hermes*' }))).toBe('')
-    expect(shownBody(read({ by: 'hermes', body: 'No signature' }))).toBe('No signature')
+    // Only the host's own last line goes, never words of the report's.
+    for (const body of ['No signature', 'Status: *Filed by Hermes*', '    code\n\nmore']) expect(shownBody(read({ by: 'hermes', body }))).toBe(body)
+    expect(shownBody(read({ by: 'hermes', body: 'Status: *Filed by Hermes*\n\n*Filed by Hermes*' }))).toBe('Status: *Filed by Hermes*')
     // A script that writes the words is still a script, and its text stays as sent.
     for (const by of [undefined, null, 'someone']) {
       const script = read({ by, body: signed })

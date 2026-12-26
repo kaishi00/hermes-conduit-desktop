@@ -526,11 +526,8 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
                     <span className="inbox-row-title">{row.report.title}</span>
                     <span className="inbox-row-time">{relativeTime(new Date(row.report.at * 1000), now)}</span>
                   </span>
-                  {all || row.report.byHermes ? (
-                    <span className="inbox-row-preview feed-report-feed">
-                      {[...(all ? [row.report.feedName, row.store.label] : []), filedBy(row.report)].filter(Boolean).join(' · ')}
-                    </span>
-                  ) : null}
+                  {all ? <span className="inbox-row-preview feed-report-feed">{[row.report.feedName, row.store.label].filter(Boolean).join(' · ')}</span> : null}
+                  {row.report.byHermes ? <span className="inbox-row-preview feed-report-feed">{filedBy(row.report)}</span> : null}
                   {shownBody(row.report) ? <span className="inbox-row-preview">{plainPreview(shownBody(row.report))}</span> : null}
                 </span>
               </button>
@@ -810,6 +807,11 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
   useEffect(() => {
     done.current?.focus()
   }, [])
+  // As the host has it now: Hermes may have been let file, or stopped, in a chat since the last read.
+  useEffect(() => {
+    feeds.reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // A change the host took (here, from the phone, or a read after a save) shows in the fields.
   useEffect(() => setName(feed.name), [feed.name])
   useEffect(() => setGroup(feed.group), [feed.group])
@@ -824,6 +826,9 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
     } catch (error) {
       setFailure(feedFailure(error))
       return false
+    } finally {
+      // Refused or unanswered, the host may still have taken it; taken, a read from before it must not undo it here.
+      feeds.reload()
     }
   }
   const saveText = async () => {

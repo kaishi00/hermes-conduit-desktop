@@ -160,11 +160,13 @@ export function parseReport(raw: unknown): FeedReport | null {
 
 /** The line the host ends a report of Hermes' own with, for an app that doesn't know `by`. */
 const HERMES_SIGNED = '*Filed by Hermes*'
+const HERMES_FOOTER = `\n\n${HERMES_SIGNED}`
 
 /** A report's text as it's drawn: without that line, since the app says who filed it in its own words. */
 export function shownBody(report: FeedReport): string {
-  const body = report.body.trimEnd()
-  return report.byHermes && body.endsWith(HERMES_SIGNED) ? body.slice(0, -HERMES_SIGNED.length).trimEnd() : report.body
+  if (!report.byHermes) return report.body
+  if (report.body === HERMES_SIGNED) return ''
+  return report.body.endsWith(HERMES_FOOTER) ? report.body.slice(0, -HERMES_FOOTER.length) : report.body
 }
 
 export function parseListener(raw: unknown): FeedListener {
