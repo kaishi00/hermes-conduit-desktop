@@ -167,10 +167,11 @@ import {
   placedNotification,
   turnNotification,
   TurnReplies,
+  turnTells,
   type ChatRef,
   type NotificationSpec
 } from './state/notifications'
-import { notifiedOpen, notifiedRef, type ListedChats } from './state/notificationChat'
+import { notifiedOpen, notifiedRef, storedIdOf, whoseChat, type ListedChats } from './state/notificationChat'
 import { cleanTitle } from './state/text'
 import { chatReadIds, closeCompletionNotificationsForSessions, reconcileWaitingNotifications, trackNotification, waitingListIds } from './state/notificationTracking'
 import { reportNotificationRead, useNotificationClears } from './state/notificationClears'
@@ -3909,7 +3910,10 @@ function Shell({
     },
     [notifiedChat]
   )
+  const sessionAuthorityRef = useRef(false)
+  sessionAuthorityRef.current = status.sessionAuthority === true
   const turnReplies = useRef(new TurnReplies())
+  useEffect(() => void (connected || turnReplies.current.disconnected()), [connected])
   useEffect(
     () =>
       window.conduit.onEvent(event => {
@@ -3926,7 +3930,7 @@ function Shell({
         // A chat drawn in this window's side panel notifies from the pane's own screen (state/panelChat.ts).
         if (panelChatDrawn(sid, chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current))) return
         // Named once the plugin has answered; asked first whether there is anything to tell.
-        const tells = turnNotification(sid, event.payload, undefined, end?.streamed)
+        const tells = turnTells(event.payload, end?.streamed)
         // Notifications off: the mutes aren't asked at all (desktop#539).
         if (!tells || mutedRef.current(sid) || !notificationsEnabled()) return
         // A mute set on another device since the last read: asked then, each
@@ -3935,21 +3939,31 @@ function Shell({
         // of it, or under every listed profile when nothing does.
         // And a reply the plugin sent the phone no push for (a Bot Chat's answer to an update of only waits, a
         // workstream's turn...) stays quiet here too, asked under the same ids and profiles (state/quietTurns).
-        const target = muteRowRef.current(sid)
-        const ids = [...new Set([target.id, ...chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current)].filter(Boolean))]
-        const profiles = target.profileUnknown ? muteProfilesRef.current : [target.profile]
-        void Promise.all([
-          turnNotifies(muteHttp, chatMuteRef.current, target, muteProfilesRef.current, turnMuteReadsRef.current),
-          turnDecision(muteHttp, ids, profiles, end?.startedAt ?? null)
-        ]).then(([notifies, decision]) => {
+        void (async () => {
+          let target = muteRowRef.current(sid)
+          // A Hermes without session authority names its events by a live id nothing is kept under.
+          const stored = target.profileUnknown && !sessionAuthorityRef.current ? await storedIdOf(gateway.rpc, sid) : undefined
+          if (stored) target = { ...target, id: stored }
+          const ids = [...new Set([target.id, ...chatIdsOf(sid, chats.current.get(sid)?.storedId, waitingRowsRef.current)].filter(Boolean))]
+          const profiles = target.profileUnknown ? muteProfilesRef.current : [target.profile]
+          const [notifies, decision] = await Promise.all([
+            turnNotifies(muteHttp, chatMuteRef.current, target, muteProfilesRef.current, turnMuteReadsRef.current),
+            turnDecision(muteHttp, ids, profiles, end?.startedAt ?? null)
+          ])
           if (!notifies || decision.quiet) return
           // A chat this window never opened: the plugin says which it is.
-          const ref = decision.chat && { storedId: decision.chat.sessionId, profile: decision.chat.profile }
-          const known = notifiedChat(sid, ref)
+          let ref: ChatRef | undefined = decision.chat && { storedId: decision.chat.sessionId, profile: decision.chat.profile }
+          let known = notifiedChat(sid, ref)
+          // Nothing here says whose it is, or what it's called: Hermes does.
+          if (!known?.botChat && !known?.title) {
+            const found = await whoseChat(muteHttp, known?.storedId ?? target.id, known ? [known.profile] : profiles)
+            if (found && (ref || !known)) ref = { ...ref, ...found }
+            known = known ? { ...known, title: found?.title } : notifiedChat(sid, ref)
+          }
           const spec = turnNotification(sid, event.payload, known, end?.streamed)
           // Titled with where the chat lives, as the phone's push is (plugin 0.211+).
           if (spec) void notify(placedNotification(spec, decision.place, known), sid, { kind: 'completion', profile: target.profile ?? known?.profile, ref })
-        })
+        })()
       }),
     [notify, notifiedChat]
   )
