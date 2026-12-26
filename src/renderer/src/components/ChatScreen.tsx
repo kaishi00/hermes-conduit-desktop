@@ -60,6 +60,7 @@ import { useLiveWork } from '../state/useLiveWork'
 import { ConnectionActionsContext } from './ConnectionCardView'
 import { useReplyFace } from './BotsHome'
 import { AskedQuestionBar, WorkPanel } from './WorkPanel'
+import { usePanelFocus, useWorkWayBack } from '../state/sectionFocus'
 import { useKeptBeside } from '../state/useKeptBeside'
 import { useChatCall } from './ChatCall'
 import { ChatHeader } from './ChatHeader'
@@ -441,6 +442,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // A workstream opened from its Bot Chat's Work panel or a reply's link shows live in the panel's place,
   // keeping the Bot Chat open beside it with Back to the list (kept per chat for this session, as in App.tsx).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(host, chatId)
+  const workWay = useWorkWayBack()
   // The bot's browser (Eric, 2026-11-29): its own tabs and sign-ins, per dashboard and profile, the same in every chat with it.
   const browserBot = useMemo(() => (host ? { host, profile: profile ?? 'default', botName: botTitle } : null), [host, profile, botTitle])
   // A chat window's own side panel; in the main window's side panel the pane IS the panel.
@@ -453,6 +455,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         ...(browserBot ? (['browser'] as const) : [])
       ]
   const shownTab = panelOpen && panelTabs.includes(panelOpen) ? panelOpen : null
+  usePanelFocus(!!shownTab)
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
   // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1088).
@@ -794,6 +797,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           reload: reloadWork,
           stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
+            workWay.opened()
             keepWorkBeside({ id: sessionId, profile, title })
             openTab('work')
           },
@@ -1500,7 +1504,10 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
               connected={connected}
               work={work}
               livePages={place?.livePages}
-              onBack={() => keepWorkBeside(null)}
+              onBack={() => {
+                keepWorkBeside(null)
+                workWay.back()
+              }}
               onOpenChat={() => {
                 keepWorkBeside(null)
                 openOther(workBeside.id, workBeside.title, { profile: workBeside.profile, workstream: true })
@@ -1528,6 +1535,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
             onReadAhead={item => readChatAhead(item.sessionId, profile, host)}
             onOpenChat={item => {
               if (botChat) {
+                workWay.opened()
                 keepWorkBeside({ id: item.sessionId, profile, title: shownTitle(item) })
                 return
               }

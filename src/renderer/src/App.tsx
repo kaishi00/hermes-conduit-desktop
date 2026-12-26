@@ -216,7 +216,7 @@ import { WorkstreamsGuide } from './components/WorkstreamsGuide'
 import { ExampleThread } from './components/ExampleWork'
 import { guideTitle } from './components/Discovery'
 import { askGuide, noteWorkOpened } from './state/discovery'
-import { focusIfNowhere, keyboardIsNowhere, useSectionFocus } from './state/sectionFocus'
+import { usePanelFocus, useSectionFocus, useWorkWayBack } from './state/sectionFocus'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
@@ -1486,8 +1486,7 @@ function Shell({
     botsSide && !!roster.bots?.length && (dockedChat ? docked?.bots === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
-  /** The Work panel's card, or the link in the chat, whose workstream was opened over the list, for Back. */
-  const workOpener = useRef<HTMLElement | null>(null)
+  const workWay = useWorkWayBack()
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
   const [beside, setBeside] = useState<BesideChat | null>(null)
   // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
@@ -1985,7 +1984,7 @@ function Shell({
           reload: reloadWork,
           stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
-            workOpener.current = keyboardIsNowhere() ? null : (document.activeElement as HTMLElement)
+            workWay.opened()
             keepWorkBeside({ id: sessionId, profile: selected.profile, title })
             openTabRef.current('work')
           },
@@ -2123,6 +2122,7 @@ function Shell({
   useLayoutEffect(() => {
     panelPicked.current = false
   })
+  usePanelFocus(!!shownTab || !!beside)
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
@@ -5646,10 +5646,8 @@ function Shell({
                     sessionAuthority={status.sessionAuthority === true}
                     connected={connected}
                     onBack={() => {
-                      const from = workOpener.current
                       keepWorkBeside(null)
-                      // Back on the card or link it was opened from; else on the list's first one.
-                      focusIfNowhere(() => (from?.isConnected ? from : document.querySelector<HTMLElement>('.work-panel .work-card-head, .work-panel button')))
+                      workWay.back()
                     }}
                     onOpenChat={() => {
                       keepWorkBeside(null)
@@ -5690,7 +5688,7 @@ function Shell({
                     onOpenChat={item => {
                       // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
                       if (inBotChat) {
-                        workOpener.current = keyboardIsNowhere() ? null : (document.activeElement as HTMLElement)
+                        workWay.opened()
                         keepWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                         return
                       }

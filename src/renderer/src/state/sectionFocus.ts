@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const onScreen = (el: HTMLElement) =>
   !el.closest('[inert], [aria-hidden="true"]') && (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : true)
@@ -37,4 +37,37 @@ export function useSectionFocus(section: string): void {
     shown.current = section
     focusIfNowhere(sectionStart)
   }, [section])
+}
+
+/** The side panel was closed from inside it, its button gone with it: back to the chat's message box. */
+export function usePanelFocus(open: boolean): void {
+  const was = useRef(open)
+  useEffect(() => {
+    if (was.current && !open) focusIfNowhere(sectionStart)
+    was.current = open
+  }, [open])
+}
+
+/**
+ * The way back from a workstream opened over the Work panel's list, whose Back button goes with it: `opened` as it
+ * opens, `back` once it's put away. To the card or link it was opened from, else to the list's first card.
+ */
+export function useWorkWayBack(): { opened: () => void; back: () => void } {
+  const [way] = useState(() => {
+    let opener: HTMLElement | null = null
+    return {
+      opened: () => {
+        opener = keyboardIsNowhere() ? null : (document.activeElement as HTMLElement)
+      },
+      back: () => {
+        const from = opener
+        opener = null
+        focusIfNowhere(() => {
+          if (from?.isConnected && onScreen(from)) return from
+          return document.querySelector<HTMLElement>('.work-panel .work-card-head') ?? document.querySelector<HTMLElement>('.work-panel button')
+        })
+      }
+    }
+  })
+  return way
 }

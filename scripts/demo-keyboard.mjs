@@ -206,7 +206,7 @@ await check('the suggestions name the choice the keys are on', async () => {
   await box.fill('')
 })
 
-await check('a workstream opened from the Work panel goes back to its card', async () => {
+await check('a workstream opened from the Work panel goes back to its card, and closing the panel to the message box', async () => {
   await page.locator('button[aria-label^="Show side panel"]').first().focus()
   await press('Enter')
   const card = page.getByRole('button', { name: /^W1/ }).first()
@@ -220,7 +220,10 @@ await check('a workstream opened from the Work panel goes back to its card', asy
   await press('Enter')
   await page.waitForTimeout(500)
   expect((await focus()) === from, `the keyboard is on ${await focus()}, not ${from}`)
-  await page.locator('button[aria-label^="Hide side panel"]').first().click()
+  await page.locator('.work-panel').getByRole('button', { name: /^Close/ }).first().focus()
+  await press('Enter')
+  await page.waitForTimeout(500)
+  expect((await focus()).startsWith('textarea'), `with the panel closed the keyboard is on ${await focus()}`)
 })
 
 await check('the introduction to workstreams says itself when asked for, and gives the keyboard back', async () => {
