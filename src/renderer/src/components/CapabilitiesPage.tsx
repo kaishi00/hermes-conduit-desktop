@@ -37,6 +37,8 @@ import { Select } from './Select'
 import { ToolsetPage } from './ToolsetPage'
 import { PageLoading } from './PageLoading'
 import { AddMcpServer } from './AddMcpServer'
+import { UpdatesSheet } from './UpdatesSheet'
+import { useUpdateCheck } from '../state/useUpdateCheck'
 import { SettingsBack } from './SettingsBack'
 
 interface Props {
@@ -192,6 +194,23 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     [profile, host, test]
   )
 
+  /** Check for Updates' sheet, over every tab. */
+  const [updatesOpen, setUpdatesOpen] = useState(false)
+  /** Counts the plugin updates it made, so the Plugins tab reads its lists again. */
+  const [pluginUpdates, setPluginUpdates] = useState(0)
+  const updates = useUpdateCheck({
+    profile,
+    host,
+    onSkills: () => void load('skills'),
+    onPlugins: () => setPluginUpdates(n => n + 1)
+  })
+  const checkForUpdates = () => {
+    setUpdatesOpen(true)
+    // Updates still running keep what the sheet says about them.
+    if (!updates.updating) void updates.check()
+  }
+  const closeUpdates = useCallback(() => setUpdatesOpen(false), [])
+
   // Another profile, or another dashboard, drops everything read for the last one, opening on what its tabs showed last time.
   const asked = useRef(new Set<CapabilityTab>())
   useEffect(() => {
@@ -208,6 +227,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
     setOpen(null)
     setOpenServer(null)
     setAddingServer(false)
+    setUpdatesOpen(false)
     setHubOpen(false)
     setOpenToolset(null)
     const ask = appsAsk.current
@@ -219,6 +239,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   // The apps card's Browse Apps: Connectors, on the card's bot, with its picks first.
   useEffect(() => {
     if (!apps) return
+    // Its page draws over the tab, and coming back shouldn't find the sheet up again.
+    setUpdatesOpen(false)
     setTab('connectors')
     const target = apps.profile && bots.some(bot => bot.name === apps.profile) ? apps.profile : profile
     if (target !== profile) {
@@ -588,6 +610,9 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
         <SettingsBack onBack={onBack} />
         <h1>{t('Skills & tools')}</h1>
         <span className="spacer" />
+        <button className="secondary" onClick={checkForUpdates}>
+          {updates.updating ? t('Updating…') : updates.checking ? t('Checking…') : t('Check for Updates')}
+        </button>
         {bots.length > 1 ? (
           <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => setProfile(picked)}>
             {bots.map(bot => (
@@ -628,8 +653,9 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       ) : tab === 'connectors' ? (
         connectorsTab()
       ) : (
-        <PluginsTab key={host} profile={profile} query={query} host={host} />
+        <PluginsTab key={host} profile={profile} query={query} host={host} updates={pluginUpdates} />
       )}
+      {updatesOpen ? <UpdatesSheet updates={updates} host={host} onClose={closeUpdates} /> : null}
     </div>
   )
 }

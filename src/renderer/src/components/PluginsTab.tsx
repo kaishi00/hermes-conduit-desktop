@@ -69,7 +69,13 @@ function keptList<T>(path: string, parse: (raw: unknown) => T): T | null {
   }
 }
 
-export function PluginsTab({ profile, query, host }: { profile: string; query: string; host?: string }) {
+export function PluginsTab({ profile, query, host, updates = 0 }: {
+  profile: string
+  query: string
+  host?: string
+  /** Goes up with each plugin Check for Updates updated: the lists are read again. */
+  updates?: number
+}) {
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null)
   const [catalog, setCatalog] = useState<CatalogPlugin[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -264,6 +270,20 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
    */
   const reload = (withHub = true) => latestLoad.current(!catalogShown.current || catalogAnswered.current === 0, withHub)
 
+  /** The dashboard's list once more, when its cache has let go of a change just made. */
+  const settle = () => {
+    if (settleRead.current) clearTimeout(settleRead.current)
+    settleRead.current = setTimeout(() => void reload(), HUB_CACHE_MS)
+  }
+
+  const updatesSeen = useRef(updates)
+  useEffect(() => {
+    if (updatesSeen.current === updates) return
+    updatesSeen.current = updates
+    void reload(false)
+    settle()
+  }, [updates])
+
   /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
   const stillOn = (asked: string) => shownProfile.current === asked
 
@@ -289,8 +309,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       // this change or an earlier one (HUB_CACHE_MS).
       if (mounted.current) {
         void reload(failed)
-        if (settleRead.current) clearTimeout(settleRead.current)
-        settleRead.current = setTimeout(() => void reload(), HUB_CACHE_MS)
+        settle()
       }
     }
   }
