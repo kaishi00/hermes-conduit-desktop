@@ -3,9 +3,7 @@ import { formatDate, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import {
-  DELETE_CAPABILITY,
   VIDEO_AUDIO_CAPABILITY,
-  deletePath,
   days,
   filterTitle,
   filtersFor,
@@ -32,6 +30,9 @@ import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
+import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeRemoved, checkFiles, deleteFiles, hostId, isGone, type Send } from '../state/artifactRemoval'
+import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
+import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
@@ -391,9 +392,6 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   // hides the chips until the new profile answers (desktop#1419).
   const [ownVideoAudioOf, setOwnVideoAudioOf] = useState<{ profile: string | undefined; on: boolean } | null>(null)
   const ownVideoAudio = !!ownVideoAudioOf && ownVideoAudioOf.profile === profile && ownVideoAudioOf.on
-  // Whether this host's plugin deletes artifacts (`artifact-delete`), kept with the profile it was asked for.
-  const [ownDeleteOf, setOwnDeleteOf] = useState<{ profile: string | undefined; on: boolean } | null>(null)
-  const ownDelete = !!ownDeleteOf && ownDeleteOf.profile === profile && ownDeleteOf.on
   const [farVideoAudioOn, setFarVideoAudioOn] = useState<Record<string, boolean>>({})
   // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
   const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
@@ -413,10 +411,19 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   useEffect(() => setFullPage(false), [viewedId])
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
-  // Selecting artifacts to delete: the ids picked, and a delete in flight.
-  const [selecting, setSelecting] = useState(false)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [deleting, setDeleting] = useState(false)
+  // What this host's plugin can do with an artifact, kept with the profile it was asked for, as the chips above.
+  const [removalOf, setRemovalOf] = useState<{ profile: string | undefined; remove: boolean; delete: boolean } | null>(null)
+  const removal = removalOf?.profile === profile ? removalOf : null
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [removing, setRemoving] = useState(false)
+  // The last removal, for its Undo: where it was made, since the panel can show another dashboard by then.
+  const [undo, setUndo] = useState<{ items: ArtifactItem[]; send: Send; profiles: (string | undefined)[]; store: string } | null>(null)
+  const [deletion, setDeletion] = useState<(ArtifactDeletion & { send: Send; store: string }) | null>(null)
+  const deletionRun = useRef(0)
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; item: ArtifactItem } | null>(null)
+  const rowMenuFit = useFittedMenu(rowMenu)
   const [reload, setReload] = useState(0)
   const ids = sessionIds.join('\n')
   const load = useRef(0)
@@ -430,11 +437,28 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (shownFor.current.profile === profile && shownFor.current.ids === ids) return
     shownFor.current = { profile, ids }
     openRun.current++
+    deletionRun.current++
     setViewer(null)
     setNote(null)
-    setSelecting(false)
-    setSelected(new Set())
+    setUndo(null)
+    setDeletion(null)
+    setRowMenu(null)
+    setPicking(false)
+    setPicked(new Set())
   }, [profile, ids])
+  useEffect(() => {
+    if (!rowMenu) return
+    const close = () => setRowMenu(null)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', close)
+    }
+  }, [rowMenu])
 
   // The search, a moment after typing stops.
   useEffect(() => {
@@ -475,7 +499,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           return
         }
         setOwnVideoAudioOf({ profile, on: serves(status, [VIDEO_AUDIO_CAPABILITY]) })
-        setOwnDeleteOf({ profile, on: serves(status, [DELETE_CAPABILITY]) })
+        setRemovalOf({ profile, remove: serves(status, [REMOVE_CAPABILITY]), delete: serves(status, [DELETE_CAPABILITY]) })
         setEditsFilesOf({ profile, on: serves(status, [WORKSPACE_FILES_CAPABILITY]) })
       })
     ask(0)
@@ -529,7 +553,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const settle = (change: (feed: Feed) => Feed) => id === load.current && setFeed(change)
     const ownShown = !onlyHost || onlyHost === here
     const urls = (live ? live.split('\n') : []).filter(url => !onlyHost || onlyHost === url)
-    const path = listPath({ profile, sessionIds, filter, query: words, showMissing })
+    const path = listPath({ profile, sessionIds, filter, query: words, showMissing, showRemoved })
     const otherList = JSON.parse(others) as OtherStore[]
     // A list without a search opens on what it showed last time, then reads Hermes again (keptAnswers.ts).
     const keep = words ? null : answerKeeper(path)
@@ -577,7 +601,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           if (id !== load.current) return
           try {
             const page = parsePage(
-              await gateway.http('GET', listPath({ profile: other.profile, sessionIds: other.ids, filter, query: words, showMissing }), undefined, 30_000),
+              await gateway.http('GET', listPath({ profile: other.profile, sessionIds: other.ids, filter, query: words, showMissing, showRemoved }), undefined, 30_000),
               showMissing
             )
             const store: Store = { key: `other\u0000${other.profile}`, profile: other.profile, other, read: fromStore(page.items, other), cursor: page.nextBefore }
@@ -597,7 +621,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           names.map(async name => {
             const other = name === 'default' ? undefined : name
             try {
-              const outcome = await window.conduit.keptHttp(url, listPath({ profile: other, filter, query: words, showMissing }))
+              const outcome = await window.conduit.keptHttp(url, listPath({ profile: other, filter, query: words, showMissing, showRemoved }))
               if (!outcome.ok) {
                 why = outcome.error
                 return
@@ -618,7 +642,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         .catch(() => undefined)
         .finally(() => settle(f => ({ ...f, pending: f.pending - 1 })))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, ids, filter, words, refreshKey, onlySaved, reload, showMissing, onlyHost, live, here, others])
+  }, [profile, ids, filter, words, refreshKey, onlySaved, reload, showMissing, showRemoved, onlyHost, live, here, others])
 
   const otherProfiles = useMemo(
     () => [...new Set((JSON.parse(others) as OtherStore[]).map(store => store.profile))].filter(p => p !== (profile ?? 'default')),
@@ -695,63 +719,131 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   shownNow.current = `${shownStoreNow.current}\u0000${ids}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
-  // Whether this row can be deleted here: a file still on its host (its kept copy goes with its pin),
-  // or a saved link (its pin goes). Another dashboard's row isn't deleted from here.
-  const canDelete = (item: ArtifactItem) => ownDelete && !elsewhere(item) && (item.path ? item.exists || !!item.keptPath || savedIds.has(item.id) : savedIds.has(item.id))
-
-  /** Delete: from the host itself, its saved copy and pin included; a saved link only unsaves. */
-  const deleteItems = async (batch: ArtifactItem[]) => {
-    if (deleting || !batch.length) return
-    const names = batch.slice(0, 3).map(i => i.name).join(', ') + (batch.length > 3 ? ' …' : '')
-    const title = batch.length === 1 ? t('Delete this artifact?') : t('Delete these artifacts?')
-    if (
-      !(await dialogs.ask(
-        `${title}\n\n${t('This permanently deletes the selected artifact')}: ${names}.`,
-        { confirm: t('Delete'), destructive: true }
-      ))
-    )
-      return
-    const shown = shownNow.current
-    setDeleting(true)
-    try {
-      for (const item of batch) {
-        const itsProfile = item.storeProfile ?? profile
-        try {
-          if (item.path) await gateway.http('DELETE', deletePath(item, itsProfile), undefined, 30_000)
-          else await gateway.http('DELETE', unpinPath(item, itsProfile), undefined, 20_000)
-        } catch (e) {
-          if (shownNow.current === shown) setNote(failure(e))
-          console.warn(e)
-        }
-      }
-      if (shownNow.current === shown) {
-        setSelecting(false)
-        setSelected(new Set())
-      }
-    } finally {
-      setDeleting(false)
-      if (shownNow.current === shown) {
-        forgetPageCache()
-        previewFrames.clear()
-        previewLoads.clear()
-        setReload(n => n + 1)
-        readSaved()
-      }
-    }
-  }
-
-  const toggleSelected = (item: ArtifactItem) => {
-    if (!canDelete(item)) return
-    setSelected(current => {
-      const next = new Set(current)
-      if (next.has(item.id)) next.delete(item.id)
-      else next.add(item.id)
-      return next
-    })
-  }
   // Edit asks the plugin of the profile on screen whether it serves the workspace routes; another profile's row has a
   // home and a plugin of its own, so it isn't offered there.
   const sameStore = (item: ArtifactItem) => (item.storeProfile ?? profile ?? 'default') === (profile ?? 'default')
+  /** The rows on screen now, which are all a bulk step ever acts on. */
+  const shownItems = (): ArtifactItem[] => {
+    if (onlySaved) return ownSaved.filter(item => includes(filter, item.kind) && matches(item, query))
+    // One Hermes saved at two or more addresses lists each file once, this host's row first (desktop#308).
+    // This host's rows, every profile's it read, stand for a file before another address's copy does.
+    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
+    return withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
+  }
+  // Another dashboard's rows are that dashboard's to change, as with Save. Saved has its own Remove from Saved.
+  const canRemove = (item: ArtifactItem) => !!removal?.remove && !elsewhere(item) && !onlySaved && !item.removed
+  const canPutBack = (item: ArtifactItem) => !!removal?.remove && !elsewhere(item) && !!item.removed
+  const canDelete = (item: ArtifactItem) => !!removal?.delete && !elsewhere(item) && !!item.path && item.exists
+  const canPick = (item: ArtifactItem) => canRemove(item) || canDelete(item)
+
+  /** This dashboard's requests, pinned to it: main refuses them once another is shown, instead of sending them there. */
+  const pinnedSend = (): Send => {
+    const at = pictureHost() || undefined
+    return (path, body, timeoutMs) => gateway.http('POST', path, body, timeoutMs, undefined, at)
+  }
+
+  // A read asked before a removal or a delete still lists what's gone: asked again, on what's kept without it.
+  const feedNow = useRef(feed)
+  feedNow.current = feed
+  const readAgainIfReading = () => {
+    if (feedNow.current.pending > 0) setReload(n => n + 1)
+  }
+
+  /** Takes rows out of what this list opens on next time, or they'd show until Hermes answers. */
+  const dropKept = (gone: readonly ArtifactItem[]) => {
+    const path = listPath({ profile, sessionIds, filter, query: '', showMissing, showRemoved })
+    const answer = keptAnswer(path) as { items?: unknown } | null | undefined
+    if (!Array.isArray(answer?.items)) return
+    const ids = new Set(gone.map(hostId))
+    answerKeeper(path)({ ...answer, items: answer.items.filter((row: { path?: string; url?: string } | null) => !ids.has(row?.path ?? row?.url ?? '')) })
+  }
+
+  const removeItems = async (items: ArtifactItem[], action: 'remove' | 'restore', where?: { send: Send; profiles: (string | undefined)[]; store: string }) => {
+    if (removing || !items.length) return
+    const { send, profiles, store } = where ?? { send: pinnedSend(), profiles: [profile, ...otherProfiles], store: shownStoreNow.current }
+    setRemoving(true)
+    setNote(null)
+    setUndo(null)
+    let failed: unknown
+    try {
+      await changeRemoved(send, action, items, profiles)
+    } catch (e) {
+      failed = e
+      console.warn(e)
+    }
+    setRemoving(false)
+    // Another dashboard or profile shows by now, with lists of its own.
+    if (shownStoreNow.current !== store) return
+    if (failed) {
+      setNote(action === 'remove' ? t('Couldn’t remove from Artifacts') : t('Couldn’t put back in Artifacts'))
+      // Some of its profiles may have taken it: what Hermes lists now is what counts.
+      return setReload(n => n + 1)
+    }
+    const gone = new Set(items.map(item => item.id))
+    dropKept(items)
+    if (action === 'restore') return setReload(n => n + 1)
+    // Out of the rows at once: reading the list again would open on its kept rows, these among them.
+    setFeed(current => ({
+      ...current,
+      stores: current.stores.map(s =>
+        s.dashboard ? s : { ...s, read: showRemoved ? s.read.map(row => (gone.has(row.id) ? { ...row, removed: true } : row)) : s.read.filter(row => !gone.has(row.id)) }
+      )
+    }))
+    setPicked(new Set())
+    setPicking(false)
+    setUndo({ items, send, profiles, store })
+    readAgainIfReading()
+  }
+
+  const askToDelete = async (items: ArtifactItem[]) => {
+    if (deletion || !items.length) return
+    const run = ++deletionRun.current
+    const send = pinnedSend()
+    const store = shownStoreNow.current
+    setNote(null)
+    setDeletion({ files: null, send, store })
+    try {
+      const files = await checkFiles(send, items, item => item.storeProfile ?? profile ?? 'default')
+      if (run === deletionRun.current) setDeletion({ files, send, store })
+    } catch (e) {
+      console.warn(e)
+      if (run !== deletionRun.current) return
+      setDeletion(null)
+      setNote(t('Couldn’t check these files on the host. Nothing was deleted.'))
+    }
+  }
+
+  const deleteChecked = async () => {
+    if (!deletion?.files || deletion.deleting || deletion.left) return
+    const run = deletionRun.current
+    const { files, send, store } = deletion
+    setDeletion({ ...deletion, deleting: true })
+    const done = await deleteFiles(send, files)
+    if (shownStoreNow.current !== store) return
+    const gone = new Set(done.filter(({ status }) => isGone(status)).map(({ file }) => file.item.id))
+    const left = done.filter(({ status }) => !isGone(status))
+    setFeed(current => ({
+      ...current,
+      stores: current.stores.map(s => (s.dashboard ? s : { ...s, read: showMissing ? s.read.map(row => (gone.has(row.id) ? { ...row, exists: false } : row)) : s.read.filter(row => !gone.has(row.id)) }))
+    }))
+    dropKept(files.filter(file => gone.has(file.item.id)).map(file => file.item))
+    forgetPageCache()
+    previewFrames.clear()
+    previewLoads.clear()
+    readAgainIfReading()
+    // The originals are gone; the copies Saved keeps open in their place.
+    readSaved()
+    if (run !== deletionRun.current) return
+    // What stayed stays picked, to look at or try again.
+    setPicked(new Set(left.map(({ file }) => file.item.id)))
+    if (!left.length) setPicking(false)
+    setDeletion(left.length ? { files, send, store, left } : null)
+  }
+  const closeDeletion = useCallback(() => {
+    deletionRun.current++
+    setDeletion(null)
+  }, [])
+
   const dashboardOf = (item: ArtifactItem) => dashboards?.find(d => d.url === elsewhere(item)?.dashboard)
 
   /** A file's data, from the host it's on. */
@@ -795,7 +887,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const before = store.cursor
     setBusy('more')
     try {
-      const path = listPath({ profile: store.profile, sessionIds: store.other ? store.other.ids : store.dashboard ? [] : sessionIds, filter, query: words, showMissing, before })
+      const path = listPath({ profile: store.profile, sessionIds: store.other ? store.other.ids : store.dashboard ? [] : sessionIds, filter, query: words, showMissing, showRemoved, before })
       let read: ArtifactItem[]
       let cursor: number | null
       if (store.dashboard) {
@@ -1059,29 +1151,44 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       item.size !== undefined ? sizeText(item.size) : '',
       // A chat's own list gives the time its day heading groups by, as the phone's does; every chat's shows the chat.
       chats.size ? formatDate(stamp, { hour: 'numeric', minute: '2-digit' }) : item.sessionTitle,
+      item.removed ? t('Removed from Artifacts') : '',
       item.exists ? '' : t('No longer on the host'),
       !item.exists && item.keptPath ? t('Kept copy') : ''
     ]
       .filter(Boolean)
       .join(' · ')
 
+  // Not in Saved, which has Remove from Saved; its rows still offer Delete from Host one by one.
+  const selecting = picking && !onlySaved && !!removal && (removal.remove || removal.delete)
+  const togglePicked = (item: ArtifactItem) => {
+    if (!canPick(item)) return
+    setPicked(current => {
+      const next = new Set(current)
+      if (!next.delete(item.id)) next.add(item.id)
+      return next
+    })
+  }
+
   const row = (item: ArtifactItem, stamp: number) => {
     const path = openablePath(item)
     return (
-      <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}${selecting && selected.has(item.id) ? ' picked' : ''}`}>
-        {selecting && canDelete(item) ? (
-          <input
-            type="checkbox"
-            className="artifact-pick"
-            aria-label={item.name}
-            checked={selected.has(item.id)}
-            onChange={() => toggleSelected(item)}
-          />
-        ) : null}
+      <div
+        key={item.id}
+        className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}${item.removed ? ' removed' : ''}${selecting && picked.has(item.id) ? ' picked' : ''}`}
+        onContextMenu={e => {
+          if (selecting || (!canRemove(item) && !canDelete(item))) return
+          e.preventDefault()
+          setRowMenu({ x: e.clientX, y: e.clientY, item })
+        }}
+      >
+        {selecting ? <input type="checkbox" className="artifact-pick" aria-label={item.name} disabled={!canPick(item)} checked={picked.has(item.id)} onChange={() => togglePicked(item)} /> : null}
         <button
           className="artifact-main"
           title={item.path ?? item.url}
-          onClick={() => (selecting ? toggleSelected(item) : void open(item))}
+          // The checkbox says it all, so a reader isn't told of each row twice.
+          tabIndex={selecting ? -1 : undefined}
+          aria-hidden={selecting || undefined}
+          onClick={() => (selecting ? togglePicked(item) : void open(item))}
         >
           <span className="artifact-thumb">
             {item.kind === 'image' && path ? (
@@ -1129,53 +1236,76 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             {item.note ? <span className="artifact-note">{item.note}</span> : null}
           </span>
         </button>
+        {selecting ? null : (
         <span className="artifact-actions">
-          {elsewhere(item) ? null : (
-          <button
-            className={`staged-remove${savedIds.has(item.id) ? ' on' : ''}`}
-            aria-label={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
-            title={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
-            disabled={busy === item.id || otherProfiles.some(p => !(p in otherPins)) || (!item.storeProfile && (saved === null || (!Array.isArray(saved) && !savedIds.has(item.id))))}
-            onClick={() => void toggleSaved(item)}
-          >
-            <Icon name="star" />
-          </button>
-          )}
-          {path && item.kind !== 'link' ? (
-            <button className="staged-remove" aria-label={t('Download')} title={t('Download')} disabled={busy === item.id} onClick={() => void download(item)}>
-              ↓
+          {canPutBack(item) ? (
+            // In place of the rest, which come back with the row.
+            <button className="secondary artifact-put-back" disabled={removing} onClick={() => void removeItems([item], 'restore')}>
+              {t('Put Back')}
             </button>
-          ) : null}
-          {item.path && item.exists && onShowInFolder && inside(item.path, folder) ? (
-            <button className="staged-remove" aria-label={t('Show in Folder')} title={t('Show in Folder')} onClick={() => onShowInFolder(item.path!)}>
-              <Icon name="folder" />
-            </button>
-          ) : null}
-          {elsewhere(item) ? (
-            onOpenOtherChat ? (
-              <button className="staged-remove" aria-label={t('Show in Chat')} title={t('Show in Chat')} onClick={() => onOpenOtherChat(elsewhere(item)!)}>
-                <Icon name="chats" />
+          ) : (
+            <>
+              {elsewhere(item) ? null : (
+              <button
+                className={`staged-remove${savedIds.has(item.id) ? ' on' : ''}`}
+                aria-label={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
+                title={savedIds.has(item.id) ? t('Remove from Saved') : t('Save')}
+                disabled={busy === item.id || otherProfiles.some(p => !(p in otherPins)) || (!item.storeProfile && (saved === null || (!Array.isArray(saved) && !savedIds.has(item.id))))}
+                onClick={() => void toggleSaved(item)}
+              >
+                <Icon name="star" />
               </button>
-            ) : null
-          ) : onOpenChat ? (
-            <button className="staged-remove" aria-label={t('Show in Chat')} title={t('Show in Chat')} onClick={() => onOpenChat(item)}>
-              <Icon name="chats" />
-            </button>
-          ) : null}
-          <button
-            className="staged-remove"
-            aria-label={item.path ? t('Copy Path') : t('Copy Link')}
-            title={item.path ? t('Copy Path') : t('Copy Link')}
-            onClick={() => void navigator.clipboard.writeText(item.path ?? item.url ?? '')}
-          >
-            <Icon name="copy" />
-          </button>
-          {canDelete(item) ? (
-            <button className="staged-remove" aria-label={t('Delete')} title={t('Delete')} disabled={busy === item.id || deleting} onClick={() => void deleteItems([item])}>
-              <Icon name="trash" />
+              )}
+              {path && item.kind !== 'link' ? (
+                <button className="staged-remove" aria-label={t('Download')} title={t('Download')} disabled={busy === item.id} onClick={() => void download(item)}>
+                  ↓
+                </button>
+              ) : null}
+              {item.path && item.exists && onShowInFolder && inside(item.path, folder) ? (
+                <button className="staged-remove" aria-label={t('Show in Folder')} title={t('Show in Folder')} onClick={() => onShowInFolder(item.path!)}>
+                  <Icon name="folder" />
+                </button>
+              ) : null}
+              {elsewhere(item) ? (
+                onOpenOtherChat ? (
+                  <button className="staged-remove" aria-label={t('Show in Chat')} title={t('Show in Chat')} onClick={() => onOpenOtherChat(elsewhere(item)!)}>
+                    <Icon name="chats" />
+                  </button>
+                ) : null
+              ) : onOpenChat ? (
+                <button className="staged-remove" aria-label={t('Show in Chat')} title={t('Show in Chat')} onClick={() => onOpenChat(item)}>
+                  <Icon name="chats" />
+                </button>
+              ) : null}
+              <button
+                className="staged-remove"
+                aria-label={item.path ? t('Copy Path') : t('Copy Link')}
+                title={item.path ? t('Copy Path') : t('Copy Link')}
+                onClick={() => void navigator.clipboard.writeText(item.path ?? item.url ?? '')}
+              >
+                <Icon name="copy" />
+              </button>
+            </>
+          )}
+          {canRemove(item) || canDelete(item) ? (
+            <button
+              className="staged-remove"
+              aria-label={t('More')}
+              title={t('More')}
+              aria-haspopup="menu"
+              aria-expanded={rowMenu?.item.id === item.id}
+              onClick={e => {
+                // The window's click closes the menu; this one opens it.
+                e.stopPropagation()
+                const box = e.currentTarget.getBoundingClientRect()
+                setRowMenu(current => (current?.item.id === item.id ? null : { x: box.left, y: box.bottom + 4, item }))
+              }}
+            >
+              <Icon name="more" />
             </button>
           ) : null}
         </span>
+        )}
       </div>
     )
   }
@@ -1195,7 +1325,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       if (saved === null) return <div className="ws-note">{t('Loading…')}</div>
       // The profile's own saved set unread: its failure, above what the other stores keep.
       const failed = Array.isArray(saved) ? null : <div className="ws-note error-text">{saved.error}</div>
-      const shown = ownSaved.filter(item => includes(filter, item.kind) && matches(item, query))
+      const shown = shownItems()
       if (failed && !ownSaved.length) return failed
       if (failed)
         return (
@@ -1218,10 +1348,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         )
       return grouped(shown, item => item.savedAt ?? item.at)
     }
-    // One Hermes saved at two or more addresses lists each file once, this host's row first (desktop#308).
-    // This host's rows, every profile's it read, stand for a file before another address's copy does.
-    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
-    const items = withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
+    const items = shownItems()
     const reading = feed.pending > 0 || next !== null
     const hiddenNote = showMissing ? null : (
       <p className="meta">
@@ -1462,50 +1589,55 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       ↻
     </button>
   )
-  // Selecting for a bulk delete: every visible row that can be deleted, picked at once.
-  const visibleNow = (): ArtifactItem[] => {
-    if (onlySaved) return ownSaved.filter(item => includes(filter, item.kind) && matches(item, query))
-    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
-    return withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
-  }
-  const selectBar = ownDelete ? (
-    <div className="artifact-select-bar">
-      {selecting ? (
-        <>
-          <button
-            className="secondary"
-            onClick={() => setSelected(new Set(visibleNow().filter(canDelete).map(i => i.id)))}
-            disabled={!visibleNow().some(canDelete)}
-          >
-            {t('Select All')}
-          </button>
-          <button
-            className="primary"
-            disabled={!selected.size || deleting}
-            onClick={() => void deleteItems(visibleNow().filter(i => selected.has(i.id) && canDelete(i)))}
-          >
-            {deleting ? t('Deleting…') : `${t('Delete')} (${selected.size})`}
-          </button>
-          <button
-            className="secondary"
-            onClick={() => {
-              setSelecting(false)
-              setSelected(new Set())
-            }}
-          >
-            {t('Cancel')}
-          </button>
-        </>
-      ) : (
-        <button
-          className="secondary"
-          onClick={() => setSelecting(true)}
-        >
-          {t('Select')}
-        </button>
-      )}
-    </div>
-  ) : null
+  const pickable = selecting ? shownItems().filter(canPick) : []
+  // A pick a chip, a search or a reload took off the screen is never acted on.
+  const chosen = pickable.filter(item => picked.has(item.id))
+  const toRemove = chosen.filter(canRemove)
+  const removalBar =
+    !onlySaved && removal && (removal.remove || removal.delete) ? (
+      <div className="artifact-select-bar" role="group" aria-label={t('Select')}>
+        {selecting ? (
+          <>
+            <button className="secondary" disabled={!pickable.length} onClick={() => setPicked(new Set(chosen.length === pickable.length ? [] : pickable.map(item => item.id)))}>
+              {chosen.length === pickable.length && pickable.length ? t('Deselect All') : t('Select All')}
+            </button>
+            {removal.remove ? (
+              <button className="secondary" disabled={!toRemove.length || removing} onClick={() => void removeItems(toRemove, 'remove')}>
+                {t('Remove from Artifacts')}
+                {toRemove.length ? ` (${toRemove.length})` : ''}
+              </button>
+            ) : null}
+            {removal.delete ? (
+              <button className="secondary danger" disabled={!chosen.some(canDelete) || !!deletion} onClick={() => void askToDelete(chosen)}>
+                {t('Delete from Host…')}
+                {chosen.some(canDelete) ? ` (${chosen.filter(canDelete).length})` : ''}
+              </button>
+            ) : null}
+            <span className="spacer" />
+            <button
+              className="secondary"
+              onClick={() => {
+                setPicking(false)
+                setPicked(new Set())
+              }}
+            >
+              {t('Done')}
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="secondary" onClick={() => setPicking(true)}>
+              {t('Select')}
+            </button>
+            {removal.remove ? (
+              <button className={`secondary${showRemoved ? ' on' : ''}`} aria-pressed={showRemoved} onClick={() => setShowRemoved(on => !on)}>
+                {t('Show Removed')}
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
+    ) : null
   const close = onClose ? (
     <button className="staged-remove" aria-label={t('Close')} title={t('Close')} onClick={onClose}>
       <Icon name="close" />
@@ -1588,6 +1720,17 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             </button>
           </div>
         ) : null}
+        {undo ? (
+          <div className="model-note artifact-removed-note" role="status">
+            {t('Removed from Artifacts. Nothing on your Hermes host was deleted.')}{' '}
+            <button className="link-button" disabled={removing} onClick={() => void removeItems(undo.items, 'restore', undo)}>
+              {t('Undo')}
+            </button>
+            <button className="staged-remove" aria-label={t('Close')} onClick={() => setUndo(null)}>
+              <Icon name="close" />
+            </button>
+          </div>
+        ) : null}
         {shownViewer ?? (
           <>
             {page ? (
@@ -1596,7 +1739,6 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                   <Icon name="search" />
                   <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search names and chats')} spellCheck={false} />
                 </label>
-                {selectBar}
                 <div className="filter-chips artifact-chips" role="group" aria-label={t('Artifacts')}>
                   {filters.map(f => (
                     <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -1630,14 +1772,34 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                 </div>
               </>
             ) : (
-              <>
-                {panelFilters}
-                {selectBar}
-              </>
+              panelFilters
             )}
+            {removalBar}
             <div className="ws-tree artifact-list">{list()}</div>
           </>
         )}
+        {rowMenu ? (
+          <div ref={rowMenuFit.ref} className="host-menu row-menu" role="menu" style={rowMenuFit.style} onMouseDown={e => e.stopPropagation()}>
+            {canRemove(rowMenu.item) ? (
+              <button role="menuitem" disabled={removing} onClick={() => void removeItems([rowMenu.item], 'remove')}>
+                {t('Remove from Artifacts')}
+              </button>
+            ) : null}
+            {canDelete(rowMenu.item) ? (
+              <button role="menuitem" className="danger" onClick={() => void askToDelete([rowMenu.item])}>
+                {t('Delete from Host…')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {deletion ? (
+          <ArtifactDeleteSheet
+            deletion={deletion}
+            savedWithoutCopy={file => savedById.has(file.item.id) && !savedById.get(file.item.id)!.keptPath}
+            onDelete={() => void deleteChecked()}
+            onClose={closeDeletion}
+          />
+        ) : null}
       </aside>
     </PictureProfile.Provider>
   )
