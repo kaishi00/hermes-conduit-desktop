@@ -31,7 +31,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
         state.listings++
         if (state.listFails) throw new Error('Could not list the folder.')
         const profile = url.searchParams.get('profile')
-        return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: profile === 'two' ? 2 : state.hostMtime }] }
+        const mtime = profile === 'two' ? 2 : state.hostMtime
+        return { entries: ['notes.txt', 'data.csv'].map(name => ({ name, path: `/r/${name}`, mtime })) }
       }
       if (url.pathname === '/api/fs/read-text') {
         const file = url.searchParams.get('path')!
@@ -252,6 +253,32 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
       editor.dispatchEvent(new Event('input', { bubbles: true }))
     })
   }
+
+  it('keeps a table’s filter and sort through an edit', async () => {
+    state.texts.set('/r/data.csv', 'Name,Cost\nA,3\nB,2')
+    const { root, button } = await mount({ path: '/r/data.csv' })
+    const search = () => document.querySelector<HTMLInputElement>('.dt-tools input[type=search]')!
+    const names = () => [...document.querySelectorAll('tbody td:nth-child(2)')].map(cell => cell.textContent)
+    act(() => document.querySelectorAll<HTMLButtonElement>('.dt-scroll thead button')[1].click())
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search(), 'b')
+      search().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(document.querySelector('.dt-tools')).toBeNull()
+    act(() => {
+      const field = document.querySelector<HTMLTextAreaElement>('textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Name,Cost\nA,3\nB,2\nBee,1')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves).toHaveLength(1)
+    expect(search().value).toBe('b')
+    expect(names()).toEqual(['Bee', 'B'])
+    act(() => root.unmount())
+  })
 
   it('opens one edit even when pressed again before the text arrives, and allows a fresh edit after Cancel', async () => {
     const { button } = await mount({ path: '/r/notes.txt' })

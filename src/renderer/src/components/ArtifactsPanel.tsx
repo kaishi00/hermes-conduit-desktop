@@ -32,7 +32,7 @@ import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, has
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
-import { DelimitedPreview, type TableShown } from './DelimitedPreview'
+import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
 import { openPageInBrowser } from '../state/saveMedia'
@@ -394,10 +394,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
   const [viewer, setViewer] = useState<Viewer | null>(null)
   // A table's filter, sort and page, through an edit and until the file is closed.
-  const table = useRef<TableShown | null>(null)
-  useEffect(() => {
-    if (!viewer) table.current = null
-  }, [viewer])
+  const viewing = viewer?.item.id
+  const table = useMemo<KeptTable>(() => ({ current: null }), [viewing])
   const viewerRef = useRef(viewer)
   viewerRef.current = viewer
   // Whether this profile's plugin saves files (its workspace routes), for the viewer's Edit.
@@ -1351,7 +1349,6 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
               text={viewer.text}
               truncated={viewer.truncated}
               kept={table}
-              id={viewer.item.id}
             >
               <pre className="ws-code artifact-text">{viewer.text}</pre>
             </DelimitedPreview>

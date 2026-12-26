@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { isEnvironmentFile } from '../state/artifactEditing'
 import { delimitedRows, tableRecords, type TableSort } from '../state/delimitedTable'
@@ -6,20 +6,22 @@ import './delimitedPreview.css'
 
 const pageSize = 25
 
-/** What a table showed, kept by its viewer while the editor takes its place. */
-export type TableShown = { id: string; columns: number; source: boolean; header: boolean; query: string; sort: TableSort; page: number }
+type TableShown = { columns: number; source: boolean; header: boolean; query: string; sort: TableSort; page: number }
 
-type Props = { path: string; text: string; truncated?: boolean; kept: RefObject<TableShown | null>; id?: string; children: ReactNode }
+/** What one open file's table showed, kept by its viewer while the editor or another tab takes its place. */
+export type KeptTable = { current: TableShown | null }
+
+type Props = { path: string; text: string; truncated?: boolean; kept?: KeptTable; children: ReactNode }
 
 /** A view of the same read as Source. Edits and downloads still use the original file. */
-export function DelimitedPreview({ path, text, truncated, kept, id = path, children }: Props) {
+export function DelimitedPreview({ path, text, truncated, kept, children }: Props) {
   const rows = useMemo(() => truncated || isEnvironmentFile(path) ? null : delimitedRows(path, text), [path, text, truncated])
   if (!rows) return children
-  return <TableView key={id} id={id} rows={rows} kept={kept}>{children}</TableView>
+  return <TableView key={path} rows={rows} kept={kept}>{children}</TableView>
 }
 
-function TableView({ id, rows, kept, children }: { id: string; rows: string[][]; kept: Props['kept']; children: ReactNode }) {
-  const [before] = useState(() => (kept.current?.id === id && kept.current.columns === rows[0].length ? kept.current : null))
+function TableView({ rows, kept, children }: { rows: string[][]; kept?: KeptTable; children: ReactNode }) {
+  const [before] = useState(() => (kept?.current?.columns === rows[0].length ? kept.current : null))
   const [source, setSource] = useState(before?.source ?? false)
   const [wantsHeader, setHeader] = useState(before?.header ?? true)
   const [query, setQuery] = useState(before?.query ?? '')
@@ -28,8 +30,8 @@ function TableView({ id, rows, kept, children }: { id: string; rows: string[][];
   // A file of one row shows that row, whatever the switch says.
   const header = wantsHeader && rows.length > 1
   useLayoutEffect(() => {
-    kept.current = { id, columns: rows[0].length, source, header: wantsHeader, query, sort, page }
-  }, [kept, id, rows, source, wantsHeader, query, sort, page])
+    if (kept) kept.current = { columns: rows[0].length, source, header: wantsHeader, query, sort, page }
+  }, [kept, rows, source, wantsHeader, query, sort, page])
   const scroll = useRef<HTMLDivElement>(null)
   const [previous, setPrevious] = useState(rows)
   // The same file read again: rows Hermes added keep the filter and the sort, and other columns start over.

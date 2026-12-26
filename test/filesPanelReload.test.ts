@@ -26,6 +26,8 @@ const asked: string[] = []
 let askAnswer = true
 let heldAsk: ((ok: boolean) => void) | null = null
 let holdAsk = false
+// What the rename question is answered with.
+let renameTo: string | null = null
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (_method: string, path: string, body?: unknown) => {
@@ -35,14 +37,15 @@ vi.mock('../src/renderer/src/gateway', () => ({
           entries: [
             { name: 'notes.md', path: '/r/notes.md', mtime: version },
             { name: 'notes.txt', path: '/r/notes.txt', mtime: 1 },
-            { name: 'data.tsv', path: '/r/data.tsv', mtime: 1 }
+            { name: 'data.tsv', path: '/r/data.tsv', mtime: 1 },
+            { name: 'more.tsv', path: '/r/more.tsv', mtime: 1 }
           ]
         }
       if (url.pathname.endsWith('/read-text')) {
         const file = url.searchParams.get('path')!
         reads.push(file)
         if (readFails) throw new Error('Could not read the file.')
-        const text = written ?? (file === '/r/data.tsv' ? 'Name\tCost\nA\t3\nB\t2' : `version ${version}`)
+        const text = written ?? (file.endsWith('.tsv') ? 'Name\tCost\nA\t3\nB\t2' : `version ${version}`)
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
         return { path: file, text }
       }
@@ -71,7 +74,7 @@ vi.mock('../src/renderer/src/state/dialogs', () => {
     if (holdAsk) return new Promise<boolean>(resolve => (heldAsk = resolve))
     return askAnswer
   }
-  return { usePageDialogs: () => ({ ask, askText: async () => null }) }
+  return { usePageDialogs: () => ({ ask, askText: async () => renameTo }) }
 })
 
 beforeEach(() => {
@@ -91,6 +94,7 @@ beforeEach(() => {
   askAnswer = true
   holdAsk = false
   heldAsk = null
+  renameTo = null
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
     { platform: 'linux' } as Record<string, unknown>,
@@ -527,10 +531,59 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')?.checked).toBe(false)
     expect(names()).toContain('Name')
 
-    await click(host.querySelector('.ws-tab.on [aria-label^="Close"]') ?? host.querySelector('.ws-viewer-head [aria-label="Back"]'))
+    // Back to the tree keeps the tab, and so its table; closing the tab doesn't.
+    const back = () => click(host.querySelector('.ws-viewer-head [aria-label="Back"]'))
+    await back()
+    await click(row('data.tsv'))
+    expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')?.checked).toBe(false)
+    await back()
+    await click(host.querySelector('.ws-tab-close'))
     await click(row('data.tsv'))
     expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')?.checked).toBe(true)
     expect(host.querySelector('th[aria-sort]')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('keeps each open table’s filter and header with its own tab, through a rename, and forgets them when that tab closes', async () => {
+    const { host, root, row, tabs, click } = await mountFolder()
+    const search = () => host.querySelector<HTMLInputElement>('.dt-tools input[type=search]')!
+    const header = () => host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')!
+    const filter = (text: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search(), text)
+        search().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    const tab = (name: string) => tabs().find(b => b.textContent?.includes(name))
+    const tree = () => click(host.querySelector('.ws-viewer-head [aria-label="Back"]'))
+    await click(row('data.tsv'))
+    filter('b')
+    await click(header())
+    // Another table in a tab of its own starts fresh, and each keeps what it showed.
+    await tree()
+    await click(row('more.tsv'))
+    expect([search().value, header().checked]).toEqual(['', true])
+    filter('a')
+    await click(tab('data.tsv'))
+    expect([search().value, header().checked]).toEqual(['b', false])
+    await click(tab('more.tsv'))
+    expect([search().value, header().checked]).toEqual(['a', true])
+
+    // A renamed file's tab stays open, and so does what its table shows.
+    await tree()
+    renameTo = 'less.tsv'
+    act(() => row('more.tsv').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+    await settle()
+    await click([...document.querySelectorAll('button')].find(b => b.textContent === 'Rename'))
+    await click(tab('less.tsv'))
+    expect(search().value).toBe('a')
+
+    // Its own tab closed while the other stays open: opened again, it starts over.
+    await click(tab('data.tsv')!.closest('.ws-tab')!.querySelector('.ws-tab-close'))
+    expect(tab('data.tsv')).toBeUndefined()
+    expect(search().value).toBe('a')
+    await tree()
+    await click(row('data.tsv'))
+    expect([search().value, header().checked]).toEqual(['', true])
     act(() => root.unmount())
   })
 

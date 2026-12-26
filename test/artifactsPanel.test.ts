@@ -1375,6 +1375,44 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('keeps a table’s filter and sort through an edit, and starts over when the file is opened again', async () => {
+    let text = 'Name,Cost\nA,3\nB,2'
+    const { host, root } = await draw([{ ...row('/r/data.csv', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'data.csv', path: '/r/data.csv', mtime: 100 }] }
+      if (path.includes('/workspace/save')) {
+        text = (body as { content: string }).content
+        return { ok: true, entry: { mtime: 200 } }
+      }
+      return path.includes('read-text') ? { text } : undefined
+    })
+    await openRow(host, 'data.csv')
+    const search = () => host.querySelector<HTMLInputElement>('.dt-tools input[type=search]')!
+    const names = () => [...host.querySelectorAll('tbody td:nth-child(2)')].map(cell => cell.textContent)
+    act(() => host.querySelectorAll<HTMLButtonElement>('.dt-scroll thead button')[1].click())
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search(), 'b')
+      search().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button(host, 'Edit')!.click())
+    await settle()
+    expect(host.querySelector('.dt-tools')).toBeNull()
+    act(() => {
+      const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Name,Cost\nA,3\nB,2\nBee,1')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button(host, 'Save')!.click())
+    await settle()
+    expect(search().value).toBe('b')
+    expect(names()).toEqual(['Bee', 'B'])
+    act(() => host.querySelector<HTMLButtonElement>('.ws-viewer-head [aria-label="Back"]')!.click())
+    await settle()
+    await openRow(host, 'data.csv')
+    expect(search().value).toBe('')
+    expect(names()).toEqual(['A', 'B', 'Bee'])
+    act(() => root.unmount())
+  })
+
   it('closes a file left open when the panel moves to another chat, so its Edit can’t save it there', async () => {
     const { host, root } = await draw([{ ...row('/r/notes.md', 5_000), kind: 'document' }], (_method, path) =>
       path.includes('read-text') ? { text: '# Notes' } : undefined

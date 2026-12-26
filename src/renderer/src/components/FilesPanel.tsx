@@ -30,7 +30,7 @@ import {
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
-import { DelimitedPreview, type TableShown } from './DelimitedPreview'
+import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -70,6 +70,8 @@ type OpenFile = {
   draft?: string
   /** A Markdown file shown as its source rather than formatted, as the phone's Show Source (issue 1043). */
   source?: boolean
+  /** A CSV or TSV table's filter, sort and page: they go with the tab. */
+  table?: KeptTable
   saving?: boolean
   /** Last save begun on this tab, even if the response carried no date. */
   saveID?: symbol
@@ -114,11 +116,6 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   // The open files, a tab each (issue 454); `open` is the one shown, none while the tree shows.
   const [files, setFilesState] = useState<FolderTabs<OpenFile>>(NO_TABS)
   const open = files.files.find(f => f.entry.path === files.active) ?? null
-  // A table's filter, sort and page, through an edit and until the file is closed.
-  const table = useRef<TableShown | null>(null)
-  useEffect(() => {
-    if (files.active === null) table.current = null
-  }, [files.active])
   // Every change lands in the ref at once: a save's answer or a Replace
   // question can arrive before React draws the tab that began it (#2246).
   const filesRef = useRef(files)
@@ -364,7 +361,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     const kept = files.files.find(f => f.entry.path === entry.path && !f.entry.isDirectory)
     if (kept && (!kept.stale || kept.draft !== undefined) && !kept.error) return setFiles(current => ({ ...current, active: entry.path }))
     // A stale tab read again keeps the folders it was walked through.
-    setFiles(current => showTab(current, { entry, preview: null, back: kept && !inPlace ? (kept.back ?? []) : back }, inPlace && !kept))
+    setFiles(current => showTab(current, { entry, preview: null, back: kept && !inPlace ? (kept.back ?? []) : back, table: kept?.table ?? { current: null } }, inPlace && !kept))
     try {
       if (isImage(entry.name)) {
         const raw = (await gateway.http('GET', dataUrlPath(entry.path, profile))) as { data_url?: unknown; dataUrl?: unknown } | null
@@ -748,7 +745,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
             {open.preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
           </div>
         ) : (
-          <DelimitedPreview path={open.entry.path} text={open.preview.text} truncated={open.preview.truncated} kept={table}>
+          <DelimitedPreview path={open.entry.path} text={open.preview.text} truncated={open.preview.truncated} kept={open.table}>
             <SourceLines preview={open.preview} />
           </DelimitedPreview>
         )
