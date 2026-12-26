@@ -112,7 +112,7 @@ export function parseGuest(value: unknown): OwnerGuest | null {
     }),
     turnsToday: num(obj(usage.today).turns) ?? 0,
     turnsThisMonth: num(obj(usage.month).turns) ?? 0,
-    ...(num(obj(usage.month).call_seconds) ? { callSecondsThisMonth: num(obj(usage.month).call_seconds)!, callCostThisMonth: num(obj(usage.month).call_cost_usd) ?? 0 } : {}),
+    ...(num(obj(usage.month).call_seconds) ? { callSecondsThisMonth: num(obj(usage.month).call_seconds)!, callCostThisMonth: num(obj(usage.month).call_cost_usd) ?? undefined } : {}),
     allowed: (Array.isArray(row.allowed) ? row.allowed : []).flatMap((a) => {
       const entry = obj(a)
       return typeof entry.bot === 'string' && typeof entry.pattern === 'string' ? [{ bot: entry.bot, pattern: entry.pattern }] : []
@@ -267,9 +267,13 @@ export const commandsCaption = (name: string) =>
 export const modeName = (mode: GuestMode) => (mode === 'shared' ? t('Shared') : t('Private'))
 export const dailyLimitName = (limit: number | null) => (limit === null ? t('Off') : t('{count} turns', { count: limit }))
 /** Live calls and the most OpenAI bills for their voice; the bot's own work on them is in its turns. */
-export const callUsageLine = (guest: OwnerGuest) => !guest.callSecondsThisMonth ? null
-  : t('{count} min on Live calls this month, at most {cost}', { count: Math.max(1, Math.round(guest.callSecondsThisMonth / 60)),
-    cost: (guest.callCostThisMonth ?? 0).toLocaleString(locale(), { style: 'currency', currency: 'USD' }) })
+export const callUsageLine = (guest: OwnerGuest) => {
+  if (!guest.callSecondsThisMonth) return null
+  const count = Math.max(1, Math.round(guest.callSecondsThisMonth / 60))
+  return guest.callCostThisMonth === undefined ? t('{count} min on Live calls this month', { count })
+    : t('{count} min on Live calls this month, at most {cost}', { count,
+      cost: guest.callCostThisMonth.toLocaleString(locale(), { style: 'currency', currency: 'USD' }) })
+}
 export const usageLine = (guest: OwnerGuest) =>
   [t('{count} turns this month', { count: guest.turnsThisMonth }), callUsageLine(guest)].filter(Boolean).join(' · ')
 

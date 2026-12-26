@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { LANGUAGES, setLanguage } from '../src/shared/i18n'
-import { LastUtterance, asksToEndCall } from '../src/renderer/src/state/endCall'
+import { asksToEndCall, LastUtterance, mayGoOnToHangUp, tailEndsCall } from '../src/renderer/src/state/endCall'
 
 // The phone's lists: ConduitTests/VoiceSpokenControlTests.swift (matchesSpokenCommand, asksToEndCall).
 
@@ -32,6 +32,21 @@ describe('asksToEndCall', () => {
     }
     setLanguage('en')
     expect(asksToEndCall('Tschüss!')).toBe(false)
+  })
+})
+
+describe('words handed over before their turn ended', () => {
+  it('waits only on ones that may still become a hang-up, or stop being one', () => {
+    for (const open of ['Hang', 'Okay, hang', 'Hang up', 'End the', 'end this', 'goodbye']) expect(mayGoOnToHangUp(open), open).toBe(true)
+    for (const open of ['Hang up.', 'Goodbye!', 'Go ahead', 'You can', "Don't hang", 'Hang on', 'Check the weather', '']) expect(mayGoOnToHangUp(open), open).toBe(false)
+  })
+
+  it('reads the last words with what they finish, or alone after a finished sentence', () => {
+    expect(tailEndsCall(' hang up.', "Please don't")).toBe(false)
+    expect(tailEndsCall(' goodbye.', 'Tell Sam')).toBe(false)
+    expect(tailEndsCall(' call.', 'End the')).toBe(true)
+    expect(tailEndsCall(' Goodbye.', "What's the weather?")).toBe(true)
+    expect(tailEndsCall(' the laundry.', 'Hang up')).toBe(false)
   })
 })
 

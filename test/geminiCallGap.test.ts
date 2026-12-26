@@ -223,6 +223,31 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
       act(() => root.unmount())
     })
   })
+
+  it('ends the call on a goodbye said in the second of two drops', async () => {
+    await withRecorder(async () => {
+      holds = 1
+      answers = ['take the next exit', 'Goodbye.']
+      const { root } = await mount()
+      await hear({ type: 'open', id: 'live-1' })
+      await hear(frame({ setupComplete: {} }, 'live-1'))
+      await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+      await hear({ type: 'open', id: 'live-2' })
+      // The new connection is ready: Hermes starts transcribing, and the call drops again before the words come back.
+      await hear(frame({ setupComplete: {} }, 'live-2'))
+      expect(transcribed).toEqual(['audio/webm'])
+      await hear({ type: 'close', id: 'live-2', code: 1006, reason: '' })
+      await act(async () => release?.('take the next exit'))
+      for (let i = 0; i < 6; i++) await settle()
+      expect(sentTo('live-3')).toBe('')
+      await hear({ type: 'open', id: 'live-3' })
+      await hear(frame({ setupComplete: {} }, 'live-3'))
+      expect(transcribed).toEqual(['audio/webm', 'audio/webm'])
+      expect(sentTo('live-3')).not.toContain('Goodbye')
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
 })
 
 describe('a Qwen Live call that drops (desktop#1230)', () => {

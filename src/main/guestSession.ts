@@ -771,7 +771,13 @@ export class GuestSession {
       this.resentUnknown.add(turn)
       this.sendTurn(turn, open.chat, open.bot || null, open.text, open.retryOf, open.files ?? [], open.voice ?? null, open.classic, open.live)
         .then((data) => this.accept(turn, typeof data.chat === 'string' ? data.chat : open.chat))
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          // A call's request goes only while that call is on: it won't run.
+          if (!(error instanceof GuestRequestError) || error.code !== 'call_ended') return
+          this.transcripts.get(turn)?.fail('call_ended')
+          this.changed(turn)
+          this.closed(turn)
+        })
     } else if (code === 'not_yours' || code === 'revoked') {
       this.transcripts.get(turn)?.fail(code)
       this.changed(turn)

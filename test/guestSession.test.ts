@@ -109,6 +109,9 @@ describe('guest session', () => {
       expect(mailbox.sent.find((s) => s.opened?.kind === 'guest.live.turn')!.opened!.body).toMatchObject({ turn: 't_open', ...live })
       expect(mailbox.kinds).not.toContain('guest.send')
       expect(mailbox.kinds).not.toContain('guest.classic')
+      // Its call is over, so it never runs: not "didn't reach the bot", with a Retry.
+      await until(() => session.snapshot('t_open')?.state.kind === 'failed')
+      expect(session.snapshot('t_open')!.state).toMatchObject({ code: 'call_ended' })
     } finally { session.stop() }
   })
 

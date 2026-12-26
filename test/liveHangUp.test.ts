@@ -287,6 +287,62 @@ describe('GPT-Live, whatever order its events come in', () => {
     call.close()
   })
 
+  const HANDOFF = (id: string) => ({ type: 'session.delegation.created', delegation: { id, target: 'client' } })
+  const startGa = async () => {
+    gptSession.ga = true
+    const call = await start(live)
+    return { call, input: (delta: string) => gpt({ type: 'session.input_transcript.delta', delta }), output: (delta: string) => gpt({ type: 'session.output_transcript.delta', delta }) }
+  }
+
+  it('waits for the rest of a sentence handed over early, with the same events', async () => {
+    const { call, input } = await startGa()
+    await input('Hang up')
+    await gpt(HANDOFF('g1'))
+    expect(mic.enabled).toBe(true)
+    await input(' the laundry, remind me at five.')
+    await gpt(HANDOFF('g2'))
+    expect(call.asked).toEqual([])
+    await wait(3100)
+    for (let i = 0; i < 6; i++) await settle()
+    expect(call.asked).toHaveLength(1)
+    expect(call.asked[0]).toContain('Hang up the laundry, remind me at five.')
+    expect(call.ends()).toBe(0)
+    call.close()
+  })
+
+  it.each([['Hang', ' up.'], ['Hang up', '']])('ends the call on "%s%s" and never sends the first word, with the same events', async (first, rest) => {
+    const { call, input, output } = await startGa()
+    await input(first)
+    await gpt(HANDOFF('g1'))
+    expect(call.asked).toEqual([])
+    if (rest) await input(rest)
+    await output('Bye!')
+    await closes(call)
+  })
+
+  it('never sends "Hang" by itself, with the events that hand over text', async () => {
+    const call = await start(live)
+    await heard('Hang')
+    await handed('The user is finishing up.')
+    expect(call.asked).toEqual([])
+    await live.user('Hang up.')
+    await closes(call)
+  })
+
+  it('ends the call on a goodbye right after a request it handed over', async () => {
+    const { call, input } = await startGa()
+    await input("What's the weather?")
+    await gpt(HANDOFF('g1'))
+    await wait(500)
+    await input(' Goodbye.')
+    await wait(3100)
+    expect(mic.enabled).toBe(false)
+    expect(call.asked).toHaveLength(1)
+    await wait(9000)
+    expect(call.ends()).toBe(1)
+    call.close()
+  })
+
   it('is never told that nothing ran', async () => {
     const call = await start(live)
     await live.user('Hang up.')

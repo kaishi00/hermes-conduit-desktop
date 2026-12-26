@@ -299,6 +299,21 @@
     "zh-Hans": "{count} 个空闲",
     "zh-Hant": "{count} 個空閒"
   },
+  "{count} min on Live calls this month": {
+    "de": "{count} Min. Live-Anrufe diesen Monat",
+    "es": "{count} min en llamadas Live este mes",
+    "fr": "{count} min d'appels Live ce mois-ci",
+    "id": "{count} mnt panggilan Live bulan ini",
+    "it": "{count} min di chiamate Live questo mese",
+    "ja": "今月のLive通話{count}分",
+    "ko": "이번 달 Live 통화 {count}분",
+    "pl": "{count} min rozmów Live w tym miesiącu",
+    "pt-BR": "{count} min em chamadas Live neste mês",
+    "ru": "{count} мин Live-звонков в этом месяце",
+    "tr": "Bu ay {count} dk Live arama",
+    "zh-Hans": "本月 Live 通话 {count} 分钟",
+    "zh-Hant": "本月 Live 通話 {count} 分鐘"
+  },
   "{count} min on Live calls this month, at most {cost}": {
     "de": "{count} Min. Live-Anrufe diesen Monat, höchstens {cost}",
     "es": "{count} min en llamadas Live este mes, {cost} como máximo",
@@ -313,6 +328,21 @@
     "tr": "Bu ay {count} dk Live arama, en fazla {cost}",
     "zh-Hans": "本月 Live 通话 {count} 分钟，最多 {cost}",
     "zh-Hant": "本月 Live 通話 {count} 分鐘，最多 {cost}"
+  },
+  "We don't know if this changed. Check your connection, then set it again.": {
+    "de": "Wir wissen nicht, ob das geändert wurde. Prüfe deine Verbindung und stelle es dann noch einmal ein.",
+    "es": "No sabemos si esto cambió. Comprueba tu conexión y vuelve a ajustarlo.",
+    "fr": "Nous ne savons pas si ce réglage a changé. Vérifiez votre connexion, puis réglez-le à nouveau.",
+    "id": "Kami tidak tahu apakah ini berubah. Periksa koneksimu, lalu atur lagi.",
+    "it": "Non sappiamo se l'impostazione è cambiata. Controlla la connessione, poi impostala di nuovo.",
+    "ja": "変更されたかどうか確認できません。接続を確認してから、もう一度設定してください。",
+    "ko": "변경되었는지 알 수 없습니다. 연결을 확인한 다음 다시 설정하세요.",
+    "pl": "Nie wiemy, czy to się zmieniło. Sprawdź połączenie i ustaw to ponownie.",
+    "pt-BR": "Não sabemos se isso mudou. Verifique sua conexão e ajuste de novo.",
+    "ru": "Мы не знаем, изменилась ли эта настройка. Проверьте соединение и задайте её снова.",
+    "tr": "Bunun değişip değişmediğini bilmiyoruz. Bağlantını kontrol et, sonra yeniden ayarla.",
+    "zh-Hans": "我们不知道这项设置是否已更改。请检查网络连接，然后重新设置。",
+    "zh-Hant": "我們不知道這項設定是否已變更。請檢查網路連線，然後重新設定。"
   },
   "Live calls need an OpenAI API key on this Hermes. A ChatGPT plan is for its owner only.": {
     "de": "Live-Anrufe brauchen einen OpenAI-API-Schlüssel auf diesem Hermes. Ein ChatGPT-Abo ist nur für die Person, der es gehört.",

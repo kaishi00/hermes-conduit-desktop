@@ -23,6 +23,10 @@ export const CONNECT_MS = 20_000
 export const DROP_MS = 6000
 /** The most a guest's message holds (guest_protocol.MAX_TEXT). */
 const MAX_WORDS = 32_000
+const ENDED = /[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/
+const STARTS_WITH_LETTER = /^[\p{Lu}\p{Ll}]/u
+/** How long the offer waits for the last network candidates. */
+const GATHER_MS = 3000
 /** Words this soon after the last ones are the same thing being said, even when the voice cut in. */
 export const SAME_WORDS_MS = 2000
 /** Words that ask to hang up end the call once nothing more is said for this long ("Hang up… the laundry"). */
@@ -50,11 +54,14 @@ export class HeardWords {
     const asked = /[?\uFF1F\u061F]\W*$/.test(this.voice)
     // Words that finish a line the voice cut into: it has no end yet, and they don't start as new ones do
     // (the transcript puts the space first in words that go on).
-    const open = !/[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/.test(this.said) && !/^[\p{Lu}\p{Ll}]/u.test(text)
+    const open = !ENDED.test(this.said) && !STARTS_WITH_LETTER.test(text)
+    // With the voice silent, words go on until a sentence has ended and another starts.
     // What was handed over is done with: only words that plainly go on belong to it.
-    const goesOn = near && ((!this.voice.trim() && last >= 0) || open)
-    // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
-    this.said = goesOn || (this.said && open) ? this.said + text : text
+    const silent = !this.voice.trim()
+    const goesOn = near && (silent && last >= 0 ? !(ENDED.test(this.said) && STARTS_WITH_LETTER.test(text)) : open)
+    // However long the voice talked over them: "Don't… hang up" isn't a hang-up. In silence, words
+    // this far apart are two things.
+    this.said = goesOn || (this.said && !silent && open) ? this.said + text : text
     if (goesOn && last >= 0) this.lines[last] += text
     else {
       if (this.voice.trim() && !asked) this.lines = []
@@ -121,6 +128,8 @@ export class GuestLiveCall {
   private sending: Promise<unknown> = Promise.resolve()
   private readonly timers = new Set<ReturnType<typeof setTimeout>>()
   private drop: ReturnType<typeof setTimeout> | null = null
+  /** Stops waiting for network candidates. */
+  private gathered: (() => void) | null = null
   private readonly unlisten: () => void
 
   constructor(private readonly options: GuestLiveOptions) {
@@ -216,13 +225,14 @@ export class GuestLiveCall {
     pc.createDataChannel(DATA_CHANNEL).onmessage = event => { if (typeof event.data === 'string') this.received(event.data) }
     await pc.setLocalDescription(await pc.createOffer())
     if (pc.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
-      const done = () => {
+      const done = this.gathered = () => {
+        this.gathered = null
         clearTimeout(timer)
         pc.removeEventListener('icegatheringstatechange', changed)
         resolve()
       }
-      const changed = () => { if (pc.iceGatheringState === 'complete' || this.over) done() }
-      const timer = setTimeout(done, 3000)
+      const changed = () => { if (pc.iceGatheringState === 'complete') done() }
+      const timer = setTimeout(done, GATHER_MS)
       pc.addEventListener('icegatheringstatechange', changed)
     })
     return pc.localDescription?.sdp || null
@@ -251,7 +261,10 @@ export class GuestLiveCall {
   /** The voice can't end the call, so Conduit reads a hang-up itself, whatever the voice makes of it. */
   private heard(text: string): void {
     this.words.heard(text)
-    if (this.hangUp) clearTimeout(this.hangUp)
+    if (this.hangUp) {
+      clearTimeout(this.hangUp)
+      this.timers.delete(this.hangUp)
+    }
     this.hangUp = this.words.hangUp ? this.after(HANG_UP_MS, () => this.end()) : null
   }
 
@@ -296,6 +309,8 @@ export class GuestLiveCall {
     this.set('over', reason)
     this.unlisten()
     for (const timer of this.timers) clearTimeout(timer)
+    this.timers.clear()
+    this.gathered?.()
     if (this.drop) clearTimeout(this.drop)
     if (this.audio) {
       this.audio.pause()

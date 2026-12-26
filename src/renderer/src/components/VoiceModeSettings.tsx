@@ -595,7 +595,7 @@ export function VoiceModeSettings({
                   ? `${t('Ready')} · ${status.model}`
                   : status
                     ? status.reason
-                      ? t('GPT-Live is not available on this Hermes server: {reason}', { reason: status.reason })
+                      ? status.whole ? status.reason : t('GPT-Live is not available on this Hermes server: {reason}', { reason: status.reason })
                       : t('GPT-Live is not available on this Hermes server.')
                     : null}
           </p>

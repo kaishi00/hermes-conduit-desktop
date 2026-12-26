@@ -122,6 +122,17 @@ it('tells the host again when the network was gone at hang-up', async () => {
   expect(releases()).toEqual([id, id, id])
 })
 
+it('stops telling the host after its last try', async () => {
+  const { root } = await startCall('nous')
+  vi.useFakeTimers()
+  offline = 99
+  act(() => root.unmount())
+  await vi.advanceTimersByTimeAsync(24_000)
+  expect(releases()).toHaveLength(4) // at hang-up, then after 2, 6 and 15 seconds
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(releases()).toHaveLength(4)
+})
+
 it('has nothing to close on the ChatGPT plan or the API key', async () => {
   for (const billing of ['subscription', 'api'] as const) {
     posts.length = 0

@@ -32,7 +32,7 @@ describe('GPT-Live on Nous credits', () => {
   const answer = { ok: true, auth: 'nous', transport: { type: 'webrtc', sdp: 'v=0' }, briefing_applied: true }
 
   it('is ready only as its own status block says', () => {
-    expect(availability(plan, 'nous')).toEqual({ ok: false, reason: 'GPT-Live on Nous credits needs a newer Hermes notifier plugin.' })
+    expect(availability(plan, 'nous')).toEqual({ ok: false, reason: 'GPT-Live on Nous credits needs a newer Hermes notifier plugin.', whole: true })
     expect(availability({ ...plan, nous: { auth: 'nous', available: false, reason: 'It is off' } }, 'nous')).toEqual({ ok: false, reason: 'It is off' })
     const ready = { ...plan, available: false, nous: { auth: 'nous', available: true, model: 'gpt-live-1.2', voice: 'cedar' } }
     expect(availability(ready, 'nous')).toEqual({ ok: true, model: 'gpt-live-1.2', voice: 'cedar' })
@@ -108,7 +108,7 @@ describe('GPT-Live events', () => {
     turns.receive({ type: 'input', text: 'Am I aller' })
     expect(turns.receive({ type: 'speechStarted' })).toEqual([{ type: 'speechStarted' }])
     turns.receive({ type: 'input', text: 'gic?' })
-    expect(turns.flush()).toEqual({ type: 'turnDone', role: 'user', transcript: 'Am I allergic?' })
+    expect(turns.close()).toEqual([{ type: 'turnDone', role: 'user', transcript: 'Am I allergic?' }])
     turns.receive({ type: 'input', text: 'please' })
     expect(turns.receive({ type: 'speechStarted' }, true)).toEqual([
       { type: 'turnDone', role: 'user', transcript: 'please' }, { type: 'speechStarted' }
@@ -127,7 +127,7 @@ describe('GPT-Live events', () => {
     ])
     turns.receive({ type: 'output', text: 'On it.' })
     expect(turns.receive({ type: 'input', text: 'Thanks' })[0]).toEqual({ type: 'turnDone', role: 'assistant', transcript: 'On it.' })
-    expect(turns.flush()).toEqual({ type: 'turnDone', role: 'user', transcript: 'Thanks' })
+    expect(turns.close()).toEqual([{ type: 'turnDone', role: 'user', transcript: 'Thanks' }])
     expect(turns.open).toBe(false)
   })
 })

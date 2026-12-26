@@ -387,7 +387,7 @@ export function GeminiLiveCall({
       addLine('user', words)
       closeLines()
       // They asked to hang up while it was down.
-      if (asksToEndCall(words)) return endCall()
+      if (asksToEndCall(words) || asksToEndCall(gap.current.last ?? '')) return endCall()
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
     })

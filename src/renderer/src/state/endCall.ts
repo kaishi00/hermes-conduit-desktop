@@ -59,6 +59,30 @@ export function asksToEndCall(utterance: string): boolean {
   return inSequence(said, phrases.map(spoken))
 }
 
+const SENTENCE_END = /[.!?。！？…]\s*$/
+
+/** "Hang", "End the": the start of asking to hang up, before the rest is written. */
+export function startsAHangUp(utterance: string): boolean {
+  const said = utterance.toLowerCase().split(/[\p{P}\s]+/u).filter(Boolean)
+  while (said.length > 1 && BEFORE.some(each => each.length === 1 && each[0] === said[0])) said.shift()
+  return said.length > 0 && HANG_UP_PHRASES.some(phrase => {
+    const words = phrase.split(' ')
+    // Not "you can" or "go ahead": they answer things too.
+    return /^(?:hang|end|close)$/.test(words[0]!) && said.length < words.length && said.every((word, i) => word === words[i])
+  })
+}
+
+/** Whether words handed over before their turn ended may still turn into a hang-up, or out of one ("Hang up… the laundry"). */
+export function mayGoOnToHangUp(open: string): boolean {
+  return !SENTENCE_END.test(open) && (asksToEndCall(open) || startsAHangUp(open))
+}
+
+/** Whether the last words of a turn already handed over end the call: a goodbye of its own after a finished sentence,
+ * else what they make of the words before them ("Please don't" … "hang up."). */
+export function tailEndsCall(tail: string, before: string): boolean {
+  return asksToEndCall(SENTENCE_END.test(before) ? tail : `${before} ${tail}`)
+}
+
 /**
  * What the user said last on a call whose transcript comes in pieces, for a goodbye the model doesn't act on.
  * A pause isn't an end ("Hang up… the coat"): the words count once the model answered them, or once they read as
