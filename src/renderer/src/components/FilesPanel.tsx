@@ -17,6 +17,7 @@ import {
   parseListing,
   parsePreview,
   parseSearch,
+  partialNote,
   readTextPath,
   relativePath,
   searchPath,
@@ -755,33 +756,36 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     </div>
   ) : null
 
+  const partial = search && search !== 'loading' && !('error' in search) ? partialNote(search) : null
   const searchResults =
     search === 'loading' ? (
       <div className="ws-note">{t('Searching…')}</div>
     ) : search && 'error' in search ? (
       <div className="ws-note error-text">{search.error}</div>
     ) : search ? (
-      search.names.length || search.matches.length ? (
-        <>
-          {search.names.map(entry => (
-            <button key={`n:${entry.path}`} className="ws-row" title={entry.path} onClick={() => (entry.isDirectory ? undefined : void openFile(entry))}>
-              <Icon name={entry.isDirectory ? 'folder' : 'file'} />
-              <span className="ws-name">{relativePath(root, entry.path)}</span>
-            </button>
-          ))}
-          {search.matches.map((hit, index) => (
-            <button key={`m:${hit.path}:${hit.line ?? index}`} className="ws-row ws-hit" title={hit.path} onClick={() => void openFile({ name: baseName(hit.path), path: hit.path, isDirectory: false })}>
-              <span className="ws-name">
-                {relativePath(root, hit.path)}
-                {hit.line ? `:${hit.line}` : ''}
-              </span>
-              <span className="ws-snippet">{hit.text}</span>
-            </button>
-          ))}
-        </>
-      ) : (
-        <div className="ws-note">{t('No Results')}</div>
-      )
+      <>
+        {search.names.length || search.matches.length ? null : <div className="ws-note">{t('No Results')}</div>}
+        {search.names.map(entry => (
+          <button key={`n:${entry.path}`} className="ws-row" title={entry.path} onClick={() => (entry.isDirectory ? undefined : void openFile(entry))}>
+            <Icon name={entry.isDirectory ? 'folder' : 'file'} />
+            <span className="ws-name">{relativePath(root, entry.path)}</span>
+          </button>
+        ))}
+        {search.matches.map((hit, index) => (
+          <button key={`m:${hit.path}:${hit.line ?? index}`} className="ws-row ws-hit" title={hit.path} onClick={() => void openFile({ name: baseName(hit.path), path: hit.path, isDirectory: false })}>
+            <span className="ws-name">
+              {relativePath(root, hit.path)}
+              {hit.line ? `:${hit.line}` : ''}
+            </span>
+            <span className="ws-snippet">{hit.text}</span>
+          </button>
+        ))}
+        {partial ? (
+          <div className="ws-note" role="status">
+            {partial}
+          </div>
+        ) : null}
+      </>
     ) : null
 
   return (
