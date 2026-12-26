@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
+import { HeldButton } from './HeldButton'
 import { Icon } from './icons'
 import { PictureProfile } from './Picture'
 import { openAppsDirectory } from '../state/appsDirectory'
@@ -144,13 +145,13 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
         ))
       )}
 
-      {error ? <p className="ask-error">{error}</p> : null}
+      {error ? <p className="ask-error" role="alert">{error}</p> : null}
 
       {live && unresolved ? (
         <div className="connection-continue">
-          <button className="ask-btn" disabled={!needsUser} onClick={() => void answer(() => actions!.respond(card, [], true))}>
+          <HeldButton className="ask-btn" held={!needsUser} onClick={() => void answer(() => actions!.respond(card, [], true))}>
             {t('Continue')}
-          </button>
+          </HeldButton>
           <p className="meta">
             {display
               ? t("Continue when you're done; Hermes carries on with the apps you connected.")
@@ -182,18 +183,18 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
             {t('Connect')}
           </a>
           {waiting ? (
-            <button className="ask-btn primary" disabled={!needsUser} onClick={() => void actions!.wake(card).catch(() => undefined)}>
+            <HeldButton className="ask-btn primary" held={!needsUser} onClick={() => void actions!.wake(card).catch(() => undefined)}>
               {t('Done')}
-            </button>
+            </HeldButton>
           ) : null}
         </span>
       )
     }
     if (reissues(target))
       return (
-        <button
+        <HeldButton
           className="ask-btn"
-          disabled={!needsUser}
+          held={!needsUser}
           aria-label={`${t('Try Again')} ${targetTitle(target)}`}
           onClick={() => {
             setOpened(current => current.filter(name => name !== target.name))
@@ -201,7 +202,7 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
           }}
         >
           {t('Try Again')}
-        </button>
+        </HeldButton>
       )
     if (target.kind === 'connector' && target.state === 'pending') return <Spinner />
     return null
@@ -230,15 +231,15 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
             placeholder={fieldLabel(field)}
             aria-label={fieldLabel(field)}
             value={typed[field.name] ?? ''}
-            disabled={!needsUser}
+            readOnly={!needsUser}
             onChange={e => setDrafts(current => ({ ...current, [target.name]: { ...current[target.name], [field.name]: e.target.value } }))}
           />
         ))}
         <div className="ask-actions">
-          <button
+          <HeldButton
             type="button"
             className="ask-btn"
-            disabled={!needsUser}
+            held={!needsUser}
             aria-label={`${t('Skip')} ${targetTitle(target)}`}
             onClick={() => {
               setDrafts(current => Object.fromEntries(Object.entries(current).filter(([name]) => name !== target.name)))
@@ -246,15 +247,15 @@ export function ConnectionCardView({ card }: { card: ConnectionCard }) {
             }}
           >
             {t('Skip')}
-          </button>
-          <button
+          </HeldButton>
+          <HeldButton
             type="submit"
             className="ask-btn primary"
-            disabled={!needsUser || !hasRequiredValues(target.fields, typed)}
+            held={!needsUser || !hasRequiredValues(target.fields, typed)}
             aria-label={`${approve} ${targetTitle(target)}`}
           >
             {approve}
-          </button>
+          </HeldButton>
         </div>
       </form>
     )

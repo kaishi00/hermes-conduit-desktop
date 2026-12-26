@@ -66,6 +66,9 @@ jobs:
       - run: pnpm build:demo
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:demo --shots demo-shots
+      # The same demo by keyboard alone: what a screen reader is offered, and where the keyboard is after each step.
+      - run: pnpm test:keyboard
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

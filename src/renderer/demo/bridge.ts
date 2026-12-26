@@ -12,6 +12,7 @@
  */
 import type { ConduitApi, ConnectionStatus, GatewayEventMessage, RpcOutcome } from '../../shared/ipc'
 import type { UpdateState } from '../../shared/updates'
+import { demoAsks, installDemoAsks } from './asks'
 import { DemoHermes, demoUpdate } from './hermes'
 import { installPretendMicrophone } from './microphone'
 
@@ -52,6 +53,7 @@ export function createDemoBridge(): ConduitApi {
   const events = listeners<GatewayEventMessage>()
   const hermes = new DemoHermes(event => events.emit(event))
   installPretendMicrophone(() => hermes.hasCallLine())
+  installDemoAsks()
   const status: ConnectionStatus = {
     phase: 'open',
     url: HOST,
@@ -91,8 +93,7 @@ export function createDemoBridge(): ConduitApi {
     onEvent: listener => events.add(listener),
     keptHosts: async () => [],
     onKeptHosts: nothing,
-    requests: async () => [],
-    onRequests: nothing,
+    ...demoAsks,
     deviceReports: async () => ({ reports: [], offered: [] }),
     chatWindows: async () => [],
     screenWindows: async () => [],

@@ -18,6 +18,7 @@
     "build:demo": "vite build -c vite.demo.config.mts",
     "build:host": "vite build -c vite.host.config.mts",
     "test:demo": "node scripts/demo-smoke.mjs",
+    "test:keyboard": "node scripts/demo-keyboard.mjs",
     "preview": "electron-vite preview",
     "install:linux-desktop": "pnpm build && node scripts/install-linux-desktop.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",

@@ -82,9 +82,11 @@ afterEach(() => {
   host.remove()
 })
 
+let WorkPanelOf: unknown
 async function renderPanel(overrides: Record<string, unknown> = {}) {
   const path = '../src/renderer/src/components/WorkPanel.tsx'
   const { WorkPanel } = (await import(/* @vite-ignore */ path)) as { WorkPanel: unknown }
+  WorkPanelOf = WorkPanel
   const props = {
     profile: 'infra',
     botName: 'Infra',
@@ -413,10 +415,12 @@ describe('WorkPanel Mark as resolved', () => {
       file('W40')!.click()
     })
     expect(httpMock).toHaveBeenCalledTimes(1)
-    expect(file('W40')!.disabled).toBe(true)
+    // Held, not disabled: the pressed button keeps the keyboard, which a refusal needs.
+    expect(file('W40')!.getAttribute('aria-disabled')).toBe('true')
+    expect(file('W40')!.disabled).toBe(false)
     await act(async () => fail(new Error('W40 is waiting for your answer right now.')))
     expect(cardByRef('W40').querySelector('[role="alert"]')?.textContent).toBe('W40 is waiting for your answer right now.')
-    expect(file('W40')!.disabled).toBe(false)
+    expect(file('W40')!.getAttribute('aria-disabled')).toBeNull()
     expect(onAnswered).not.toHaveBeenCalled()
   })
 
@@ -558,5 +562,45 @@ describe('WorkPanel empty state with background processes (hermes-conduit-deskto
     await renderPanel({ snapshot: { ...snapshot, items: snapshot.items.map(i => (i.ref === 'W37' ? { ...i, status: 'done' } : i)) } })
     expect(cardByRef('W37').closest('section')!.querySelector('h3')!.textContent).toBe('Recent')
     expect(cardByRef('W37').querySelector('.work-details')).not.toBeNull()
+  })
+})
+
+describe('WorkPanel with a screen reader', () => {
+  const waiting = (ref: string, title: string) => ({
+    ref,
+    kind: 'workstream',
+    status: 'needs_you',
+    title,
+    session_id: `s-${ref}`,
+    approval: { request_id: `r-${ref}`, description: 'Push the branch', command: 'git push', approvable: true },
+    actions: [],
+    manage: [],
+    updated_at: 1
+  })
+  const named = () => [...host.querySelectorAll('.work-approval button')].map(b => b.getAttribute('aria-label'))
+
+  it('names whose Approve and Deny each is, starting with the word on it', async () => {
+    await renderPanel({ snapshot: parseWork({ policy: 'on', work: [waiting('W1', 'Flights'), waiting('W2', 'Hotels')] }) })
+    expect(named().sort()).toEqual(['Approve, W1 Flights', 'Approve, W2 Hotels', 'Deny, W1 Flights', 'Deny, W2 Hotels'])
+  })
+
+  it('answering a question moves the keyboard on to what is left, and a refused one stays put and says so', async () => {
+    const question = (id: string, text: string) => ({ id, kind: 'proposal', status: 'open', refs: ['W1'], title: '', text, at: 1, chat: '', actions: ['answer', 'dismiss'], choices: ['Yes', 'No'] })
+    const both = parseWork({ policy: 'on', work: [], coordination: { items: [question('P1', 'First?'), question('P2', 'Second?')] } })
+    expect(both.questions).toHaveLength(2)
+    const props = await renderPanel({ snapshot: both })
+    const yes = () => [...host.querySelectorAll<HTMLButtonElement>('.work-question button')].filter(b => b.textContent === 'Yes')
+    httpMock.mockRejectedValueOnce(new Error('Already answered.'))
+    const first = yes()[0]!
+    first.focus()
+    await act(async () => first.click())
+    expect(first.disabled).toBe(false)
+    expect(document.activeElement).toBe(first)
+    expect(host.querySelector('.work-question [role="alert"]')).not.toBeNull()
+    await act(async () => first.click())
+    act(() => root.render(createElement(WorkPanelOf as never, { ...props, snapshot: { ...both, questions: both.questions.slice(1) } } as never)))
+    await act(() => new Promise(done => setTimeout(done, 5)))
+    expect(document.activeElement).toBe(yes()[0])
+    expect(host.querySelector('.work-question')!.textContent).toContain('Second?')
   })
 })

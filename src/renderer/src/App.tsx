@@ -5354,6 +5354,7 @@ function Shell({
                       face={chatFace}
                       onQuote={setQuote}
                       quoteDesk={quoteDesk}
+                      inCall={calling || dockedCalling || windowCalling}
                       onCommand={text => void onSend(text)}
                       teammates={glowBots}
                       inboundAuthor={inboundAuthor}

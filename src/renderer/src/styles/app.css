@@ -342,11 +342,12 @@ a:hover {
   justify-content: center;
 }
 
-.round:hover:not(:disabled) {
+.round:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-hover);
 }
 
-.round:disabled {
+.round:disabled,
+.round[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
@@ -1478,7 +1479,8 @@ a:hover {
   flex: none;
 }
 
-.send:disabled {
+.send:disabled,
+.send[aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
 }
@@ -1678,7 +1680,8 @@ a:hover {
   font-size: inherit;
 }
 
-.primary:disabled {
+.primary:disabled,
+.primary[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
@@ -2235,7 +2238,8 @@ a:hover {
   align-self: flex-start;
 }
 
-.secondary:disabled {
+.secondary:disabled,
+.secondary[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
@@ -2735,7 +2739,7 @@ main.needs h1 {
   cursor: pointer;
 }
 
-.ask-btn:hover:not(:disabled) {
+.ask-btn:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-hover);
 }
 
@@ -2749,7 +2753,8 @@ main.needs h1 {
   color: var(--danger);
 }
 
-.ask-btn:disabled {
+.ask-btn:disabled,
+.ask-btn[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
@@ -9970,7 +9975,7 @@ a.code-link code {
   }
 }
 /* A reply that went: the button says so for a moment. */
-.work-reply .round.send.sent:disabled {
+.work-reply .round.send.sent:is(:disabled, [aria-disabled='true']) {
   background: var(--success);
   color: #fff;
   opacity: 1;
@@ -16965,12 +16970,13 @@ button.ghost {
   cursor: pointer;
 }
 
-button.ghost:hover:not(:disabled) {
+button.ghost:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-button.ghost:disabled {
+button.ghost:disabled,
+button.ghost[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
