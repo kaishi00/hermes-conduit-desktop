@@ -8,10 +8,11 @@
  * (the log) is kept behind More > Activity, not here.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shelfState, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { IPC } from '@shared/ipc'
 import { host } from './api'
+import { ApprovalNote, ApproveButton, canApprove, shelfApproval, useApproval } from './approvals'
 import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
@@ -76,6 +77,15 @@ function moved(v: StudioView, ch: Anchor): string | null {
 }
 
 const TAB = 'conduit.studio.sideTab'
+
+/** Approve on what an agent put up, as the Shelf's own does it: one press counts in both. A shorter word than there: the card is narrow. */
+function RoomApprove({ v, e }: { v: StudioView; e: ShelfItem }) {
+  return <ApproveButton a={useApproval(v, shelfApproval(v, e), 'room')} disabled={!canApprove(v, e)} tight label={shelfState(e) === 'said' ? t('Confirm') : t('Approve')} />
+}
+
+function RoomApprovalNote({ v, e }: { v: StudioView; e: ShelfItem }) {
+  return <ApprovalNote a={useApproval(v, shelfApproval(v, e), 'room')} />
+}
 
 export function Side({
   v,
@@ -185,12 +195,13 @@ export function Side({
               <div className="dim">{t('Shelf · {state}', { state: shelfWord(x.e) })}</div>
             </div>
             <div className="col">
-              {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
+              {x.e.approved ? null : <RoomApprove v={v} e={x.e} />}
               <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: x.e.id, text: AUDIO.test(x.e.kind) ? t('Use this as the music instead') : t('Use this') })}>
                 {t('Use it…')}
               </button>
             </div>
           </div>
+          <RoomApprovalNote v={v} e={x.e} />
         </div>
       </div>
     ) : (

@@ -54,13 +54,13 @@ import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { cardPicture } from './cardPicture'
 import { CARD_PICTURE_ADDRESS, CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
-import { browserKey } from '../shared/sharedBrowser'
+import { BROWSER_CLOSED_PATH, browserKey, closedBody } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
-import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
+import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, releaseView, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
 import { MAX_FILES_PER_SEND, safeName, type GuestFileRow } from '../shared/guestFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
@@ -74,7 +74,7 @@ import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } fro
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir, hostname } from 'node:os'
-import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
+import { hostFileName, hostFilePath, dataUrlBytes, sentBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
@@ -1010,6 +1010,13 @@ const sharedBrowser = installSharedBrowser({
   download: (host, path, signal) => {
     const to = host === shownHost ? connection : keptHosts.connection(host)
     return to ? to.download(path, signal) : Promise.reject(new Error('that dashboard isn’t connected here'))
+  },
+  // A chat in a window of its own is let go as it closes; in the main window or a dashboard's own, another chat takes its place.
+  runsShell: window => window === mainWindow || dashboardPages.has(window.webContents.id),
+  openChat: chat => openChatIn(chat),
+  closed: (host, closed) => {
+    const to = host === shownHost ? connection : keptHosts.connection(host)
+    void to?.http('POST', BROWSER_CLOSED_PATH, closedBody(closed), 5_000).catch(() => undefined)
   }
 })
 
@@ -1056,6 +1063,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   },
   onHermesName: (url, name) => noteHermesName(url, name),
   onStatus: (url, status) => {
+    sharedBrowser.connected(url, status.phase === 'open')
     sendToFarWindows(url, IPC.statusChanged, status)
     // One of the group came up while the one on screen is down: it may open in its place (issue 3898).
     if (status.phase === 'open') moveOffDownHost()
@@ -1074,7 +1082,11 @@ const keptHosts: KeptHosts = new KeptHosts({
   deviceCancel: (url, id) => deviceAuthority()?.cancelRequest(url, id),
   deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
-  beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  beforeStop: (url: string): Promise<void> => {
+    // One kept no longer says nothing more: a browser task going on there is let go in time.
+    if (url !== shownHost) sharedBrowser.connected(url, false)
+    return screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  }
 })
 
 const connection = new Connection({
@@ -1092,6 +1104,9 @@ const connection = new Connection({
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     noteShownPhase(shownHost !== before, status.phase)
     if (shownHost !== before) petWindows.showHost(shownHost)
+    // The one left has a kept connection of its own from here, or none.
+    if (before && shownHost !== before) sharedBrowser.connected(before, false)
+    if (shownHost) sharedBrowser.connected(shownHost, status.phase === 'open')
     sendStatus(status)
     keptHosts.sync(status)
     moveOffDownHost()
@@ -1131,9 +1146,12 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
+  onReminder: (owner, reminder) => send(IPC.guestReminder, { owner, reminder }),
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onLiveOver: over => send(IPC.guestLiveOver, over),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
+  onStaged: owner => send(IPC.guestStagedChanged, owner),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
   fileUrl: (path, name) => viewGuestFile(path, name),
@@ -1789,8 +1807,7 @@ function registerIpc(): void {
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
     if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
-    const data = bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    const image = nativeImage.createFromBuffer(data)
+    const image = nativeImage.createFromBuffer(sentBytes(bytes))
     if (image.isEmpty()) return false
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
     return true
@@ -1972,6 +1989,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestClassicGrant, (_event, owner: string, bot: string) => outcome(() => guests.classicGrant(owner, bot)))
   ipcMain.handle(IPC.guestClassicSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string) =>
     outcome(() => guests.classicSend(owner, chat, bot, text, marker)))
+  ipcMain.handle(IPC.guestLiveStart, (_event, owner: string, call: string, bot: string, marker: string, offer: string) =>
+    outcome(() => guests.liveStart(owner, call, bot, marker, offer)))
+  ipcMain.handle(IPC.guestLiveOn, (_event, owner: string, call: string) => outcome(() => guests.liveOn(owner, call)))
+  ipcMain.handle(IPC.guestLiveEnd, (_event, owner: string, call: string) => outcome(() => guests.liveEnd(owner, call)))
+  ipcMain.handle(IPC.guestLiveSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) =>
+    outcome(() => guests.liveSend(owner, chat, bot, String(text ?? ''), marker, call, delegation)))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
@@ -1984,8 +2007,19 @@ function registerIpc(): void {
       : null,
     typeof sendId === 'string' && sendId ? sendId.slice(0, 64) : null)))
   ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
-  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
-    outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
+  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string, to: unknown) => {
+    const place = to && typeof to === 'object' ? (to as { chat?: unknown; bot?: unknown; share?: unknown; voice?: unknown }) : null
+    return outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''),
+      typeof place?.chat === 'string' && typeof place.bot === 'string' ? { chat: place.chat, bot: place.bot, voice: place.voice === true, ...(typeof place.share === 'string' ? { share: place.share } : {}) } : undefined))
+  })
+  ipcMain.handle(IPC.guestStaged, (_event, owner: string, chat: string, bot: string) => {
+    try { return guests.staged(owner, String(chat ?? 'new'), String(bot ?? '')) } catch { return [] }
+  })
+  ipcMain.handle(IPC.guestMoveStaged, (_event, owner: string, uploads: unknown, chat: string, bot: string) => {
+    try {
+      guests.moveStaged(owner, Array.isArray(uploads) ? uploads.filter((u): u is string => typeof u === 'string') : [], String(chat ?? 'new'), String(bot ?? ''))
+    } catch { /* left or revoked: gone with it */ }
+  })
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })
   ipcMain.handle(IPC.guestFile, async (_event, owner: string, file: GuestFileRow) => {
     try { return await guests.file(owner, file) } catch { return { kind: 'failed' } }
@@ -2007,6 +2041,12 @@ function registerIpc(): void {
     } catch { return 'failed' }
   })
   ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
+  ipcMain.handle(IPC.guestReminders, (_event, owner: string, action: unknown, id: unknown) =>
+    outcome(() => guests.reminders(String(owner ?? ''), typeof action === 'string' ? action as 'list' | 'pause' | 'resume' | 'delete' : 'list',
+      typeof id === 'string' ? id : undefined)))
+  ipcMain.handle(IPC.guestDismissReminder, (_event, owner: string, id: string) => {
+    try { guests.dismissReminder(String(owner ?? ''), String(id ?? '')) } catch { /* gone */ }
+  })
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))
@@ -2181,10 +2221,30 @@ function registerIpc(): void {
       }
     }
   }
-  // A viewer's copy still downloading, by the ticket its viewer passed: closing the viewer stops it.
+  // A viewer's copy still downloading, by the ticket its viewer passed: closing the viewer stops it. Once it is shown,
+  // the ticket keeps the copy from being removed while the viewer is open (desktop#2546): the copy goes back to the six
+  // kept when the viewer closes, or when its window or page goes, as the live sockets do.
   const viewCopies = new Map<string, AbortController>()
+  const viewOwners = new LiveOwners()
+  /** A copy a viewer is showing: kept while its ticket lives, and let go with the page that shows it. */
+  const holdView = (sender: Electron.WebContents, ticket: string) => {
+    // A window that closed while the copy was still on its way: no page will ever let this ticket go again.
+    if (sender.isDestroyed()) {
+      releaseView(ticket)
+      return
+    }
+    viewOwners.add(sender.id, ticket)
+    watchPage(sender)
+  }
+  /** The copies the pages of a window showed, once that window or its page goes. */
+  const dropViews = (owner: number) => {
+    for (const ticket of viewOwners.take(owner)) releaseView(ticket)
+  }
   ipcMain.on(IPC.cancelViewHostFile, (_event, ticket: unknown) => {
-    if (typeof ticket === 'string') viewCopies.get(ticket)?.abort()
+    if (typeof ticket !== 'string') return
+    viewCopies.get(ticket)?.abort()
+    viewOwners.remove(ticket)
+    releaseView(ticket)
   })
   const openFailure = (error: unknown) => {
     const code = (error as { code?: unknown } | null)?.code
@@ -2197,7 +2257,8 @@ function registerIpc(): void {
     const key = typeof ticket === 'string' ? ticket : null
     if (key) viewCopies.set(key, cancel)
     try {
-      const url = await viewHostFile(path as string, routes.download, routes.dataUrl, cancel.signal)
+      const url = await viewHostFile(path as string, routes.download, routes.dataUrl, cancel.signal, key ?? undefined)
+      if (url && key) holdView(event.sender, key)
       return url ? { url } : { error: t("Couldn't open this file") }
     } catch (error) {
       return { error: openFailure(error) }
@@ -2205,10 +2266,12 @@ function registerIpc(): void {
       if (key) viewCopies.delete(key)
     }
   })
-  ipcMain.handle(IPC.viewStagedFile, async (_event, name: unknown, mime: unknown, base64: unknown): Promise<{ url: string } | { error: string }> => {
+  ipcMain.handle(IPC.viewStagedFile, async (event, name: unknown, mime: unknown, base64: unknown, ticket: unknown): Promise<{ url: string } | { error: string }> => {
     if (typeof name !== 'string' || typeof mime !== 'string' || typeof base64 !== 'string') return { error: t("Couldn't open this file") }
+    const key = typeof ticket === 'string' ? ticket : null
     try {
-      const url = await viewStagedFile(name, mime, base64)
+      const url = await viewStagedFile(name, mime, base64, key ?? undefined)
+      if (url && key) holdView(event.sender, key)
       return url ? { url } : { error: t("Couldn't open this file") }
     } catch (error) {
       console.warn('Conduit: staged file preview failed', error)
@@ -2256,7 +2319,7 @@ function registerIpc(): void {
     const file = hostFileName(name)
     const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
     if (picked.canceled || !picked.filePath) return false
-    await writeFile(picked.filePath, bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from((bytes as ArrayBufferView).buffer))
+    await writeFile(picked.filePath, sentBytes(bytes))
     return true
   })
   // Save a Kanban task's attachment (the board's own download link) where the person picks.
@@ -2433,16 +2496,20 @@ function registerIpc(): void {
   /** Watches a page once for its webContents' life, however many sockets it opens, so listeners don't stack up. */
   const watchPage = (sender: Electron.WebContents) => {
     const owner = sender.id
-    if (watchedPages.has(owner)) return
+    // A page already gone has nothing to watch, and listening on its webContents throws.
+    if (sender.isDestroyed() || watchedPages.has(owner)) return
     watchedPages.add(owner)
     // A reload keeps the webContents, so `destroyed` doesn't fire: the old page's sockets end as the new page starts loading.
     sender.on('did-start-navigation', navigation => {
-      if (replacesPage(navigation)) for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      if (!replacesPage(navigation)) return
+      for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      dropViews(owner)
     })
-    // A window that goes away takes its call with it.
+    // A window that goes away takes its call with it, and the copies its viewers showed.
     sender.once('destroyed', () => {
       watchedPages.delete(owner)
       for (const id of liveOwners.take(owner)) endLive(id, PAGE_CLOSED)
+      dropViews(owner)
     })
   }
   const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false, pinged = false): string => {

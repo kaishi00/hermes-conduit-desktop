@@ -41,6 +41,8 @@ import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type Col
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableBlock, SortableButton, nearestPlace, onlyVertical } from "./Sortable";
 import { BotSideWork } from "./BotSideWork";
+import { ExampleRows } from "./ExampleWork";
+import { openExample } from "../state/exampleWork";
 import { SIDE_MOST, isItsWork, namedWork, sideWork, type SideWork, type WorkChat } from "../state/workSide";
 import { AvatarShapeTip, BotsGesturesTip } from "./Tips";
 import { retireTip } from "../state/tips";
@@ -1295,18 +1297,24 @@ export function BotsHome({
     return sideWork(chats, { open, onScreen: open ? side.openWork : null });
   };
   const sideRows = (tile: MixedTile, kids = sideOf(tile), withFace = false) => {
+    const face = withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined;
+    // The Workstreams guide's examples, under a bot with no work of its own yet.
+    const example = tile.own && tileOpen(tile) && !kids?.rows.length ? <ExampleRows key={`example:${tile.key}`} bot={tile.bot.name} face={face} /> : null;
     return kids ? (
+      <Fragment key={`work:${tile.key}`}>
       <BotSideWork
-        key={`work:${tile.key}`}
         side={kids}
         chats={workOf(tile)?.chats ?? []}
         botName={tile.bot.title}
-        face={withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined}
+        face={face}
         openIds={tileOpen(tile) ? (side.openIds ?? []) : []}
         onOpen={(chat) => onOpenWork?.(tile, chat)}
         onAll={() => onAllWork?.(tile)}
         motionKey={withFace ? `work:${tile.key}` : undefined}
+        open={tile.own && tileOpen(tile)}
       />
+      {example}
+      </Fragment>
     ) : null;
   };
   /** A bot's row; `pinned`: its larger tile in the Pinned band, its face, name and state under it. */
@@ -1339,6 +1347,8 @@ export function BotsHome({
       "aria-pressed": picked || undefined,
       title: status ? `${bot.title} · ${status}` : undefined,
       onClick: () => {
+        // From a look inside one of the guide's examples, back to the bot's chat.
+        openExample(null);
         if (tile.own) return openOrPick(bot);
         const far = draft ? farOf(tile) : null;
         if (!far) return onOpenOther?.({ host: tile.host, bot });

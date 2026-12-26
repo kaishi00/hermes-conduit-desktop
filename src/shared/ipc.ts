@@ -517,14 +517,18 @@ export interface ConduitApi {
    * for cancelViewHostFile.
    */
   viewHostFile(path: string, profile?: string, ticket?: string): Promise<{ url: string } | { error: string }>
-  /** Stops a viewer's copy still downloading, by its ticket: the viewer closed or moved to another file. */
+  /**
+   * Stops a viewer's copy still downloading, by its ticket: the viewer closed or moved to another file. The copy it
+   * was showing goes back to the six kept (desktop#2546).
+   */
   cancelViewHostFile(ticket: string): void
   /**
    * Writes a picture, sound, video or PDF staged in the composer (its bytes,
    * base64) for the viewer its chip opens, and gives the copy's address on
-   * the file scheme, or what went wrong (desktop#611).
+   * the file scheme, or what went wrong (desktop#611). `ticket` names the copy
+   * for cancelViewHostFile, as viewHostFile's does.
    */
-  viewStagedFile(name: string, mime: string, base64: string): Promise<{ url: string } | { error: string }>
+  viewStagedFile(name: string, mime: string, base64: string, ticket?: string): Promise<{ url: string } | { error: string }>
   /**
    * Opens a page (.html, .htm, .xhtml) on the Hermes host in a browser: null,
    * or what went wrong (desktop#554). With no `where` the person picks from a
@@ -1008,6 +1012,8 @@ export const IPC = {
   browserVaultMenu: 'conduit:browser-vault-menu',
   browserZoomMenu: 'conduit:browser-zoom-menu',
   browserNote: 'conduit:browser-note',
+  browserAway: 'conduit:browser-away',
+  browserShowAway: 'conduit:browser-show-away',
   screenWindows: 'conduit:screen-windows',
   screenWindowsChanged: 'conduit:screen-windows-changed',
   noteScreenViewer: 'conduit:note-screen-viewer',
@@ -1052,6 +1058,11 @@ export const IPC = {
   guestTurns: 'conduit:guest-turns',
   guestClassicGrant: 'conduit:guest-classic-grant',
   guestClassicSend: 'conduit:guest-classic-send',
+  guestLiveStart: 'conduit:guest-live-start',
+  guestLiveOn: 'conduit:guest-live-on',
+  guestLiveEnd: 'conduit:guest-live-end',
+  guestLiveSend: 'conduit:guest-live-send',
+  guestLiveOver: 'conduit:guest-live-over',
   guestListen: 'conduit:guest-listen',
   guestHeard: 'conduit:guest-heard',
   guestBots: 'conduit:guest-bots',
@@ -1072,10 +1083,16 @@ export const IPC = {
   guestInvite: 'conduit:guest-invite',
   guestStage: 'conduit:guest-stage',
   guestUnstage: 'conduit:guest-unstage',
+  guestStaged: 'conduit:guest-staged',
+  guestMoveStaged: 'conduit:guest-move-staged',
+  guestStagedChanged: 'conduit:guest-staged-changed',
   guestFile: 'conduit:guest-file',
   guestAvatar: 'conduit:guest-avatar',
   guestSaveFile: 'conduit:guest-save-file',
   guestSetNotify: 'conduit:guest-set-notify',
+  guestReminders: 'conduit:guest-reminders',
+  guestDismissReminder: 'conduit:guest-dismiss-reminder',
+  guestReminder: 'conduit:guest-reminder',
   pairStart: 'conduit:pair-start',
   pairConfirm: 'conduit:pair-confirm',
   pairCancel: 'conduit:pair-cancel',

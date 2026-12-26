@@ -4912,7 +4912,7 @@ html[data-window='quick'] body {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: background-color 0.12s, color 0.12s;
+  transition: background-color 0.12s, color 0.12s, var(--press-ease);
 }
 
 .reasoning-step:hover:not(:disabled):not(.on) {
@@ -8413,7 +8413,7 @@ a.code-link code {
 }
 
 .shown-list,
-.shown-checklist,
+.shown-checklist ul,
 .shown-milestones,
 .shown-day ul {
   margin: 0;
@@ -8451,6 +8451,12 @@ a.code-link code {
 .shown-value {
   font-weight: 600;
   white-space: nowrap;
+}
+
+.shown-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .shown-checklist label {
@@ -8501,17 +8507,43 @@ a.code-link code {
 
 /* A tinted box, no side stripe (Eric, 2026-11-20). */
 .shown-callout {
+  --tone: var(--working);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
   padding: 10px 12px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--working) 10%, transparent);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
 }
 
 .shown-callout.warning {
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
+  --tone: var(--warning);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
 .shown-callout.tip {
-  background: color-mix(in srgb, var(--success) 10%, transparent);
+  --tone: var(--success);
+}
+
+.shown-callout > .ico {
+  flex: none;
+  color: var(--tone);
+}
+
+.shown-callout > div {
+  min-width: 0;
+}
+
+.shown-callout h4 {
+  margin: 0 0 2px;
+}
+
+.shown-callout h4 + * {
+  margin-top: 0;
+}
+
+.shown-callout > div > :last-child {
+  margin-bottom: 0;
 }
 
 .shown-status {
@@ -9169,6 +9201,20 @@ a.code-link code {
 
 .call-elsewhere .link {
   margin-left: auto;
+}
+
+/* A bot at work in its browser with its chat off screen: the same strip, its words giving way to its two buttons. */
+.browser-elsewhere .link {
+  flex: none;
+  margin-left: 0;
+}
+
+.browser-elsewhere-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .voice-call-status {
@@ -18126,7 +18172,7 @@ main.docked-pulse.pulse-page {
  * Code gives the bench the whole pane and hides the list, so the rail keeps
  * its own edge there.
  */
-.body:not(.code-open):has(> .chats-section:not(.away) > .list-keeper:not([hidden]) > .chatlist, > .list-keeper:not([hidden]) > .chatlist, > .chatlist) > .rail {
+.body:not(.code-open):has(> .chats-section.here > .list-keeper.shown > .chatlist, > .list-keeper.shown > .chatlist, > .chatlist) > .rail {
   border-right: 0;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -18291,23 +18337,28 @@ main.docked-pulse.pulse-page {
 }
 
 /*
+ * What the window shows is told by the order of its parts (`.titlebar`, a
+ * `.banner`, `.body`) and by classes, never by a `:has()` that looks for
+ * "anything but …": with one anywhere in the app, every row a chat added
+ * restyled the whole window (test/shellStyle.test.ts).
+ *
  * The open window's chat rises into the title bar's band, as the rail's island
  * does (desktop issue 1155): its header, 40 px, is level with the island's top
  * and centred in the band. The band stays the window's drag area behind the
  * header's gaps; the pills take clicks. While a banner holds the island down
  * the chat stays under it too.
  */
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat {
   margin-top: calc(var(--shell-gap) - 44px);
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft {
   height: 40px;
   pointer-events: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft > *,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .workspace-tabs {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft > *,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .workspace-tabs {
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
@@ -18327,12 +18378,12 @@ main.docked-pulse.pulse-page {
  * them under the caption buttons, and with nothing beside the chat its
  * header stops short of them (3 × 46 px, and a gap).
  */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
 
-:root:not([data-platform='darwin']) .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
+:root:not([data-platform='darwin']) .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
   /* At least the room the chat column's own edge keeps (the header's padding beside a wide column, desktop#1191). */
   padding-right: max(calc(144px - var(--shell-gap)), var(--composer-inline-padding, 0px), calc((100% - var(--chat-column, 100%)) / 2));
 }
@@ -18355,15 +18406,15 @@ main.docked-pulse.pulse-page {
 }
 
 /* The brand is in one place: the rail's top, or the title bar while a banner holds the island down. */
-.app:not(:has(> .banner)) > .titlebar.bare > .brand,
-.app:has(> .banner) .rail-brand {
+.titlebar.bare:not(:has(~ .banner)) > .brand,
+.banner ~ .body .rail-brand {
   display: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chatlist {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .rail,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chatlist {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
@@ -18428,15 +18479,15 @@ button.rail-brand-button:hover {
 }
 
 /* The traffic lights sit at the island's top corner on a Mac: the brand starts below them. */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (centred at y 30, ending near y 36), not level with All. */
   padding-top: 40px;
 }
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail > .rail-brand {
   margin-top: -17px;
 }
 /* macOS 26's and later traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
-[data-platform='darwin'][data-window-buttons='large'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'][data-window-buttons='large'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   padding-top: 48px;
 }
 
@@ -18598,7 +18649,7 @@ button.rail-brand-button:hover {
   display: grid;
   pointer-events: none;
 }
-.rail-brand-mark:has(.rail-brand-orb) > :first-child {
+.rail-brand-mark.connecting > :not(.rail-brand-orb) {
   opacity: 0.3;
 }
 .brand-orb {
@@ -19740,6 +19791,11 @@ button.rail-brand-button:hover {
   animation: none;
 }
 
+/* Between two steps, or waiting for another bot: still its own colour, and still. */
+.sb-working-dot.resting {
+  animation: none;
+}
+
 @keyframes sb-pulse {
   50% {
     opacity: 0.35;
@@ -20545,7 +20601,7 @@ button.rail-brand-button:hover {
 .model-chip {
   gap: 5px;
   /* The outline eases in and out, as the phone's does (hermes-conduit#3790): a color fade, so Reduce Motion keeps it. */
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, var(--press-ease);
 }
 .model-chip-name {
   min-width: 0;
@@ -21123,6 +21179,23 @@ button.rail-brand-button:hover {
 .tip-shape-choices .face-shape-sample {
   width: 26px;
   height: 26px;
+}
+.tip-card-choices {
+  justify-content: flex-start;
+}
+/* In the work panel's own column, which has its margins and gaps. */
+.work-body .tip-card {
+  flex: none;
+  margin: 0;
+}
+.model-suggested h3 {
+  margin: 0;
+  padding: 8px 10px 0;
+  font-size: 13px;
+}
+.model-suggested .meta {
+  margin: 0;
+  padding: 6px 10px 2px;
 }
 @keyframes tip-card-in {
   from {
@@ -22337,7 +22410,7 @@ html[data-window='pet'][data-platform='linux'] body {
   top: -16px;
 }
 /* A popped-out pet's bubble sits centered over it: the tail points straight down, room left for it and the shadow. */
-.pet-window:has(.pet-look:not([data-bubble='plain'])) {
+.pet-window[data-bubble]:not([data-bubble='plain']) {
   padding: 10px 12px 4px;
   gap: 26px;
 }
@@ -22713,4 +22786,286 @@ html[data-window='pet'][data-platform='linux'] body {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/*
+ * A guide in the chat (components/Discovery.tsx): its room between the
+ * messages and the message box, no card and no border, on the chat's own
+ * ground (Eric's pick, 2026-12-25).
+ */
+.discovery {
+  flex: none;
+  height: 0;
+  overflow: hidden;
+}
+.discovery-in {
+  max-width: var(--chat-column);
+  margin: 0 auto;
+  padding: 16px 32px 14px;
+}
+.discovery-step {
+  max-width: 560px;
+  margin: 0 auto;
+  animation: discovery-in 0.24s ease both;
+}
+.discovery.away .discovery-step {
+  animation: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+@keyframes discovery-in {
+  from {
+    opacity: 0;
+  }
+}
+.discovery-words {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  justify-items: center;
+}
+.discovery-words h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.discovery-words p {
+  margin: 0;
+  max-width: 460px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.discovery-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
+  margin-top: 2px;
+}
+.discovery-acts .link {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13.5px;
+}
+.discovery-acts .discovery-go {
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+.discovery-acts .discovery-quiet {
+  color: var(--text-2);
+}
+.discovery-toggle {
+  font-weight: 600;
+}
+.discovery .discovery-say {
+  min-height: 20px;
+  margin-inline: auto;
+  text-align: center;
+}
+.discovery-starters {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin-top: 4px;
+}
+.discovery-starter {
+  max-width: 100%;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 17px;
+  background: none;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: start;
+}
+.discovery-starter:hover {
+  background: var(--accent-soft);
+}
+/* Its drawing (state/orbitStory.ts), which places every piece by its clock. */
+.story {
+  position: relative;
+  max-width: 440px;
+  margin: 0 auto 10px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.story > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.story > canvas {
+  top: -20px;
+  opacity: 1;
+  pointer-events: none;
+}
+.story-example {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.story-ask {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 34px;
+}
+.story-steer {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 13px;
+  background: linear-gradient(var(--accent-fill), var(--accent-fill-2));
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  pointer-events: none;
+}
+.story-time {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.story-lane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 116px;
+  line-height: 17px;
+}
+.story-lane b {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.story-lane small {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.story-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  color: var(--backdrop);
+}
+.story-mark .ico {
+  width: 9px;
+  height: 9px;
+}
+.story-hub {
+  width: 50px;
+  height: 50px;
+}
+.story-hub > * {
+  border-radius: 50%;
+}
+.story > .story-answer {
+  right: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.story-answer small {
+  color: var(--text-2);
+}
+/* A name on its way to where the app keeps it. */
+.story-carry {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  opacity: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.story-carry.from-end {
+  flex-direction: row-reverse;
+}
+.story-carry i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+.story-lit {
+  outline: 1.5px solid var(--accent-line);
+  outline-offset: -1px;
+}
+.story-pulse {
+  outline-color: var(--accent);
+}
+/* The guide's two examples under the bot; the drawing opens the box and brings the rows in. */
+.example-work {
+  height: 0;
+  overflow: hidden;
+}
+.example-work .bot-side-kids::before {
+  transform: scaleY(var(--story-line, 0));
+  transform-origin: 0 0;
+}
+.example-work .bot-side-kid {
+  opacity: 0;
+}
+.example-work .tone-working .bot-side-kid-mark .ico {
+  display: none;
+}
+/* A look inside one, over the bot's own chat. */
+.example-thread {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--canvas);
+  animation: discovery-in 0.18s ease both;
+}
+.example-thread > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 16px;
+}
+.example-thread > header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.example-thread > .transcript-inner {
+  width: 100%;
+  box-sizing: border-box;
+}
+.example-reply {
+  line-height: 1.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .discovery-step,
+  .example-thread {
+    animation: none;
+  }
 }

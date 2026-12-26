@@ -208,7 +208,7 @@ export function ChatHeader({
           </button>
         ) : null}
         {panel ? (
-          <button className={`chat-head-toggle${panel.on ? ' on' : ''}`} aria-label={panel.label} aria-pressed={!!panel.on} title={panel.title ?? panel.label} onClick={panel.onClick}>
+          <button data-side-panel className={`chat-head-toggle${panel.on ? ' on' : ''}`} aria-label={panel.label} aria-pressed={!!panel.on} title={panel.title ?? panel.label} onClick={panel.onClick}>
             <Icon name="sidePanel" />
             {panel.dot ? <span className={`chat-head-dot ${panel.dot.tone}`} aria-label={panel.dot.label} /> : null}
           </button>

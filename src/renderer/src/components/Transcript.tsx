@@ -9,7 +9,7 @@ import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { attributedItems, type CoordinatorReceipt, editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
+import { attributedState, type CoordinatorReceipt, editTurns, emptyTranscript, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -521,27 +521,43 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
   const [audio, setAudio] = useState<'loading' | 'failed' | { src: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [viewing, setViewing] = useState(false)
-  // The copy a Play is bringing down, by its ticket: another file in this block's place, or the card going, stops it.
+  // The copy a Play is playing from, by its ticket: another file in this block's place, the card going, or the sound
+  // failing stops it, and lets the copy go back to the six kept (desktop#2546).
   const playing = useRef<string | null>(null)
   const name = label || (link ? path : baseName(path))
   const folder = path.slice(0, Math.max(0, path.length - baseName(path).length)).replace(/[\\/]+$/, '')
   const kind = mediaKind(path)
   const page = viewerKind(path) === 'page'
+  /** Lets go of the copy this card's sound was played from. */
+  const letGo = () => {
+    if (playing.current) window.conduit.cancelViewHostFile(playing.current)
+    playing.current = null
+  }
   const play = async () => {
     setAudio('loading')
     const ticket = crypto.randomUUID()
     playing.current = ticket
+    let answer: { url: string } | { error: string }
     try {
       // Played from the same host copy Open gets: a file served from the host's download stream, which seeks and
       // takes files past the data URL's 16 MB cap, with an older host's data URL as the copy's fallback. The phone's
       // MEDIA: sound cards play the same way (hermes-conduit's file card ruling).
-      const answer = await window.conduit.viewHostFile(path, profile, ticket)
-      if (playing.current !== ticket) return
-      setAudio('url' in answer ? { src: answer.url } : 'failed')
+      answer = await window.conduit.viewHostFile(path, profile, ticket)
     } catch {
-      if (playing.current === ticket) setAudio('failed')
-    } finally {
-      if (playing.current === ticket) playing.current = null
+      if (playing.current !== ticket) return
+      playing.current = null
+      setAudio('failed')
+      return
+    }
+    if (playing.current !== ticket) {
+      // Another press or file took this one's place: its copy is nobody's now.
+      window.conduit.cancelViewHostFile(ticket)
+      return
+    }
+    if ('url' in answer) setAudio({ src: answer.url })
+    else {
+      playing.current = null
+      setAudio('failed')
     }
   }
   const download = async () => {
@@ -553,19 +569,16 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
     }
   }
   const closeViewer = useCallback(() => setViewing(false), [])
-  // A streaming reply can put another file in this block's place: its viewer and its sound don't follow, and a copy
-  // still on its way is stopped.
+  // A streaming reply can put another file in this block's place: its viewer and its sound don't follow, and the copy
+  // still on its way or being played is let go.
   useEffect(() => {
     setViewing(false)
     setAudio(null)
-    if (playing.current) {
-      window.conduit.cancelViewHostFile(playing.current)
-      playing.current = null
-    }
+    letGo()
   }, [path])
   useEffect(
     () => () => {
-      if (playing.current) window.conduit.cancelViewHostFile(playing.current)
+      letGo()
     },
     []
   )
@@ -603,7 +616,16 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
       {audio === 'loading' ? <span className="meta">{t('Loading…')}</span> : null}
       {audio === 'failed' ? <span className="meta error-text">{t("Couldn't open this file")}</span> : null}
       {audio && typeof audio === 'object' ? (
-        <audio className="file-audio" controls autoPlay src={audio.src} onError={() => setAudio('failed')} />
+        <audio
+          className="file-audio"
+          controls
+          autoPlay
+          src={audio.src}
+          onError={() => {
+            letGo()
+            setAudio('failed')
+          }}
+        />
       ) : null}
       {viewing ? (
         <FileViewer file={{ path, profile, saving, onDownload: () => void download() }} name={name} onClose={closeViewer} />
@@ -1822,16 +1844,24 @@ const JUMP_MS = 1500
 
 /**
  * The open chat's transcript, from its store: only this runs as a reply
- * streams, not the window around it (desktop#212).
+ * streams, not the window around it (desktop#212). `switching`: the store
+ * still holds the last chat's rows, which are never drawn as this one's (useChat).
  */
-export function LiveTranscript({ store, coordinatorRows, ...props }: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[] }) {
-  const state = useTranscript(store)
-  const items = useMemo(() => attributedItems(state.items, coordinatorRows), [state.items, coordinatorRows])
-  return <Transcript state={items === state.items ? state : { ...state, items }} {...props} />
+export function LiveTranscript({
+  store,
+  coordinatorRows,
+  switching = false,
+  ...props
+}: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[]; switching?: boolean }) {
+  const held = useTranscript(store)
+  const state = switching ? emptyTranscript : held
+  const drawn = useMemo(() => attributedState(state, coordinatorRows), [state, coordinatorRows])
+  return <Transcript {...props} state={drawn} stored={state.items} loading={props.loading || switching} error={switching ? null : props.error} />
 }
 
 export function Transcript({
   state,
+  stored,
   loading,
   error,
   requests = [],
@@ -1862,6 +1892,8 @@ export function Transcript({
   quoteDesk
 }: {
   state: TranscriptState
+  /** The chat's rows as stored, where `state` holds them as drawn (LiveTranscript): Hermes' `/undo N` counts these. */
+  stored?: readonly TranscriptItem[]
   loading: boolean
   error: string | null
   /** The approvals and questions this chat waits on, drawn after its last item. */
@@ -2180,8 +2212,8 @@ export function Transcript({
     const lastUser = items.findLastIndex(i => i.kind === 'user')
     const lastReply = items.findLastIndex(i => i.kind === 'assistant' && !i.commentaryOf)
     if (lastReply > lastUser && lastUser >= 0) retryKey.add(items[lastReply]!.key)
-    return { retryKey, editTurns: editTurns(items), followUpKey }
-  }, [state, onCommand])
+    return { retryKey, editTurns: editTurns(stored ?? items), followUpKey }
+  }, [state, stored, onCommand])
 
   const retry = async () => {
     const lastUser = state.items.findLastIndex(i => i.kind === 'user')
