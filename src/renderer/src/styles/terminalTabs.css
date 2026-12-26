@@ -281,6 +281,15 @@
   padding: 10px;
   box-shadow: 0 8px 24px #0003;
   font-size: 13px;
+  animation: session-list-in 120ms ease-out;
+}
+
+@keyframes session-list-in {
+  from { opacity: 0; translate: 0 -4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-list { animation: none; }
 }
 
 .session-line {

@@ -53,6 +53,7 @@ type Listed = { available: boolean; reason: string | null; terminals: TerminalRo
 export function TerminalDrawer({
   root,
   hostKey,
+  account,
   windowChoices,
   profile,
   onFold,
@@ -65,6 +66,8 @@ export function TerminalDrawer({
 }: {
   root: string
   hostKey?: string | null
+  /** The user name signed in with: the shells and commands kept for a folder are that account's. */
+  account?: string
   windowChoices?: Map<string, string>
   profile?: string
   /** Folds the drawer to its tab row (its terminals keep running). */
@@ -93,7 +96,8 @@ export function TerminalDrawer({
   const [clients] = useState(() => new Map<string, Terminal>())
   // Rows whose socket is open now; paging a fullscreen program needs one.
   const liveSockets = useRef(new Set<string>())
-  const scope = terminalScope(hostKey, profile, root)
+  const scope = terminalScope(hostKey, profile, root, account)
+  const orderScope = terminalScope(hostKey, profile, root)
   const [sessions, setSessions] = useState(() => readSessions(scope))
   const [connected] = useState(() => new Map<string, (text: string) => boolean>())
   const saved = useRef({ sessions, windowChoices })
@@ -117,7 +121,7 @@ export function TerminalDrawer({
     selection.current++
     updateSessions(current => updateSession(current, id, action))
   }
-  const [order, setOrder] = useState(() => readOrder(scope))
+  const [order, setOrder] = useState(() => readOrder(orderScope))
   const [splits, setGroups] = useState<Pane[]>([])
   const [zoomed, setZoomed] = useState(false)
   const [font, setFont] = useState(12.5)
@@ -149,7 +153,10 @@ export function TerminalDrawer({
         if (seen.has(id)) ambiguous.add(id)
         seen.add(id)
       }
-      list.terminals = list.terminals.filter(row => row.root === root && !ambiguous.has(row.id))
+      // The host lists one folder, by its real path: through a link, or with a
+      // slash at its end, that isn't the path asked for.
+      const folders = new Set(list.terminals.map(row => row.root))
+      list.terminals = list.terminals.filter(row => (folders.size === 1 || row.root === root) && !ambiguous.has(row.id))
       setListed(list)
       setReadFailed(null)
       const ids = list.terminals.filter(row => !row.exited).map(row => row.id)
@@ -239,7 +246,7 @@ export function TerminalDrawer({
       const answer = (await http('POST', createPath(profile), { root, cols: 100, rows: 24 })) as { terminal?: unknown }
       if (request !== revision.current) return
       const row = parseRow(answer?.terminal)
-      if (!row || row.root !== root) throw new Error(t("The terminal didn't start."))
+      if (!row) throw new Error(t("The terminal didn't start."))
       setListed(current => (current !== 'loading' && !('error' in current) ? { ...current, terminals: [...current.terminals, row] } : current))
       // Beside the pane shown when the shell came back, not the one shown at the click.
       const beside = shownRef.current
@@ -384,9 +391,9 @@ export function TerminalDrawer({
         return
       }
       const matches = list.terminals.filter(row => row.id === id)
+      const known = rowsRef.current.find(row => row.id === id && !row.exited)
       const key = endKey(id)
-      if (matches.length !== 1 || matches[0].root !== root || matches[0].exited ||
-        !rowsRef.current.some(row => row.id === id && !row.exited) || isTerminalEnding(key) || endedKeys.current.has(key)) {
+      if (matches.length !== 1 || !known || matches[0].root !== known.root || matches[0].exited || isTerminalEnding(key) || endedKeys.current.has(key)) {
         setFailed(t('This terminal is no longer running.'))
         return
       }
@@ -426,7 +433,7 @@ export function TerminalDrawer({
           if (all.length === 1) drawer.current?.querySelector<HTMLButtonElement>('.terminal-sessions button')?.focus()
           else if (shownId && id !== shownId) clients.get(shownId)?.focus()
         }}
-        pick={pick} order={next => { setOrder(next); saveOrder(scope, next) }}
+        pick={pick} order={next => { setOrder(next); saveOrder(orderScope, next) }}
         rename={rename} close={row => void close(row)} start={axis => void start(axis)}
         detach={() => detach(shownId)} zoom={() => setZoomed(value => !value)}
         resize={value => setFont(Math.max(9, Math.min(32, value)))} /> : <TabStrip<typeof BOT_TAB | TerminalRow>

@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { settle } from './hookHarness'
+import { renderHook, settle } from './hookHarness'
 
 const http = vi.hoisted(() => vi.fn())
 vi.mock('../src/renderer/src/gateway', () => ({ gateway: { http }, shownHostHttp: () => http }))
@@ -35,10 +35,10 @@ async function drawer(windowChoices = new Map<string, string>(), platform = 'lin
   const host = document.createElement('div')
   document.body.append(host)
   const tree = createRoot(host)
-  const mount = async (rows: ReturnType<typeof list>, root = '/fixture', profile = 'dev', hostKey = 'https://example.invalid', connection = windowChoices) => {
+  const mount = async (rows: ReturnType<typeof list>, root = '/fixture', profile = 'dev', hostKey = 'https://example.invalid', connection = windowChoices, account?: string) => {
     http.mockResolvedValueOnce(rows)
     act(() => tree.render(createElement(TerminalDrawer, {
-      key: JSON.stringify([hostKey, profile, root]), code: true, root, profile, hostKey, windowChoices: connection,
+      key: JSON.stringify([hostKey, profile, root, account]), account, code: true, root, profile, hostKey, windowChoices: connection,
       folded: false, onFold: () => {}, shells: true, steps: [], at: null, botTurn: 0
     })))
     await settle()
@@ -490,4 +490,69 @@ it('keeps shortcuts saved by another Code window and refuses a stale edit or del
     a.dispose()
     b.dispose()
   }
+})
+
+it('opens, keeps and resumes shells in a folder the host names by its real path', async () => {
+  const d = await drawer()
+  const real = (id: string) => row(id, '/data/fixture')
+  try {
+    // Asked for /fixture, a link to /data/fixture.
+    await d.mount({ available: true, terminals: [] })
+    http.mockResolvedValueOnce({ terminal: real('first') })
+    d.click('.terminal-tools button:nth-child(2)')
+    await settle()
+    expect(d.host.querySelector('[role=alert]')).toBeNull()
+    expect(d.selected()).toBe('first')
+    d.leave()
+    await d.mount({ available: true, terminals: [real('first'), real('second')] })
+    expect(d.selected()).toBe('first')
+    d.click('.ws-tab-close')
+    http.mockResolvedValueOnce({ available: true, terminals: [real('first'), real('second')] })
+    d.resume()
+    await settle()
+    expect(d.selected()).toBe('first')
+    expect(http.mock.calls.map(call => call[0])).toEqual(['GET', 'POST', 'GET', 'GET'])
+  } finally { d.dispose() }
+})
+
+it('keeps the window’s shells and Insert through a reconnect, and starts over on another sign-in', async () => {
+  const { useWindowChoices } = await import('../src/renderer/src/state/terminalSessions')
+  const status = { phase: 'open', url: 'https://example.invalid', username: 'one', method: 'password', hosts: [] as unknown[] }
+  const h = renderHook((now: typeof status) => useWindowChoices(now), status)
+  const first = h.result()
+  first.set('folder', 'shell')
+  // The dashboard drops and returns, says it's ready, and is renamed.
+  for (const phase of ['reconnecting', 'connecting', 'open', 'open']) h.rerender({ ...status, phase, hosts: [{}] })
+  expect(h.result()).toBe(first)
+  h.rerender({ ...status, username: 'two' })
+  expect(h.result()).not.toBe(first)
+  expect(h.result().size).toBe(0)
+  h.unmount()
+})
+
+it('keeps each account’s pins and commands apart on one dashboard', async () => {
+  const { readShortcuts, saveShortcut, recentFolders } = await import('../src/renderer/src/state/terminalSessions')
+  const { terminalScope } = await import('../src/renderer/src/state/terminalPanes')
+  const host = 'https://example.invalid'
+  const d = await drawer()
+  const as = (account: string) => d.mount(list('one', 'two'), undefined, undefined, undefined, new Map(), account)
+  const commands = () => {
+    d.click('button[title^="Sessions"]')
+    return [...d.host.querySelectorAll('.session-custom code')].map(el => el.textContent)
+  }
+  try {
+    saveShortcut(terminalScope(host, 'dev', '/fixture', 'alice'), [], 0, { label: 'Build', command: 'make' })
+    await as('alice')
+    d.click('[role=tab]')
+    expect(commands()).toEqual(['make'])
+    await as('bob')
+    expect(d.selected()).toBe('two')
+    expect(commands()).toEqual([])
+    expect(recentFolders(host, 'dev', 'alice')).toEqual(['/fixture'])
+    expect(recentFolders(host, 'dev', 'bob')).toEqual([])
+    await as('alice')
+    expect(d.selected()).toBe('one')
+    expect(commands()).toEqual(['make'])
+    expect(readShortcuts(terminalScope(host, 'dev', '/fixture'))).toEqual([])
+  } finally { d.dispose() }
 })

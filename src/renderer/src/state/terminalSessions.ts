@@ -1,4 +1,13 @@
+import { useMemo } from 'react'
 import { terminalScope } from './terminalPanes'
+
+/** The shells this window last used, by folder. Only another sign-in starts
+ * them over: a reconnect or a renamed dashboard also brings a new status, and
+ * must not refuse Insert in a shell that is still open or drop a typed draft. */
+export function useWindowChoices(status: { url?: string; username?: string; method?: string }): Map<string, string> {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => new Map<string, string>(), [status.url, status.username, status.method])
+}
 
 /** Device-local pointers to Hermes sessions, never terminal contents, titles,
  * credentials, commands or a replacement for the host's authoritative list. */
@@ -53,12 +62,12 @@ export function removeSession(state: Sessions, id: string): Sessions {
   return clean(Object.fromEntries(fields.map(key => [key, state[key].filter(other => other !== id)])))
 }
 
-export function recentFolders(host: string, profile?: string): string[] {
+export function recentFolders(host: string, profile?: string, account?: string): string[] {
   try {
     return Object.keys(saved()).reverse().flatMap(key => {
       try {
         const root = JSON.parse(key)[3]
-        return singleLine(root, 4096) && root.startsWith('/') && terminalScope(host, profile, root) === key ? [root] : []
+        return singleLine(root, 4096) && root.startsWith('/') && terminalScope(host, profile, root, account) === key ? [root] : []
       } catch { return [] }
     })
   } catch { return [] }

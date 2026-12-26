@@ -37,7 +37,9 @@ or reopen another shell. **Hide terminal** puts it in Hidden and skips it
 during quick resume. Choose **Restore terminal** to bring it back.
 **Forget shortcut** removes the pin and recent entry while keeping the
 shell and its tab visibility unchanged. These preferences stay on this
-device, separately for each dashboard, profile and folder.
+device, separately for each dashboard, profile, folder and the user name
+you signed in with. Hermes doesn't name the account of some browser
+sign-ins, and those share one set per dashboard on this computer.
 
 To stop a host process, right-click its tab and confirm **End terminal**.
 In Workbench the existing close control still ends the shell. Reconnecting

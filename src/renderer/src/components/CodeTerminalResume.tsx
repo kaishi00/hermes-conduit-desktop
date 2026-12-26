@@ -24,10 +24,11 @@ type ResumeScreen =
  * Keyed by dashboard and profile by Code; neither its selections nor its sockets
  * survive switching to another workspace.
  */
-export function CodeTerminalResume({ host, hostLabel, profile, connected, windowChoices, onBack, backLabel }: {
+export function CodeTerminalResume({ host, hostLabel, profile, account, connected, windowChoices, onBack, backLabel }: {
   host: string
   hostLabel: string
   profile?: string
+  account?: string
   connected: boolean
   windowChoices: Map<string, string> | undefined
   onBack: () => void
@@ -231,7 +232,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, window
       <strong className="bench-title" title={folder}>{folder}</strong>
     </div>
     <TerminalDrawer key={folder} root={folder} hostKey={host} profile={profile} code shells
-      windowChoices={windowChoices}
+      account={account} windowChoices={windowChoices}
       folded={false} onFold={() => {}} steps={[]} at={null} botTurn={0} />
   </main>
 
@@ -260,7 +261,7 @@ export function CodeTerminalResume({ host, hostLabel, profile, connected, window
             <label>{t('Folder on the Hermes host')}
               <input autoFocus value={path} placeholder="/" list="code-folders" onChange={e => setPath(e.target.value)} />
             </label>
-            <datalist id="code-folders">{[...new Set([...visibleRows.map(row => row.root), ...recentFolders(host, profile)])]
+            <datalist id="code-folders">{[...new Set([...visibleRows.map(row => row.root), ...recentFolders(host, profile, account)])]
               .map(root => <option key={root} value={root} />)}</datalist>
             <button className="secondary" disabled={!connected || !path.startsWith('/') || !singleLine(path, 4096)}>{t('Use This Folder')}</button>
           </form>}

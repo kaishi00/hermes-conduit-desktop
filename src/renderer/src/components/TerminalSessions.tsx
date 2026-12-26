@@ -5,6 +5,7 @@ import {
   type Sessions, type SessionAction, type Shortcut
 } from '../state/terminalSessions'
 import type { TerminalRow } from '../state/terminals'
+import { useListMotion } from '../state/listMotion'
 import { PaneAway } from './KeptPane'
 import { Icon } from './icons'
 
@@ -38,6 +39,9 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
   const away = useContext(PaneAway)
   const bar = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  // A pinned or hidden terminal glides to its new group.
+  useListMotion(panel)
   const target = useRef<((text: string) => boolean) | undefined>(undefined)
   const ids = rows.map(row => row.id)
   const { recent, pinned, hidden } = sessions
@@ -152,7 +156,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
       <button className="terminal-action" title={t('Resume last terminal') + ' · ' + shortcut} disabled={!last || busy}
         onClick={() => last && select(last)}>{t('Resume last terminal')}</button>
     </div>
-    {open && <section className="session-list" aria-label={t('Sessions')}>
+    {open && <section ref={panel} className="session-list" aria-label={t('Sessions')}>
       <div className="session-line">
         <input type="search" autoFocus placeholder={t('Search')} aria-label={t('Search')} value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => {
@@ -173,7 +177,7 @@ export function TerminalSessions({ start, available: ready, rows, scope, session
             const isPinned = pinned.includes(id)
             const isHidden = hidden.includes(id)
             const label = isHidden ? t('Restore terminal') : sessions.closed.includes(id) ? t('Reopen') : t('Open')
-            return <div className="session-line" key={id} role="group" aria-label={row.title}>
+            return <div className="session-line" data-motion-key={id} key={id} role="group" aria-label={row.title}>
               <button className="terminal-action session-title" data-result disabled={busy || row.exited} onClick={() => select(id)} title={row.title}>
                 <span>{row.title}</span><small>{row.exited ? t('Ended') : label}</small>
               </button>
