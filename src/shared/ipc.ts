@@ -517,14 +517,18 @@ export interface ConduitApi {
    * for cancelViewHostFile.
    */
   viewHostFile(path: string, profile?: string, ticket?: string): Promise<{ url: string } | { error: string }>
-  /** Stops a viewer's copy still downloading, by its ticket: the viewer closed or moved to another file. */
+  /**
+   * Stops a viewer's copy still downloading, by its ticket: the viewer closed or moved to another file. The copy it
+   * was showing goes back to the six kept (desktop#2546).
+   */
   cancelViewHostFile(ticket: string): void
   /**
    * Writes a picture, sound, video or PDF staged in the composer (its bytes,
    * base64) for the viewer its chip opens, and gives the copy's address on
-   * the file scheme, or what went wrong (desktop#611).
+   * the file scheme, or what went wrong (desktop#611). `ticket` names the copy
+   * for cancelViewHostFile, as viewHostFile's does.
    */
-  viewStagedFile(name: string, mime: string, base64: string): Promise<{ url: string } | { error: string }>
+  viewStagedFile(name: string, mime: string, base64: string, ticket?: string): Promise<{ url: string } | { error: string }>
   /**
    * Opens a page (.html, .htm, .xhtml) on the Hermes host in a browser: null,
    * or what went wrong (desktop#554). With no `where` the person picks from a

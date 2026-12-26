@@ -60,7 +60,7 @@ import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
-import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
+import { FILE_SCHEME_PRIVILEGES, openPageInBrowser, pageTextForTab, releaseView, serveViewedFiles, viewGuestFile, viewHostFile, viewStagedFile } from './viewFiles'
 import { MAX_FILES_PER_SEND, safeName, type GuestFileRow } from '../shared/guestFiles'
 import { isPagePath, pageDownloadDecision, type PageRead } from '../shared/viewFileRules'
 import { confineNavigation, openLinksInConduit } from './navigation'
@@ -2221,10 +2221,30 @@ function registerIpc(): void {
       }
     }
   }
-  // A viewer's copy still downloading, by the ticket its viewer passed: closing the viewer stops it.
+  // A viewer's copy still downloading, by the ticket its viewer passed: closing the viewer stops it. Once it is shown,
+  // the ticket keeps the copy from being removed while the viewer is open (desktop#2546): the copy goes back to the six
+  // kept when the viewer closes, or when its window or page goes, as the live sockets do.
   const viewCopies = new Map<string, AbortController>()
+  const viewOwners = new LiveOwners()
+  /** A copy a viewer is showing: kept while its ticket lives, and let go with the page that shows it. */
+  const holdView = (sender: Electron.WebContents, ticket: string) => {
+    // A window that closed while the copy was still on its way: no page will ever let this ticket go again.
+    if (sender.isDestroyed()) {
+      releaseView(ticket)
+      return
+    }
+    viewOwners.add(sender.id, ticket)
+    watchPage(sender)
+  }
+  /** The copies the pages of a window showed, once that window or its page goes. */
+  const dropViews = (owner: number) => {
+    for (const ticket of viewOwners.take(owner)) releaseView(ticket)
+  }
   ipcMain.on(IPC.cancelViewHostFile, (_event, ticket: unknown) => {
-    if (typeof ticket === 'string') viewCopies.get(ticket)?.abort()
+    if (typeof ticket !== 'string') return
+    viewCopies.get(ticket)?.abort()
+    viewOwners.remove(ticket)
+    releaseView(ticket)
   })
   const openFailure = (error: unknown) => {
     const code = (error as { code?: unknown } | null)?.code
@@ -2237,7 +2257,8 @@ function registerIpc(): void {
     const key = typeof ticket === 'string' ? ticket : null
     if (key) viewCopies.set(key, cancel)
     try {
-      const url = await viewHostFile(path as string, routes.download, routes.dataUrl, cancel.signal)
+      const url = await viewHostFile(path as string, routes.download, routes.dataUrl, cancel.signal, key ?? undefined)
+      if (url && key) holdView(event.sender, key)
       return url ? { url } : { error: t("Couldn't open this file") }
     } catch (error) {
       return { error: openFailure(error) }
@@ -2245,10 +2266,12 @@ function registerIpc(): void {
       if (key) viewCopies.delete(key)
     }
   })
-  ipcMain.handle(IPC.viewStagedFile, async (_event, name: unknown, mime: unknown, base64: unknown): Promise<{ url: string } | { error: string }> => {
+  ipcMain.handle(IPC.viewStagedFile, async (event, name: unknown, mime: unknown, base64: unknown, ticket: unknown): Promise<{ url: string } | { error: string }> => {
     if (typeof name !== 'string' || typeof mime !== 'string' || typeof base64 !== 'string') return { error: t("Couldn't open this file") }
+    const key = typeof ticket === 'string' ? ticket : null
     try {
-      const url = await viewStagedFile(name, mime, base64)
+      const url = await viewStagedFile(name, mime, base64, key ?? undefined)
+      if (url && key) holdView(event.sender, key)
       return url ? { url } : { error: t("Couldn't open this file") }
     } catch (error) {
       console.warn('Conduit: staged file preview failed', error)
@@ -2473,16 +2496,20 @@ function registerIpc(): void {
   /** Watches a page once for its webContents' life, however many sockets it opens, so listeners don't stack up. */
   const watchPage = (sender: Electron.WebContents) => {
     const owner = sender.id
-    if (watchedPages.has(owner)) return
+    // A page already gone has nothing to watch, and listening on its webContents throws.
+    if (sender.isDestroyed() || watchedPages.has(owner)) return
     watchedPages.add(owner)
     // A reload keeps the webContents, so `destroyed` doesn't fire: the old page's sockets end as the new page starts loading.
     sender.on('did-start-navigation', navigation => {
-      if (replacesPage(navigation)) for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      if (!replacesPage(navigation)) return
+      for (const id of liveOwners.take(owner)) endLive(id, PAGE_RELOADED)
+      dropViews(owner)
     })
-    // A window that goes away takes its call with it.
+    // A window that goes away takes its call with it, and the copies its viewers showed.
     sender.once('destroyed', () => {
       watchedPages.delete(owner)
       for (const id of liveOwners.take(owner)) endLive(id, PAGE_CLOSED)
+      dropViews(owner)
     })
   }
   const keepLive = (sender: Electron.WebContents, socket: WebSocketLike, binary = false, pinged = false): string => {
