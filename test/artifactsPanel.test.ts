@@ -1552,6 +1552,65 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('keeps an undo unsaved when the save timed out but landed (hermes-conduit#5372)', async () => {
+    let text = 'before'
+    let mtime = 100
+    let answer: (() => void) | null = null
+    const saves: { content: string; expected_mtime?: number }[] = []
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime }] }
+      if (path.includes('/workspace/save')) {
+        saves.push(body as { content: string; expected_mtime?: number })
+        const land = () => {
+          text = saves.at(-1)!.content
+          mtime += 100
+          return { ok: true, entry: { mtime } }
+        }
+        if (saves.length > 1) return land()
+        return new Promise((_, reject) => {
+          answer = () => {
+            land()
+            reject(Object.assign(new Error('The host took too long to answer.'), { code: 504 }))
+          }
+        })
+      }
+      if (path.includes('read-text')) return { text }
+      return undefined
+    })
+    const type = (words: string) => {
+      const editor = host.querySelector<HTMLTextAreaElement>('textarea.ws-editor')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, words)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      type('after')
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      type('before')
+      act(() => answer!())
+      await settle()
+      for (const leave of ['Cancel', '‹']) {
+        act(() => button(host, leave)!.click())
+        await settle()
+        act(() => { expect(cancelFrontDialog()).toBe(true) })
+        await settle()
+        expect(host.querySelector<HTMLTextAreaElement>('textarea.ws-editor')?.value).toBe('before')
+      }
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves.map(s => [s.content, s.expected_mtime])).toEqual([['after', 100], ['before', 200]])
+      expect(text).toBe('before')
+      expect(host.querySelector('textarea.ws-editor')).toBeNull()
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('keeps the first Markdown edit when Edit is triggered twice during a slow read', async () => {
     const content = '# Notes'
     const reads: ((value: { text: string }) => void)[] = []
@@ -1625,6 +1684,70 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
       act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click())
       await openRow(host, 'plan.md')
       expect(host.querySelector('.ws-markdown strong')?.textContent).toBe('budget')
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it.each(['changed back to the original', 'changed again'])('asks before Back drops words %s while a save still carries others', async words => {
+    const saves: string[] = []
+    let finish!: () => void
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: 'original' }
+      if (path.includes('/workspace/save')) {
+        saves.push((body as { content: string }).content)
+        return new Promise(resolve => (finish = () => resolve({ ok: true, entry: { mtime: 200 } })))
+      }
+      return undefined
+    })
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.ws-viewer textarea.ws-editor')
+    const type = (text: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), text)
+        editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    const kept = words === 'changed again' ? 'changed again' : 'original'
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      type('changed')
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      type(kept)
+      act(() => button(host, '‹')!.click())
+      await settle()
+      act(() => { expect(cancelFrontDialog()).toBe(true) })
+      await settle()
+      expect(editor()?.value).toBe(kept)
+      await act(async () => finish())
+      await settle()
+      expect(editor()?.value).toBe(kept)
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves).toEqual(['changed', kept])
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('goes Back without a question when the running save carries the words shown', async () => {
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: 'original' }
+      return path.includes('/workspace/save') ? new Promise(() => {}) : undefined
+    })
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      act(() => button(host, '‹')!.click())
+      await settle()
+      expect(cancelFrontDialog()).toBe(false)
+      expect(host.querySelector('.ws-viewer')).toBeNull()
     } finally {
       act(() => root.unmount())
     }

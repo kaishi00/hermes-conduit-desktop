@@ -14,12 +14,12 @@ import { isQuestion } from './stepSummaries'
 import { SHOW_TOOL, boardFrom, type Board } from './boards'
 import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
-import { silenceShown, streamShown } from './silence'
+import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
-import { askAnswer, peerFact, quotedWords, steerWords, withoutNewerRule, withoutTracking, workResultNote, type WorkResultNote } from './workNotes'
+import { askAnswer, askStatus, holdsNote, peerFact, quotedWords, steerWords, withoutNewerRule, withoutTracking, workResultNote, type WorkResultNote } from './workNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
 import { inboundDMRow } from './inboundDMAuthor'
 
@@ -507,11 +507,19 @@ export function flaggedSummary(row: HistoryRow): boolean {
   return flag(row._compressed_summary) || flag(metadataOf(row.metadata)?._compressed_summary)
 }
 
+/** What a user row draws, before its markers are read. Hermes names it in `display_content` where the stored text also holds
+ *  what isn't the user's (a bot's note joined to their message); a page read by HTTP has both, `session.resume` only that.
+ *  It's the words themselves, so nothing in them is taken for scaffolding. Null when nothing is left to draw. */
+function drawnUserText(row: HistoryRow): string | null {
+  if (typeof row.text !== 'string' && typeof row.display_content === 'string') return row.display_content.trim() ? row.display_content : null
+  return withoutCompaction(rowText(row), flaggedSummary(row))
+}
+
 /** A user row's own words as the transcript draws them (Edit and resend, `/undo`'s prefill): the
  *  compaction scaffolding and a summary carrier dropped, Hermes' `typed_ask` preferred, stored
  *  attachment markers cleaned. Null when nothing of the person's is left. */
 export function userWords(row: HistoryRow): string | null {
-  const own = withoutCompaction(rowText(row), flaggedSummary(row))
+  const own = drawnUserText(row)
   if (own === null) return null
   const asked = metadataOf(row.display_metadata)?.typed_ask
   if (typeof asked === 'string' && asked.trim()) return cleanUserText(asked).text
@@ -530,24 +538,70 @@ function userRow(key: string, raw: string, at?: number, typed?: string, stored =
   return userItem(key, raw, at, typed, stored)
 }
 
-export type CoordinatorReceipt = { row_id: number; bytes: number; kind: 'start' | 'send' | 'answer' | 'peer' }
+export type NoteKind = 'start' | 'send' | 'answer' | 'peer'
+/** `joined`: Hermes put several messages in one row, each of its `parts` a note of Conduit's or the user's own words. */
+export type CoordinatorReceipt = { row_id: number; bytes: number; kind: NoteKind | 'joined'; parts?: { kind: NoteKind | 'user'; bytes: number }[] }
 
 // Presentation only. Keep the user carrier intact for queue reconciliation, history and retry.
 export function attributedItem(item: TranscriptItem, rows?: CoordinatorReceipt[]): TranscriptItem {
   const card = provenItem(item, rows ?? [])
-  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of them.
-  return card !== item || rows?.some(r => r.kind === 'start' || r.kind === 'send') ? card : wordedItem(item)
+  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of
+  // them. Nor is a row it did speak of read by its words: a joined one's would put the user's into a bot's card.
+  const told = (r: CoordinatorReceipt) => r.kind === 'start' || r.kind === 'send' || (item.kind === 'user' && r.row_id === item.rowId)
+  return card !== item || rows?.some(told) ? card : wordedItem(item)
+}
+
+/** The host's proof for a row and the exact words it counted; null without exactly one, of the same size. */
+function proofOf(item: TranscriptItem, rows: CoordinatorReceipt[]): { item: UserItem; carrier: string; receipt: CoordinatorReceipt } | null {
+  if (item.kind !== 'user' || !item.rowId || item.pending || (item.attachments?.length && item.carrier === undefined)) return null
+  const carrier = item.carrier ?? item.text
+  const matches = rows.filter(r => r.row_id === item.rowId)
+  return matches.length === 1 && matches[0]!.bytes === new TextEncoder().encode(carrier).length ? { item, carrier, receipt: matches[0]! } : null
+}
+
+function noteCard(kind: NoteKind, words: string, key: string, at?: number): BriefItem | null {
+  const answer = kind === 'answer' ? askAnswer(words) : null
+  const brief = kind === 'start' ? workstreamBrief(words) : kind === 'send' ? coordinatorFollowUp(words) : kind === 'answer' ? (answer ?? askStatus(words)) : peerFact(words)
+  const mark = kind === 'start' ? {} : answer ? { answer: true as const } : { followUp: true as const }
+  return brief ? { kind: 'brief', key, ...brief, ...mark, at } : null
 }
 
 function provenItem(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem {
-  if (item.kind !== 'user' || !item.rowId || item.pending || (item.attachments?.length && item.carrier === undefined)) return item
-  const carrier = item.carrier ?? item.text
-  const matches = rows.filter(r => r.row_id === item.rowId)
-  if (matches.length !== 1 || matches[0]!.bytes !== new TextEncoder().encode(carrier).length) return item
-  const { kind } = matches[0]!
-  const brief = kind === 'start' ? workstreamBrief(carrier) : kind === 'send' ? coordinatorFollowUp(carrier) : kind === 'answer' ? askAnswer(carrier) : peerFact(carrier)
-  const mark = kind === 'start' ? {} : kind === 'answer' ? { answer: true as const } : { followUp: true as const }
-  return brief ? { kind: 'brief', key: item.key, ...brief, ...mark, at: item.at } : item
+  const proof = proofOf(item, rows)
+  return (proof && proof.receipt.kind !== 'joined' && noteCard(proof.receipt.kind, proof.carrier, item.key, proof.item.at)) || item
+}
+
+/** A row Hermes joined from several messages, as those: Conduit's notes as cards, the user's words as theirs. Null unless every part reads. */
+function joinedItems(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem[] | null {
+  const proof = proofOf(item, rows)
+  if (proof?.receipt.kind !== 'joined' || !proof.receipt.parts) return null
+  const bytes = new TextEncoder().encode(proof.carrier)
+  const drawn: TranscriptItem[] = []
+  const files = new Set<string>()
+  let notes = ''
+  let from = 0
+  for (const [n, part] of proof.receipt.parts.entries()) {
+    // One line break between two parts, as Hermes joins them.
+    if (n && bytes[from++] !== 10) return null
+    const words = new TextDecoder().decode(bytes.subarray(from, (from += part.bytes)))
+    // The first keeps the row's key: a jump to the row lands there.
+    const key = drawn.length ? `${item.key}-part${from - part.bytes}` : item.key
+    if (part.kind !== 'user') {
+      const card = noteCard(part.kind, words, key, proof.item.at)
+      if (!card) return null
+      drawn.push(card)
+      notes += `${words}\n`
+    } else if (words.trim()) {
+      const own = userItem(key, words, proof.item.at, undefined, true)
+      for (const file of own?.attachments ?? []) files.add(file.value)
+      // The agent's tapbacks sit once, on the first of the user's words.
+      const reactions = drawn.some(i => i.kind === 'user') ? undefined : proof.item.reactions
+      if (own) drawn.push({ ...own, ...(proof.item.steer ? { steer: true as const } : {}), ...(reactions ? { reactions } : {}) })
+    }
+  }
+  // A file of the row's that no piece draws and no note names is the user's: whole, the row still shows it.
+  if (proof.item.attachments?.some(a => !files.has(a.value) && !(a.value && notes.includes(a.value)))) return null
+  return from === bytes.length && drawn.length ? drawn : null
 }
 
 const worded = new WeakMap<TranscriptItem, TranscriptItem>()
@@ -571,14 +625,24 @@ function wordedItem(item: TranscriptItem): TranscriptItem {
 
 /** A chat's rows as drawn; the same list when none is a card. */
 export function attributedItems(items: TranscriptItem[], rows?: CoordinatorReceipt[]): TranscriptItem[] {
-  const drawn = items.map(item => attributedItem(item, rows))
-  return drawn.every((item, n) => item === items[n]) ? items : drawn
+  // With every proof, not only the joined ones: a row with two is refused, as anywhere.
+  const joined = rows?.some(r => r.kind === 'joined') ? rows : undefined
+  const drawn = items.flatMap(item => (joined && joinedItems(item, joined)) || [attributedItem(item, rows)])
+  return drawn.length === items.length && drawn.every((item, n) => item === items[n]) ? items : drawn
+}
+
+/** The transcript as it's drawn. `turnFrom` is a place in its items, so it moves with the rows above it that draw as several. */
+export function attributedState(state: TranscriptState, rows?: CoordinatorReceipt[]): TranscriptState {
+  const items = attributedItems(state.items, rows)
+  if (items === state.items) return state
+  const { turnFrom } = state
+  return { ...state, items, ...(turnFrom === undefined ? {} : { turnFrom: attributedItems(state.items.slice(0, turnFrom), rows).length }) }
 }
 
 /** The exact words of a row Conduit may have written, when the bubble would show fewer. */
 function carrierOf(raw: string, shown: string): { carrier?: string } {
   const text = raw.trim()
-  return text !== shown && (workstreamBrief(text) || coordinatorFollowUp(text) || askAnswer(text) || peerFact(text)) ? { carrier: text } : {}
+  return text !== shown && (workstreamBrief(text) || coordinatorFollowUp(text) || askAnswer(text) || peerFact(text) || holdsNote(text)) ? { carrier: text } : {}
 }
 
 const REVIEW_PREFIX = '💾 self-improvement review:'
@@ -856,7 +920,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
     const key = row.row_id != null ? `row-${row.row_id}` : nextKey('h')
     switch (row.role) {
       case 'user': {
-        const stored = withoutCompaction(rowText(row), flaggedSummary(row))
+        const stored = drawnUserText(row)
         const own = stored !== null && row.display_kind === 'steer' ? steerWords(stored) : stored
         const meta = metadataOf(row.display_metadata)
         const asked = meta?.typed_ask
@@ -1438,7 +1502,9 @@ export function olderPagesOf(kept: TranscriptState, state: TranscriptState): Tra
  * resume's `inflight.assistant` is everything the turn has streamed, and a
  * turn working through tools has stored its earlier parts as rows of their
  * own, so drawing it whole says them twice (seen on a reconnect mid-turn,
- * desktop#485's hand check). Rows that don't lead the text leave it whole.
+ * desktop#485's hand check). A row leaves off a silence marker its reply opened
+ * with, which the streamed text still has. Rows that don't lead the text leave
+ * it whole.
  */
 export function inflightRemainder(state: TranscriptState, text: string): string {
   let last = -1
@@ -1449,8 +1515,9 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   for (const item of state.items.slice(last + 1)) {
     if (item.kind !== 'assistant' || item.commentaryOf) continue
     const said = item.text.trim()
-    const ahead = rest.trimStart()
     if (!said) continue
+    let ahead = rest.trimStart()
+    if (!ahead.startsWith(said)) ahead = withoutLead(ahead)
     if (!ahead.startsWith(said)) break
     rest = ahead.slice(said.length)
   }
@@ -1659,6 +1726,35 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     return next
   })
   return changed ? { ...state, items } : state
+}
+
+/** Whether two rows' plain values say the same; a field set to undefined is one left out. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((value, i) => sameValue(value, (b as unknown[])[i]))
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  for (const key in left) if (!sameValue(left[key], right[key])) return false
+  for (const key in right) if (right[key] !== undefined && left[key] === undefined) return false
+  return true
+}
+
+/**
+ * The transcript with every row the one on screen already draws the same
+ * kept as that very row: a row is drawn again only when it's another
+ * object, and a chat read again (its copy, its page, then its open) mostly
+ * brings back the rows it had.
+ */
+export function withKeptRows(state: TranscriptState, drawn: TranscriptState): TranscriptState {
+  if (state.items === drawn.items || !state.items.length || !drawn.items.length) return state
+  const held = new Map(drawn.items.map(item => [item.key, item]))
+  const items = state.items.map(item => {
+    const same = held.get(item.key)
+    return same && sameValue(same, item) ? same : item
+  })
+  const unchanged = items.length === drawn.items.length && items.every((item, i) => item === drawn.items[i])
+  return { ...state, items: unchanged ? drawn.items : items }
 }
 
 /** Each call's arguments in a page of `/api/sessions/{id}/messages`, from the assistant rows' tool_calls, by call id. */
@@ -1940,6 +2036,8 @@ export function sideAgentAnswer(event: { type: string; payload?: unknown }): str
  * on its way isn't sent yet, a steer is part of its turn). A steer offers none: `/undo`
  * takes back the whole turn it steers, not the correction alone (desktop#1633). Nor does a
  * message with files, pictures or a recording, which can't come back as they were.
+ * Give it the chat's stored rows, not the drawn ones: a note drawn as a card is a turn to
+ * Hermes too, and a row drawn as several pieces is one.
  */
 export function editTurns(items: readonly TranscriptItem[]): Map<string, number> {
   const turns = new Map<string, number>()

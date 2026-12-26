@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fetch } from '../src/main/auth'
 import { createHostList } from '../src/main/hosts'
-import { KEPT_BACKOFF, KEPT_RPC_METHODS, KeptHosts, keptGuestInviteWritable, keptPinWritable, keptProfileDeleteWritable, keptRpcWritable, MAX_KEPT, STOP_GRACE_MS } from '../src/main/keptHosts'
+import { KEPT_BACKOFF, KEPT_RPC_METHODS, KeptHosts, keptGuestInviteWritable, keptGuestLiveWritable, keptPinWritable, keptProfileDeleteWritable, keptRpcWritable, MAX_KEPT, STOP_GRACE_MS } from '../src/main/keptHosts'
 import { Connection, type SavedConnection } from '../src/main/connection'
 import type { ConnectionStatus, KeptHost } from '../src/shared/ipc'
 import type { WebSocketLike } from '../src/vendor/hermes-shared/json-rpc-gateway'
@@ -761,6 +761,19 @@ describe('group chats in a combined group', () => {
   })
 })
 
+describe("a notification's chat on a dashboard switched away from", () => {
+  it('opens once that dashboard is back, there alone, and never on a later visit', async () => {
+    const { AFTER_SWITCH_MS, openChatAfterSwitch, takeChatAfterSwitch } = await import('../src/renderer/src/state/keptHosts')
+    const chat = { storedId: 'bc-herta', profile: 'herta', title: 'Herta', botChat: true }
+    openChatAfterSwitch('https://a.example', chat, 1_000)
+    expect(takeChatAfterSwitch('https://b.example', 1_500)).toBeNull()
+    expect(takeChatAfterSwitch('https://a.example', 2_000)).toEqual(chat)
+    expect(takeChatAfterSwitch('https://a.example', 2_000)).toBeNull()
+    openChatAfterSwitch('https://a.example', chat, 1_000)
+    expect(takeChatAfterSwitch('https://a.example', 1_001 + AFTER_SWITCH_MS)).toBeNull()
+  })
+})
+
 describe('a switch a dashboard window took', () => {
   it('drops what waited for it, so a later switch there opens none of it', async () => {
     const {
@@ -770,12 +783,16 @@ describe('a switch a dashboard window took', () => {
       newChatAfterSwitch,
       takeNewChatAfterSwitch,
       editProfileAfterSwitch,
-      takeEditProfileAfterSwitch
+      takeEditProfileAfterSwitch,
+      openChatAfterSwitch,
+      takeChatAfterSwitch
     } = await import('../src/renderer/src/state/keptHosts')
     newChatAfterSwitch('https://b.example', { text: 'Hi', profile: 'default', sends: false } as never)
     showProfileAfterSwitch({ host: 'https://c.example', bot: { name: 'raiden' } } as never)
     editProfileAfterSwitch({ host: 'https://b.example', bot: { name: 'mira' } } as never)
+    openChatAfterSwitch('https://b.example', { storedId: 's-1', profile: 'mira' })
     forgetAfterSwitch('https://b.example')
+    expect(takeChatAfterSwitch('https://b.example')).toBeNull()
     expect(takeNewChatAfterSwitch('https://b.example')).toBeNull()
     // The Edit Bot asked for on a switch that didn't happen doesn't open the editor on a later one.
     expect(takeEditProfileAfterSwitch('https://b.example', [{ name: 'mira' }] as never)).toBeNull()
@@ -867,6 +884,16 @@ describe("a far bot's actions through another dashboard's kept connection", () =
     expect(keptProfileDeleteWritable('DELETE', '/api/profiles/%2e%2e/sessions/s1')).toBe(false)
     expect(keptProfileDeleteWritable('DELETE', '/api/profiles/furina%2f..%2fsessions')).toBe(false)
     expect(keptProfileDeleteWritable('DELETE', '/api/sessions/s1')).toBe(false)
+  })
+
+  it("lets only a bot's Live calls switch through while sharing it", () => {
+    const path = '/api/plugins/conduit_push/guests/live'
+    expect(keptGuestLiveWritable('POST', path, { bot: 'furina', enabled: true })).toBe(true)
+    for (const [method, at, body] of [['PATCH', path, { bot: 'furina', enabled: true }], ['POST', path + '?x=1', { bot: 'furina', enabled: true }],
+      ['POST', '/api/plugins/conduit_push/guests', { bot: 'furina', enabled: true }], ['POST', path, { bot: 'furina', enabled: 1 }],
+      ['POST', path, { bot: '../x', enabled: true }], ['POST', path, { bot: 'furina', enabled: true, more: 1 }], ['POST', path, undefined]] as const) {
+      expect(keptGuestLiveWritable(method, at, body)).toBe(false)
+    }
   })
 
   it('lets POST /guests/invites alone through for Share with a guest', () => {

@@ -24,6 +24,7 @@ let holds = 0
 let answers: string[] = []
 let release: ((text: string) => void) | null = null
 const transcribed: string[] = []
+let muted = false
 vi.mock('../src/renderer/src/state/voice', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/voice')>()),
   transcribe: async (_audio: string, mime: string) => {
@@ -52,7 +53,8 @@ beforeEach(() => {
   release = null
   transcribed.length = 0
   localStorage.clear()
-  const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
+  muted = false
+  const track = { stop() {}, getSettings: () => ({}), label: 'mic', get enabled() { return !muted }, set enabled(on: boolean) { muted = !on } }
   ;(navigator as unknown as { mediaDevices: unknown }).mediaDevices = { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) }
   class Context {
     sampleRate = 16000
@@ -176,6 +178,22 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
       const back = sentTo('live-2')
       expect(back).toContain('While the connection was down')
       expect(back).toContain('take the next exit')
+      act(() => root.unmount())
+    })
+  })
+
+  it('ends the call on a goodbye said while it reconnected, with nothing sent for it', async () => {
+    await withRecorder(async () => {
+      answers.push('Hang up.')
+      const { root } = await mount()
+      await hear({ type: 'open', id: 'live-1' })
+      await hear(frame({ setupComplete: {} }, 'live-1'))
+      await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+      await hear({ type: 'open', id: 'live-2' })
+      await hear(frame({ setupComplete: {} }, 'live-2'))
+      expect(transcribed).toEqual(['audio/webm'])
+      expect(sentTo('live-2')).not.toContain('Hang up.')
+      expect(muted).toBe(true)
       act(() => root.unmount())
     })
   })
