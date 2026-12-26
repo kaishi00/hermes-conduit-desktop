@@ -1,0 +1,12 @@
+namespace bloodconduit
+
+test "open_session_id handles missing and valid chat" {
+    let s = UiState {}
+    assert open_session_id(s).is_empty()
+    s.chats.push(SessionListRow { id: "s7", title: "Seven", ..SessionListRow.new() })
+    assert open_session_id(s).is_empty()
+    s.open_index = .Some(0u64)
+    assert open_session_id(s) == "s7"
+    s.open_index = .Some(3u64)
+    assert open_session_id(s).is_empty()
+}

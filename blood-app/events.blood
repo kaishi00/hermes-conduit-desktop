@@ -1,0 +1,204 @@
+namespace bloodconduit
+
+@derive(std.Eq, std.Show)
+pub enum GatewayEvent {
+    MessageStart { session_id: str, segment: str }
+    MessageDelta { text: Option<str>, offset: Option<u64>, segment: Option<str>, session_id: str }
+    MessageInterim { text: str, offset: u64, segment: str, session_id: str }
+    MessageComplete { text: str, offset: u64, segment: str, session_id: str }
+    ToolComplete { name: str, output: str, row_id: str }
+    Error { message: str }
+    Other
+}
+
+pub fn utf16_len(s: str) -> u64 {
+    let n = 0
+    for c in s.chars() {
+        if c > 0xFFFF { n += 2 } else { n += 1 }
+    }
+    n
+}
+
+pub fn parse_event(move frame: InboundFrame) -> GatewayEvent {
+    match frame {
+        .Event { event_type, payload_text, session_id } => parse_event_body(event_type, payload_text, session_id)
+        _ => .Other
+    }
+}
+
+fn parse_event_body(event_type: str, payload: str, move session_id: str) -> GatewayEvent {
+    let c = std.json.Cursor.new(std.bytes.of_str(payload))
+    if event_type == "error" {
+        return .Error { message: try { field_text(c, "message")? } catch { std.json.Bad { .. } => "error" } }
+    }
+    if event_type == "message.delta" {
+        let text = try { delta_text(c)? } catch { std.json.Bad { .. } => .Some("") }
+        let offset = try { delta_offset(c)? } catch { std.json.Bad { .. } => .None }
+        let segment = try { delta_segment(c)? } catch { std.json.Bad { .. } => .None }
+        return .MessageDelta { text, offset, segment, session_id }
+    }
+    let text = try { field_text(c, "text")? } catch { std.json.Bad { .. } => "" }
+    let offset = try { std.json.Cursor.u64_or(c, "offset", 0)? } catch { std.json.Bad { .. } => 0 }
+    let segment = try { std.json.Cursor.str_or(c, "segment", "")? } catch { std.json.Bad { .. } => "" }
+    match event_type {
+        "message.start" => .MessageStart { session_id, segment }
+        "message.interim" => .MessageInterim { text, offset, segment, session_id }
+        "message.complete" => .MessageComplete { text, offset, segment, session_id }
+        "tool.complete" => .ToolComplete {
+            name: try { std.json.Cursor.str_or(c, "name", "")? } catch { std.json.Bad { .. } => "" }
+            output: try { field_text(c, "output")? } catch { std.json.Bad { .. } => "" }
+            row_id: try { std.json.Cursor.str_or(c, "row_id", "")? } catch { std.json.Bad { .. } => "" }
+        }
+        _ => .Other
+    }
+}
+
+/// text:null is a segment boundary; an absent text field is an empty chunk.
+fn delta_text(c: std.json.Cursor) -> Option<str> fails { std.json.Bad } {
+    match std.json.Cursor.get_field(c, "text")? {
+        .Some(tc) => if std.json.Cursor.kind(tc)? is .Null { .None } else { .Some(cursor_text(tc)?) }
+        .None => .Some("")
+    }
+}
+
+fn delta_offset(c: std.json.Cursor) -> Option<u64> fails { std.json.Bad } {
+    match std.json.Cursor.get_field(c, "offset")? {
+        .Some(oc) => if std.json.Cursor.kind(oc)? is .Null { .None } else { .Some(std.json.Cursor.as_u64(oc)?) }
+        .None => .None
+    }
+}
+
+fn delta_segment(c: std.json.Cursor) -> Option<str> fails { std.json.Bad } {
+    match std.json.Cursor.get_field(c, "segment")? {
+        .Some(sc) => if std.json.Cursor.kind(sc)? is .Null { .None } else { .Some(cursor_text(sc)?) }
+        .None => .None
+    }
+}
+
+pub fn reduce_event(move state: AppState, move event: GatewayEvent) -> AppState {
+    match event {
+        .Error { message } => .Error { message: message.clone() }
+        .Other => state
+        _ => match state {
+            .Chat { session_id, rows, streaming, applied_offset, applied_segment } => {
+                reduce_chat(session_id.clone(), rows.clone(), streaming.clone(), applied_offset, applied_segment.clone(), event.clone())
+            }
+            _ => state
+        }
+    }
+}
+
+fn reduce_chat(
+    move session_id: str
+    move rows: Vec<TranscriptMessage>
+    move streaming: str
+    applied_offset: u64
+    move applied_segment: str
+    move event: GatewayEvent
+) -> AppState {
+    match move event {
+        .MessageStart { segment, .. } => {
+            .Chat {
+                session_id
+                rows
+                streaming: ""
+                applied_offset: u64.MAX
+                applied_segment: segment
+            }
+        }
+        .MessageDelta { text, offset, segment, .. } => {
+            if text is .None {
+                // text:null closes the current segment; append nothing.
+                return .Chat { session_id, rows: move rows, streaming, applied_offset: u64.MAX, applied_segment: "" }
+            }
+            let chunk = text ?? ""
+            match offset {
+                .Some(off) => {
+                    let seg = segment ?? ""
+                    let duplicate = applied_offset != u64.MAX && off <= applied_offset
+                        && (seg.is_empty() || seg == applied_segment)
+                    if duplicate {
+                        return .Chat { session_id, rows: move rows, streaming, applied_offset, applied_segment: seg }
+                    }
+                    let buf = streaming
+                    buf.push(chunk)
+                    .Chat { session_id, rows: move rows, streaming: buf, applied_offset: off, applied_segment: seg }
+                }
+                .None => match segment {
+                    .None => {
+                        // No segment and no offset: nothing to dedup against.
+                        let buf = streaming
+                        buf.push(chunk)
+                        .Chat { session_id, rows: move rows, streaming: buf, applied_offset, applied_segment }
+                    }
+                    .Some(seg) => {
+                        let same = seg == applied_segment && applied_offset != u64.MAX
+                        let suffix = if same { utf16_suffix(chunk, applied_offset) } else { chunk }
+                        let buf = streaming
+                        buf.push(suffix)
+                        let next_len = if same { applied_offset + utf16_len(suffix) } else { utf16_len(chunk) }
+                        .Chat { session_id, rows: move rows, streaming: buf, applied_offset: next_len, applied_segment: seg }
+                    }
+                }
+            }
+        }
+        .MessageInterim { text, offset, segment, .. } => {
+            let next_rows = rows
+            let duplicate = applied_offset != u64.MAX && offset <= applied_offset
+                && (segment.is_empty() || segment == applied_segment)
+            if duplicate {
+                return .Chat { session_id, rows: move next_rows, streaming, applied_offset, applied_segment: segment }
+            }
+            let buf = streaming
+            buf.push(text)
+            .Chat {
+                session_id
+                rows: move next_rows
+                streaming: buf
+                applied_offset: offset
+                applied_segment: segment
+            }
+        }
+        .MessageComplete { text, offset, segment, .. } => {
+            let next_rows = rows
+            let already_applied = text.is_empty() || streaming == text
+                || (applied_offset != u64.MAX && offset <= applied_offset)
+            let next_text = if already_applied { streaming } else { append_text(streaming.clone(), text) }
+            if !next_text.is_empty() {
+                next_rows.push(TranscriptMessage { role: "assistant", text: next_text, ..TranscriptMessage.new() })
+            }
+            .Chat { session_id, rows: move next_rows, streaming: "", applied_offset: 0, applied_segment: "" }
+        }
+        .ToolComplete { name, output, row_id } => {
+            let next_rows = rows
+            next_rows.push(TranscriptMessage {
+                role: "tool"
+                name
+                text: output
+                row_id
+                display_kind: "tool"
+                ..TranscriptMessage.new()
+            })
+            .Chat { session_id, rows: move next_rows, streaming, applied_offset, applied_segment }
+        }
+        _ => .Chat { session_id, rows, streaming, applied_offset, applied_segment }
+    }
+}
+
+fn append_text(move a: str, b: str) -> str {
+    a.push(b)
+    a
+}
+
+/// Part of `s` after `skip` UTF-16 code units, cut on a UTF-8 boundary.
+fn utf16_suffix(s: str, skip: u64) -> str {
+    if skip == 0u64 { return s.clone() }
+    let i = 1u64
+    while i < s.len() {
+        if s.is_char_boundary(i) && utf16_len(s[0..i]) >= skip {
+            return s[i..s.len()].clone()
+        }
+        i += 1
+    }
+    ""
+}

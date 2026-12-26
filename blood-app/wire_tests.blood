@@ -1,0 +1,45 @@
+namespace bloodconduit
+
+test "encode request frame" {
+    let frame = encode_request(7, "session.list", "{\"limit\":10}")
+    assert frame == "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session.list\",\"params\":{\"limit\":10}}"
+    assert classify_frame(frame) is .ServerRequest { id: 7, method: "session.list", params_text: "{\"limit\":10}" }
+}
+
+test "classify response result" {
+    let f = classify_frame("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"sessions\":[]}}")
+    assert f is .Response { id: 3, result_text: "{\"sessions\":[]}", error: .None }
+}
+
+test "classify response error" {
+    let f = classify_frame("{\"id\":4,\"error\":{\"code\":-32001,\"message\":\"bad\",\"data\":{\"retry\":true}}}")
+    assert f is .Response { id: 4, result_text: "", error: .Some(e) } && e.code == -32001 && e.message == "bad" && e.data == "{\"retry\":true}"
+}
+
+test "classify response error without data" {
+    let f = classify_frame("{\"id\":5,\"error\":{\"code\":42,\"message\":\"nope\"}}")
+    assert f is .Response { id: 5, error: .Some(e) } && e.code == 42 && e.data == ""
+}
+
+test "classify event" {
+    let f = classify_frame("{\"type\":\"message.delta\",\"payload\":{\"text\":\"hi\"},\"session_id\":\"s1\"}")
+    assert f is .Event { event_type: "message.delta", payload_text: "{\"text\":\"hi\"}", session_id: "s1" }
+}
+
+test "classify event notification" {
+    let f = classify_frame("{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"message.complete\",\"payload\":{\"text\":\"done\"},\"session_id\":\"s9\"}}")
+    assert f is .Event { event_type: "message.complete", payload_text: "{\"text\":\"done\"}", session_id: "s9" }
+}
+
+test "classify server request" {
+    let f = classify_frame("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"approval.request\",\"params\":{\"id\":\"a1\"}}")
+    assert f is .ServerRequest { id: 9, method: "approval.request", params_text: "{\"id\":\"a1\"}" }
+}
+
+test "classify garbage" {
+    assert classify_frame("not json") is .Unknown
+    assert classify_frame("") is .Unknown
+    assert classify_frame("[]") is .Unknown
+    assert classify_frame("{}") is .Unknown
+    assert classify_frame("{\"id\":1,\"method\":\"x\"}") is .Unknown
+}

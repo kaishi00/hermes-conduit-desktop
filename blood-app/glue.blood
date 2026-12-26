@@ -1,0 +1,292 @@
+namespace bloodconduit
+
+/// Linear socket owner kept outside UiState, which must stay Discard for ui.dispatch_with.
+pub struct LiveGateway {
+    pub conn: Option<GatewayConn>
+}
+
+fn gw_err_text(e: GatewayErr) -> str {
+    match e {
+        .Ws(w) => "ws: ${w}"
+        .Rpc { code, message } => "rpc $code: ${message}"
+        .Closed(w) => "closed: ${w}"
+    }
+}
+
+fn dashboard_err_text(e: DashboardErr) -> str {
+    match e {
+        .Http(w) => "http: ${w}"
+        .Status(code) => "dashboard status $code"
+        .NoCookie => "no cookie"
+        .NoTicket => "no ticket"
+        .BadJson(w) => "bad json: ${w}"
+    }
+}
+
+fn open_session_id(s: UiState) -> str {
+    match s.open_index {
+        .Some(i) if i < s.chats.len() => s.chats[i].id.clone()
+        _ => ""
+    }
+}
+
+pub fn drop_conn(move opt: Option<GatewayConn>)
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    match opt {
+        .Some(conn) => close(move conn)
+        .None => ()
+    }
+}
+
+/// Token mode dials straight; open mode scrapes the token from the dashboard HTML.
+pub fn dial_live(
+    move old: Option<GatewayConn>
+    base_raw: str
+    token: str
+) -> Result<(Option<GatewayConn>, Vec<SessionListRow>), str>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call, std.sys.Stdio } {
+    drop_conn(move old)
+    let base = normalize_base_url(base_raw)
+    let resolved = if !token.is_empty() {
+        token.clone()
+    } else {
+        let (status, html, _) = match dashboard_status(base) {
+            .Ok(v) => v
+            .Err(e) => return .Err(dashboard_err_text(e))
+        }
+        if !status_ok(status) { return .Err("dashboard status $status") }
+        match scrape_session_token(html) {
+            .Some(t) => t
+            .None => return .Err("no session token in dashboard")
+        }
+    }
+    let conn = try {
+        dial(base, resolved, private_target(base))?
+    } catch {
+        e => return .Err("dial: ${ws_error_text(e)}")
+    }
+    let deadline = std.sys.Clock.now() + 10_000_000_000u64
+    loop {
+        let t = std.sys.Clock.now()
+        let remaining = if t < deadline { (deadline - t) / 1_000_000u64 } else { 0u64 }
+        match next_incoming(mut conn, remaining) {
+            .Err(e) => {
+                close(move conn)
+                return .Err("gateway ready: ${gw_err_text(e)}")
+            }
+            .Ok(.None) => {
+                close(move conn)
+                return .Err("gateway ready timeout")
+            }
+            .Ok(.Some(frame)) => match frame {
+                .Event { event_type, .. } if event_type == "gateway.ready" => break
+                _ => conn.pending_events.push(frame)
+            }
+        }
+    }
+    match rpc_call(mut conn, "client.capabilities", "{\"server_requests\":true}") {
+        .Err(e) => {
+            close(move conn)
+            return .Err(gw_err_text(e))
+        }
+        .Ok(_) => ()
+    }
+    match sessions_list_text(mut conn) {
+        .Err(e) => {
+            close(move conn)
+            return .Err(gw_err_text(e))
+        }
+        .Ok(text) => .Ok((.Some(conn), decode_session_list(text)))
+    }
+}
+
+/// All live gateway I/O for a connected tick.
+pub fn live_drain(mut s: UiState, move opt: Option<GatewayConn>) -> Option<GatewayConn>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    match opt {
+        .None => .None
+        .Some(conn) => {
+            match s.pending_open {
+                .Some(i) if i < s.chats.len() => {
+                    s.pending_open = .None
+                    let sid = s.chats[i].id.clone()
+                    match resume_text(mut conn, sid) {
+                        .Ok(text) => {
+                            s.rows = decode_transcript(text)
+                            s.gw.applied_offset = u64.MAX
+                            s.gw.applied_segment = ""
+                            s.streaming_text = ""
+                            s.is_streaming = false
+                            s.err = ""
+                            s.gw.last_inbound_ms = std.sys.Clock.now()
+                        }
+                        .Err(e) => s.err = gw_err_text(e)
+                    }
+                }
+                _ => s.pending_open = .None
+            }
+            if s.pending_new_chat {
+                s.pending_new_chat = false
+                match create_text(mut conn, "") {
+                    .Ok(text) => {
+                        let c = std.json.Cursor.new(std.bytes.of_str(text))
+                        let id = try { std.json.Cursor.str_or(c, "session_id", "")? } catch {
+                            std.json.Bad { .. } => {
+                                s.err = "create: bad response"
+                                ""
+                            }
+                        }
+                        if !s.err.is_empty() {
+                            ()
+                        } else if id.is_empty() {
+                            s.err = "create: missing session_id"
+                        } else {
+                            let row = SessionListRow { id, ..SessionListRow.new() }
+                            let inserted = try {
+                                std.Vec.insert(mut s.chats, 0u64, row)?
+                                true
+                            } catch { std.NotFound => false }
+                            if !inserted {
+                                s.err = "create: insert failed"
+                            } else {
+                                s.open_index = .Some(0u64)
+                                s.rows = []
+                                s.streaming_text = ""
+                                s.is_streaming = false
+                                s.err = ""
+                            }
+                        }
+                    }
+                    .Err(e) => s.err = gw_err_text(e)
+                }
+            }
+            if !s.pending_send.is_empty() {
+                let text = std.mem.take(mut s.pending_send)
+                let sid = open_session_id(s)
+                if sid.is_empty() {
+                    s.err = "select a chat first"
+                } else {
+                    let sub = "sub-${s.gw.next_submission}"
+                    s.gw.next_submission += 1
+                    match request_complete_turn(mut conn, sid, text, sub) {
+                        .Ok(_) => {
+                            s.rows.push(TranscriptMessage { role: "user", text, ..TranscriptMessage.new() })
+                            s.gw.last_inbound_ms = std.sys.Clock.now()
+                        }
+                        .Err(e) => s.err = gw_err_text(e)
+                    }
+                }
+            }
+            if s.pending_interrupt {
+                s.pending_interrupt = false
+                let sid = open_session_id(s)
+                if !sid.is_empty() {
+                    match interrupt_text(mut conn, sid) {
+                        .Ok(_) => ()
+                        .Err(e) => s.err = gw_err_text(e)
+                    }
+                }
+            }
+            let count = 0u64
+            loop {
+                if count >= 8u64 { break }
+                match poll_event(mut conn, 0u64) {
+                    .Some(ev) => {
+                        s.gw.last_inbound_ms = std.sys.Clock.now()
+                        apply_event(mut s, move ev)
+                        count += 1
+                    }
+                    .None => break
+                }
+            }
+            let t = std.sys.Clock.now()
+            let failed = false
+            if t >= s.gw.last_ping_ms + 15_000_000_000u64 {
+                s.gw.last_ping_ms = t
+                match send_request(mut conn, "gateway.ping", "{}") {
+                    .Ok(_) => ()
+                    .Err(e) => {
+                        s.err = gw_err_text(e)
+                        failed = true
+                    }
+                }
+            }
+            if t > s.gw.last_inbound_ms + 45_000_000_000u64 {
+                s.err = "gateway liveness timeout"
+                failed = true
+            }
+            if failed {
+                close(move conn)
+                s.connected = false
+                s.status_line = "Reconnecting"
+                s.gw.pending_reconnect = true
+                s.pending_open = .None
+                .None
+            } else {
+                .Some(conn)
+            }
+        }
+    }
+}
+
+fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+/// Headless E2E gate against the fake gateway; never opens a window.
+pub fn smoke(base: str, token: str) -> u8
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio, http.Client, http.ClientFetchCtrl, http.Call } {
+    let (opt, chats) = match dial_live(.None, base, token) {
+        .Ok((opt, chats)) => (opt, chats)
+        .Err(msg) => {
+            say("SMOKE FAIL: ${msg}")
+            return 1u8
+        }
+    }
+    let .Some(conn) = opt else {
+        say("SMOKE FAIL: no connection")
+        return 1u8
+    }
+    say("sessions=${chats.len()}")
+    for i in 0..chats.len() {
+        say(chats[i].title.clone())
+    }
+    if chats.len() == 0u64 {
+        say("SMOKE FAIL: no sessions")
+        close(move conn)
+        return 1u8
+    }
+    let sid = chats[0].id.clone()
+    match resume_text(mut conn, sid) {
+        .Ok(text) => say("resumed_messages=${decode_transcript(text).len()}")
+        .Err(e) => {
+            say("SMOKE FAIL: ${gw_err_text(e)}")
+            close(move conn)
+            return 1u8
+        }
+    }
+    match request_complete_turn(mut conn, sid, "smoke", "sub-smoke") {
+        .Ok(_) => ()
+        .Err(e) => {
+            say("SMOKE FAIL: ${gw_err_text(e)}")
+            close(move conn)
+            return 1u8
+        }
+    }
+    let deadline = std.sys.Clock.now() + 8_000_000_000u64
+    let st = UiState {}
+    st.chats = chats
+    st.open_index = .Some(0u64)
+    loop {
+        let t = std.sys.Clock.now()
+        let remaining = if t < deadline { (deadline - t) / 1_000_000u64 } else { 0u64 }
+        match poll_event(mut conn, remaining) {
+            .Some(ev) => apply_event(mut st, move ev)
+            .None => break
+        }
+    }
+    say("rows=${st.rows.len()} stream=${st.streaming_text} error=${st.err}")
+    say("SMOKE OK")
+    close(move conn)
+    0u8
+}

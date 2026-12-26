@@ -1,0 +1,116 @@
+namespace bloodconduit
+
+pub fn greet() -> str {
+    "hello from bloodconduit\n"
+}
+
+/// Drains UI intents once per 200ms Tick. All I/O belongs here; app.blood's on() is pure.
+pub fn drain_tick(mut s: UiState, move gw: LiveGateway) -> LiveGateway needs { std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call, std.sys.Stdio } {
+    let now = std.sys.Clock.now()
+    let LiveGateway { conn } = move gw
+    let conn = if s.pending_connect {
+        s.pending_connect = false
+        match dial_live(move conn, s.base_url.clone(), s.token.clone()) {
+            .Ok((conn, chats)) => {
+                s.chats = chats
+                s.connected = true
+                s.status_line = "Connected"
+                s.err = ""
+                s.gw.pending_reconnect = false
+                s.gw.attempt = 0
+                s.gw.applied_offset = u64.MAX
+                s.gw.applied_segment = ""
+                s.gw.last_ping_ms = now
+                s.gw.last_inbound_ms = now
+                s.pending_open = s.open_index
+                conn
+            }
+            .Err(msg) => {
+                s.connected = false
+                s.status_line = "Disconnected"
+                s.err = msg
+                s.gw.pending_reconnect = true
+                s.pending_open = .None
+                let empty: Option<GatewayConn> = .None
+                empty
+            }
+        }
+    } else { conn }
+    let conn = if s.pending_disconnect {
+        s.pending_disconnect = false
+        drop_conn(move conn)
+        s.gw.pending_reconnect = false
+        s.open_index = .None
+        s.pending_open = .None
+        s.rows = []
+        s.streaming_text = ""
+        s.is_streaming = false
+        s.status_line = "Disconnected"
+        let empty: Option<GatewayConn> = .None
+        empty
+    } else { conn }
+    let conn = if s.connected { live_drain(mut s, move conn) } else { conn }
+    if s.gw.pending_reconnect && !s.pending_connect {
+        s.gw.pending_reconnect = false
+        s.connected = false
+        s.status_line = "Reconnecting"
+        let ceiling = backoff_ceiling(s.gw.attempt)
+        let r = std.sys.Random.bytes(4u64) ?? [0u8, 0u8, 0u8, 0u8]
+        let ppm = (r[0].to_u64() | (r[1].to_u64() << 8u64) | (r[2].to_u64() << 16u64) | (r[3].to_u64() << 24u64)) % 1000001u64
+        let wait_ms = apply_jitter(ceiling, ppm)
+        // shortcut: backoff sleep blocks the UI thread, move to a spawned task once gateway owns the socket
+        try { std.tasks.sleep(std.time.millis(wait_ms.to_i64()))? } catch { std.tasks.Cancelled => s.err = "reconnect cancelled" }
+        s.gw.attempt += 1
+        s.pending_connect = true
+    }
+    LiveGateway { conn }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig {}), http.Call.FromClient } {
+        let args = std.os.args()
+        if args.len() >= 4 && args[0] == "--smoke" {
+            return smoke(args[1], args[2])
+        }
+        let st = UiState {}
+        for i in 0..args.len() {
+            let a = args[i]
+            if a.starts_with("--token=") {
+                st.token = a[8..].clone()
+            } else if st.base_url.is_empty() {
+                st.base_url = normalize_base_url(a)
+            }
+        }
+        if !st.base_url.is_empty() && !st.token.is_empty() {
+            st.pending_connect = true
+        }
+        let sh = ui.Window.open(1100.0, 720.0, "Blood Conduit", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+        if !sh.is_open() { return 2u8 }
+        defer sh.close()
+        let scene = ui.Scene.new<AppMsg>(1100.0, 720.0)
+        let gw0 = LiveGateway { conn: .None }
+        // seed the first 200ms Tick so heartbeats/polling start without user input
+        ui.dispatch_with(mut scene, mut st, AppMsg.Tick, draw, on)
+        let gw1 = drain_tick(mut st, move gw0)
+        let ev_buf = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+        let gw_end = loop (gw: LiveGateway = gw1) {
+            let into = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 32u64)
+            let alive = sh.poll_inputs_with(200u64, mut into, mut scene, mut st, ui.OutlineText {}, draw, |mut s: UiState, move msg: AppMsg, move cmds: ui.Cmds<AppMsg>| -> ui.Cmds<AppMsg> {
+                let out = on(mut s, move msg, move cmds)
+                out.after(std.time.millis(200), AppMsg.Tick)
+                out
+            })
+            if !alive { break gw }
+            let next = drain_tick(mut st, move gw)
+            scene.invalidate()
+            continue(next)
+        }
+        let LiveGateway { conn } = move gw_end
+        drop_conn(move conn)
+        0u8
+    }
+}
+
+test "greets" {
+    assert greet() == "hello from bloodconduit\n"
+}

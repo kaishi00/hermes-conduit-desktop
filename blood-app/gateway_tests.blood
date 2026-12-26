@@ -1,0 +1,58 @@
+namespace bloodconduit
+
+test "submit params exact JSON" {
+    assert submit_params("s1", "hello", "sub1")
+        == "{\"session_id\":\"s1\",\"text\":\"hello\",\"submission_id\":\"sub1\"}"
+    assert submit_params("s2", "a\"b\n", "sub2")
+        == "{\"session_id\":\"s2\",\"text\":\"a\\\"b\\n\",\"submission_id\":\"sub2\"}"
+}
+
+test "session helper params exact JSON" {
+    assert sessions_list_params() == "{}"
+    assert resume_params("s7") == "{\"session_id\":\"s7\"}"
+    assert create_params("New chat") == "{\"title\":\"New chat\"}"
+    assert interrupt_params("s9") == "{\"session_id\":\"s9\"}"
+    assert create_params("a\"b") == "{\"title\":\"a\\\"b\"}"
+}
+
+test "route_frame matches pending response" {
+    let f = classify_frame("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"ok\":true}}")
+    assert route_frame(f, 3) is .Match { result_text } && result_text == "{\"ok\":true}"
+}
+
+test "route_frame returns rpc error" {
+    let f = classify_frame("{\"id\":4,\"error\":{\"code\":-32001,\"message\":\"bad\"}}")
+    assert route_frame(f, 4) is .RpcError { code, message } && code == -32001 && message == "bad"
+}
+
+test "route_frame ignores other ids and unknown frames" {
+    let f = classify_frame("{\"id\":5,\"result\":{}}")
+    assert route_frame(f, 6) is .Ignore
+    assert route_frame(classify_frame("not json"), 6) is .Ignore
+    assert route_frame(classify_frame("{}"), 6) is .Ignore
+}
+
+test "route_frame stashes events and server requests" {
+    let ev = classify_frame("{\"type\":\"message.delta\",\"payload\":{\"text\":\"hi\"},\"session_id\":\"s1\"}")
+    assert route_frame(ev, 1) is .Stash
+    let req = classify_frame("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"approval.request\",\"params\":{}}")
+    assert route_frame(req, 1) is .Stash
+}
+
+test "dashboard URLs reuse auth normalization" {
+    assert dashboard_url("localhost:8080") == "http://localhost:8080/"
+    assert dashboard_url("https://hermes.example/conduit/") == "https://hermes.example/conduit/"
+    assert password_login_url("127.0.0.1:8080") == "http://127.0.0.1:8080/auth/password-login"
+    assert ws_ticket_url("http://10.0.0.5:9110") == "http://10.0.0.5:9110/api/auth/ws-ticket"
+    assert allow_http_for("localhost:8080")
+    assert !allow_http_for("https://hermes.example")
+    assert allow_http_for("192.168.1.10")
+}
+
+test "ticket extraction and status boundaries" {
+    assert status_ok(200) && status_ok(299)
+    assert !status_ok(199) && !status_ok(300)
+    assert extract_ticket("{\"ticket\":\"t1\"}") is .Ok(t) && t == "t1"
+    assert extract_ticket("{}") is .Err(.NoTicket)
+    assert extract_ticket("not json") is .Err(.BadJson(_))
+}

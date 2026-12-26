@@ -1,0 +1,204 @@
+namespace bloodconduit
+
+@derive(std.Eq, std.Show)
+pub enum AppMsg {
+    Tick
+    ConnectClicked
+    DisconnectClicked
+    NewChatClicked
+    ChatSelected(u64)
+    SendClicked
+    InterruptClicked
+    BaseUrlChanged(str)
+    TokenChanged(str)
+    ComposerChanged(str)
+}
+
+/// Per-tick counters; the linear socket lives in glue.blood's LiveGateway.
+pub struct GatewayClient {
+    pub attempt: u64 = 0
+    pub applied_offset: u64 = u64.MAX
+    pub applied_segment: str = ""
+    pub pending_reconnect: bool = false
+    pub last_ping_ms: u64 = 0
+    pub last_inbound_ms: u64 = 0
+    pub next_submission: u64 = 1
+}
+
+pub struct UiState {
+    pub base_url: str = ""
+    pub token: str = ""
+    pub connected: bool = false
+    pub status_line: str = "Disconnected"
+    pub chats: Vec<SessionListRow> = []
+    pub open_index: Option<u64> = .None
+    pub rows: Vec<TranscriptMessage> = []
+    pub streaming_text: str = ""
+    pub is_streaming: bool = false
+    pub composer: str = ""
+    pub err: str = ""
+    // intents for the main loop to drain; on() never performs I/O
+    pub pending_connect: bool = false
+    pub pending_disconnect: bool = false
+    pub pending_new_chat: bool = false
+    pub pending_open: Option<u64> = .None
+    pub pending_send: str = ""
+    pub pending_interrupt: bool = false
+    pub gw: GatewayClient = GatewayClient {}
+}
+
+pub fn on(mut s: UiState, move msg: AppMsg, move cmds: ui.Cmds<AppMsg>) -> ui.Cmds<AppMsg> {
+    match move msg {
+        .Tick => ()
+        .ConnectClicked => {
+            s.pending_connect = true
+            s.status_line = "Connecting"
+            s.err = ""
+        }
+        .DisconnectClicked => {
+            s.pending_disconnect = true
+            s.connected = false
+            s.status_line = "Disconnected"
+            s.open_index = .None
+            s.pending_open = .None
+            s.streaming_text = ""
+            s.is_streaming = false
+        }
+        .NewChatClicked => s.pending_new_chat = true
+        .ChatSelected(i) => {
+            if select_chat(mut s, i) { s.pending_open = .Some(i) }
+        }
+        .SendClicked => { let _ = send_intent(mut s) }
+        .InterruptClicked => {
+            if s.is_streaming { s.pending_interrupt = true }
+        }
+        .BaseUrlChanged(v) => s.base_url = move v
+        .TokenChanged(v) => s.token = move v
+        .ComposerChanged(v) => s.composer = move v
+    }
+    cmds
+}
+
+pub fn select_chat(mut s: UiState, index: u64) -> bool {
+    if index >= s.chats.len() { return false }
+    s.open_index = .Some(index)
+    s.rows = []
+    s.streaming_text = ""
+    s.is_streaming = false
+    s.err = ""
+    true
+}
+
+pub fn send_intent(mut s: UiState) -> bool {
+    if !s.connected || s.is_streaming || s.composer.is_empty() { return false }
+    s.pending_send = s.composer.clone()
+    s.composer = ""
+    true
+}
+
+pub fn truncate(move s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s }
+    let cut = s.floor_char_boundary(max_bytes)
+    "${s[0..cut]}…"
+}
+
+pub fn transcript_label(m: TranscriptMessage) -> str {
+    let body = if !m.text.is_empty() { m.text } else { m.content }
+    if m.display_kind == "tool" || m.role == "tool" {
+        "⚙ ${m.name} ${body}"
+    } else {
+        "${m.role}: ${body}"
+    }
+}
+
+pub fn apply_event(mut s: UiState, move ev: GatewayEvent) {
+    let stream_flag: Option<bool> = match ev {
+        .MessageStart { .. } => .Some(true)
+        .MessageComplete { .. } => .Some(false)
+        _ => .None
+    }
+    let session_id = match s.open_index {
+        .Some(i) if i < s.chats.len() => s.chats[i].id.clone()
+        _ => ""
+    }
+    let base = AppState.Chat {
+        session_id
+        rows: s.rows.clone()
+        streaming: s.streaming_text.clone()
+        applied_offset: s.gw.applied_offset
+        applied_segment: s.gw.applied_segment.clone()
+    }
+    let next_offset = s.gw.applied_offset
+    let next_segment = s.gw.applied_segment.clone()
+    let next = step(base, AppAction.Event { event: ev })
+    match next {
+        .Chat { rows, streaming, applied_offset, applied_segment } => {
+            s.rows = rows
+            s.streaming_text = streaming
+            s.is_streaming = stream_flag ?? s.is_streaming
+            next_offset = applied_offset
+            next_segment = applied_segment
+        }
+        .Error { message } => s.err = message
+        _ => ()
+    }
+    s.gw.applied_offset = next_offset
+    s.gw.applied_segment = next_segment
+}
+
+pub fn draw(s: UiState, mut v: ui.View<AppMsg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(14.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+        v.row("header", ui.Box { gap: 16.0 }) { mut v =>
+            v.text("title", "Blood Conduit", ui.StyleId.none())
+            v.text("status", s.status_line, ui.StyleId.none())
+        }
+        if !s.err.is_empty() {
+            v.text("error", s.err, ui.StyleId.none())
+        }
+        if !s.connected {
+            v.col("connect", ui.Box { gap: 8.0 }) { mut v =>
+                v.field("base_url", "Base URL", s.base_url, ui.FieldSpec {}, |move x| AppMsg.BaseUrlChanged(move x))
+                v.field("token", "Session token", s.token, ui.FieldSpec {}, |move x| AppMsg.TokenChanged(move x))
+                v.button("connect", "Connect", AppMsg.ConnectClicked)
+                v.text("hint", "Open token login: paste HERMES_DASHBOARD_SESSION_TOKEN from your dashboard", ui.StyleId.none())
+            }
+        } else {
+            v.row("panes", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+                v.col("left", ui.Box { w: .Fixed(280.0), h: .Fill, gap: 6.0 }) { mut v =>
+                    v.row("left_actions", ui.Box { gap: 6.0 }) { mut v =>
+                        v.button("new_chat", "+ New chat", AppMsg.NewChatClicked)
+                        v.button("disconnect", "Disconnect", AppMsg.DisconnectClicked)
+                    }
+                    v.scroll("chat_list", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+                        for i in 0..s.chats.len() {
+                            let item = s.chats[i]
+                            let title = truncate(if item.title.is_empty() { item.id.clone() } else { item.title.clone() }, 48)
+                            let preview = truncate(item.preview.clone(), 72)
+                            let label = if preview.is_empty() { title.clone() } else { "${title} — ${preview}" }
+                            v.button("chat_${i}", label, AppMsg.ChatSelected(i))
+                        }
+                    }
+                }
+                v.col("right", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+                    v.scroll("transcript", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+                        for i in 0..s.rows.len() {
+                            v.text("row_${i}", transcript_label(s.rows[i]), ui.StyleId.none())
+                        }
+                        if s.is_streaming && !s.streaming_text.is_empty() {
+                            v.text("stream", "assistant: ${s.streaming_text}", ui.StyleId.none())
+                        }
+                    }
+                    v.row("composer", ui.Box { gap: 6.0 }) { mut v =>
+                        v.field("composer", "Message", s.composer, ui.FieldSpec {}, |move x| AppMsg.ComposerChanged(move x))
+                        v.button("send", "Send", AppMsg.SendClicked)
+                        if s.is_streaming {
+                            v.button("interrupt", "Stop", AppMsg.InterruptClicked)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

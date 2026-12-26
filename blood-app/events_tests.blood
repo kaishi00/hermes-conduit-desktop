@@ -1,0 +1,141 @@
+namespace bloodconduit
+
+fn chat_state() -> AppState {
+    .Chat {
+        session_id: "s1"
+        rows: []
+        streaming: ""
+        applied_offset: u64.MAX
+        applied_segment: ""
+    }
+}
+
+test "delta and interim dedup by offset" {
+    let s0 = step(chat_state(), .Event { event: .MessageStart { session_id: "s1", segment: "seg1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("hello"), offset: .Some(0), segment: .Some("seg1"), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "hello", applied_offset: 0, .. }
+    let s2 = step(s1, .Event { event: .MessageInterim { text: "hello", offset: 0, segment: "seg1", session_id: "s1" } })
+    assert s2 is .Chat { streaming: "hello", applied_offset: 0, .. }
+    let s3 = step(s2, .Event { event: .MessageDelta { text: .Some(" world"), offset: .Some(5), segment: .Some("seg1"), session_id: "s1" } })
+    assert s3 is .Chat { streaming: "hello world", applied_offset: 5, .. }
+    let s4 = step(s3, .Event { event: .MessageDelta { text: .Some(" world"), offset: .Some(5), segment: .Some("seg1"), session_id: "s1" } })
+    assert s4 is .Chat { streaming: "hello world", applied_offset: 5, .. }
+}
+
+test "UTF-16 offset counts surrogate pairs as two" {
+    assert utf16_len("a😀b") == 4
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("a😀"), offset: .Some(0), segment: .Some(""), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("b"), offset: .Some(3), segment: .Some(""), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "a😀b", applied_offset: 3, .. }
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some("b"), offset: .Some(3), segment: .Some(""), session_id: "s1" } })
+    assert s2 is .Chat { streaming: "a😀b", applied_offset: 3, .. }
+}
+
+test "segment switch resets applied offset" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("old"), offset: .Some(0), segment: .Some("seg1"), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("new"), offset: .Some(0), segment: .Some("seg2"), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "oldnew", applied_offset: 0, applied_segment: "seg2", .. }
+}
+
+test "complete seals and clears streaming" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("hi"), offset: .Some(0), segment: .Some(""), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageComplete { text: "", offset: 2, segment: "", session_id: "s1" } })
+    assert s1 is .Chat { rows, streaming: "", .. } && rows.len() == 1 && rows[0].text == "hi" && rows[0].role == "assistant"
+}
+
+test "complete with final text appends once" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("hi"), offset: .Some(0), segment: .Some(""), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageComplete { text: "!", offset: 2, segment: "", session_id: "s1" } })
+    assert s1 is .Chat { rows, streaming: "", .. } && rows.len() == 1 && rows[0].text == "hi!"
+}
+
+test "tool complete appends tool row" {
+    let s0 = step(chat_state(), .Event { event: .ToolComplete { name: "shell", output: "ok", row_id: "r1" } })
+    assert s0 is .Chat { rows, .. } && rows.len() == 1 && rows[0].role == "tool" && rows[0].name == "shell" && rows[0].text == "ok" && rows[0].row_id == "r1"
+}
+
+test "parse gateway event from frame" {
+    let e = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":\"yo\",\"offset\":7,\"segment\":\"s1\"}", session_id: "abc" })
+    assert e is .MessageDelta { text: .Some("yo"), offset: .Some(7), segment: .Some("s1"), session_id: "abc" }
+    let err = parse_event(.Event { event_type: "error", payload_text: "{\"message\":\"boom\"}", session_id: "" })
+    assert err is .Error { message: "boom" }
+    assert parse_event(.Unknown) is .Other
+}
+
+test "legacy no-offset no-segment deltas concatenate fully" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("Hel"), offset: .None, segment: .None, session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("lo "), offset: .None, segment: .None, session_id: "s1" } })
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some("world"), offset: .None, segment: .None, session_id: "s1" } })
+    assert s2 is .Chat { streaming: "Hello world", applied_offset: u64.MAX, .. }
+    let frame = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":\"Hel\"}", session_id: "s1" })
+    assert frame is .MessageDelta { text: .Some("Hel"), offset: .None, segment: .None, session_id: "s1" }
+    let s3 = step(s2, .Event { event: frame })
+    assert s3 is .Chat { streaming: "Hello worldHel", .. }
+}
+
+test "offset-carrying duplicate chunk dropped once" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("hello"), offset: .Some(0), segment: .Some("seg1"), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("hello"), offset: .Some(0), segment: .Some("seg1"), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "hello", applied_offset: 0, .. }
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some(" world"), offset: .Some(5), segment: .Some("seg1"), session_id: "s1" } })
+    let s3 = step(s2, .Event { event: .MessageDelta { text: .Some(" world"), offset: .Some(5), segment: .Some("seg1"), session_id: "s1" } })
+    assert s3 is .Chat { streaming: "hello world", applied_offset: 5, .. }
+}
+
+test "offset dedup still works when segment field is absent" {
+    let e0 = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":\"hello\",\"offset\":0}", session_id: "s1" })
+    let e1 = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":\"hello\",\"offset\":0}", session_id: "s1" })
+    let e2 = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":\" world\",\"offset\":5}", session_id: "s1" })
+    let s0 = step(chat_state(), .Event { event: e0 })
+    let s1 = step(s0, .Event { event: e1 })
+    let s2 = step(s1, .Event { event: e2 })
+    assert s2 is .Chat { streaming: "hello world", applied_offset: 5, .. }
+}
+
+test "no-offset segment dedups applied prefix by UTF-16 length" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("a😀"), offset: .None, segment: .Some("1"), session_id: "s1" } })
+    assert s0 is .Chat { streaming: "a😀", applied_offset: 3, applied_segment: "1", .. }
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("a😀"), offset: .None, segment: .Some("1"), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "a😀", applied_offset: 3, .. }
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some("a😀b"), offset: .None, segment: .Some("1"), session_id: "s1" } })
+    assert s2 is .Chat { streaming: "a😀b", applied_offset: 4, .. }
+}
+
+test "segment switch resets no-offset segment prefix" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("Hello world"), offset: .None, segment: .Some("1"), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("Second"), offset: .None, segment: .Some("2"), session_id: "s1" } })
+    assert s1 is .Chat { streaming: "Hello worldSecond", applied_offset: 6, applied_segment: "2", .. }
+}
+
+test "parse text null delta as segment boundary" {
+    let e = parse_event(.Event { event_type: "message.delta", payload_text: "{\"text\":null,\"segment\":1}", session_id: "s1" })
+    assert e is .MessageDelta { text: .None, offset: .None, segment: .Some("1"), session_id: "s1" }
+}
+
+test "text null delta resets segment boundary" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("old"), offset: .Some(0), segment: .Some("1"), session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .None, offset: .None, segment: .None, session_id: "s1" } })
+    assert s1 is .Chat { streaming: "old", applied_offset: u64.MAX, applied_segment: "", .. }
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some("new"), offset: .Some(0), segment: .Some("2"), session_id: "s1" } })
+    assert s2 is .Chat { streaming: "oldnew", applied_offset: 0, applied_segment: "2", .. }
+}
+
+test "complete with full legacy text does not duplicate streaming" {
+    let s0 = step(chat_state(), .Event { event: .MessageDelta { text: .Some("Hel"), offset: .None, segment: .None, session_id: "s1" } })
+    let s1 = step(s0, .Event { event: .MessageDelta { text: .Some("lo "), offset: .None, segment: .None, session_id: "s1" } })
+    let s2 = step(s1, .Event { event: .MessageDelta { text: .Some("world"), offset: .None, segment: .None, session_id: "s1" } })
+    let s3 = step(s2, .Event { event: .MessageComplete { text: "Hello world", offset: 0, segment: "", session_id: "s1" } })
+    assert s3 is .Chat { rows, streaming: "", .. } && rows.len() == 1 && rows[0].text == "Hello world"
+}
+
+test "fake gateway frame sequence streams full reply" {
+    let types = ["message.start", "message.delta", "message.delta", "message.delta", "message.complete"]
+    let payloads = ["{\"text\":\"\"}", "{\"text\":\"Hel\"}", "{\"text\":\"lo \"}", "{\"text\":\"world\"}", "{\"text\":\"Hello world\",\"status\":\"complete\"}"]
+    let state = chat_state()
+    let i = 0u64
+    while i < payloads.len() {
+        state = step(move state, .Event { event: parse_event(.Event { event_type: types[i].clone(), payload_text: payloads[i].clone(), session_id: "s1" }) })
+        i += 1
+    }
+    assert state is .Chat { rows, streaming: "", .. } && rows.len() == 1 && rows[0].text == "Hello world"
+}

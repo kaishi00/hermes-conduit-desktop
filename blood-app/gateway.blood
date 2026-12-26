@@ -1,0 +1,338 @@
+namespace bloodconduit
+
+@derive(std.Eq, std.Show)
+pub enum GatewayErr {
+    Ws(str)
+    Rpc { code: i64, message: str }
+    Closed(str)
+}
+
+/// Single-owner connection: http.WsConn is structurally linear, so this struct
+/// stays on one thread and never goes through a Channel.
+pub struct GatewayConn {
+    pub conn: http.WsConn
+    pub next_id: u64 = 1
+    pub pending_events: Vec<InboundFrame> = []
+}
+
+@derive(std.Eq, std.Show)
+pub enum Route {
+    Match { result_text: str }
+    RpcError { code: i64, message: str }
+    Stash
+    Ignore
+}
+
+pub fn route_frame(move frame: InboundFrame, pending_id: u64) -> Route {
+    match frame {
+        .Response { id, result_text, error } => {
+            if id != pending_id { return .Ignore }
+            match error {
+                .Some(e) => .RpcError { code: e.code, message: e.message }
+                .None => .Match { result_text }
+            }
+        }
+        .Event { .. } => .Stash
+        .ServerRequest { .. } => .Stash
+        .Unknown => .Ignore
+    }
+}
+
+pub fn private_target(base_url: str) -> bool {
+    let norm = normalize_base_url(base_url)
+    let (_, rest) = split_scheme(norm)
+    is_private_host(host_of(authority_of(rest)))
+}
+
+pub fn ws_error_text(e: http.WsConnError) -> str {
+    match e {
+        .Protocol(w) => ws_protocol_text(w)
+        .Transport(f) => fetch_kind_text(f)
+    }
+}
+
+fn ws_protocol_text(e: http.WsError) -> str {
+    match e {
+        .BadUrl { .. } => "bad ws url"
+        .BadHeader { .. } => "bad ws header"
+        .BadUpgrade { .. } => "bad ws upgrade"
+        .BadAcceptKey => "bad ws accept key"
+        .HeaderTooLarge { .. } => "ws header too large"
+        .MaskedServerFrame => "masked server frame"
+        .FragmentedControl => "fragmented control frame"
+        .ControlTooLarge { .. } => "ws control too large"
+        .UnexpectedContinuation => "unexpected continuation"
+        .InterleavedDataFrame => "interleaved data frame"
+        .InvalidUtf8 => "invalid utf8"
+        .TooLarge { .. } => "ws message too large"
+        .MalformedFrame => "malformed ws frame"
+        .InvalidState => "invalid ws state"
+    }
+}
+
+fn fetch_kind_text(e: http.FetchError) -> str {
+    match e {
+        .BadUrl { .. } => "bad url"
+        .Insecure { .. } => "insecure url"
+        .Downgrade { .. } => "downgrade"
+        .BadRedirect { .. } => "bad redirect"
+        .TooManyRedirects { .. } => "too many redirects"
+        .NoAddress { .. } => "no address"
+        .BadAddress { .. } => "bad address"
+        .UnsupportedAddress { .. } => "unsupported address"
+        .PrivateAddress { .. } => "private address"
+        .Timeout {} => "timeout"
+        .Cancelled {} => "cancelled"
+        .Network { .. } => "network"
+        .Tls { .. } => "tls"
+        .Reply { .. } => "bad reply"
+        .TooLarge { .. } => "too large"
+        .Short {} => "short"
+    }
+}
+
+fn closed_text(c: http.WsClosed) -> str {
+    match c {
+        .Clean(.NoStatus) => "closed by peer"
+        .Clean(.Status { code, .. }) => "closed by peer ($code)"
+        .Abnormal => "connection dropped"
+    }
+}
+
+/// `token_or_ticket` defaults to a session token; prefix "ticket:" selects a ticket.
+pub fn dial(
+    base_url: str
+    token_or_ticket: str
+    allow_insecure: bool
+) -> GatewayConn
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+fails { http.WsConnError } {
+    let (token, ticket) = if token_or_ticket.starts_with("ticket:") {
+        ("", token_or_ticket[7..].clone())
+    } else if token_or_ticket.starts_with("token:") {
+        (token_or_ticket[6..].clone(), "")
+    } else {
+        (token_or_ticket.clone(), "")
+    }
+    let url = build_ws_url(base_url, token, ticket)
+    let conn = http.WsConn.connect(
+        url
+        [("X-Conduit-Client", "conduit"), ("X-Conduit-Platform", "desktop")]
+        Option.None
+        http.WsDialConfig {
+            allow_insecure
+            allow_private_ips: private_target(base_url)
+            connect_timeout_ms: 10000
+        }
+    )?
+    GatewayConn { conn, next_id: 1, pending_events: [] }
+}
+
+pub fn close(move owner: GatewayConn) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let GatewayConn { conn, .. } = move owner
+    http.WsConn.close(move conn, http.WsClose.NoStatus, 1000)
+}
+
+pub fn next_incoming(
+    mut owner: GatewayConn
+    deadline_ms: u64
+) -> Result<Option<InboundFrame>, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), deadline_ms)
+    loop {
+        let ev = try {
+            http.WsConn.next_event(mut owner.conn, deadline)?
+        } catch {
+            e => return .Err(.Ws(ws_error_text(e)))
+        }
+        match ev {
+            .None => return .Ok(.None)
+            .Some(.Opened { .. }) => ()
+            .Some(.Ping(_)) => ()
+            .Some(.Pong(_)) => ()
+            .Some(.Message(.Text(text))) => return .Ok(.Some(classify_frame(text)))
+            .Some(.Message(.Binary(_))) => ()
+            .Some(.Closed(c)) => return .Err(.Closed(closed_text(c)))
+        }
+    }
+}
+
+pub fn send_request(
+    mut owner: GatewayConn
+    method: str
+    params_json: str
+) -> Result<u64, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let id = owner.next_id
+    owner.next_id += 1
+    let text = encode_request(id, method, params_json)
+    let deadline = http.read_deadline(std.sys.Clock.now(), 10000)
+    try {
+        http.WsConn.send_text(mut owner.conn, text, deadline)?
+    } catch {
+        e => return .Err(.Ws(ws_error_text(e)))
+    }
+    .Ok(id)
+}
+
+fn take_response(mut frames: Vec<InboundFrame>, pending_id: u64) -> Option<Result<str, GatewayErr>> {
+    let i = 0
+    while i < frames.len() {
+        match frames[i] {
+            .Response { id, .. } if id == pending_id => {
+                let removed = frames.try_remove(i) ?? .Response { id: 0, result_text: "", error: .None }
+                match removed {
+                    .Response { result_text, error, .. } => match error {
+                        .Some(e) => return .Some(.Err(.Rpc { code: e.code, message: e.message }))
+                        .None => return .Some(.Ok(result_text))
+                    }
+                    _ => ()
+                }
+            }
+            _ => ()
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn rpc_call(
+    mut owner: GatewayConn
+    method: str
+    params: str
+) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let id = match send_request(mut owner, method, params) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    loop {
+        match take_response(mut owner.pending_events, id) {
+            .Some(result) => return result
+            .None => ()
+        }
+        match next_incoming(mut owner, 10000) {
+            .Err(e) => return .Err(e)
+            .Ok(.None) => return .Err(.Closed("rpc timeout"))
+            .Ok(.Some(frame)) => match route_frame(frame.clone(), id) {
+                .Match { result_text } => return .Ok(result_text)
+                .RpcError { code, message } => return .Err(.Rpc { code, message })
+                .Stash => owner.pending_events.push(frame)
+                .Ignore => ()
+            }
+        }
+    }
+}
+
+pub fn answer_server_request(
+    mut owner: GatewayConn
+    frame: InboundFrame
+) -> Result<(), GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let .ServerRequest { id, method, .. } = frame else { return .Ok(()) }
+    let text = if method == "gateway.ping" {
+        "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+    } else {
+        "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}"
+    }
+    let deadline = http.read_deadline(std.sys.Clock.now(), 10000)
+    try {
+        http.WsConn.send_text(mut owner.conn, text, deadline)?
+    } catch {
+        e => return .Err(.Ws(ws_error_text(e)))
+    }
+    .Ok(())
+}
+
+/// Non-blocking poll of stashed events; returns None when nothing is ready.
+pub fn poll_event(
+    mut owner: GatewayConn
+    deadline_ms: u64
+) -> Option<GatewayEvent>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    loop {
+        let frame = if owner.pending_events.len() > 0 {
+            owner.pending_events.remove(0) ?? break .None
+        } else {
+            match next_incoming(mut owner, deadline_ms) {
+                .Ok(.Some(f)) => f
+                _ => return .None
+            }
+        }
+        match frame {
+            .Event { .. } => return .Some(parse_event(frame))
+            .ServerRequest { .. } => {
+                let _ = answer_server_request(mut owner, frame)
+                continue
+            }
+            _ => continue
+        }
+    }
+}
+
+@derive(std.Json)
+pub struct SubmitParams {
+    pub session_id: str
+    pub text: str
+    pub submission_id: str
+}
+
+@derive(std.Json)
+pub struct SessionIdParams {
+    pub session_id: str
+}
+
+@derive(std.Json)
+pub struct CreateParams {
+    pub title: str
+}
+
+pub fn submit_params(session_id: str, text: str, submission_id: str) -> str {
+    std.json.encode(SubmitParams { session_id: session_id.clone(), text: text.clone(), submission_id: submission_id.clone() })
+}
+
+pub fn sessions_list_params() -> str {
+    "{}"
+}
+
+pub fn resume_params(id: str) -> str {
+    std.json.encode(SessionIdParams { session_id: id.clone() })
+}
+
+pub fn create_params(title: str) -> str {
+    std.json.encode(CreateParams { title: title.clone() })
+}
+
+pub fn interrupt_params(id: str) -> str {
+    std.json.encode(SessionIdParams { session_id: id.clone() })
+}
+
+pub fn request_complete_turn(
+    mut owner: GatewayConn
+    session_id: str
+    text: str
+    submission_id: str
+) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    rpc_call(mut owner, "prompt.submit", submit_params(session_id, text, submission_id))
+}
+
+pub fn sessions_list_text(mut owner: GatewayConn) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    rpc_call(mut owner, "session.list", sessions_list_params())
+}
+
+pub fn resume_text(mut owner: GatewayConn, id: str) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    rpc_call(mut owner, "session.resume", resume_params(id))
+}
+
+pub fn create_text(mut owner: GatewayConn, title: str) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    rpc_call(mut owner, "session.create", create_params(title))
+}
+
+pub fn interrupt_text(mut owner: GatewayConn, id: str) -> Result<str, GatewayErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    rpc_call(mut owner, "session.interrupt", interrupt_params(id))
+}

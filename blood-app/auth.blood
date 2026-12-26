@@ -1,0 +1,133 @@
+namespace bloodconduit
+
+pub fn is_private_host(host: str) -> bool {
+    let h = std.text.ascii_lower_str(host)
+    if h == "localhost" || h.ends_with(".localhost") || h == "::1" { return true }
+    if h.starts_with("10.") || h.starts_with("192.168.") || h.starts_with("100.64.") { return true }
+    if h.starts_with("127.") || h.starts_with("fc") || h.starts_with("fd") || h.starts_with("fe80") { return true }
+    if h.starts_with("172.") {
+        let parts = h.split(".")
+        if parts.len() >= 2 {
+            let second = std.text.ascii_lower_str(parts[1])
+            if second == "16" || second == "17" || second == "18" || second == "19"
+                || second == "20" || second == "21" || second == "22" || second == "23"
+                || second == "24" || second == "25" || second == "26" || second == "27"
+                || second == "28" || second == "29" || second == "30" || second == "31" {
+                return true
+            }
+        }
+    }
+    false
+}
+
+fn split_scheme(s: str) -> (str, str) {
+    if s.starts_with("https://") { ("https", s[8..].clone()) }
+    else if s.starts_with("wss://") { ("https", s[6..].clone()) }
+    else if s.starts_with("http://") { ("http", s[7..].clone()) }
+    else if s.starts_with("ws://") { ("http", s[5..].clone()) }
+    else { ("", s.clone()) }
+}
+
+pub fn normalize_base_url(raw: str) -> str {
+    let s = raw.trim()
+    let (scheme, rest) = split_scheme(s)
+    let clean = trim_trailing_slashes(rest.split("#")[0].split("?")[0])
+    let authority = authority_of(clean)
+    let final_scheme = if !scheme.is_empty() { scheme } else if is_private_host(host_of(authority)) { "http" } else { "https" }
+    "$final_scheme://$clean"
+}
+
+fn trim_trailing_slashes(s: str) -> str {
+    loop (i: u64 = s.len()) {
+        if i == 0 { break "" }
+        if s.byte(i - 1) != 47 { break s[0..i].clone() }
+        continue(i - 1)
+    }
+}
+
+fn authority_of(s: str) -> str {
+    let host_part = s.split("/")[0]
+    if host_part.starts_with("[") {
+        let parts = host_part.split("]")
+        if parts.len() >= 2 {
+            let after = parts[1]
+            if after.starts_with(":") {
+                return std.text.concat(std.text.concat(parts[0], "]"), after.split("/")[0])
+            }
+            return std.text.concat(parts[0], "]")
+        }
+    }
+    host_part.clone()
+}
+
+fn host_of(authority: str) -> str {
+    if authority.starts_with("[") {
+        let parts = authority.split("]")
+        if parts.len() >= 2 { return parts[0].split("[")[1].clone() }
+    }
+    authority.split(":")[0].clone()
+}
+
+pub fn url_encode(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let unreserved = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+            || c == 45 || c == 95 || c == 46 || c == 126
+        if unreserved {
+            out.push_byte(c)
+        } else {
+            out.push_str("%")
+            out.push_str(std.text.fmt_hex_u64_upper(c.to_u64(), 2))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn build_ws_url(base: str, token: str, ticket: str) -> str {
+    let norm = normalize_base_url(base)
+    let ws_scheme = if norm.starts_with("https://") { "wss" } else { "ws" }
+    let (_, rest) = split_scheme(norm)
+    let origin = "$ws_scheme://${authority_of(rest)}"
+    let cred = if !ticket.is_empty() {
+        "ticket=${url_encode(ticket)}"
+    } else if !token.is_empty() {
+        "token=${url_encode(token)}"
+    } else {
+        ""
+    }
+    if cred.is_empty() {
+        "$origin/api/ws"
+    } else {
+        "$origin/api/ws?$cred"
+    }
+}
+
+pub fn scrape_session_token(html: str) -> Option<str> {
+    let after_marker = html.split("__HERMES_SESSION_TOKEN__")
+    if after_marker.len() < 2 { return .None }
+    let after_eq = after_marker[1].split("=")
+    if after_eq.len() < 2 { return .None }
+    let s = after_eq[1]
+    let i = loop (k: u64 = 0) {
+        if k >= s.len() { break k }
+        let b = s.byte(k)
+        if b == 32 || b == 9 || b == 10 || b == 13 { continue(k + 1) }
+        break k
+    }
+    if i >= s.len() { return .None }
+    let q = s.byte(i)
+    if q != 39 && q != 34 { return .None }
+    let out = std.bytes.Bytes.new()
+    loop (j: u64 = i + 1) {
+        if j >= s.len() { return .None }
+        let b = s.byte(j)
+        if b == q { break }
+        if b == 39 || b == 34 || b == 10 { return .None }
+        out.push_byte(b)
+        continue(j + 1)
+    }
+    let tok = out.to_str() ?? ""
+    if tok.is_empty() { return .None }
+    .Some(tok)
+}

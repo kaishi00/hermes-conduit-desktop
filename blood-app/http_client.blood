@@ -1,0 +1,144 @@
+namespace bloodconduit
+
+@derive(std.Eq, std.Show)
+pub enum DashboardErr {
+    Http(str)
+    Status(u16)
+    NoCookie
+    NoTicket
+    BadJson(str)
+}
+
+@derive(std.Json)
+struct PasswordLoginBody {
+    provider: str = "basic"
+    username: str
+    password: str
+}
+
+pub fn dashboard_url(base: str) -> str {
+    "${normalize_base_url(base)}/"
+}
+
+pub fn password_login_url(base: str) -> str {
+    "${normalize_base_url(base)}/auth/password-login"
+}
+
+pub fn ws_ticket_url(base: str) -> str {
+    "${normalize_base_url(base)}/api/auth/ws-ticket"
+}
+
+fn allow_http_for(base: str) -> bool {
+    private_target(base)
+}
+
+fn cookie_jar(resp: http.ClientResponse) -> str {
+    let pairs = http.ClientHeaders.get_all(resp.headers, "set-cookie")
+    let out = std.bytes.Bytes.new()
+    for entry in pairs {
+        let pair = entry.split(";")[0].trim()
+        if !pair.is_empty() {
+            if !out.is_empty() { out.push_str("; ") }
+            out.push_str(pair)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+fn body_text(resp: http.ClientResponse) -> str {
+    std.text.from_utf8_slice(resp.body) ?? ""
+}
+
+pub fn status_ok(status: u16) -> bool {
+    status >= 200 && status < 300
+}
+
+fn conduit_headers(move req: http.ClientRequest) -> Result<http.ClientRequest, DashboardErr> {
+    let r = try {
+        req.with_header("X-Conduit-Client", "conduit")?
+    } catch {
+        e => return .Err(.Http("invalid header"))
+    }
+    let r = try {
+        r.with_header("X-Conduit-Platform", "desktop")?
+    } catch {
+        e => return .Err(.Http("invalid header"))
+    }
+    .Ok(r)
+}
+
+fn execute(req: http.ClientRequest, base: str) -> Result<http.ClientResponse, DashboardErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call } {
+    provide {
+        http.ClientFetch(http.ClientFetchConfig {
+            allow_http: allow_http_for(base)
+            allow_private_ips: true
+        })
+        http.Call.FromClient
+    } {
+        let res = try { http.Call.execute(req)? } catch {
+            e => return .Err(.Http("http request failed"))
+        }
+        .Ok(res)
+    }
+}
+
+pub fn dashboard_status(base_url: str) -> Result<(u16, str, str), DashboardErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call } {
+    let req = match conduit_headers(http.ClientRequest.get(dashboard_url(base_url))) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    let resp = match execute(req, base_url) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    let text = body_text(resp)
+    let cookie = cookie_jar(resp)
+    .Ok((resp.status, text, cookie))
+}
+
+pub fn password_login(base: str, user: str, pass: str) -> Result<str, DashboardErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call } {
+    let body = std.json.encode(PasswordLoginBody { username: user.clone(), password: pass.clone() })
+    let req = match conduit_headers(http.ClientRequest.post(password_login_url(base))) {
+        .Ok(r) => r.with_json_body(body)
+        .Err(e) => return .Err(e)
+    }
+    let resp = match execute(req, base) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    if !status_ok(resp.status) { return .Err(.Status(resp.status)) }
+    let cookie = cookie_jar(resp)
+    if cookie.is_empty() { return .Err(.NoCookie) }
+    .Ok(cookie)
+}
+
+pub fn mint_ticket(base: str, cookie: str) -> Result<str, DashboardErr>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, http.ClientFetchCtrl, http.Call } {
+    let with_cookie = try {
+        http.ClientRequest.post(ws_ticket_url(base)).with_header("Cookie", cookie)?
+    } catch {
+        e => return .Err(.Http("invalid header"))
+    }
+    let req = match conduit_headers(with_cookie) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    let resp = match execute(req, base) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    if !status_ok(resp.status) { return .Err(.Status(resp.status)) }
+    extract_ticket(body_text(resp))
+}
+
+fn extract_ticket(body: str) -> Result<str, DashboardErr> {
+    let c = std.json.Cursor.new(std.bytes.of_str(body))
+    let ticket = try { std.json.Cursor.str_or(c, "ticket", "")? } catch {
+        std.json.Bad { .. } => return .Err(.BadJson("invalid ticket response"))
+    }
+    if ticket.is_empty() { return .Err(.NoTicket) }
+    .Ok(ticket)
+}

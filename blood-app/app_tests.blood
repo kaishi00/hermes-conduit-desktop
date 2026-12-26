@@ -1,0 +1,141 @@
+namespace bloodconduit
+
+fn ui_state() -> UiState {
+    UiState {
+        base_url: "http://127.0.0.1:8765"
+        token: "tok"
+        connected: true
+        status_line: "Connected"
+        chats: [
+            SessionListRow { id: "s1", title: "First chat", preview: "hello", ..SessionListRow.new() }
+            SessionListRow { id: "s2", title: "Second chat", preview: "world", ..SessionListRow.new() }
+        ]
+        composer: "hi there"
+    }
+}
+
+test "chat_selected clamps out-of-range indices" {
+    let s = ui_state()
+    assert select_chat(mut s, 1u64)
+    assert s.open_index == .Some(1u64)
+    assert !select_chat(mut s, 2u64)
+    assert s.open_index == .Some(1u64)
+    assert !select_chat(mut s, u64.MAX)
+}
+
+test "select_chat resets transcript and error" {
+    let s = ui_state()
+    s.rows.push(TranscriptMessage { role: "user", text: "old", ..TranscriptMessage.new() })
+    s.err = "stale error"
+    s.streaming_text = "partial"
+    s.is_streaming = true
+    assert select_chat(mut s, 0u64)
+    assert s.rows.len() == 0u64 && s.streaming_text.is_empty() && !s.is_streaming && s.err.is_empty()
+}
+
+test "send_intent clears composer only when connected and not streaming" {
+    let s = ui_state()
+    s.connected = false
+    assert !send_intent(mut s)
+    assert s.composer == "hi there" && s.pending_send.is_empty()
+
+    let s2 = ui_state()
+    s2.composer = ""
+    assert !send_intent(mut s2)
+    assert s2.pending_send.is_empty()
+
+    let s3 = ui_state()
+    s3.is_streaming = true
+    assert !send_intent(mut s3)
+    assert s3.composer == "hi there"
+
+    assert !send_intent(mut s3)
+    assert s3.composer == "hi there"
+
+    s3.is_streaming = false
+    assert send_intent(mut s3)
+    assert s3.composer.is_empty() && s3.pending_send == "hi there"
+}
+
+test "on emits intents without I/O" {
+    let s = ui_state()
+    let cmds = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.ConnectClicked, move cmds)
+    assert s.pending_connect
+
+    let c2 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.ComposerChanged("typed"), move c2)
+    assert s.composer == "typed"
+
+    let c3 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.SendClicked, move c3)
+    assert s.pending_send == "typed" && s.composer.is_empty()
+
+    let c4 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.InterruptClicked, move c4)
+    assert !s.pending_interrupt
+
+    s.is_streaming = true
+    let c5 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.InterruptClicked, move c5)
+    assert s.pending_interrupt
+
+    let c6 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.DisconnectClicked, move c6)
+    assert s.pending_disconnect && !s.connected
+}
+
+test "transcript_label formats chat and tool rows" {
+    let user = TranscriptMessage { role: "user", text: "hello", ..TranscriptMessage.new() }
+    assert transcript_label(user) == "user: hello"
+    let content_only = TranscriptMessage { role: "assistant", content: "from content", ..TranscriptMessage.new() }
+    assert transcript_label(content_only) == "assistant: from content"
+    let tool = TranscriptMessage { role: "tool", name: "bash", text: "ls -la", display_kind: "tool", ..TranscriptMessage.new() }
+    assert transcript_label(tool) == "⚙ bash ls -la"
+}
+
+test "truncate respects char boundaries" {
+    assert truncate("abc", 10u64) == "abc"
+    assert truncate("héllo", 3u64) == "hé…"
+    assert truncate("日本語", 3u64) == "日…"
+}
+
+test "apply_event drives streaming and tool rows through reduce_event" {
+    let s = ui_state()
+    assert select_chat(mut s, 0u64)
+    apply_event(mut s, GatewayEvent.MessageStart { session_id: "s1", segment: "a" })
+    assert s.is_streaming
+    apply_event(mut s, GatewayEvent.MessageDelta { text: .Some("hel"), offset: .Some(3u64), segment: .Some("a"), session_id: "s1" })
+    assert s.streaming_text == "hel"
+    apply_event(mut s, GatewayEvent.MessageDelta { text: .Some("hel"), offset: .Some(3u64), segment: .Some("a"), session_id: "s1" })
+    assert s.streaming_text == "hel"
+    apply_event(mut s, GatewayEvent.MessageComplete { text: "", offset: 3u64, segment: "a", session_id: "s1" })
+    assert !s.is_streaming && s.streaming_text.is_empty()
+    assert s.rows.len() == 1u64 && transcript_label(s.rows[0]) == "assistant: hel"
+    apply_event(mut s, GatewayEvent.ToolComplete { name: "bash", output: "ok", row_id: "r1" })
+    assert s.rows.len() == 2u64 && transcript_label(s.rows[1]) == "⚙ bash ok"
+    apply_event(mut s, GatewayEvent.Error { message: "boom" })
+    assert s.err == "boom"
+}
+
+test "ChatSelected queues resume intent and disconnect clears it" {
+    let s = ui_state()
+    let c = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.ChatSelected(1u64), move c)
+    assert s.open_index == .Some(1u64) && s.pending_open == .Some(1u64)
+
+    let c2 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.ChatSelected(9u64), move c2)
+    assert s.pending_open == .Some(1u64)
+
+    let c3 = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.DisconnectClicked, move c3)
+    assert s.pending_open is .None && !s.connected
+}
+
+test "draw and on typecheck" {
+    let s = ui_state()
+    let c = ui.Cmds.new<AppMsg>()
+    let _ = on(mut s, AppMsg.Tick, move c)
+    assert true
+}

@@ -32,7 +32,7 @@ if [[ "$SKIP_NATIVE" != "1" ]]; then
       fi
     fi
     for pkg in wayland-client xkbcommon freetype2 harfbuzz fontconfig vulkan; do
-      if ! pkg-config --exists "$pkg" 2>/dev/null; then
+      if [[ "${REQUIRE_UI_DEPS:-0}" == "1" ]] && ! pkg-config --exists "$pkg" 2>/dev/null; then
         missing+=("pkg-config package '$pkg'")
       fi
     done
@@ -92,9 +92,9 @@ if [[ "$SKIP_NATIVE" == "1" ]]; then
 # Blood Conduit ${VERSION} (placeholder package)
 
 Native binary was not built (SKIP_NATIVE=1 or prerequisites unavailable).
-Required to build natively: blood (v0.0.23), clang >= 19, Vulkan, and
-pkg-config packages: wayland-client, xkbcommon, freetype2, harfbuzz,
-fontconfig, vulkan.
+Required to build natively: blood (v0.0.23), clang >= 19 (BLOOD_CC or PATH).
+Windowed UI additionally needs: wayland-client, xkbcommon, freetype2,
+harfbuzz, fontconfig, vulkan (set REQUIRE_UI_DEPS=1 to enforce here).
 
 Once built, run ./install.sh to install into ~/.local/bin and the desktop menu.
 EOF

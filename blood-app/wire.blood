@@ -1,0 +1,108 @@
+namespace bloodconduit
+
+@derive(std.Json)
+pub struct OutboundRequest {
+    pub jsonrpc: str = "2.0"
+    pub id: u64
+    pub method: str
+    @std.Json(raw: true)
+    pub params: str
+}
+
+@derive(std.Eq, std.Show)
+pub struct RpcError {
+    pub code: i64
+    pub message: str
+    pub data: str
+}
+
+@derive(std.Eq, std.Show)
+pub enum InboundFrame {
+    Response { id: u64, result_text: str, error: Option<RpcError> }
+    Event { event_type: str, payload_text: str, session_id: str }
+    ServerRequest { id: u64, method: str, params_text: str }
+    Unknown
+}
+
+pub fn encode_request(id: u64, method: str, params_json: str) -> str {
+    std.json.encode(OutboundRequest { id, method: method.clone(), params: params_json.clone() })
+}
+
+pub fn cursor_text(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    if std.json.Cursor.kind(c)? is .Str {
+        std.json.Cursor.as_str(c)?
+    } else {
+        std.text.from_utf8_slice(std.json.Cursor.raw(c)?) ?? "null"
+    }
+}
+
+pub fn field_text(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    match std.json.Cursor.opt_field(c, key)? {
+        .Some(v) => cursor_text(v)?
+        .None => ""
+    }
+}
+
+pub fn classify_frame(text: str) -> InboundFrame {
+    try { classify_in(text)? } catch { std.json.Bad { .. } => .Unknown }
+}
+
+fn classify_in(text: str) -> InboundFrame fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    if !(std.json.Cursor.kind(c)? is .Object) {
+        return .Unknown
+    }
+    let event_type = std.json.Cursor.str_or(c, "type", "")?
+    if !event_type.is_empty() {
+        return .Event {
+            event_type
+            payload_text: field_text(c, "payload")?
+            session_id: std.json.Cursor.str_or(c, "session_id", "")?
+        }
+    }
+    let id = std.json.Cursor.u64_or(c, "id", 0)?
+    match std.json.Cursor.opt_field(c, "error")? {
+        .Some(ec) => return .Response { id, result_text: "", error: .Some(decode_error(ec)?) }
+        .None => ()
+    }
+    match std.json.Cursor.get_field(c, "result")? {
+        .Some(_) => return .Response { id, result_text: field_text(c, "result")?, error: .None }
+        .None => ()
+    }
+    let method = std.json.Cursor.str_or(c, "method", "")?
+    if method == "event" {
+        match std.json.Cursor.opt_field(c, "params")? {
+            .Some(p) => match std.json.Cursor.opt_str(p, "type")? {
+                .Some(t) if !t.is_empty() => return .Event {
+                    event_type: t
+                    payload_text: field_text(p, "payload")?
+                    session_id: std.json.Cursor.str_or(p, "session_id", "")?
+                }
+                _ => ()
+            }
+            .None => ()
+        }
+    }
+    if std.json.Cursor.str_or(c, "jsonrpc", "")? == "2.0"
+        && !method.is_empty()
+        && std.json.Cursor.opt_u64(c, "id")?.is_some() {
+        return .ServerRequest {
+            id
+            method
+            params_text: field_text(c, "params")?
+        }
+    }
+    .Unknown
+}
+
+fn decode_error(c: std.json.Cursor) -> RpcError fails { std.json.Bad } {
+    if std.json.Cursor.kind(c)? is .Object {
+        RpcError {
+            code: std.json.Cursor.i64_or(c, "code", 0)?
+            message: std.json.Cursor.str_or(c, "message", "")?
+            data: field_text(c, "data")?
+        }
+    } else {
+        RpcError { code: 0, message: cursor_text(c)?, data: "" }
+    }
+}

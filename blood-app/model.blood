@@ -1,0 +1,195 @@
+namespace bloodconduit
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct SessionListRow {
+    pub id: str = ""
+    pub title: str = ""
+    pub preview: str = ""
+    pub started_at: str = ""
+    pub message_count: u64 = 0
+    pub source: str = ""
+}
+
+pub fn SessionListRow.new() -> SessionListRow {
+    SessionListRow { id: "", title: "", preview: "", started_at: "", message_count: 0, source: "" }
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TranscriptMessage {
+    pub role: str = ""
+    pub text: str = ""
+    pub content: str = ""
+    pub timestamp: str = ""
+    pub row_id: str = ""
+    pub display_kind: str = ""
+    pub name: str = ""
+}
+
+pub fn TranscriptMessage.new() -> TranscriptMessage {
+    TranscriptMessage { role: "", text: "", content: "", timestamp: "", row_id: "", display_kind: "", name: "" }
+}
+
+pub fn decode_session_list(text: str) -> Vec<SessionListRow> {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    try { decode_sessions_from(c, ["sessions", "items", "rows"])? } catch { std.json.Bad { .. } => [] }
+}
+
+fn decode_sessions_from(c: std.json.Cursor, keys: Vec<str>) -> Vec<SessionListRow> fails { std.json.Bad } {
+    if std.json.Cursor.kind(c)? is .Array { return collect_sessions(c)? }
+    if std.json.Cursor.kind(c)? is .Object {
+        for key in keys {
+            match std.json.Cursor.get_field(c, key)? {
+                .Some(v) => if std.json.Cursor.kind(v)? is .Array { return collect_sessions(v)? }
+                .None => ()
+            }
+        }
+        match std.json.Cursor.opt_field(c, "data")? {
+            .Some(d) => if std.json.Cursor.kind(d)? is .Object {
+                return decode_sessions_from(d, keys)?
+            }
+            .None => ()
+        }
+    }
+    []
+}
+
+fn collect_sessions(c: std.json.Cursor) -> Vec<SessionListRow> fails { std.json.Bad } {
+    let out: Vec<SessionListRow> = []
+    let cur = c
+    loop {
+        match std.json.Cursor.next_elem(mut cur)? {
+            .Some(elem) => {
+                if std.json.Cursor.kind(elem)? is .Object {
+                    out.push(SessionListRow {
+                        id: std.json.Cursor.str_or(elem, "id", "")?
+                        title: std.json.Cursor.str_or(elem, "title", "")?
+                        preview: std.json.Cursor.str_or(elem, "preview", "")?
+                        started_at: field_text(elem, "started_at")?
+                        message_count: std.json.Cursor.u64_or(elem, "message_count", 0)?
+                        source: std.json.Cursor.str_or(elem, "source", "")?
+                    })
+                }
+            }
+            .None => break out
+        }
+    }
+}
+
+pub fn decode_transcript(text: str) -> Vec<TranscriptMessage> {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    try { decode_messages_from(c, ["messages", "items", "rows"])? } catch { std.json.Bad { .. } => [] }
+}
+
+fn decode_messages_from(c: std.json.Cursor, keys: Vec<str>) -> Vec<TranscriptMessage> fails { std.json.Bad } {
+    if std.json.Cursor.kind(c)? is .Array { return collect_messages(c)? }
+    if std.json.Cursor.kind(c)? is .Object {
+        for key in keys {
+            match std.json.Cursor.get_field(c, key)? {
+                .Some(v) => if std.json.Cursor.kind(v)? is .Array { return collect_messages(v)? }
+                .None => ()
+            }
+        }
+        match std.json.Cursor.opt_field(c, "data")? {
+            .Some(d) => if std.json.Cursor.kind(d)? is .Object {
+                return decode_messages_from(d, keys)?
+            }
+            .None => ()
+        }
+    }
+    []
+}
+
+fn collect_messages(c: std.json.Cursor) -> Vec<TranscriptMessage> fails { std.json.Bad } {
+    let out: Vec<TranscriptMessage> = []
+    let cur = c
+    loop {
+        match std.json.Cursor.next_elem(mut cur)? {
+            .Some(elem) => {
+                if std.json.Cursor.kind(elem)? is .Object {
+                    let content = field_text(elem, "content")?
+                    let text = std.json.Cursor.str_or(elem, "text", "")?
+                    out.push(TranscriptMessage {
+                        role: std.json.Cursor.str_or(elem, "role", "")?
+                        text
+                        content
+                        timestamp: std.json.Cursor.str_or(elem, "timestamp", "")?
+                        row_id: std.json.Cursor.str_or(elem, "row_id", "")?
+                        display_kind: std.json.Cursor.str_or(elem, "display_kind", "")?
+                        name: std.json.Cursor.str_or(elem, "name", "")?
+                    })
+                }
+            }
+            .None => break out
+        }
+    }
+}
+
+pub fn backoff_ceiling(attempt: u64) -> u64 {
+    loop (i: u64 = 0, ceiling: u64 = 300) {
+        if i >= attempt || ceiling >= 15000 {
+            break std.num.min(ceiling, 15000)
+        }
+        continue(i + 1, std.num.min(ceiling * 2, 15000))
+    }
+}
+
+pub fn apply_jitter(ceiling: u64, rand01_ppm: u64) -> u64 {
+    (ceiling * std.num.clamp(rand01_ppm, 0, 1000000)) / 1000000
+}
+
+@derive(std.Eq, std.Show)
+pub enum AppState {
+    Connecting
+    Connected { sessions: Vec<SessionListRow> }
+    Chat {
+        session_id: str
+        rows: Vec<TranscriptMessage>
+        streaming: str
+        applied_offset: u64
+        applied_segment: str
+    }
+    Error { message: str }
+}
+
+@derive(std.Eq, std.Show)
+pub enum AppAction {
+    Connected
+    SessionsLoaded { rows: Vec<SessionListRow> }
+    OpenChat { id: str }
+    HistoryLoaded { rows: Vec<TranscriptMessage> }
+    SendSubmitted { text: str }
+    Event { event: GatewayEvent }
+    Disconnected { attempt: u64 }
+    Reconnected
+}
+
+pub fn step(move state: AppState, move action: AppAction) -> AppState {
+    match move action {
+        .Connected => .Connected { sessions: [] }
+        .SessionsLoaded { rows } => .Connected { sessions: rows }
+        .OpenChat { id } => .Chat {
+            session_id: id
+            rows: []
+            streaming: ""
+            applied_offset: u64.MAX
+            applied_segment: ""
+        }
+        .HistoryLoaded { rows } => match state {
+            .Chat { session_id, streaming, applied_offset, applied_segment, .. } => {
+                .Chat { session_id: session_id.clone(), rows, streaming: streaming.clone(), applied_offset, applied_segment: applied_segment.clone() }
+            }
+            _ => state
+        }
+        .SendSubmitted { text } => match state {
+            .Chat { session_id, rows, streaming, applied_offset, applied_segment } => {
+                let next_rows = rows.clone()
+                next_rows.push(TranscriptMessage { role: "user", text, ..TranscriptMessage.new() })
+                .Chat { session_id: session_id.clone(), rows: move next_rows, streaming: streaming.clone(), applied_offset, applied_segment: applied_segment.clone() }
+            }
+            _ => state
+        }
+        .Event { event } => reduce_event(move state, move event)
+        .Disconnected { attempt } => .Error { message: "disconnected after $attempt attempts" }
+        .Reconnected => .Connecting
+    }
+}
