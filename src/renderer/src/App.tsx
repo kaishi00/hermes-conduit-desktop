@@ -216,7 +216,7 @@ import { WorkstreamsGuide } from './components/WorkstreamsGuide'
 import { ExampleThread } from './components/ExampleWork'
 import { guideTitle } from './components/Discovery'
 import { askGuide, noteWorkOpened } from './state/discovery'
-import { focusIfNowhere, useSectionFocus } from './state/sectionFocus'
+import { focusIfNowhere, keyboardIsNowhere, useSectionFocus } from './state/sectionFocus'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
@@ -1485,7 +1485,7 @@ function Shell({
     botsSide && !!roster.bots?.length && (dockedChat ? docked?.bots === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
-  /** The Work panel's card whose chat was opened over the list, for Back. */
+  /** The Work panel's card, or the link in the chat, whose workstream was opened over the list, for Back. */
   const workOpener = useRef<HTMLElement | null>(null)
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
   const [beside, setBeside] = useState<BesideChat | null>(null)
@@ -1984,6 +1984,7 @@ function Shell({
           reload: reloadWork,
           stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
+            workOpener.current = keyboardIsNowhere() ? null : (document.activeElement as HTMLElement)
             keepWorkBeside({ id: sessionId, profile: selected.profile, title })
             openTabRef.current('work')
           },
@@ -5645,7 +5646,7 @@ function Shell({
                     onBack={() => {
                       const from = workOpener.current
                       keepWorkBeside(null)
-                      // Back on the card it was opened from, which waited behind it; else on the list's first one.
+                      // Back on the card or link it was opened from; else on the list's first one.
                       focusIfNowhere(() => (from?.isConnected ? from : document.querySelector<HTMLElement>('.work-panel .work-card-head, .work-panel button')))
                     }}
                     onOpenChat={() => {
@@ -5687,7 +5688,7 @@ function Shell({
                     onOpenChat={item => {
                       // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
                       if (inBotChat) {
-                        workOpener.current = document.activeElement as HTMLElement | null
+                        workOpener.current = keyboardIsNowhere() ? null : (document.activeElement as HTMLElement)
                         keepWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                         return
                       }

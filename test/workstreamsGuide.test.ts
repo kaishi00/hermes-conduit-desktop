@@ -51,7 +51,7 @@ beforeEach(() => {
   asked = []
   Object.values(calls).forEach(call => call.mockReset())
   const chat = document.createElement('main')
-  chat.innerHTML = '<div class="composer"><textarea></textarea></div><div class="search"><input></div><div id="at"></div>'
+  chat.innerHTML = '<div class="composer-wrap"><div class="composer"><textarea></textarea></div></div><div class="search"><input></div><div id="at"></div>'
   document.body.append(chat)
   pane.current = chat
   root = createRoot(chat.querySelector('#at')!)
@@ -137,8 +137,12 @@ describe('the Workstreams guide in a chat', () => {
     expect(text()).toBe('')
     draw({ workBeside: false })
     expect(text()).toContain('One chat, two threads')
+    ;[...pane.current!.querySelectorAll('button')].find(b => b.textContent === 'Done')!.focus()
     await press('Done')
     expect(readProgress()).toBe(null)
+    // Its button went with it: the keyboard is in the message box.
+    await wait(50)
+    expect(document.activeElement?.tagName).toBe('TEXTAREA')
   })
 
   it('turns work on only by its switch, says when that failed, and then goes on', async () => {

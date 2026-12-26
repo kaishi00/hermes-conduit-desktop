@@ -51,6 +51,9 @@ export function installOverlayKeys(win: Window = window): () => void {
   /** Whether the last thing with the keyboard was in the front menu or sheet. */
   let inFront = false
   let byPointer = false
+  /** The letters typed just now, to find a line by. */
+  let typed = ''
+  let typedAt = 0
 
   // One that closes with a motion stays a moment as an inert copy, which still holds the focus until the next frame.
   const nowhere = () => !doc.activeElement || doc.activeElement === doc.body || !shown(doc.activeElement as HTMLElement)
@@ -92,6 +95,7 @@ export function installOverlayKeys(win: Window = window): () => void {
       const same = menu ? gone.find(o => o.menu && o.box === boxOf(el)) : undefined
       const overlay: Overlay = { el, menu, box: menu ? boxOf(el) : el, trail: same ? same.trail : trail.filter(was => !boxOf(el).contains(was)) }
       open.push(overlay)
+      typed = ''
       inFront = boxOf(el).contains(doc.activeElement)
       if (menu && byPointer && !same) continue
       // A sheet that places the focus itself does so as it's drawn, or a moment later.
@@ -118,8 +122,6 @@ export function installOverlayKeys(win: Window = window): () => void {
     if (event.detail === 0) byPointer = false
   }
 
-  let typed = ''
-  let typedAt = 0
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || !open.length) return
     const front = open[open.length - 1]!

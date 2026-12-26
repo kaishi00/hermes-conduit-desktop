@@ -114,6 +114,21 @@ describe('a menu', () => {
     expect(at()).toBe('Home')
   })
 
+  it('starts its letters anew after another menu’s', async () => {
+    el('more').focus()
+    key('Enter')
+    const first = menu()
+    await wait()
+    key('d')
+    first.remove()
+    await wait()
+    key('Enter')
+    menu()
+    await wait()
+    key('r')
+    expect(at()).toBe('Rename')
+  })
+
   it('with keys of its own keeps them', async () => {
     el('more').focus()
     key('Enter')

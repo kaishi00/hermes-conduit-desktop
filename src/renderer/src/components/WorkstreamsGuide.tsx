@@ -120,11 +120,12 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   }
   // "It's in the menu" stays long enough to read.
   const said = says !== null && step === null
+  // The guide's button went with it: back to the message box.
+  const toMessageBox = () => focusIfNowhere(() => pane.current?.querySelector<HTMLElement>('.composer-wrap textarea'))
   const farewell = () => {
     putAway()
     setStep(null)
-    // Its button went with it: back to the message box.
-    focusIfNowhere(() => pane.current?.querySelector<HTMLElement>('.composer-wrap textarea'))
+    toMessageBox()
   }
   useEffect(() => {
     if (!said) return
@@ -400,6 +401,7 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
                   progress.current = null
                   keepProgress(null)
                   close()
+                  toMessageBox()
                 }}
               >
                 {t('Done')}
