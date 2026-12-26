@@ -39,6 +39,7 @@ import {
   gptLiveBilling,
   isMetered,
   RELEASE_PATH,
+  RELEASE_RETRY_MS,
   history,
   TIME_LIMIT_GOODBYE,
   apiLimitMinutes,
@@ -427,7 +428,12 @@ export function GptLiveCall({
     const id = nousStart.current
     if (!id) return
     nousStart.current = null
-    void gateway.http('POST', withProfile(RELEASE_PATH, profile), { release_id: id }, 10_000, undefined, host || undefined).catch(() => {})
+    const send = (waits: number[]): void =>
+      void gateway.http('POST', withProfile(RELEASE_PATH, profile), { release_id: id }, 10_000, undefined, host || undefined).catch(() => {
+        const [next, ...rest] = waits
+        if (next !== undefined) window.setTimeout(() => send(rest), next)
+      })
+    send(RELEASE_RETRY_MS)
   }
 
   const teardown = () => {

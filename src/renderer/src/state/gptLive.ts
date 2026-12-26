@@ -29,6 +29,8 @@ export const STATUS_PATH = '/api/plugins/conduit_push/gpt-live/status'
 export const SESSION_PATH = '/api/plugins/conduit_push/gpt-live/session'
 /** Ends a call on Nous credits, billed until the host closes it, by the `start_id` its request named. */
 export const RELEASE_PATH = '/api/plugins/conduit_push/gpt-live/release'
+/** When a release that didn't reach the host is sent again: the network that dropped the call can take a moment. */
+export const RELEASE_RETRY_MS = [2_000, 6_000, 15_000]
 /** The host gives OpenAI 30 s and itself 32 s: a little longer, so its own message is the one shown. */
 export const SESSION_TIMEOUT_MS = 40_000
 export const DATA_CHANNEL = 'oai-events'
