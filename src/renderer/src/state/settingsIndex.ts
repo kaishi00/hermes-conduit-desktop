@@ -302,7 +302,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'voice.webLookups', label: t('Web lookups'), page: 'voice', section: voiceMode, terms: [t('Google Search'), t('Hermes web search')], fallback: 'voice.mode' },
     { id: 'voice.liveMemory', label: t('Use Hermes memory'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
     { id: 'voice.livePersonality', label: t('Use Hermes personality'), page: 'voice', section: voiceMode, fallback: 'voice.mode' },
-    { id: 'voice.gptBilling', label: t('Billing'), page: 'voice', section: t('GPT-Live'), terms: [t('ChatGPT plan'), t('Nous credits · billed per second')], fallback: 'voice.mode' },
+    { id: 'voice.gptBilling', label: t('Billing'), page: 'voice', section: t('GPT-Live'), terms: [t('ChatGPT plan'), t('API key · billed per minute'), t('Nous credits · billed per second')], fallback: 'voice.mode' },
     { id: 'voice.gptLimit', label: t('Time limit per call'), page: 'voice', section: t('GPT-Live'), fallback: 'voice.mode' },
     { id: 'voice.pushToTalk', label: t('Push to talk'), page: 'voice', section: t('Classic'), fallback: 'voice.mode' },
     { id: 'voice.turnPause', label: t('Pause before sending'), page: 'voice', section: t('Classic'), fallback: 'voice.mode', terms: [t('Longer'), t('Longest')] },
