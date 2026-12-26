@@ -339,7 +339,7 @@ import { CHAT_MOVED_KEY } from './state/projects'
 import { useAnsweringBots, useKeptLiveStatus, useLiveStatus, type KeptLiveTarget } from './state/liveStatus'
 import { loadPins, newPin, pinsOfChat, savePins, type PinnedReply } from './state/pinnedReplies'
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
-import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
+import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat, useShownBot } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
 import { chatsOpened } from './state/chatOpens'
 import { CHAT_SYNC_CAPABILITY, useChatSync } from './state/chatSync'
@@ -3278,7 +3278,8 @@ function Shell({
   // event its log shows, and each room first listed read up to what it holds.
   const [botsSeen, updateBotsSeen] = useBotsSeen()
   const seenHost = status.url ?? ''
-  const openBotChatSeen = section === 'chats' && !dockedChat ? openBotChat : undefined
+  const shownBot = useShownBot(roster.bots, selected)
+  const openBotChatSeen = section === 'chats' && !dockedChat ? shownBot : undefined
   const dockedBotSeen =
     section === 'chats' && dockedChat?.botChat ? otherBots.find(o => o.host === dockedChat.host && sameProfileAs(o.bot.name, dockedChat.profile)) : undefined
   useEffect(() => {

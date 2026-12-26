@@ -11,7 +11,7 @@ import { isMissingMethod } from './missingMethod'
 import { t } from '../../../shared/i18n'
 import { badgeLetters } from '../../../shared/hostNames'
 import { WAITING_CHANGED } from './lockAnswer'
-import { WAITING_POLL_MS, noteChatGone, rowGone, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
+import { WAITING_HIDDEN_POLL_MS, WAITING_POLL_MS, noteChatGone, rowGone, waitingFromResponse, waitingPath, type WaitingRow } from './needsYou'
 import { CHAT_LIST_PAGE, CHAT_LIST_PATH, keepSameRows, rowsFromResponse, type ChatRow } from './chats'
 import { keptRosters, rosterFromProfiles, type Bot } from './bots'
 import { PULSE, parseFeed } from './pulse'
@@ -150,7 +150,8 @@ export const KEPT_PROFILES_MAX_AGE_MS = 5 * 60_000
 
 /**
  * Every live kept host's waits, for each of its profiles, on Needs you's
- * 20 s poll while the window is on screen. A profile whose read fails keeps
+ * 20 s poll while the window is on screen; while it's hidden, once a minute
+ * and only the profiles with waits. A profile whose read fails keeps
  * what it showed; a host let go shows nothing more.
  */
 export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
@@ -174,10 +175,13 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
     show()
     if (!urls.length) return
     let stopped = false
-    const readHost = async (url: string) => {
+    /** The host's profiles with waits: all that can go stale on the app icon's number while the window is hidden. */
+    const counted = (url: string) => [...(byHost.current.get(url) ?? [])].flatMap(([name, waits]) => (waits.length ? [name] : []))
+    let readAt = 0
+    const readHost = async (url: string, away: boolean) => {
       const last = profiles.current.get(url)
-      let names = last?.names
-      if (!last || Date.now() - last.at > KEPT_PROFILES_MAX_AGE_MS) {
+      let names = away ? counted(url) : last?.names
+      if (!away && (!last || Date.now() - last.at > KEPT_PROFILES_MAX_AGE_MS)) {
         const outcome = await window.conduit.keptHttp(url, '/api/profiles')
         const read = outcome.ok ? profileNames(outcome.result) : null
         if (read) profiles.current.set(url, { names: read, at: Date.now() })
@@ -195,12 +199,15 @@ export function useKeptWaiting(kept: readonly KeptHost[]): KeptWaitingRow[] {
           )
         })
       )
-      for (const name of [...host.keys()]) if (!names.includes(name)) host.delete(name)
+      if (!away) for (const name of [...host.keys()]) if (!names.includes(name)) host.delete(name)
       if (!stopped && urls.includes(url)) byHost.current.set(url, host)
     }
     const read = async () => {
-      if (document.hidden) return
-      await Promise.all(urls.map(readHost))
+      const away = document.hidden
+      const due = away ? urls.filter(url => counted(url).length) : urls
+      if (!due.length || (away && Date.now() - readAt < WAITING_HIDDEN_POLL_MS)) return
+      readAt = Date.now()
+      await Promise.all(due.map(url => readHost(url, away)))
       if (!stopped) show()
     }
     void read()

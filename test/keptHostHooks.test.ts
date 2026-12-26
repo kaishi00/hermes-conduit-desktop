@@ -3,7 +3,8 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWork, useListedOthers, type OtherBot, type OtherChatRow } from '../src/renderer/src/state/keptHosts'
+import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWaiting, useKeptWork, useListedOthers, type OtherBot, type OtherChatRow } from '../src/renderer/src/state/keptHosts'
+import { WAITING_HIDDEN_POLL_MS, waitingPath } from '../src/renderer/src/state/needsYou'
 import { STATUS_PATH } from '../src/renderer/src/state/plugin'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
@@ -132,6 +133,44 @@ describe('a kept pane shown again (desktop#256)', () => {
     act(() => root.render(createElement(Pane, { away: false })))
     expect(log).toEqual(['shown', 'child drew'])
     act(() => root.unmount())
+  })
+})
+
+describe("a kept host's waits while the window is hidden (issue 2568)", () => {
+  afterEach(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }))
+  it('reads only the profiles with waits, once a minute, until none is left', async () => {
+    vi.useFakeTimers()
+    let waiting: unknown[] = [{ id: 'w1', kind: 'question', session_ids: ['far-1'], title: 'Release', summary: 'Ship it?', questions: 1, at: 10 }]
+    let ok = true
+    const asked: string[] = []
+    ;(window as unknown as { conduit: unknown }).conduit = {
+      keptHttp: async (_url: string, path: string) => {
+        asked.push(path)
+        if (path === '/api/profiles') return { ok: true, result: { profiles: ['default', 'furina'] } }
+        if (!ok) return { ok: false, error: '503' }
+        return { ok: true, result: { waiting: path.includes('profile=furina') ? waiting : [] } }
+      }
+    }
+    const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+    const hook = renderHook(() => useKeptWaiting(live), undefined)
+    await advance(0)
+    expect(hook.result()).toHaveLength(1)
+    asked.length = 0
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    await advance(WAITING_HIDDEN_POLL_MS * 5)
+    expect(asked).toHaveLength(5)
+    expect(new Set(asked)).toEqual(new Set([waitingPath('furina')]))
+    ok = false
+    await advance(WAITING_HIDDEN_POLL_MS)
+    expect(hook.result()).toHaveLength(1)
+    ok = true
+    waiting = []
+    await advance(WAITING_HIDDEN_POLL_MS)
+    expect(hook.result()).toEqual([])
+    asked.length = 0
+    await advance(WAITING_HIDDEN_POLL_MS * 5)
+    expect(asked).toEqual([])
+    hook.unmount()
   })
 })
 
