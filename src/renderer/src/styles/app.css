@@ -23169,7 +23169,7 @@ html[data-window='voice'] body {
 }
 .at-listening .voice-strip-dot {
   background: var(--danger);
-  animation: voice-strip-dot 1.2s ease-in-out infinite;
+  animation: voice-strip-dot 1.2s steps(18) infinite;
 }
 .at-ask .voice-strip-dot,
 .at-scrolling .voice-strip-dot {
