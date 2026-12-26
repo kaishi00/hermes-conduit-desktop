@@ -16,7 +16,7 @@ import { brandAlert, useAway } from './state/connectionAlert'
 import { HOST_NAME_MAX } from '@shared/hostNames'
 import type { ConnectionStatus, DockedCallStart, HostSummary, LanguageChoice, MenuAction, OpenChatRequest } from '@shared/ipc'
 import { DOCKED_CALL_TTL_MS } from '@shared/ipc'
-import { BotsHome, useReplyFace, type BotAction, type BotsDraft } from './components/BotsHome'
+import { BotAvatar, BotsHome, useReplyFace, type BotAction, type BotsDraft } from './components/BotsHome'
 import { ProjectsPane } from './components/ProjectsPane'
 import { ArchivedChats } from './components/ArchivedChats'
 import { ChatList, type MoveTarget } from './components/ChatList'
@@ -211,6 +211,10 @@ import { toolCardsOpen, useChatDisplay } from './state/display'
 import { useBusyMode } from './state/busyMode'
 import { ConfigPage } from './components/ConfigPage'
 import { ConduitPluginPage } from './components/ConduitPluginPage'
+import { WorkstreamsGuide } from './components/WorkstreamsGuide'
+import { ExampleThread } from './components/ExampleWork'
+import { guideTitle } from './components/Discovery'
+import { askGuide, noteWorkOpened } from './state/discovery'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
@@ -973,6 +977,8 @@ function Shell({
   // `/restart` in a chat of this window: Settings opens on Connection, where Restart Gateway asks first and then shows how
   // the restart goes, as the phone's Gateway sheet does (hermes-conduit issue 4292).
   const [connectionRequest, setConnectionRequest] = useState<number | null>(null)
+  // The Workstreams guide's Open Conduit Plugin: Settings opens on it, where installing asks first.
+  const [conduitPluginRequest, setConduitPluginRequest] = useState<number | null>(null)
   useEffect(
     () =>
       onRestartAsked(host => {
@@ -3772,7 +3778,18 @@ function Shell({
   // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
   // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
   // Built after `drawnMarks` holds this render's marks: its read line is worked out as it's built.
-  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
+  // The guide's first try hears that one of the bot's workstreams was opened, here or beside its Bot Chat.
+  const openedWork = workItem ?? (workBeside ? work.snapshot?.items.find(item => item.sessionId === workBeside.id) : undefined)
+  const openedRef = openedWork?.ref
+  useEffect(() => {
+    if (openedRef) noteWorkOpened(status.url ?? '', selected.profile ?? 'default', { ref: openedRef })
+  }, [openedRef, status.url, selected.profile])
+  // The Workstreams guide, for a chat of one of this dashboard's bots but a workstream's own (state/discovery.ts).
+  const guideBot = section === 'chats' && !dockedChat && !workItem ? roster.bots?.find(b => sameBotProfile(b.name, selected.profile)) : undefined
+  const headerMenu =
+    openRow && section === 'chats' && !dockedChat
+      ? [...menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }), ...(guideBot ? [{ key: 'discover', label: guideTitle(), onClick: () => askGuide('workstreams') }] : [])]
+      : undefined
   const projectChatUnread = useCallback(
     (chat: ProjectChat) => projectChatUnreadIn(shownMarks, chat, list.rows, shownOpenId),
     [shownMarks, list.rows, shownOpenId]
@@ -5424,6 +5441,29 @@ function Shell({
                   />
                 ) : null}
               </PanelPresence>
+              {guideBot ? (
+                <WorkstreamsGuide
+                  key={`${status.url}\n${guideBot.name}\n${selected.id ?? 'new'}`}
+                  pane={chatPane}
+                  host={status.url ?? ''}
+                  bot={{ profile: guideBot.name, title: guideBot.title, face: <BotAvatar bot={guideBot} size={50} /> }}
+                  place={inBotChat ? 'botChat' : 'session'}
+                  snapshot={work.snapshot}
+                  atRest={
+                    !!selected.id && connected && !loading && !switching && !running && !drafting && !calling && !askedHere.length && !openRequests.length && !queue.length && !takeover && !modelOpen && !contextOpen && !workBeside && !beside
+                  }
+                  running={running}
+                  drafting={drafting}
+                  workBeside={!!workBeside}
+                  onDraft={text => setQuote(quoteRequest({ draft: text }))}
+                  onOpenBotChat={() => pickBot(guideBot)}
+                  onOpenPlugin={() => {
+                    setConduitPluginRequest(n => (n ?? 0) + 1)
+                    setSection('settings')
+                  }}
+                />
+              ) : null}
+              {guideBot ? <ExampleThread botName={guideBot.title} /> : null}
               {chatCall.view({
                 requests: callTarget ? requests.filter(request => request.sessionId && request.sessionId === callData.liveId) : openRequests,
                 everyRequest: requests,
@@ -6017,6 +6057,8 @@ function Shell({
             onUsageRequestTaken={() => setUsageRequest(null)}
             connectionRequest={connectionRequest}
             onConnectionRequestTaken={() => setConnectionRequest(null)}
+            conduitPluginRequest={conduitPluginRequest}
+            onConduitPluginRequestTaken={() => setConduitPluginRequest(null)}
             onNewChatWith={
               connected
                 ? draft => {
@@ -6231,6 +6273,8 @@ function Settings({
   onUsageRequestTaken,
   connectionRequest,
   onConnectionRequestTaken,
+  conduitPluginRequest,
+  onConduitPluginRequestTaken,
   onNewChatWith,
   onOpensOn,
   opensHere
@@ -6280,6 +6324,9 @@ function Settings({
   /** `/restart` asked for Connection, where Restart Gateway is (hermes-conduit issue 4292). */
   connectionRequest: number | null
   onConnectionRequestTaken: () => void
+  /** The Workstreams guide asked for the Conduit plugin's page. */
+  conduitPluginRequest: number | null
+  onConduitPluginRequestTaken: () => void
   /** A new chat with `draft` in its composer, for the user to send (Try a test call, Have Hermes watch for this). */
   onNewChatWith?: (draft: string) => void
 }) {
@@ -6456,6 +6503,12 @@ function Settings({
     setPage('connection')
     onConnectionRequestTaken()
   }, [connectionRequest, onConnectionRequestTaken])
+  useEffect(() => {
+    if (conduitPluginRequest === null) return
+    setPluginPage(null)
+    setPage('plugin')
+    onConduitPluginRequestTaken()
+  }, [conduitPluginRequest, onConduitPluginRequestTaken])
   // A link into Models, taken once: it opens on that profile.
   const [modelsProfile, setModelsProfile] = useState<{ profile: string; n: number } | null>(null)
   useEffect(() => {
