@@ -7,7 +7,7 @@
  * one-time secret, so it's never logged.
  */
 import { useEffect, useState } from 'react'
-import { t } from '../../../shared/i18n'
+import { locale, t } from '../../../shared/i18n'
 import { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX } from '../../../shared/guestTypes'
 import { familyTrustNote, joinSentences } from './guestCopy'
 
@@ -40,6 +40,9 @@ export interface OwnerGuest {
   devices: OwnerGuestDevice[]
   turnsToday: number
   turnsThisMonth: number
+  /** Live calls this month: seconds, and the most OpenAI bills for them in US dollars. */
+  callSecondsThisMonth?: number
+  callCostThisMonth?: number
   allowed: OwnerGuestAllowed[]
   revoked: boolean
 }
@@ -49,6 +52,8 @@ export interface GuestsList {
   /** False when a guest row could not be decoded; owner management rejects it instead of treating the row as absent. */
   complete: boolean
 }
+/** Whether a bot takes guests' Live calls, and what keeps one from starting (`no_key`, `other_service`, `no_calls`). */
+export interface GuestLiveSetting { enabled: boolean; available: boolean; reason: string | null }
 export interface GuestInviteMade { url: string; id: string; name: string; expiresAt: number }
 
 /** A refusal from the guests routes, by its code. */
@@ -107,6 +112,7 @@ export function parseGuest(value: unknown): OwnerGuest | null {
     }),
     turnsToday: num(obj(usage.today).turns) ?? 0,
     turnsThisMonth: num(obj(usage.month).turns) ?? 0,
+    ...(num(obj(usage.month).call_seconds) ? { callSecondsThisMonth: num(obj(usage.month).call_seconds)!, callCostThisMonth: num(obj(usage.month).call_cost_usd) ?? 0 } : {}),
     allowed: (Array.isArray(row.allowed) ? row.allowed : []).flatMap((a) => {
       const entry = obj(a)
       return typeof entry.bot === 'string' && typeof entry.pattern === 'string' ? [{ bot: entry.bot, pattern: entry.pattern }] : []
@@ -203,6 +209,16 @@ export function guestsClient(http: GuestsHttp) {
       if (change.commands !== undefined) body.commands = change.commands
       return guestOf(await call('PATCH', `${GUESTS_PATH}/${segment(id)}`, body))
     },
+    /** Each bot's Live calls setting; null on a plugin without them. */
+    async live(bots: readonly string[]): Promise<Map<string, GuestLiveSetting> | null> {
+      if (!bots.length) return new Map()
+      const response = await call('GET', `${GUESTS_PATH}/live?bots=${encodeURIComponent([...new Set(bots)].join(','))}`).catch(() => null)
+      if (!response || !response.bots) return null
+      return new Map(Object.entries(obj(response.bots)).map(([bot, value]) => [bot, liveSetting(value)]))
+    },
+    async setLive(bot: string, enabled: boolean): Promise<GuestLiveSetting> {
+      return liveSetting(await call('POST', `${GUESTS_PATH}/live`, { bot, enabled }))
+    },
     async clearAllowed(id: string, allowed: OwnerGuestAllowed): Promise<OwnerGuest> {
       return guestOf(await call('DELETE', `${GUESTS_PATH}/${segment(id)}/allowed?bot=${encodeURIComponent(allowed.bot)}&pattern=${encodeURIComponent(allowed.pattern)}`))
     },
@@ -215,6 +231,11 @@ export function guestsClient(http: GuestsHttp) {
       if (response.ok !== true) throw new GuestsError('invalid_response')
     },
   }
+}
+
+function liveSetting(value: unknown): GuestLiveSetting {
+  const row = obj(value)
+  return { enabled: row.enabled === true, available: row.available === true, reason: typeof row.reason === 'string' ? row.reason : null }
 }
 
 export type GuestsClient = ReturnType<typeof guestsClient>
@@ -245,7 +266,23 @@ export const commandsCaption = (name: string) =>
   t("Lets {name}'s turns use the terminal, run code, schedule jobs and control the desktop, and reach the Hermes folder. Off keeps those out; the bot tells {name} why.", { name })
 export const modeName = (mode: GuestMode) => (mode === 'shared' ? t('Shared') : t('Private'))
 export const dailyLimitName = (limit: number | null) => (limit === null ? t('Off') : t('{count} turns', { count: limit }))
-export const usageLine = (guest: OwnerGuest) => t('{count} turns this month', { count: guest.turnsThisMonth })
+/** Live calls and the most OpenAI bills for their voice; the bot's own work on them is in its turns. */
+export const callUsageLine = (guest: OwnerGuest) => !guest.callSecondsThisMonth ? null
+  : t('{count} min on Live calls this month, at most {cost}', { count: Math.max(1, Math.round(guest.callSecondsThisMonth / 60)),
+    cost: (guest.callCostThisMonth ?? 0).toLocaleString(locale(), { style: 'currency', currency: 'USD' }) })
+export const usageLine = (guest: OwnerGuest) =>
+  [t('{count} turns this month', { count: guest.turnsThisMonth }), callUsageLine(guest)].filter(Boolean).join(' · ')
+
+/** Why a bot can't take guests' Live calls now, in the owner's words. */
+export function liveProblem(setting: GuestLiveSetting): string | null {
+  switch (setting.reason) {
+    case null: return null
+    case 'no_key': return t('Live calls need an OpenAI API key on this Hermes. A ChatGPT plan is for its owner only.')
+    case 'other_service': return t("Live calls for guests need OpenAI's own API. This bot's voice uses another service.")
+    case 'no_calls': return t("This bot's settings allow 0 API calls a day.")
+    default: return t("Live calls aren't available for this bot.")
+  }
+}
 
 export function modeText(mode: GuestMode, guest: string, bot: string, multiple = false): string {
   return mode === 'shared'

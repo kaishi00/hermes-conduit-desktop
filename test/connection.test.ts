@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
 import { SESSION_TOKEN_HEADER, type Fetch } from '../src/main/auth'
 import { createHostList } from '../src/main/hosts'
-import type { ConnectionStatus, PendingRequest } from '../src/shared/ipc'
+import type { ConnectionStatus, GatewayEventMessage, PendingRequest } from '../src/shared/ipc'
 import type { WebSocketLike } from '../src/vendor/hermes-shared/json-rpc-gateway'
 
 /** A socket that opens on the next tick and records what's sent. */
@@ -60,7 +60,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { reply?: (path: string, cookie: string) => Response | Promise<Response> | undefined; ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void; windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null } = {}) {
+function harness(opts: { reply?: (path: string, cookie: string) => Response | Promise<Response> | undefined; ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void; windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null; onEvent?: (event: GatewayEventMessage) => void } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -102,7 +102,7 @@ function harness(opts: { reply?: (path: string, cookie: string) => Response | Pr
       return socket as unknown as WebSocketLike
     },
     onStatus: s => statuses.push(s),
-    onEvent: () => undefined,
+    onEvent: opts.onEvent ?? (() => undefined),
     onRequests: list => requests.push(list),
     ...(opts.forgetBrowsers ? { forgetBrowsers: opts.forgetBrowsers } : {}),
     ...(opts.deviceClosed ? { deviceClosed: opts.deviceClosed } : {}),
@@ -115,6 +115,20 @@ function harness(opts: { reply?: (path: string, cookie: string) => Response | Pr
 
 /** The refresh handle a logout carried, as Hermes reads it: its session cookie. */
 const revokedHandle = (init?: RequestInit) => (new Headers(init?.headers).get('cookie') ?? '').replace(/^hermes_session_rt=/, '')
+
+describe('a queued message Hermes says won’t run', () => {
+  it('never reaches what listens for a turn’s end, while the running turn’s own does', async () => {
+    const heard: GatewayEventMessage[] = []
+    const h = harness({ onEvent: event => heard.push(event) })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    const says = (type: string, seq: number, payload: object) => h.sockets.at(-1)!.serverSends({ jsonrpc: '2.0', method: 'event', params: { type, session_id: 'w-1', seq, payload } })
+    says('message.start', 1, {})
+    // As gateway/session_authority.py `_settle_cancelled` sends it: a background update a newer one replaced.
+    says('message.complete', 2, { text: '', content: '', admission_id: 'adm-2', outcome: 'cancelled' })
+    says('message.complete', 3, { text: 'Done.', content: 'Done.', admission_id: 'adm-1', outcome: 'completed', status: 'complete' })
+    expect(heard.filter(event => event.session_id === 'w-1').map(event => [event.type, event.seq])).toEqual([['message.start', 1], ['message.complete', 3]])
+  })
+})
 
 describe('a bot whose Conduit plugin is off (issue 2429)', () => {
   const login = { url: 'https://h', method: 'password', username: 'eric', password: 'pw' } as const

@@ -4,7 +4,8 @@
  * index.ts call it; it never imports Electron, so the tests drive it whole.
  * The renderer gets owners, bots, chats, pages and turn snapshots, never keys.
  */
-import type { GuestFileOutcome, GuestInvitePreview, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
+import type { GuestReminderAction, GuestReminderCard, GuestRemindersData } from '../shared/guestReminders'
+import type { GuestFileOutcome, GuestInvitePreview, GuestLiveOver, GuestOutcome, GuestOwner, GuestRevokedNotice, GuestSendProgress, GuestStagePlace, GuestStagedRow, GuestTurnEvent, GuestTurnRow } from '../shared/guestTypes'
 import { isOwnerInbox, type GuestFileRow } from '../shared/guestFiles'
 import { GuestUploads, draftKey, type UploadDraft } from './guestUploads'
 import { GuestDownloads } from './guestDownloads'
@@ -14,20 +15,29 @@ import { finishJoin, GuestJoinError, joinAsGuest, randomId, realClock, type Join
 import type { GuestMailboxing } from './guestMailbox'
 import { GuestRequestError, GuestSession, type GuestChatRow, type GuestPage } from './guestSession'
 
+/** A Live call's id, as the page made it (guestLive.ts). */
+const CALL_ID = /^[A-Za-z0-9_-]{8,64}$/
+
 export interface GuestServiceOptions {
   store: GuestAccessStore
   mailboxFor: (url: string) => GuestMailboxing
   deviceName: () => string
   onTurn: (event: GuestTurnEvent) => void
   onRevoked: (notice: GuestRevokedNotice) => void
+  /** The owner's Hermes ended a Live call. */
+  onLiveOver?: (over: GuestLiveOver) => void
   /** The owners changed: joined, left or revoked. */
   onOwners: () => void
   /** A send's files are being stored: how many chunks of the total have gone. */
   onSendProgress?: (owner: string, progress: GuestSendProgress) => void
+  /** A new `guest.reminder` arrived for an owner (not a redelivery already seen). */
+  onReminder?: (owner: string, reminder: GuestReminderCard) => void
   /** The files waiting on an owner's drafts changed: every window reads its chat's again. */
   onStaged?: (owner: string) => void
   clock?: JoinClock
   requestWait?: number
+  /** The device's current IANA zone, read at each request (tests pass a fixed one). */
+  zone?: () => string
   /** Where staged uploads and fetched files live (under the app's data folder); each owner has a folder in each. */
   uploadsRoot?: string
   filesRoot?: string
@@ -39,6 +49,7 @@ const ownerOf = (access: GuestAccess): GuestOwner => ({
   inbox: access.ownerInbox, ownerName: access.ownerName, guestName: access.guestName, guestId: access.guestId,
   bots: access.bots.map((b) => (access.botShares?.[b.id] ? { ...b, share: access.botShares[b.id] } : b)),
   joined: isJoined(access), features: access.features ?? [], notify: access.notify !== false,
+  reminders: access.reminders ?? [],
 })
 
 /** A thrown refusal as the renderer reads it: its code, never a stack. */
@@ -183,8 +194,14 @@ export class GuestService {
     const session = new GuestSession(access, this.options.store, this.options.mailboxFor(access.mailbox), {
       now: () => this.clock.now(),
       requestWait: this.options.requestWait,
+      zone: this.options.zone,
       onTurn: (owner, snapshot, meta) => this.options.onTurn({ owner, ...meta, snapshot }),
+      onReminder: (owner, reminder) => {
+        this.options.onReminder?.(owner, reminder)
+        this.options.onOwners()
+      },
       onRevoked: (revoked) => this.revoked(revoked),
+      onLiveOver: (owner, call, reason) => this.options.onLiveOver?.({ owner, call, reason }),
     })
     this.sessions.set(access.ownerInbox, session)
     session.start()
@@ -226,6 +243,28 @@ export class GuestService {
   async classicSend(owner: string, chat: string, bot: string, text: string, marker: string) {
     if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker)) throw new GuestRequestError('unavailable')
     return this.session(owner).send(chat, bot, text, null, [], null, marker)
+  }
+
+  async liveStart(owner: string, call: string, bot: string, marker: string, offer: string) {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker) || !CALL_ID.test(call) || typeof offer !== 'string' || offer.length > 64 * 1024) {
+      throw new GuestRequestError('unavailable')
+    }
+    return this.session(owner).liveStart(call, bot, marker, offer)
+  }
+
+  async liveOn(owner: string, call: string) {
+    return this.session(owner).liveOn(String(call))
+  }
+
+  async liveEnd(owner: string, call: string) {
+    return this.session(owner).liveEnd(String(call))
+  }
+
+  async liveSend(owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) {
+    if (typeof marker !== 'string' || !/^[0-9a-f]{64}$/.test(marker) || !CALL_ID.test(call) || typeof delegation !== 'string' || !delegation) {
+      throw new GuestRequestError('unavailable')
+    }
+    return this.session(owner).send(chat, bot, text, null, [], null, marker, { call, delegation })
   }
 
   /** The owner's current bots, kept; every window's list is read again when they changed. */
@@ -365,6 +404,28 @@ export class GuestService {
       session.access.notify = on
       this.options.store.save(session.access)
     } else this.options.store.save({ ...access, notify: on })
+    this.options.onOwners()
+  }
+
+  /** Lists, pauses, resumes or deletes a reminder for one owner. */
+  reminders(owner: string, action: GuestReminderAction = 'list', id?: string): Promise<GuestRemindersData> {
+    return this.session(owner).reminders(action, id)
+  }
+
+  /** Dismisses one arrived reminder card on the guest's saved record; the record's copy goes with the rest on Leave/revoke. */
+  dismissReminder(owner: string, id: string): void {
+    this.checked(owner)
+    const session = this.sessions.get(owner)
+    if (session && !session.revoked) {
+      if (session.dismissReminder(id)) this.options.onOwners()
+      return
+    }
+    const access = this.options.store.access(owner)
+    if (!access) return
+    const current = access.reminders ?? []
+    const next = current.filter((row) => row.id !== id)
+    if (next.length === current.length) return
+    this.options.store.save({ ...access, reminders: next })
     this.options.onOwners()
   }
 

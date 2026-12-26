@@ -878,6 +878,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     [docked, request.id, request.fresh, profile, host, botChat, embedded, place]
   )
   const turnReplies = useRef(new TurnReplies())
+  useEffect(() => void (connected || turnReplies.current.disconnected()), [connected])
   useEffect(
     () =>
       window.conduit.onEvent(event => {
@@ -1400,6 +1401,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           pluginSessions={[chat.liveId ?? '', storedId ?? '']}
           pluginPrimary={!embedded}
           chooseBusyMode
+          filesInterrupt={status.sessionAuthority === true}
           fieldId={embedded ? 'beside-composer-input' : undefined}
           compressing={compressing}
           browserPage={chatBrowser.viewing}

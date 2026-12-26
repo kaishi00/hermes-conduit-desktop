@@ -3,6 +3,7 @@ import { language, t } from '@shared/i18n'
 import type { GuestTurnRow } from '@shared/guestTypes'
 import type { WakeModelChoice } from '@shared/ipc'
 import { spokenText } from '../../state/voice'
+import { isClassicEndCommand } from '../../state/classicVoice'
 import { modelLangFor } from '../../state/wakeSettings'
 
 interface Props {
@@ -50,7 +51,8 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const voice = useRef<SpeechSynthesisVoice | null>(null)
   const speaking = useRef<SpeechSynthesisUtterance | null>(null)
   const next = useRef(send)
-  useLayoutEffect(() => { next.current = send }, [send])
+  const leave = useRef(close)
+  useLayoutEffect(() => { next.current = send; leave.current = close }, [send, close])
 
   const silence = useCallback(() => {
     if (!speaking.current) return
@@ -169,13 +171,18 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     if (!live.current || event.id !== id || muted.current) return
     if (event.ready) return setPhase('listening')
     if (!event.text || !marker.current) return fail()
+    // Asking to hang up ends the call: never a message to the bot.
+    if (isClassicEndCommand(event.text)) {
+      end()
+      return leave.current()
+    }
     setPhase('waiting')
     void next.current(event.text, marker.current).then(sent => {
       if (!live.current) return
       if (sent) setTurn(sent)
       else failInChat()
     }).catch(fail)
-  }), [id, fail, failInChat, wake])
+  }), [id, end, fail, failInChat, wake])
 
   const reply = turn ? turns.get(turn)?.snapshot : undefined
   useEffect(() => {

@@ -29,6 +29,7 @@ import {
   joinSpoken,
   type ScreenCard
 } from '../state/liveCall'
+import { asksToEndCall, LastUtterance } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   DEFAULT_MODEL,
@@ -383,9 +384,11 @@ export function GeminiLiveCall({
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current || !socket.current) return gap.current.carry(words)
       keep('user', words)
-      claim.current.heard(words)
       addLine('user', words)
       closeLines()
+      // They asked to hang up while it was down.
+      if (asksToEndCall(words)) return endCall()
+      claim.current.heard(words)
       send(textTurn(gapNote(words)))
     })
   }
@@ -465,11 +468,15 @@ export function GeminiLiveCall({
     onEnd()
   }
 
+  // The user's last words, for a goodbye the model doesn't call end_conversation on.
+  const lastWords = useRef(new LastUtterance(qwen))
+
   // Closes once the goodbye has played out, or at the timeout.
   const endCall = () => {
     if (ending.current) return
     ending.current = true
     setPhase('ending')
+    mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
       if (ended.current) return
@@ -520,6 +527,9 @@ export function GeminiLiveCall({
   const toolCall = (event: Extract<ServerEvent, { type: 'toolCall' }>) => {
     if (answered.current.has(event.id)) return
     answered.current.add(event.id)
+    // The call is closing: nothing more goes to Hermes. Nor do words that end it.
+    if (ending.current) return
+    if (event.name === ASK_THREAD && lastWords.current.ends) return endCall()
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
     const answer = (result: Record<string, string>) => {
@@ -673,12 +683,14 @@ export function GeminiLiveCall({
         userSpokeAt.current = Date.now()
         askFirst.current.heard(event.text)
         heard.current += event.text
+        lastWords.current.heard(event.text)
         claim.current.heard(heard.current, { more: heard.current !== event.text })
         addLine('user', event.text)
         return
       case 'output':
         modelTurn.current = true
         askFirst.current.modelSpoke()
+        lastWords.current.spoke()
         if (!gate.current.words()) return
         if (heard.current.trim()) {
           keep('user', heard.current)
@@ -690,6 +702,7 @@ export function GeminiLiveCall({
       case 'interrupted':
         // The user cut in: playback stops now.
         judge()
+        lastWords.current.interrupted()
         stopPlayback()
         gate.current.replyEnded()
         userSpokeAt.current = Date.now()
@@ -709,6 +722,7 @@ export function GeminiLiveCall({
         spoken.current = ''
         judged.current = 0
         closeLines()
+        if (lastWords.current.answered()) endCall()
         return
       case 'toolCall':
         // A function call before the fresh session took over: it wasn't a stall, so the call stays on this session.
@@ -744,6 +758,8 @@ export function GeminiLiveCall({
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !modelTurn.current && !working.current && !speaking && Date.now() - userSpokeAt.current > USER_QUIET_MS
+      // Its transcript came after the reply, or no reply came.
+      if (quiet && lastWords.current.ends) endCall()
       if (quiet && !ending.current && !updates.current.length && claim.current.take()) {
         trace.current?.step('The model spoke of work it never handed over: told nothing ran')
         updates.current.push(ASK_THREAD_CLAIM_NOTE)

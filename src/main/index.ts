@@ -1146,8 +1146,10 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
+  onReminder: (owner, reminder) => send(IPC.guestReminder, { owner, reminder }),
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onLiveOver: over => send(IPC.guestLiveOver, over),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   onStaged: owner => send(IPC.guestStagedChanged, owner),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
@@ -1987,6 +1989,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestClassicGrant, (_event, owner: string, bot: string) => outcome(() => guests.classicGrant(owner, bot)))
   ipcMain.handle(IPC.guestClassicSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string) =>
     outcome(() => guests.classicSend(owner, chat, bot, text, marker)))
+  ipcMain.handle(IPC.guestLiveStart, (_event, owner: string, call: string, bot: string, marker: string, offer: string) =>
+    outcome(() => guests.liveStart(owner, call, bot, marker, offer)))
+  ipcMain.handle(IPC.guestLiveOn, (_event, owner: string, call: string) => outcome(() => guests.liveOn(owner, call)))
+  ipcMain.handle(IPC.guestLiveEnd, (_event, owner: string, call: string) => outcome(() => guests.liveEnd(owner, call)))
+  ipcMain.handle(IPC.guestLiveSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) =>
+    outcome(() => guests.liveSend(owner, chat, bot, String(text ?? ''), marker, call, delegation)))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
@@ -2033,6 +2041,12 @@ function registerIpc(): void {
     } catch { return 'failed' }
   })
   ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
+  ipcMain.handle(IPC.guestReminders, (_event, owner: string, action: unknown, id: unknown) =>
+    outcome(() => guests.reminders(String(owner ?? ''), typeof action === 'string' ? action as 'list' | 'pause' | 'resume' | 'delete' : 'list',
+      typeof id === 'string' ? id : undefined)))
+  ipcMain.handle(IPC.guestDismissReminder, (_event, owner: string, id: string) => {
+    try { guests.dismissReminder(String(owner ?? ''), String(id ?? '')) } catch { /* gone */ }
+  })
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))

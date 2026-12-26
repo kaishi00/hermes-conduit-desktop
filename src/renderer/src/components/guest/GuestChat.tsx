@@ -11,11 +11,13 @@ import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
 import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, fitsMessage } from '@shared/guestFiles'
 import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, pasteLeftOutMessage, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { GUEST_CHAT_REFRESH_EVENT } from '@shared/guestReminders'
 import { LONG_PASTE_CHARACTERS, displayName, pastedTextName } from '../../state/attachments'
 import { boxWords, joinWords, keepUnsentWords, moveWords, placeKey, setBoxWords, takeUnsentWords, useUnsentWords, type GuestDraftPlace } from '../../state/guestUnsent'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestClassicBar } from './GuestClassicBar'
+import { GuestLiveBar } from './GuestLiveBar'
 import { GuestCards, GuestFiles } from './GuestMedia'
 import { guestOnScreen } from '../../state/guestNotify'
 import { useGuestTurns } from '../../state/guestApp'
@@ -65,8 +67,11 @@ function mergePage(previous: History, page: GuestPageRows, askedAt: number, retu
   return { messages, earlier, readAt: before === undefined ? askedAt : previous.readAt, newest: before === undefined ? incoming : previous.newest }
 }
 
-export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed, classic = false }: {
-  classic?: boolean
+export type GuestCallKind = 'classic' | 'live'
+
+export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed, call: openedCall }: {
+  /** Opened to call the bot. */
+  call?: GuestCallKind
   owner: GuestOwner
   bot: GuestBotRow
   /** null: a new chat, named by the owner's accept. */
@@ -78,7 +83,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
-  const [calling, setCalling] = useState(classic)
+  const [calling, setCalling] = useState(openedCall ?? null)
   const [{ messages, earlier, newest, readAt }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [], readAt: 0 })
   const [reading, setReading] = useState(false)
   /** Sends in flight: retry, card follow-ups and voice count too, each on its own. */
@@ -94,7 +99,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const [leftOut, setLeftOut] = useState(0)
   // A new chat's draft until it has its id. A call has one of its own: its first words name its chat, and must not
   // take along what waits in the bot's new chat.
-  const [newDraft] = useState(() => (classic ? `call:${crypto.randomUUID()}` : 'new'))
+  const [newDraft] = useState(() => (openedCall ? `call:${crypto.randomUUID()}` : 'new'))
   const placeOf = useCallback((id: string | null): GuestDraftPlace =>
     ({ owner: owner.inbox, bot: bot.id, chat: id ?? newDraft, ...(bot.share ? { share: bot.share } : {}) }), [owner.inbox, bot.id, bot.share, newDraft])
   const [draft, setDraft] = useState(() => boxWords(placeOf(openedChat)))
@@ -307,6 +312,15 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   const closedCount = useMemo(() => [...turns.values()].filter((row) => row.chat === chat && isClosed(row.snapshot.state)).length, [turns, chat])
 
   useEffect(() => { void load() }, [inbox, chat, closedCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A reminder written into this chat as a message while it's open: read the page again.
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const detail = (event as CustomEvent<{ owner: string; chat: string }>).detail
+      if (detail?.owner === inbox && chat && detail?.chat === chat) void load()
+    }
+    window.addEventListener(GUEST_CHAT_REFRESH_EVENT, onRefresh)
+    return () => window.removeEventListener(GUEST_CHAT_REFRESH_EVENT, onRefresh)
+  }, [inbox, chat, load])
   // This chat is on screen: its replies don't notify while the window has focus.
   useEffect(() => {
     const pending = chat === null || chat === 'new' ? newChatTurn ?? newTurn : null
@@ -367,7 +381,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   /** Sends; false when refused (the refusal's words show). The message shows at once, from main. */
   async function send(text: string, retryOf: string | null = null, uploads: string[] = [], voice: { upload: string; words?: string } | null = null,
-    call?: { marker: string; sent: (turn: string) => void }): Promise<boolean> {
+    call?: { marker: string; live?: { call: string; delegation: string }; sent?: (turn: string) => void }): Promise<boolean> {
     if (inFlight.current > 0 || (calling && !call)) return false
     inFlight.current += 1
     const sendId = `${sendPrefix.current}-${(sendSeq.current += 1)}`
@@ -375,13 +389,14 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     setSending((n) => n + 1)
     setNotice(null)
     try {
-      const outcome = call ? await api.classicSend(inbox, chat ?? 'new', bot.id, text, call.marker)
+      const outcome = call?.live ? await api.liveSend(inbox, chat ?? 'new', bot.id, text, call.marker, call.live.call, call.live.delegation)
+        : call ? await api.classicSend(inbox, chat ?? 'new', bot.id, text, call.marker)
         : await api.send(inbox, chat ?? 'new', bot.id, text, retryOf, uploads, voice, sendId)
       if (!outcome.ok) {
         take(outcome.code)
         return false
       }
-      call?.sent(outcome.value.turn)
+      call?.sent?.(outcome.value.turn)
       if (outcome.value.chat !== 'new' && outcome.value.chat !== chat) {
         nameChat(outcome.value.chat)
       } else if (outcome.value.chat === 'new') setNewTurn(outcome.value.turn)
@@ -677,7 +692,9 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
           <span className="voice-time">{durationLabel(recorder.elapsed)}</span>
         </div>
       ) : null}
-      {calling ? <GuestClassicBar owner={inbox} bot={bot.id} turns={turns} stop={stop} close={() => setCalling(false)}
+      {calling === 'live' ? <GuestLiveBar owner={inbox} bot={bot.id} botName={bot.name} stop={running ? stop : undefined} close={() => setCalling(null)}
+        request={(words, marker, id, delegation) => send(words, null, [], null, { marker, live: { call: id, delegation } })} />
+        : calling ? <GuestClassicBar owner={inbox} bot={bot.id} turns={turns} stop={stop} close={() => setCalling(null)}
         send={async (words, marker) => {
           let turn: string | undefined
           await send(words, null, [], null, { marker, sent: id => { turn = id } })
