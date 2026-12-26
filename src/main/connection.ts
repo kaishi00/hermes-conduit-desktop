@@ -1886,12 +1886,12 @@ export class Connection {
  * upload about 1 s for every 64 KB it carries if that is longer (about
  * 0.5 Mbit/s), as on the phone.
  */
-/** A refusal's words: Hermes' `detail`, which can be a string or `{ code, message }`. */
+/** A refusal's words: Hermes' `detail`, which can be a string or `{ code, message }`, or the plugin's `{ code, note }`. */
 export function httpErrorText(detail: unknown, status: number): string {
   if (typeof detail === 'string' && detail) return detail
   if (detail && typeof detail === 'object') {
-    const row = detail as { code?: unknown; error?: unknown; message?: unknown }
-    const words = [row.code ?? row.error, row.message].filter((part): part is string => typeof part === 'string' && !!part)
+    const row = detail as { code?: unknown; error?: unknown; message?: unknown; note?: unknown }
+    const words = [row.code ?? row.error, row.message ?? row.note].filter((part): part is string => typeof part === 'string' && !!part)
     if (words.length) return words.join(': ')
   }
   return `HTTP ${status}`
