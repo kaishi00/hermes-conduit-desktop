@@ -24,7 +24,7 @@ import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-s
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
 import { PLUGIN_OFF, PluginOff } from './pluginOff'
 import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
-import { withdrawnFromQueue } from './withdrawnMessages'
+import { withdrawnFromQueue, withdrawnMessage } from './withdrawnMessages'
 import {
   AuthError,
   CONDUIT_HEADERS,
@@ -1489,7 +1489,11 @@ export class Connection {
       }
       if (this.status.sessionAuthority && event.session_id && typeof event.seq === 'number') this.cursors.advance(this.saved?.url ?? '', event.session_id, event.seq)
       // Not a turn's end, whatever listens for one: the queue's own rows come with `session.info`.
-      if (withdrawnFromQueue(event)) return
+      if (withdrawnFromQueue(event)) {
+        const withdrawn = withdrawnMessage(event)
+        if (withdrawn) this.deps.onEvent({ ...withdrawn, session_id: event.session_id, seq: event.seq, replayed: event.replayed })
+        return
+      }
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({
         type: event.type,

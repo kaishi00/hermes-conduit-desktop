@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../src/renderer/src/state/bots'
 import type { ChatRow } from '../src/renderer/src/state/chats'
 import type { WaitingRow } from '../src/renderer/src/state/needsYou'
@@ -92,5 +92,13 @@ describe('the chat a notification is about', () => {
     expect(await storedIdOf(rpc, 'gone')).toBeUndefined()
     expect(await storedIdOf(async () => Promise.reject(new Error('unknown method')), 'c3d4')).toBeUndefined()
     expect(await storedIdOf(() => new Promise(() => undefined), 'c3d4', 5)).toBeUndefined()
+    // An answer in time leaves no timer behind.
+    vi.useFakeTimers()
+    try {
+      expect(await storedIdOf(rpc, 'c3d4')).toBe('w-1')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

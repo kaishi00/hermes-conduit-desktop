@@ -23,7 +23,7 @@ import {
 
 type Event = { type: string; session_id?: string; payload?: unknown }
 
-function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 'redirected', correctionError?: Error, deferSpeech = false) {
+function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 'redirected', correctionError?: Error, deferSpeech = false, onSubmit?: (emit: (event: Event) => void) => unknown) {
   const corrected: [string, string, string | undefined][] = []
   const adopted: [string | undefined, string, string, string][] = []
   const adoptedCalls: [string | null | undefined, string | null | undefined][] = []
@@ -43,6 +43,7 @@ function setup(fail = false, correction: 'redirected' | 'queued' | 'rejected' = 
     async (method, params) => {
       calls.push([method, params])
       if (fail && method === 'prompt.submit') throw new Error('HTTP 500')
+      if (onSubmit && method === 'prompt.submit') return onSubmit(e => handler(e))
       return method === 'session.create' ? { session_id: `s${++n}`, stored_session_id: `stored${n}` } : {}
     },
     h => {
@@ -85,6 +86,24 @@ describe('background jobs from a call', () => {
     emit({ type: 'message.delta', session_id: 's1', payload: { text: 'Six hours.' } })
     emit({ type: 'message.complete', session_id: 's1', payload: {} })
     expect(told).toEqual([completionPrompt('Estimate the route', 'Six hours.')])
+  })
+
+  it('ends a job whose own waiting request was taken back, and only by that one', async () => {
+    const withdrawn = (admission_id: string) => ({ type: 'message.withdrawn', session_id: 's1', payload: { admission_id } })
+    const { jobs, emit, told } = setup(false, 'redirected', undefined, false, () => ({ status: 'queued', admission_id: 'adm-1' }))
+    await jobs.start('Estimate the route')
+    emit(withdrawn('adm-update'))
+    expect(jobs.jobs[0]!.status).toBe('running')
+    emit(withdrawn('adm-1'))
+    expect(jobs.jobs[0]!.status).toBe('cancelled')
+    expect(told).toEqual([])
+    // Withdrawn before its receipt came back.
+    const early = setup(false, 'redirected', undefined, false, tell => {
+      tell(withdrawn('adm-1'))
+      return { status: 'queued', admission_id: 'adm-1' }
+    })
+    await early.jobs.start('Estimate the route')
+    expect(early.jobs.jobs[0]!.status).toBe('cancelled')
   })
 
   it('starts a job in a chat of its own and tells its reply', async () => {

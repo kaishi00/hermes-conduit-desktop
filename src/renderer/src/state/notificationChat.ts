@@ -52,8 +52,11 @@ export function notifiedRef({ sessionId, ids: known, ref, host }: NotifiedChat, 
 const WHOSE_WAIT_MS = 3_000
 
 /** `answer`, or undefined once `ms` have passed. */
-const within = <T>(answer: Promise<T>, ms: number) =>
-  Promise.race([answer, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms))])
+function within<T>(answer: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>(resolve => (timer = setTimeout(() => resolve(undefined), ms)))
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer))
+}
 
 /**
  * The stored session behind a live id, on a Hermes without session authority, where the two differ and everything kept

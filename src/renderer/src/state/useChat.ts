@@ -557,12 +557,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const [takeover, setTakeover] = useState<{ surface?: string; busy: boolean } | null>(null)
   /** The open chat's queue on the Webapp; empty on `hermes dashboard`, which keeps none. */
   const [queued, setQueue] = useState<QueuedPrompt[]>([])
-  // The message (by its submission id) that stopped the reply and goes next. Hermes lists it as waiting until that
-  // reply has ended: it is about to start, so the dock gives it the same moment before drawing it. With no turn
-  // listed as started there (a Stop holding the queue, say), it really waits.
-  const [nextUp, setNextUp] = useState<string | null>(null)
+  // The messages (by submission id) that stopped the reply and go next. Hermes lists them as waiting until that
+  // reply has ended: they are about to start, so the dock gives it the same moment before drawing it. With no turn
+  // listed as started there (a Stop holding the queue, say), they really wait.
+  const [nextUp, setNextUp] = useState<readonly string[]>([])
   const queue = useMemo(
-    () => (nextUp && queued.some(row => row.status === 'started' && !row.steering) ? queued.map(row => (row.inputId === nextUp && row.status === 'queued' ? { ...row, starting: true } : row)) : queued),
+    () => (nextUp.length && queued.some(row => row.status === 'started' && !row.steering) ? queued.map(row => (row.status === 'queued' && nextUp.includes(row.inputId) ? { ...row, starting: true } : row)) : queued),
     [queued, nextUp]
   )
   /** When each forwarded send was held (ms): a live-work read asked before that can't know it yet. */
@@ -1517,7 +1517,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (uploaded?.images.length) params.attachments = uploaded.images
         if (stops) {
           params.interrupt_admission_id = stops
-          setNextUp(params.submission_id as string)
+          const mine = params.submission_id as string
+          setNextUp(sends => [...sends.slice(-7), mine])
         }
         await continueConnection(sid)
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
@@ -1585,7 +1586,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             const now = transcriptRef.current.turnAdmission
             joinsRunningTurn = now !== turnNamed && now !== stops && now !== receipt?.admission_id
           }
-          if (stops && joinsRunningTurn) setNextUp(null)
+          if (stops && joinsRunningTurn) setNextUp(sends => sends.filter(id => id !== params.submission_id))
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
             turnSurfaceNotSent(reportedFor, reportedText, surfaceSend)

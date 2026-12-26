@@ -126,7 +126,8 @@ describe('a queued message Hermes says won’t run', () => {
     // As gateway/session_authority.py `_settle_cancelled` sends it: a background update a newer one replaced.
     says('message.complete', 2, { text: '', content: '', admission_id: 'adm-2', outcome: 'cancelled' })
     says('message.complete', 3, { text: 'Done.', content: 'Done.', admission_id: 'adm-1', outcome: 'completed', status: 'complete' })
-    expect(heard.filter(event => event.session_id === 'w-1').map(event => [event.type, event.seq])).toEqual([['message.start', 1], ['message.complete', 3]])
+    expect(heard.filter(event => event.session_id === 'w-1').map(event => [event.type, event.seq])).toEqual([['message.start', 1], ['message.withdrawn', 2], ['message.complete', 3]])
+    expect(heard.find(event => event.type === 'message.withdrawn')?.payload).toEqual({ admission_id: 'adm-2' })
   })
 })
 
