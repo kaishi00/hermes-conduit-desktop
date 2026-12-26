@@ -22787,3 +22787,285 @@ html[data-window='pet'][data-platform='linux'] body {
   min-height: 0;
   display: flex;
 }
+
+/*
+ * A guide in the chat (components/Discovery.tsx): its room between the
+ * messages and the message box, no card and no border, on the chat's own
+ * ground (Eric's pick, 2026-12-25).
+ */
+.discovery {
+  flex: none;
+  height: 0;
+  overflow: hidden;
+}
+.discovery-in {
+  max-width: var(--chat-column);
+  margin: 0 auto;
+  padding: 16px 32px 14px;
+}
+.discovery-step {
+  max-width: 560px;
+  margin: 0 auto;
+  animation: discovery-in 0.24s ease both;
+}
+.discovery.away .discovery-step {
+  animation: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+@keyframes discovery-in {
+  from {
+    opacity: 0;
+  }
+}
+.discovery-words {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  justify-items: center;
+}
+.discovery-words h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.discovery-words p {
+  margin: 0;
+  max-width: 460px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.discovery-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
+  margin-top: 2px;
+}
+.discovery-acts .link {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13.5px;
+}
+.discovery-acts .discovery-go {
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+.discovery-acts .discovery-quiet {
+  color: var(--text-2);
+}
+.discovery-toggle {
+  font-weight: 600;
+}
+.discovery .discovery-say {
+  min-height: 20px;
+  margin-inline: auto;
+  text-align: center;
+}
+.discovery-starters {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin-top: 4px;
+}
+.discovery-starter {
+  max-width: 100%;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 17px;
+  background: none;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: start;
+}
+.discovery-starter:hover {
+  background: var(--accent-soft);
+}
+/* Its drawing (state/orbitStory.ts), which places every piece by its clock. */
+.story {
+  position: relative;
+  max-width: 440px;
+  margin: 0 auto 10px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.story > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.story > canvas {
+  top: -20px;
+  opacity: 1;
+  pointer-events: none;
+}
+.story-example {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.story-ask {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 34px;
+}
+.story-steer {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 13px;
+  background: linear-gradient(var(--accent-fill), var(--accent-fill-2));
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  pointer-events: none;
+}
+.story-time {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.story-lane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 116px;
+  line-height: 17px;
+}
+.story-lane b {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.story-lane small {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.story-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  color: var(--backdrop);
+}
+.story-mark .ico {
+  width: 9px;
+  height: 9px;
+}
+.story-hub {
+  width: 50px;
+  height: 50px;
+}
+.story-hub > * {
+  border-radius: 50%;
+}
+.story > .story-answer {
+  right: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.story-answer small {
+  color: var(--text-2);
+}
+/* A name on its way to where the app keeps it. */
+.story-carry {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  opacity: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.story-carry.from-end {
+  flex-direction: row-reverse;
+}
+.story-carry i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+.story-lit {
+  outline: 1.5px solid var(--accent-line);
+  outline-offset: -1px;
+}
+.story-pulse {
+  outline-color: var(--accent);
+}
+/* The guide's two examples under the bot; the drawing opens the box and brings the rows in. */
+.example-work {
+  height: 0;
+  overflow: hidden;
+}
+.example-work .bot-side-kids::before {
+  transform: scaleY(var(--story-line, 0));
+  transform-origin: 0 0;
+}
+.example-work .bot-side-kid {
+  opacity: 0;
+}
+.example-work .tone-working .bot-side-kid-mark .ico {
+  display: none;
+}
+/* A look inside one, over the bot's own chat. */
+.example-thread {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--canvas);
+  animation: discovery-in 0.18s ease both;
+}
+.example-thread > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 16px;
+}
+.example-thread > header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.example-thread > .transcript-inner {
+  width: 100%;
+  box-sizing: border-box;
+}
+.example-reply {
+  line-height: 1.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .discovery-step,
+  .example-thread {
+    animation: none;
+  }
+}

@@ -8,8 +8,11 @@
  */
 import { useEffect, useSyncExternalStore } from 'react'
 
-/** Every tip, in the order they take turns when two could show: the one in a panel the person opened first. */
-export const TIPS = ['helperModel', 'botsGestures', 'avatarShape'] as const
+/**
+ * Every tip, in the order they take turns when two could show: the one in a panel the person opened first, then the
+ * Workstreams guide's offer in the chat (discovery.ts), then the smaller ones in the Bots list.
+ */
+export const TIPS = ['helperModel', 'workstreams', 'botsGestures', 'avatarShape'] as const
 export type TipId = (typeof TIPS)[number]
 
 export const TIPS_DONE_KEY = 'conduit.tips.done'
@@ -35,10 +38,12 @@ const listeners = new Set<() => void>()
 const wanting = new Map<TipId, number>()
 let done: Set<TipId> | null = null
 let shown: TipId | null = null
+/** Guides open in a chat now: no tip shows beside one. */
+let held = 0
 
 function recompute(): void {
   done ??= doneTips()
-  const next = shownTip(new Set([...wanting].filter(([, count]) => count > 0).map(([id]) => id)), done)
+  const next = held ? null : shownTip(new Set([...wanting].filter(([, count]) => count > 0).map(([id]) => id)), done)
   if (next === shown) return
   shown = next
   for (const listener of listeners) listener()
@@ -61,6 +66,19 @@ export function retireTip(id: TipId, storage?: Pick<Storage, 'getItem' | 'setIte
     }
   }
   recompute()
+}
+
+/** The tips wait while a guide is open; the answer lets them go on. */
+export function holdTips(): () => void {
+  held += 1
+  recompute()
+  let over = false
+  return () => {
+    if (over) return
+    over = true
+    held -= 1
+    recompute()
+  }
 }
 
 /** The store's tips with this run's: a retire the store refused stays done until the run ends. */
@@ -110,6 +128,7 @@ export function useTip(id: TipId, wanted: boolean): boolean {
 /** For tests: forget what this run knows, so the next read takes the store. */
 export function resetTipsForTests(): void {
   wanting.clear()
+  held = 0
   done = null
   shown = null
 }
