@@ -33,6 +33,7 @@ import {
 } from '../state/work'
 import { CoordinationList } from './CoordinationList'
 import { Markdown } from './Markdown'
+import { HeldButton } from './HeldButton'
 import { Icon } from './icons'
 import { timeLabel } from '../state/chats'
 import { answeredAsking } from '../state/lockAnswer'
@@ -260,13 +261,13 @@ function WorkCard({
           {!item.approval.approvable ? <div className="meta">{t('This card can’t show all of it. Approve it in its chat, or deny it here.')}</div> : null}
           <div className="pset-actions">
             {item.approval.approvable ? (
-              <button className="primary" disabled={busy} onClick={() => void act('approve', { request_id: item.approval!.requestId })}>
+              <HeldButton className="primary" held={busy} aria-label={`${t('Approve')}, ${item.ref} ${shownTitle(item)}`} onClick={() => void act('approve', { request_id: item.approval!.requestId })}>
                 {t('Approve')}
-              </button>
+              </HeldButton>
             ) : null}
-            <button className="secondary" disabled={busy} onClick={() => void act('deny', { request_id: item.approval!.requestId })}>
+            <HeldButton className="secondary" held={busy} aria-label={`${t('Deny')}, ${item.ref} ${shownTitle(item)}`} onClick={() => void act('deny', { request_id: item.approval!.requestId })}>
               {t('Deny')}
-            </button>
+            </HeldButton>
           </div>
         </div>
       ) : null}
@@ -314,16 +315,16 @@ function WorkCard({
                 onChange={e => setReply(e.target.value)}
                 placeholder={done === 'sent' ? t('Sent') : t('Reply to {ref}…', { ref: item.ref })}
                 aria-label={t('Reply to {ref}…', { ref: item.ref })}
-                disabled={busy}
+                readOnly={busy}
               />
-              <button
+              <HeldButton
                 type="submit"
                 className={`round send${done === 'sent' && !reply ? ' sent' : ''}`}
                 aria-label={t('Send to {ref}', { ref: item.ref })}
-                disabled={busy || !reply.trim()}
+                held={busy || !reply.trim()}
               >
                 <Icon name={done === 'sent' && !reply ? 'check' : 'send'} />
-              </button>
+              </HeldButton>
             </form>
           ) : null}
           <div className="work-buttons">
@@ -336,16 +337,16 @@ function WorkCard({
             {item.actions
               .filter(action => action !== 'send')
               .map(action => (
-                <button key={action} className="secondary" disabled={busy} onClick={() => void act(action)}>
+                <HeldButton key={action} className="secondary" held={busy} onClick={() => void act(action)}>
                   {actionTitle(action)}
-                </button>
+                </HeldButton>
               ))}
             {rowManage.length ? (
               <span className="work-manage">
                 {rowManage.map(manage => (
-                  <button key={manage} className="ghost" disabled={busy} onClick={() => void act(manage)}>
+                  <HeldButton key={manage} className="ghost" held={busy} onClick={() => void act(manage)}>
                     {manageTitle(manage, botName)}
-                  </button>
+                  </HeldButton>
                 ))}
               </span>
             ) : null}
@@ -353,9 +354,9 @@ function WorkCard({
           {handOver ? (
             // Its own row, saying who is kept out and what that means (Eric 2026-11-21: "Leave Alone" was vague).
             <div className="work-hand-over">
-              <button className="secondary" disabled={busy} onClick={() => void act(handOver)}>
+              <HeldButton className="secondary" held={busy} onClick={() => void act(handOver)}>
                 {manageTitle(handOver, botName)}
-              </button>
+              </HeldButton>
               <span className="meta">{handOverCaption(handOver, botName)}</span>
             </div>
           ) : null}
@@ -365,10 +366,10 @@ function WorkCard({
         {done === 'sent' ? t('Sent') : done === 'copied' ? t('Copied') : ''}
       </span>
       {file ? (
-        <button className="secondary work-file" disabled={busy} onClick={() => void act(file)}>
+        <HeldButton className="secondary work-file" held={busy} onClick={() => void act(file)}>
           <Icon name={file === 'resolve' ? 'check' : 'undo'} />
           {manageTitle(file, botName)}
-        </button>
+        </HeldButton>
       ) : null}
       {problem ? <div className="error-text" role="alert">{problem}</div> : null}
     </div>
@@ -407,6 +408,26 @@ export function QuestionCard({
   const [words, setWords] = useState('')
   const showWords = ownWords && (wordsOpen || buttons.length === 0)
 
+  // Answered, the card goes with the keyboard on it: on to the next question or card beside it, else the chat's message box.
+  const card = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const here = card.current
+    return () => {
+      const doc = here?.ownerDocument
+      if (!here || !doc || !here.contains(doc.activeElement)) return
+      const beside = [...(here.closest('.work-panel')?.querySelectorAll<HTMLElement>('.work-card') ?? [])]
+      const at = beside.indexOf(here)
+      const others = [...beside.slice(at + 1), ...beside.slice(0, at).reverse()]
+      const composer = inChat ? here.closest('main, .beside-chat')?.querySelector<HTMLElement>('.composer-wrap textarea') : null
+      // After the card has left the page; a draft or another card the user went to meanwhile keeps the keyboard.
+      setTimeout(() => {
+        if (doc.activeElement && doc.activeElement !== doc.body) return
+        const next = others.find(other => other.isConnected)?.querySelector<HTMLElement>('button')
+        ;(next ?? (composer?.isConnected ? composer : null))?.focus({ preventScroll: true })
+      }, 0)
+    }
+  }, [])
+
   const answer = async (given: QuestionAnswer) => {
     const { action, body } = answerRequest(given)
     setBusy(true)
@@ -424,7 +445,7 @@ export function QuestionCard({
   }
 
   return (
-    <div className="work-card tone-needs work-question" data-motion-key={`question:${question.id}`}>
+    <div ref={card} className="work-card tone-needs work-question" data-motion-key={`question:${question.id}`}>
       <div className="work-question-top">
         <span className="work-question-head">{questionHeadline(question)}</span>
         {question.at ? <span className="meta row-time">{timeLabel(question.at)}</span> : null}
@@ -441,20 +462,20 @@ export function QuestionCard({
       ) : buttons.length ? (
         <div className="pset-actions work-question-answers">
           {buttons.map((button, index) => (
-            <button
+            <HeldButton
               key={index}
               className={button.recommended || button.answer.kind === 'approve' ? 'primary' : 'secondary'}
               title={button.recommended ? t('Recommended') : undefined}
-              disabled={busy}
+              held={busy}
               onClick={() => void answer(button.answer)}
             >
               {button.label}
-            </button>
+            </HeldButton>
           ))}
           {ownWords && !showWords ? (
-            <button className="secondary" title={t('Answer in your own words')} disabled={busy} onClick={() => setWordsOpen(true)}>
+            <HeldButton className="secondary" title={t('Answer in your own words')} held={busy} onClick={() => setWordsOpen(true)}>
               {t('Other…')}
-            </button>
+            </HeldButton>
           ) : null}
         </div>
       ) : null}
@@ -473,24 +494,24 @@ export function QuestionCard({
             aria-label={t('Your answer…')}
             // Opened with Other…: the field takes the keyboard; one shown at once leaves it where it is.
             autoFocus={wordsOpen}
-            disabled={busy}
+            readOnly={busy}
           />
-          <button type="submit" className="round send" aria-label={t('Send your answer')} disabled={busy || !words.trim()}>
+          <HeldButton type="submit" className="round send" aria-label={t('Send your answer')} held={busy || !words.trim()}>
             <Icon name="send" />
-          </button>
+          </HeldButton>
         </form>
       ) : null}
       {canDismiss(question) ? (
-        <button
+        <HeldButton
           className="link work-question-dismiss"
           title={t('Takes it off your list without answering')}
-          disabled={busy}
+          held={busy}
           onClick={() => void answer({ kind: 'dismiss' })}
         >
           {t('Dismiss question')}
-        </button>
+        </HeldButton>
       ) : null}
-      {problem ? <div className="error-text">{problem}</div> : null}
+      {problem ? <div className="error-text" role="alert">{problem}</div> : null}
     </div>
   )
 }

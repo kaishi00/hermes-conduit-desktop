@@ -1308,6 +1308,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 face={face}
                 onQuote={setQuote}
                 quoteDesk={quoteDesk}
+                inCall={calling}
                 onCommand={text => void onSend(text)}
                 teammates={teammates}
                 display={display}

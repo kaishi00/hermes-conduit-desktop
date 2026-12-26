@@ -13,6 +13,7 @@ import { attributedState, type CoordinatorReceipt, editTurns, emptyTranscript, T
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
+import { ReplyAnnouncer } from './ReplyAnnouncer'
 import { ExpiredClarifyCard, RequestCard } from './RequestCard'
 import type { ExpiredQuestion } from '../state/expiredQuestions'
 import { Icon, type IconName } from './icons'
@@ -1889,7 +1890,8 @@ export function Transcript({
   onSeekRow,
   keepsPlace,
   replySpeeds,
-  quoteDesk
+  quoteDesk,
+  inCall = false
 }: {
   state: TranscriptState
   /** The chat's rows as stored, where `state` holds them as drawn (LiveTranscript): Hermes' `/undo N` counts these. */
@@ -1955,6 +1957,8 @@ export function Transcript({
   replySpeeds?: ReplySpeeds
   /** The chat's quote desk: the quotes waiting in its composer are marked in their replies (issue 1672). */
   quoteDesk?: QuoteDesk
+  /** A voice call speaks this chat's replies: the screen reader's line leaves them to it. */
+  inCall?: boolean
 }) {
   const deskMarks = useQuoteMarks(quoteDesk)
   // A quote given back with no row is marked on the reply it's found in (issue 4524).
@@ -2571,12 +2575,24 @@ export function Transcript({
       <FoldChat.Provider value={foldChatKey(profile, chatId)}>
       <PictureGallery.Provider value={pictureGallery}>
       {pins && barPins.length ? <PinnedReplyBar pins={barPins} jump={jumpToPin} onUnpin={pins.unpin} onLabel={pins.label} onShowAll={pins.showAll} /> : null}
-      <div className="transcript" ref={scroller} aria-live="polite" onContextMenu={onContextMenu}>
+      <ReplyAnnouncer
+        state={state}
+        chat={`${profile ?? ''}\n${chatId ?? ''}`}
+        loading={loading}
+        author={author}
+        whole={display.readWholeReplies}
+        waits={requests.length > 0}
+        lapsed={expired.length}
+        inCall={inCall}
+        silent={reply => repliesToTeammates.has(reply.key)}
+      />
+      {/* No live region: a reply streams in here in fragments, with its tools' raw details (replyAnnouncer.ts says it once). */}
+      <div className="transcript" ref={scroller} onContextMenu={onContextMenu}>
         <div className="transcript-inner" ref={transcriptInner}>
           {quoteDesk && quoteMarks.length ? <QuoteMarks marks={quoteMarks} scroller={scroller} inner={transcriptInner} rows={drawn} onEdit={n => quoteDesk.edit(n)} /> : null}
           {loadingOlder && drawnWindow.start === 0 ? <div className="notice">{t('Loading earlier messages…')}</div> : null}
           {loading ? <div className="notice">{t('Loading…')}</div> : null}
-          {error ? <div className="notice error">{error}</div> : null}
+          {error ? <div className="notice error" role="alert">{error}</div> : null}
           {!loading && !error && shown.length === 0 ? (
             <div className="welcome">
               <h2>{t('What can Hermes do for you?')}</h2>
@@ -2613,7 +2629,7 @@ export function Transcript({
             // else the running step or thought, Thinking… before the first one and Working… between them, with
             // how long the turn has run, so a long step never reads as a hung chat (issue 1456). Its words
             // and orb are the Bots line's (liveDoing, orbForDoing), so the two never disagree.
-            <div className={!state.status && lineDrawn ? 'status-line echoes' : 'status-line'} role="status">
+            <div className={!state.status && lineDrawn ? 'status-line echoes' : 'status-line'}>
               <Orb state={orbForDoing(liveDoing(state.items, state.status))} />
               {liveDoing(state.items, state.status) ?? t('Working…')}
               {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}
