@@ -91,11 +91,12 @@ interface Trouble { failed: boolean; retrying: boolean; tries: number }
 
 function Unavailable({ name, trouble, onRetry, land }: { name: string; trouble: Trouble; onRetry: () => void; land?: (el: HTMLElement | null) => void }) {
   const words = t("This file couldn't be opened.")
+  const spoken = `${words} ${name}`
   return trouble.failed ? (
     <>
-      <HeldButton type="button" className="guest-file-note link-button" held={trouble.retrying} aria-label={`${words} ${name}`} title={t('Try Again')} onClick={() => onRetry()}>{words}</HeldButton>
-      {/* The note reads as it did before the press, so a screen reader is told that it failed again. */}
-      {trouble.tries && !trouble.retrying ? <span key={trouble.tries} className="sr-only" role="alert">{words}</span> : null}
+      <HeldButton type="button" className="guest-file-note link-button" held={trouble.retrying} aria-label={spoken} title={t('Try Again')} onClick={() => onRetry()}>{words}</HeldButton>
+      {/* The note reads as it did before the press, so a screen reader is told that it failed again, and which file: the user may be elsewhere by then. */}
+      {trouble.tries && !trouble.retrying ? <span key={trouble.tries} className="sr-only" role="alert">{spoken}</span> : null}
     </>
   ) : (
     <span ref={land} tabIndex={-1} className="guest-file-note hint">{t('No longer available')}</span>
@@ -154,7 +155,7 @@ function GuestFileLine({ owner, file }: { owner: string; file: GuestFileRow }) {
           name={file.name}
           trouble={trouble}
           onRetry={() => {
-            // The note goes once the file is here, and its viewer gives the keyboard back to what had it: the row's own button.
+            // The note goes once the file is here: the row's own button keeps the keyboard, also once the viewer closes.
             row.current?.querySelector<HTMLElement>('.guest-file')?.focus({ preventScroll: true })
             void open()
           }}

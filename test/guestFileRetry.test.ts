@@ -12,7 +12,10 @@ const FAILED = "This file couldn't be opened."
 type Outcome = { kind: string; url?: string }
 let answers: ((outcome: Outcome) => void)[] = []
 ;(window as unknown as { conduit: unknown }).conduit = {
-  guest: { file: () => new Promise<Outcome>(done => answers.push(done)), saveFile: async () => 'saved' }
+  guest: { file: () => new Promise<Outcome>(done => answers.push(done)), saveFile: async () => 'saved' },
+  // The viewer, still reading.
+  viewStagedFile: () => new Promise(() => undefined),
+  cancelViewHostFile: () => undefined
 }
 
 const mediaPath = '../src/renderer/src/components/guest/GuestMedia.tsx'
@@ -77,12 +80,13 @@ describe('a guest’s file that failed', () => {
     await answer({ kind: 'failed' })
     expect(document.activeElement).toBe(button)
     const first = alert()
-    expect(first?.textContent).toBe(FAILED)
+    // The user may be elsewhere by then: it says which file.
+    expect(first?.textContent).toBe(`${FAILED} lake.png`)
     act(() => button.click())
     await wait()
     expect(alert()).toBe(null)
     await answer({ kind: 'failed' })
-    expect(alert()?.textContent).toBe(FAILED)
+    expect(alert()?.textContent).toBe(`${FAILED} lake.png`)
     expect(alert()).not.toBe(first)
   })
 
@@ -144,6 +148,24 @@ describe('a guest’s file that failed', () => {
     await wait()
     expect(document.activeElement).toBe(row)
     await answer({ kind: 'failed' })
-    expect(alert()?.textContent).toBe(FAILED)
+    expect(alert()?.textContent).toBe(`${FAILED} plan.pdf`)
+  })
+
+  it('a file’s row opens its viewer when the retry brings it, and the row still has the keyboard once it closes', async () => {
+    await draw('file', 'plan.pdf')
+    const row = host.querySelector<HTMLButtonElement>('button.guest-file')!
+    act(() => row.click())
+    await answer({ kind: 'failed' })
+    note()!.focus()
+    act(() => note()!.click())
+    await answer({ kind: 'ready', url: 'data:text/plain,plan' })
+    expect(note()).toBe(null)
+    expect(alert()).toBe(null)
+    expect(row.isConnected).toBe(true)
+    const viewer = document.querySelector('[role="dialog"][aria-label="plan.pdf"]')!
+    act(() => [...viewer.querySelectorAll('button')].find(button => button.textContent === 'Done')!.click())
+    await wait()
+    expect(document.querySelector('[role="dialog"]')).toBe(null)
+    expect(document.activeElement).toBe(row)
   })
 })
