@@ -103,19 +103,21 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
   )
 
   /**
-   * Both halves, or only the ones that failed, so trying one again keeps what the other says. Each
-   * shows its own answer as it comes, and one whose check or update is on its way is left to it.
+   * Both halves, each showing its own answer as it comes. Trying again (`onlyUnanswered`), or asking
+   * while something is still on its way, asks only a half with no good answer: the other keeps what
+   * it says, how each plugin's update went and any approval it waits for.
    */
-  const check = useCallback(async (onlyFailed = false) => {
+  const check = useCallback(async (onlyUnanswered = false) => {
     const mine = generation.current
     const { hub, hubUpdating, plugins, pluginsUpdating } = now.current
-    const asked = (half: Checked<unknown>) => half.kind !== 'checking' && (!onlyFailed || half.kind === 'failed')
+    const keeps = onlyUnanswered || hubUpdating || pluginsUpdating || hub.kind === 'checking' || plugins.kind === 'checking'
+    const asked = (half: Checked<unknown>, answered: boolean) => half.kind !== 'checking' && !(keeps && answered)
     const asks: Promise<void>[] = []
-    if (asked(hub) && !hubUpdating) {
+    if (asked(hub, hub.kind === 'found' && !hub.found.problems.length) && !hubUpdating) {
       put(mine, { hubProblem: null })
       asks.push(checkHub(mine))
     }
-    if (asked(plugins) && !pluginsUpdating) asks.push(checkPlugins(mine))
+    if (asked(plugins, plugins.kind === 'found') && !pluginsUpdating) asks.push(checkPlugins(mine))
     await Promise.all(asks)
   }, [checkHub, checkPlugins, put])
 
@@ -191,6 +193,10 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
 
   const restarted = useCallback(() => put(generation.current, { restart: false }), [put])
 
+  const { hub, plugins } = state
   const updating = state.hubUpdating || state.pluginsUpdating
-  return { ...state, updating, checking: state.hub.kind === 'checking' || state.plugins.kind === 'checking', check, updateHub, updatePlugins, approve, restarted }
+  const checking = hub.kind === 'checking' || plugins.kind === 'checking'
+  /** A half of the check failed, or the hub couldn't ask one of its catalogs. */
+  const checkFailed = hub.kind === 'failed' || plugins.kind === 'failed' || (hub.kind === 'found' && hub.found.problems.length > 0)
+  return { ...state, updating, checking, checkFailed, check, updateHub, updatePlugins, approve, restarted }
 }

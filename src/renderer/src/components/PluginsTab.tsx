@@ -69,12 +69,14 @@ function keptList<T>(path: string, parse: (raw: unknown) => T): T | null {
   }
 }
 
-export function PluginsTab({ profile, query, host, updates = 0 }: {
+export function PluginsTab({ profile, query, host, updates = 0, updating = false }: {
   profile: string
   query: string
   host?: string
   /** Goes up with each plugin Check for Updates updated: the lists are read again. */
   updates?: number
+  /** Updates from Check for Updates are on their way: a restart would cut them off. */
+  updating?: boolean
 }) {
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null)
   const [catalog, setCatalog] = useState<CatalogPlugin[] | null>(null)
@@ -414,6 +416,7 @@ export function PluginsTab({ profile, query, host, updates = 0 }: {
           {host ? (
             <button
               className="secondary"
+              disabled={updating}
               onClick={() => {
                 setRestart(false)
                 void startRestart(host, restartRequest)
