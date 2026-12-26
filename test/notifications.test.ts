@@ -126,6 +126,7 @@ describe('notifications', () => {
     expect(says('::preview{file="/root/out/page.html"}')).toBe('📎 page.html')
     expect(says('MEDIA:/root/.hermes/cache/doc_0123456789ab_Invoice.pdf')).toBe('📎 Invoice.pdf')
     expect(says('MEDIA:/root/.hermes/cache/img_0123456789ab.png')).toBe('📎 PNG')
+    expect(says('MEDIA:/data/0123456789abcdef')).toBe('📎 0123456789abcdef')
     expect(says('![](/root/out/shot.png)')).toBe('📎 shot.png')
     expect(says('```py\nprint(1)\n```')).toBe('print(1)')
     expect(says('::conduit-board{id="cb-0123456789ab"}')).toBe('🗂 Card')

@@ -46,7 +46,7 @@ export function ArtifactDeleteSheet({ deletion, onDelete, onClose }: { deletion:
       {warning ? <span className="artifact-delete-warning">{warning}</span> : null}
     </li>
   )
-  const title = files === null ? t('Checking which files would go…') : left ? (left.every(({ file, status }) => file.stays || status === 'unknown') ? t('Couldn’t confirm the deletion') : t('Some files weren’t deleted')) : go.length ? t('Delete these files from your Hermes host?') : t('Nothing here can be deleted from the host')
+  const title = files === null ? t('Checking which files would go…') : left ? (left.some(({ status }) => status === 'unknown') && left.every(({ file, status }) => file.stays || status === 'unknown') ? t('Couldn’t confirm the deletion') : t('Some files weren’t deleted')) : go.length ? t('Delete these files from your Hermes host?') : t('Nothing here can be deleted from the host')
   return (
     <div className="shortcuts-backdrop dialog-backdrop" onMouseDown={e => e.stopPropagation()} onClick={() => !deleting && onClose()}>
       <div className="shortcuts-sheet consent-sheet conduit-dialog artifact-delete-sheet" role="dialog" aria-modal="true" aria-labelledby="artifact-delete-title" aria-busy={files === null || deleting} onClick={e => e.stopPropagation()}>

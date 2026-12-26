@@ -2,14 +2,15 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { changeRemoved, checkFiles, deleteFiles } from '../src/renderer/src/state/artifactRemoval'
+import { changeRemoved, checkFiles, deleteFiles, undoRemoved } from '../src/renderer/src/state/artifactRemoval'
 import { feedItems, listPath, nextStore, parseItem, withoutRows, type ArtifactItem } from '../src/renderer/src/state/artifacts'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
-import { setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
+import { answerKeeper, keptAnswer, setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
 import { expectAccessible } from './axe'
 import { settle } from './hookHarness'
 
 const http = vi.fn()
+const keptHttp = vi.fn()
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: { http: (...args: unknown[]) => http(...args) },
   GatewayError: class extends Error {}
@@ -62,9 +63,10 @@ const answer = async (method: string, address: string, body: Record<string, unkn
   if (failure) throw failure
   if (path === '/removed') {
     const set = (removed[profile] ??= new Set())
+    const was = Object.fromEntries(((body.remove as string[]) ?? []).filter(id => set.has(id)).map(id => [id, 100]))
     for (const id of (body.remove as string[]) ?? []) set.add(id)
-    for (const id of (body.restore as string[]) ?? []) set.delete(id)
-    return { ok: true, changed: 1 }
+    for (const id of (body.restore as string[]) ?? []) if (!(body.was as Row | undefined)?.[id]) set.delete(id)
+    return { ok: true, changed: 1, ...(Object.keys(was).length ? { was } : {}) }
   }
   if (path === '/files/check')
     return {
@@ -126,10 +128,11 @@ beforeEach(() => {
   refuse = () => null
   http.mockReset()
   http.mockImplementation(answer)
-  ;(window as unknown as { conduit: unknown }).conduit = {
-    keptHttp: async (_url: string, path: string) =>
-      path === '/api/profiles' ? { ok: true, result: { profiles: [{ name: 'default' }] } } : { ok: true, result: { ok: true, items: [file('/far/c.pdf', 6)], next_before: null } }
-  }
+  keptHttp.mockReset()
+  keptHttp.mockImplementation(async (_url: string, path: string) =>
+    path === '/api/profiles' ? { ok: true, result: { profiles: [{ name: 'default' }] } } : { ok: true, result: { ok: true, items: [file('/far/c.pdf', 6)], next_before: null } }
+  )
+  ;(window as unknown as { conduit: unknown }).conduit = { keptHttp }
 })
 afterEach(() => {
   unmount?.()
@@ -219,9 +222,88 @@ describe('Remove from Artifacts', () => {
     expect(names()).toContain('a.pdf')
     expect(button('Undo')).toBeUndefined()
   })
+
+  it('says when only some profiles took it, and undoes it in those alone', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    lists.atlas = [file('/w/a.pdf', 5)]
+    refuse = (path, profile) => (path === '/removed' && profile === 'atlas' ? new Error('busy') : null)
+    await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(host.textContent).toContain('Only some profiles took this out, so it may still be listed.')
+    expect(names()).toContain('a.pdf')
+    sent = []
+    await press('Undo')
+    expect(sent.map(one => [one.profile, one.body])).toEqual([['default', { restore: ['/w/a.pdf'] }]])
+    expect(removed.default!.size).toBe(0)
+  })
+
+  it('leaves what an earlier removal took out of another profile out after an Undo', async () => {
+    lists.atlas = [file('/w/a.pdf', 5)]
+    removed.atlas = new Set(['/w/a.pdf'])
+    await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    await press('Undo')
+    expect([removed.default!.has('/w/a.pdf'), removed.atlas.has('/w/a.pdf')]).toEqual([false, true])
+    expect(names()).toContain('a.pdf')
+  })
+
+  it('stays out of every list kept for its profile, a chat’s own too, and of no other’s', async () => {
+    const kept = (options: Parameters<typeof listPath>[0]) => ((keptAnswer(listPath(options)) as { items: Row[] }).items ?? []).map(row => [row.path, row.removed ?? row.exists])
+    const rows = { ok: true, items: [file('/w/a.pdf', 9), file('/w/b.pdf', 8)], next_before: null }
+    const lists = [{ sessionIds: ['s1'], showMissing: false }, { sessionIds: ['s1'], showMissing: true }, { showMissing: true, showRemoved: true }, { profile: 'atlas' }]
+    for (const options of lists) answerKeeper(listPath(options))(rows)
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(lists.map(kept)).toEqual([[['/w/b.pdf', true]], [['/w/b.pdf', true]], [['/w/a.pdf', true], ['/w/b.pdf', true]], [['/w/a.pdf', true], ['/w/b.pdf', true]]])
+    const marked = (keptAnswer(listPath({ showMissing: true, showRemoved: true })) as { items: Row[] }).items
+    expect(marked.map(row => row.removed)).toEqual([true, undefined])
+    // A delete leaves the row in a list that shows missing files, as missing.
+    await press('More', rowOf('b.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    await press('Delete from Host', sheet())
+    expect(kept(lists[0]!)).toEqual([])
+    expect(kept(lists[1]!)).toEqual([['/w/b.pdf', false]])
+    expect(kept(lists[3]!)).toHaveLength(2)
+  })
 })
 
 describe('Delete from Host', () => {
+  it('names what the check kept back also when everything sent went, and leaves it picked', async () => {
+    lists.default!.push(file('/w/.env', 6))
+    disk.set('/w/.env', 'v:e')
+    await draw()
+    await press('Select')
+    await press('Select All')
+    await press('Delete from Host… (3)')
+    await press('Delete from Host', sheet())
+    expect([...disk.keys()]).toEqual(['/w/.env'])
+    expect(sheet().querySelector('h2')!.textContent).toBe('Some files weren’t deleted')
+    expect(sheet().textContent).toContain('Protected, because it can hold keys or passwords')
+    expect(sheet().textContent).not.toContain('a.pdf')
+    await press('OK', sheet())
+    expect(host.querySelector('.artifact-delete-sheet')).toBeNull()
+    expect(rowOf('.env').querySelector<HTMLInputElement>('.artifact-pick')!.checked).toBe(true)
+  })
+
+  it('asks Hermes again when another profile lists the same path, which may be another machine’s file', async () => {
+    lists.atlas = [file('/w/a.pdf', 5)]
+    await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    // Atlas works on a machine of its own, where the file still is.
+    const other = answer
+    http.mockImplementation(async (...args: Parameters<typeof answer>) => {
+      const reply = (await other(...args)) as { items?: Row[] }
+      return args[0] === 'GET' && args[1].includes('profile=atlas') && !args[1].includes('/pins') ? { ok: true, items: lists.atlas, next_before: null } : reply
+    })
+    await press('More', rowOf('a.pdf'))
+    await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    await press('Delete from Host', sheet())
+    expect(disk.has('/w/a.pdf')).toBe(false)
+    expect(names()).toContain('a.pdf')
+  })
+
   it('shows each file’s real place first, deletes nothing on Cancel, and deletes only once agreed', async () => {
     pins = [file('/w/a.pdf', 9, { pinned_at: 10, kept_path: '/kept/a.pdf' })]
     await draw()
@@ -371,6 +453,12 @@ describe('where neither is offered', () => {
       ]
     })
     expect(button('More', rowOf('c.pdf'))).toBeUndefined()
+    // Show Removed asks this dashboard alone: only there can one be put back.
+    await press('Show Removed')
+    const asked = [...http.mock.calls.map(call => call[1] as string), ...keptHttp.mock.calls.map(call => call[1] as string)].filter(path => path.includes('removed=show'))
+    expect(asked.length).toBeGreaterThan(0)
+    expect(keptHttp.mock.calls.some(call => (call[1] as string).includes('removed=show'))).toBe(false)
+    await press('Show Removed')
     await press('Select')
     expect(rowOf('c.pdf').querySelector<HTMLInputElement>('.artifact-pick')!.disabled).toBe(true)
     await press('Select All')
@@ -432,8 +520,27 @@ describe('the requests', () => {
       asked.push(path)
       if (!path.includes('profile=')) throw new Error('busy')
     }
-    await expect(changeRemoved(send, 'remove', [item(file('/w/a', 1))], [undefined, 'default', 'atlas'])).rejects.toThrow('busy')
+    const change = await changeRemoved(send, 'remove', [item(file('/w/a', 1))], [undefined, 'default', 'atlas'])
+    expect(change).toEqual({ taken: [{ profile: 'atlas', ids: ['/w/a'] }], failure: new Error('busy') })
     expect(asked).toEqual([`${PLUGIN}/removed`, `${PLUGIN}/removed?profile=atlas`])
+  })
+
+  it('sends each profile its own earlier removals back with an Undo', async () => {
+    const bodies: unknown[] = []
+    const send = async (path: string, body: unknown) => {
+      bodies.push(body)
+      return path.includes('atlas') ? { ok: true, changed: 0, was: { '/w/a': 100 } } : { ok: true, changed: 1 }
+    }
+    const { taken } = await changeRemoved(send, 'remove', [item(file('/w/a', 1))], [undefined, 'atlas'])
+    bodies.length = 0
+    expect((await undoRemoved(send, taken)).failure).toBeUndefined()
+    expect(bodies).toEqual([{ restore: ['/w/a'] }, { restore: ['/w/a'], was: { '/w/a': 100 } }])
+  })
+
+  it('takes a check that isn’t an answer for no answer', async () => {
+    const files = [{ id: '/w/a', path: '/w/a', version: '1:2:3:4:5' }]
+    for (const reply of [{ ok: false, files }, { files }, null, 'busy']) await expect(checkFiles(async () => reply, [item(file('/w/a', 1))], () => 'default')).rejects.toThrow()
+    expect((await checkFiles(async () => ({ ok: true, files }), [item(file('/w/a', 1))], () => 'default'))[0]).toMatchObject({ path: '/w/a', version: '1:2:3:4:5' })
   })
 
   it('asks for what was removed only when it’s shown', () => {

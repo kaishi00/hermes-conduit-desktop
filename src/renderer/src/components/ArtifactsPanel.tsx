@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatDate, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
-import { answerKeeper, keptAnswer } from '../state/keptAnswers'
+import { answerKeeper, keptAnswer, keptAnswersHost } from '../state/keptAnswers'
 import {
   VIDEO_AUDIO_CAPABILITY,
   days,
@@ -31,7 +31,7 @@ import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
-import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeRemoved, checkFiles, deleteFiles, hostId, isGone, savedIn, type Send } from '../state/artifactRemoval'
+import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeKeptLists, changeRemoved, checkFiles, deleteFiles, hostId, isGone, savedIn, undoRemoved, type Send, type Taken } from '../state/artifactRemoval'
 import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
@@ -420,7 +420,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [removing, setRemoving] = useState(false)
   // The last removal, for its Undo: where it was made, since the panel can show another dashboard by then.
-  const [undo, setUndo] = useState<{ items: ArtifactItem[]; send: Send; profiles: (string | undefined)[]; store: string } | null>(null)
+  const [undo, setUndo] = useState<{ taken: Taken[]; partly: boolean; send: Send; store: string } | null>(null)
   const [deletion, setDeletion] = useState<(ArtifactDeletion & { send: Send; store: string }) | null>(null)
   const deletionRun = useRef(0)
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; item: ArtifactItem } | null>(null)
@@ -596,6 +596,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         )
     // Each other store, one after another beside the profile's read: the host reads two lists at once at most.
     // One that can't be read leaves the rest listed.
+    // Another dashboard's list never shows what was removed there: only that dashboard puts it back.
     if (ownShown && otherList.length)
       void (async () => {
         for (const other of otherList) {
@@ -622,7 +623,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           names.map(async name => {
             const other = name === 'default' ? undefined : name
             try {
-              const outcome = await window.conduit.keptHttp(url, listPath({ profile: other, filter, query: words, showMissing, showRemoved }))
+              const outcome = await window.conduit.keptHttp(url, listPath({ profile: other, filter, query: words, showMissing }))
               if (!outcome.ok) {
                 why = outcome.error
                 return
@@ -744,45 +745,38 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   }
 
   // A read asked before a removal or a delete still lists what's gone: asked again, on what's kept without it.
+  const feedNow = useRef(feed)
+  feedNow.current = feed
   const reading = useRef(false)
   reading.current = feed.pending > 0 || busy === 'more'
   const readAgainIfReading = () => {
     if (reading.current) setReload(n => n + 1)
   }
 
-  /** Takes rows out of what this list opens on next time, or they'd show until Hermes answers. */
-  const dropKept = (gone: readonly ArtifactItem[]) => {
-    const path = listPath({ profile, sessionIds, filter, query: '', showMissing, showRemoved })
-    const answer = keptAnswer(path) as { items?: unknown } | null | undefined
-    if (!Array.isArray(answer?.items)) return
-    const ids = new Set(gone.map(hostId))
-    answerKeeper(path)({ ...answer, items: answer.items.filter((row: { path?: string; url?: string } | null) => !ids.has(row?.path ?? row?.url ?? '')) })
-  }
-
-  const removeItems = async (items: ArtifactItem[], action: 'remove' | 'restore', where?: { send: Send; profiles: (string | undefined)[]; store: string }) => {
+  const removeItems = async (items: ArtifactItem[], action: 'remove' | 'restore') => {
     if (removing || !items.length) return
-    const { send, profiles, store } = where ?? { send: pinnedSend(), profiles: [profile, ...otherProfiles], store: shownStoreNow.current }
+    const send = pinnedSend()
+    const store = shownStoreNow.current
+    const keptHost = keptAnswersHost()
     setRemoving(true)
     setNote(null)
     setUndo(null)
-    let failed: unknown
-    try {
-      await changeRemoved(send, action, items, profiles)
-    } catch (e) {
-      failed = e
-      console.warn(e)
-    }
+    const { taken, failure: failed } = await changeRemoved(send, action, items, [profile, ...otherProfiles])
+    if (failed) console.warn(failed)
     setRemoving(false)
+    // Out of what the lists open on next time, whatever shows by now.
+    if (action === 'remove') for (const { profile: of, ids: its } of taken) changeKeptLists(keptHost, [of], new Set(its), 'removed')
     // Another dashboard or profile shows by now, with lists of its own.
     if (shownStoreNow.current !== store) return
     if (failed) {
-      setNote(action === 'remove' ? t('Couldn’t remove from Artifacts') : t('Couldn’t put back in Artifacts'))
-      // Some of its profiles may have taken it: what Hermes lists now is what counts.
+      // Taken by some of its profiles only: said, with an Undo for those.
+      if (action === 'remove' && taken.length) setUndo({ taken, partly: true, send, store })
+      else setNote(action === 'remove' ? t('Couldn’t remove from Artifacts') : t('Couldn’t put back in Artifacts'))
+      // What Hermes lists now is what counts.
       return setReload(n => n + 1)
     }
     const gone = new Set(items.map(item => item.id))
     if (action === 'restore') return setReload(n => n + 1)
-    dropKept(items)
     // Out of the rows at once: reading the list again would open on its kept rows, these among them.
     setFeed(current => ({
       ...current,
@@ -792,8 +786,22 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     }))
     setPicked(new Set())
     setPicking(false)
-    setUndo({ items, send, profiles, store })
+    setUndo({ taken, partly: false, send, store })
     readAgainIfReading()
+  }
+
+  const undoRemoval = async () => {
+    if (removing || !undo) return
+    const { taken, send, store } = undo
+    setRemoving(true)
+    setNote(null)
+    setUndo(null)
+    const { failure: failed } = await undoRemoved(send, taken)
+    if (failed) console.warn(failed)
+    setRemoving(false)
+    if (shownStoreNow.current !== store) return
+    if (failed) setNote(t('Couldn’t put back in Artifacts'))
+    setReload(n => n + 1)
   }
 
   const askToDelete = async (items: ArtifactItem[]) => {
@@ -821,24 +829,29 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (!deletion?.files || deletion.deleting || deletion.left) return
     const run = deletionRun.current
     const { files, send, store } = deletion
+    const keptHost = keptAnswersHost()
+    const own = [profile, ...otherProfiles]
     setDeletion({ ...deletion, deleting: true })
     const done = await deleteFiles(send, files)
+    const went = done.filter(({ status }) => isGone(status)).map(({ file }) => file)
+    changeKeptLists(keptHost, own, new Set(went.map(file => hostId(file.item))), 'deleted')
     if (shownStoreNow.current !== store) return
-    const gone = new Set(done.filter(({ status }) => isGone(status)).map(({ file }) => file.item.id))
-    const failed = done.filter(({ status }) => !isGone(status))
+    const gone = new Set(went.map(file => file.item.id))
     // With what the check already kept back, so the sheet names all that stayed.
-    const left = failed.length ? [...failed, ...files.flatMap(file => (file.stays ? [{ file, status: file.stays }] : []))] : []
+    const left = [...done.filter(({ status }) => !isGone(status)), ...files.flatMap(file => (file.stays ? [{ file, status: file.stays }] : []))]
+    // Another profile lists the same path. On this host that's the same file; on a machine of its own it isn't, and only Hermes can say.
+    const elsewhere = went.some(file => feedNow.current.stores.some(s => !s.dashboard && (s.profile ?? 'default') !== file.profile && s.read.some(row => row.id === file.item.id)))
     setFeed(current => ({
       ...current,
       stores: current.stores.map(s =>
         s.dashboard ? s : showMissing ? { ...s, read: s.read.map(row => (gone.has(row.id) ? { ...row, exists: false } : row)) } : withoutRows(s, gone)
       )
     }))
-    dropKept(files.filter(file => gone.has(file.item.id)).map(file => file.item))
     forgetPageCache()
     previewFrames.clear()
     previewLoads.clear()
-    readAgainIfReading()
+    if (elsewhere) setReload(n => n + 1)
+    else readAgainIfReading()
     // The originals are gone; the copies Saved keeps open in their place.
     readSaved()
     if (run !== deletionRun.current) return
@@ -895,7 +908,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const before = store.cursor
     setBusy('more')
     try {
-      const path = listPath({ profile: store.profile, sessionIds: store.other ? store.other.ids : store.dashboard ? [] : sessionIds, filter, query: words, showMissing, showRemoved, before })
+      const path = listPath({ profile: store.profile, sessionIds: store.other ? store.other.ids : store.dashboard ? [] : sessionIds, filter, query: words, showMissing, showRemoved: showRemoved && !store.dashboard, before })
       let read: ArtifactItem[]
       let cursor: number | null
       if (store.dashboard) {
@@ -1730,8 +1743,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         ) : null}
         {undo ? (
           <div className="model-note artifact-removed-note" role="status">
-            {t('Removed from Artifacts. Nothing on your Hermes host was deleted.')}{' '}
-            <button className="link-button" disabled={removing} onClick={() => void removeItems(undo.items, 'restore', undo)}>
+            {undo.partly ? t('Only some profiles took this out, so it may still be listed.') : t('Removed from Artifacts. Nothing on your Hermes host was deleted.')}{' '}
+            <button className="link-button" disabled={removing} onClick={() => void undoRemoval()}>
               {t('Undo')}
             </button>
             <button className="staged-remove" aria-label={t('Close')} onClick={() => setUndo(null)}>

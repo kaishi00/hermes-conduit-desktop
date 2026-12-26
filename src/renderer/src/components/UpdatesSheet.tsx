@@ -137,7 +137,7 @@ export function UpdatesSheet({ updates, host, onClose }: { updates: UpdateCheck;
     )
   }
 
-  const canTryAgain = !updates.checking && !updates.updating && (hub.kind === 'failed' || plugins.kind === 'failed')
+  const canTryAgain = updates.checkFailed && !updates.checking && !updates.updating
   return (
     <div className="shortcuts-backdrop" onClick={() => !frontDialog && onClose()}>
       <div ref={panel} className="shortcuts-sheet link-sheet updates-sheet" role="dialog" aria-modal="true" aria-label={t('Check for Updates')} onClick={e => e.stopPropagation()}>

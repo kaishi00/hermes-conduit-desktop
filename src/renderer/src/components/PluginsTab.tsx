@@ -69,18 +69,22 @@ function keptList<T>(path: string, parse: (raw: unknown) => T): T | null {
   }
 }
 
-export function PluginsTab({ profile, query, host, updates = 0 }: {
+export function PluginsTab({ profile, query, host, updates = 0, updating = false }: {
   profile: string
   query: string
   host?: string
   /** Goes up with each plugin Check for Updates updated: the lists are read again. */
   updates?: number
+  /** Updates from Check for Updates are on their way: a restart would cut them off. */
+  updating?: boolean
 }) {
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null)
   const [catalog, setCatalog] = useState<CatalogPlugin[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [catalogFailed, setCatalogFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  // Changes on their way, another bot's too: the restart is the whole gateway's and would cut them off.
+  const [running, setRunning] = useState(0)
   /**
    * The confirm dialog this instance has up for a plugin, if any. A dialog has no focus trap, so
    * behind its backdrop Save Settings is still a Tab stop: held from the click, a removal can't be
@@ -294,6 +298,7 @@ export function PluginsTab({ profile, query, host, updates = 0 }: {
   async function act(name: string, run: (shown: () => boolean) => Promise<void>) {
     const asked = profile
     setBusy(name)
+    setRunning(n => n + 1)
     setNote(null)
     let failed = false
     try {
@@ -302,6 +307,7 @@ export function PluginsTab({ profile, query, host, updates = 0 }: {
       failed = true
       void tell(message(e))
     } finally {
+      setRunning(n => n - 1)
       // After a switch the busy row is the new bot's own (the switch cleared this one's).
       if (stillOn(asked)) setBusy(null)
       // A refused change changed nothing: the dashboard's list is read at once to put back what the
@@ -414,6 +420,7 @@ export function PluginsTab({ profile, query, host, updates = 0 }: {
           {host ? (
             <button
               className="secondary"
+              disabled={updating || running > 0}
               onClick={() => {
                 setRestart(false)
                 void startRestart(host, restartRequest)

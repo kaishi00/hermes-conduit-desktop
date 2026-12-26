@@ -134,6 +134,27 @@ export function answerKeeper(path: string, storage: Storage = localStorage): (va
   }
 }
 
+/**
+ * Changes what's kept for the dashboard `of`, on screen or not: `change` gives an answer's new value, or undefined to
+ * leave it. When each was kept stays, since it's no newer than it was.
+ */
+export function changeKeptAnswers(of: string, change: (path: string, value: unknown) => unknown, storage: Storage = localStorage): void {
+  if (!of) return
+  try {
+    const all = of === host ? read(storage) : (JSON.parse(storage.getItem(PREFIX + of) ?? '{}') as Record<string, Entry>)
+    let changed = false
+    for (const [path, entry] of Object.entries(all)) {
+      const value = change(path, entry?.value)
+      if (value === undefined) continue
+      all[path] = { ...entry, value }
+      changed = true
+    }
+    if (changed) storage.setItem(PREFIX + of, JSON.stringify(all))
+  } catch {
+    // Unreadable, or storage full: the next answer from Hermes replaces it.
+  }
+}
+
 /** Forgets the answers of every dashboard not in `hosts` (signed out or removed). */
 export function forgetKeptAnswers(hosts: string[], storage: Storage = localStorage): void {
   try {

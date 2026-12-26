@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withdrawnFromQueue } from '../src/main/withdrawnMessages'
+import { withdrawnFromQueue, withdrawnMessage } from '../src/main/withdrawnMessages'
 
 /** As Hermes sends it (gateway/session_authority.py `_settle_cancelled`), while another turn may be running. */
 const withdrawn = (outcome = 'cancelled') => ({ text: '', content: '', admission_id: 'adm-2', outcome })
@@ -21,5 +21,10 @@ describe('a queued message Hermes says won’t run', () => {
     expect(is({ text: 'Hi', status: 'complete' })).toBe(false)
     expect(is(undefined)).toBe(false)
     expect(is(withdrawn(), 'message.interrupted')).toBe(false)
+  })
+
+  it('is told by its own message, unless the running reply answers it', () => {
+    expect(withdrawnMessage({ type: 'message.complete', payload: withdrawn() })).toEqual({ type: 'message.withdrawn', payload: { admission_id: 'adm-2' } })
+    expect(withdrawnMessage({ type: 'message.complete', payload: withdrawn('steered') })).toBeNull()
   })
 })

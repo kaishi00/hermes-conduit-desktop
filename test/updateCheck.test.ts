@@ -68,10 +68,11 @@ describe('reading what has an update', () => {
 type Answer = { ok: boolean; result?: unknown; error?: string; code?: number }
 let shown = HOST_A
 let sent: { host: string; call: string; body?: Record<string, unknown> }[] = []
-let hub: () => Answer
+let hub: () => Answer | Promise<Answer>
 let check: () => Answer
 let update: (name: string, accept: boolean) => Answer | Promise<Answer>
 let action: Record<string, unknown>
+let installed: Record<string, unknown>[]
 const ok = (result: unknown): Answer => ({ ok: true, result })
 const roots: Root[] = []
 
@@ -81,6 +82,7 @@ beforeEach(() => {
   shown = HOST_A
   sent = []
   hub = () => ok({ updates: [{ name: 'pdf', identifier: 'skills-sh/a/pdf' }, { name: 'mine', identifier: 'github/a/mine' }] })
+  installed = []
   check = () => ok(CHECK)
   update = () => ok({ ok: true, unchanged: false, restart_required: false })
   action = { running: false, exit_code: 0, lines: [] }
@@ -92,7 +94,7 @@ beforeEach(() => {
       if (path.startsWith('/api/skills/hub/update')) return ok({ ok: true, name: 'skills-update' })
       if (path.startsWith('/api/actions/skills-update')) return ok(action)
       if (path.startsWith('/api/skills')) return ok([])
-      if (path.startsWith('/api/dashboard/plugins/hub')) return ok({ plugins: [] })
+      if (path.startsWith('/api/dashboard/plugins/hub')) return ok({ plugins: installed })
       if (path === '/api/plugins/conduit_push/plugin-catalog') return ok({ entries: [] })
       return ok({})
     },
@@ -251,6 +253,100 @@ describe('Check for Updates on Skills & tools', () => {
     expect(part('hub').textContent).toContain('pdf and mine')
     expect(line('weather')).toContain('Updated')
     expect(calls('plugins.manage check')).toHaveLength(1)
+  })
+
+  it('asks nothing again when opened while the hub is still being asked, so the plugins keep how their updates went', async () => {
+    let release = () => {}
+    const answer = hub()
+    hub = () => new Promise(resolve => (release = () => resolve(answer)))
+    await page()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(line('weather')).toContain('Updated')
+    await press('Done')
+    await press('Checking…')
+    expect(line('weather')).toContain('Updated')
+    expect(calls('plugins.manage check')).toHaveLength(1)
+    expect(calls('GET /api/skills/hub/updates')).toHaveLength(1)
+    release()
+    await settle()
+    expect(part('hub').textContent).toContain('pdf and mine')
+
+    // Opened anew with nothing on its way, both answer afresh.
+    hub = () => answer
+    await press('Done')
+    await press('Check for Updates')
+    expect(calls('plugins.manage check')).toHaveLength(2)
+    expect(calls('GET /api/skills/hub/updates')).toHaveLength(2)
+  })
+
+  it('offers Try Again for a catalog the hub could not ask, and asks only the hub', async () => {
+    const problem = { source: 'plugin.1a', code: 'timeout', message: "The catalog didn't answer." }
+    const updates = [{ name: 'pdf', identifier: 'skills-sh/a/pdf' }]
+    hub = () => ok({ updates, provider_errors: [problem] })
+    await page()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(part('hub').textContent).toContain("The catalog didn't answer.")
+    hub = () => ok({ updates })
+    await press('Try Again')
+    expect(part('hub').textContent).not.toContain("The catalog didn't answer.")
+    expect(line('weather')).toContain('Updated')
+    expect(calls('plugins.manage check')).toHaveLength(1)
+    expect([...sheet().querySelectorAll('button')].some(b => b.textContent === 'Try Again')).toBe(false)
+  })
+
+  it("holds the Plugins tab's restart while a plugin's own update runs, also once another one's is done", async () => {
+    const release: (() => void)[] = []
+    const row = (name: string) => ({ name, source: 'user', runtime_status: 'enabled', can_remove: true, path: `/h/plugins/${name}` })
+    installed = [row('notes'), row('timer')]
+    await dialogs()
+    await page()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
+    update = () => new Promise(resolve => release.push(() => resolve(ok({ ok: true, unchanged: true }))))
+    for (const name of ['notes', 'timer']) {
+      act(() => [...document.querySelectorAll<HTMLButtonElement>('.cap-row-text')].find(b => b.querySelector('strong')?.textContent === name)!.click())
+      await settle()
+      await press('Update')
+    }
+    expect(release).toHaveLength(2)
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
+  })
+
+  it("holds the Plugins tab's restart until no update is on its way", async () => {
+    const release: (() => void)[] = []
+    installed = [{ name: 'notes', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/plugins/notes' }]
+    await dialogs()
+    await page()
+    // A plugin turned off asks for a restart on the tab itself.
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
+    update = () => new Promise(resolve => release.push(() => resolve(ok({ ok: true, restart_required: false }))))
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    await press('Done')
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(true)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(button('Restart Hermes').disabled).toBe(false)
   })
 
   it('updates the hub skills in one run and lists what Hermes left', async () => {

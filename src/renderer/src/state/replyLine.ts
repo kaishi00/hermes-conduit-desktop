@@ -19,7 +19,7 @@ export function fileSaid(path: string): string {
   const type = dot > 0 ? name.slice(dot + 1).toUpperCase() : ''
   const cached = CACHED.exec(name)
   const said = cached ? (cached[1] ?? type) : HASH.test(dot > 0 ? name.slice(0, dot) : name) ? type : name
-  return `📎 ${said}`.trimEnd()
+  return `📎 ${said || name}`
 }
 
 export function replyLine(text: string, max?: number): string {

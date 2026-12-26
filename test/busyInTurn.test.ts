@@ -349,6 +349,22 @@ describe('a message with files into a running turn', () => {
     expect(hook.result().queue.map(row => [row.text, row.starting === true])).toEqual([['see this', false]])
   })
 
+  it('two sent quickly are both held back while Hermes ends the reply, the first not shown as queued', async () => {
+    const hook = await runningChat()
+    const inputs: unknown[] = []
+    const row = (i: number) => ({ admission_id: `adm-${i + 1}`, input_id: inputs[i], text: `picture ${i + 1}`, status: 'queued', sequence: i + 2 })
+    const push = (list: unknown[]) => act(() => listeners.forEach(l => l({ type: 'session.info', session_id: 'live-a', payload: { running: true, pending: list } })))
+    answers['prompt.submit'] = (params: Record<string, unknown>) => {
+      inputs.push(params.submission_id)
+      return { ok: true, result: { status: 'queued', admission_id: `adm-${inputs.length}` } }
+    }
+    await say(hook)
+    await say(hook)
+    const waiting = () => hook.result().queue.filter(r => r.status === 'queued').map(r => [r.text, r.starting === true])
+    push([RUNNING, row(0), row(1), { admission_id: 'adm-0', input_id: 'i-0', text: 'an older one', status: 'queued', sequence: 1 }])
+    expect(waiting()).toEqual([['an older one', false], ['picture 1', true], ['picture 2', true]])
+  })
+
   it('sent again on a reopened chat, it still names the first turn, never a later one', async () => {
     const hook = await runningChat()
     let refused = false

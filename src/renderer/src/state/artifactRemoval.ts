@@ -8,6 +8,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { ARTIFACTS_PATH, parsePins, pinsPath, withProfile, type ArtifactItem } from './artifacts'
+import { changeKeptAnswers } from './keptAnswers'
 
 export const REMOVE_CAPABILITY = 'artifact-remove'
 export const DELETE_CAPABILITY = 'artifact-delete'
@@ -23,21 +24,64 @@ export const hostId = (item: ArtifactItem) => item.path ?? item.hostUrl ?? item.
 
 const chunks = <T>(all: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, (i + 1) * size))
 
+/** What one profile took: the ids sent, and when each one that was out already had been taken out. */
+export interface Taken {
+  profile: string
+  ids: string[]
+  was?: unknown
+}
+
+/** `failure`: the first one, when a profile didn't take it. */
+export interface Change {
+  taken: Taken[]
+  failure?: unknown
+}
+
+async function changeEach(send: Send, action: 'remove' | 'restore', wanted: readonly Taken[]): Promise<Change> {
+  const change: Change = { taken: [] }
+  for (const { profile, ids, was } of wanted)
+    try {
+      const answer = (await send(withProfile(`${ARTIFACTS_PATH}/removed`, profile), { [action]: ids, ...(was ? { was } : {}) }, 20_000)) as { was?: unknown } | null
+      change.taken.push({ profile, ids, ...(answer?.was ? { was: answer.was } : {}) })
+    } catch (e) {
+      change.failure ??= e
+    }
+  return change
+}
+
 /**
  * Takes `items` out of every list `profiles` feed, or puts them back: one path or address is one artifact in all of
- * them, so one left in another profile would still show. Every profile is tried; the first failure is thrown after.
+ * them, so one left in another profile would still show. Every profile is tried.
  */
-export async function changeRemoved(send: Send, action: 'remove' | 'restore', items: readonly ArtifactItem[], profiles: readonly (string | undefined)[]): Promise<void> {
+export function changeRemoved(send: Send, action: 'remove' | 'restore', items: readonly ArtifactItem[], profiles: readonly (string | undefined)[]): Promise<Change> {
   const ids = [...new Set(items.map(hostId).filter(Boolean))]
-  let failed: unknown
-  for (const profile of new Set(profiles.map(p => p ?? 'default')))
-    for (const some of chunks(ids, REMOVE_AT_ONCE))
-      try {
-        await send(withProfile(`${ARTIFACTS_PATH}/removed`, profile), { [action]: some }, 20_000)
-      } catch (e) {
-        failed ??= e
-      }
-  if (failed) throw failed
+  return changeEach(
+    send,
+    action,
+    [...new Set(profiles.map(p => p ?? 'default'))].flatMap(profile => chunks(ids, REMOVE_AT_ONCE).map(some => ({ profile, ids: some })))
+  )
+}
+
+/** Undoes a removal where it was taken, and only that one: what an earlier removal had taken out stays out. */
+export const undoRemoved = (send: Send, taken: readonly Taken[]): Promise<Change> => changeEach(send, 'restore', taken)
+
+/**
+ * Takes rows a removal or a delete changed out of every answer kept for the `profiles`' lists on the dashboard `host`:
+ * the page's, and each chat's own. A list that shows removed or missing ones keeps them, marked. One left in would open
+ * a list on a row that's gone until Hermes answers, or all the time without it.
+ */
+export function changeKeptLists(host: string, profiles: readonly (string | undefined)[], ids: ReadonlySet<string>, how: 'removed' | 'deleted'): void {
+  const wanted = new Set(profiles.map(p => p ?? 'default'))
+  changeKeptAnswers(host, (path, value) => {
+    const url = new URL(path, 'https://hermes')
+    const items = (value as { items?: unknown } | null)?.items
+    if (url.pathname !== ARTIFACTS_PATH || !wanted.has(url.searchParams.get('profile') ?? 'default') || !Array.isArray(items)) return undefined
+    const its = (row: { path?: string; url?: string } | null) => ids.has(row?.path ?? row?.url ?? '')
+    if (!items.some(its)) return undefined
+    const keeps = how === 'removed' ? url.searchParams.get('removed') === 'show' : url.searchParams.get('missing') !== 'hide'
+    const mark = how === 'removed' ? { removed: true } : { exists: false }
+    return { ...(value as object), items: keeps ? items.map(row => (its(row) ? { ...row, ...mark } : row)) : items.filter(row => !its(row)) }
+  })
 }
 
 /** Why a file stays, or how its delete went. */

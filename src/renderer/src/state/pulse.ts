@@ -753,6 +753,26 @@ function newestBrief(cards: readonly PulseCard[]): number | undefined {
 /** Pulse refuses with {"code": …}: its words for the codes a tap meets. */
 export function refusalText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
+  // A suggestion's Add, Not now or Undo: the plugin's code, else the phone's own reason (PulseRefusal on the phone).
+  const [, code, note] = /^([a-z]+(?:_[a-z]+)*)(?:: ([\s\S]+))?$/.exec(text) ?? [] // httpErrorText's "code: note"
+  switch (code) {
+    case 'already_added':
+      return t('This suggestion was already added.')
+    case 'dismissed':
+      return t('This suggestion was set aside with Not now.')
+    case 'expired':
+      return t('This suggestion has expired.')
+    case 'not_added':
+      return t("There's nothing on your phone to remove.")
+    case 'already_undone':
+      return t('Undo was already tapped for this suggestion.')
+    case 'unknown_event':
+    case 'unknown_reminder':
+      return t("Your phone hasn't told Hermes about it yet. Try again in a moment.")
+    case 'changed':
+      return t('Pulse changed in the meantime. Try again.')
+  }
+  if (note) return note
   if (/not_found/.test(text)) return t('Pulse no longer has that one.')
   // Add to Pulse (plugin 0.227.0).
   if (/reminders_off/.test(text)) return t("Turn on Pulse's memory and follow-ups first.")
