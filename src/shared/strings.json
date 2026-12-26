@@ -28334,6 +28334,21 @@
     "zh-Hans": "已从“产物”中移除。Hermes 主机上没有删除任何内容。",
     "zh-Hant": "已從「產物」中移除。Hermes 主機上沒有刪除任何內容。"
   },
+  "Only some profiles took this out, so it may still be listed.": {
+    "de": "Nur einige Profile haben das entfernt, daher wird es eventuell noch aufgelistet.",
+    "es": "Solo algunos perfiles lo quitaron, así que puede que siga en la lista.",
+    "fr": "Seuls certains profils l’ont retiré, il peut donc encore apparaître dans la liste.",
+    "id": "Hanya sebagian profil yang mengeluarkannya, jadi mungkin masih ada di daftar.",
+    "it": "Solo alcuni profili l’hanno rimosso, quindi potrebbe essere ancora in elenco.",
+    "ja": "一部のプロファイルでしか外せなかったため、まだ一覧に表示されることがあります。",
+    "ko": "일부 프로필에서만 제거되어 아직 목록에 보일 수 있습니다.",
+    "pl": "Usunięto to tylko z części profili, więc nadal może być na liście.",
+    "pt-BR": "Só alguns perfis removeram isto, então ainda pode aparecer na lista.",
+    "ru": "Это убрали только некоторые профили, поэтому оно может оставаться в списке.",
+    "tr": "Bunu yalnızca bazı profiller kaldırdı, bu yüzden hâlâ listede görünebilir.",
+    "zh-Hans": "只有部分配置移除了它，因此它可能仍在列表中。",
+    "zh-Hant": "只有部分設定檔移除了它，因此它可能仍在清單中。"
+  },
   "Saved without a copy, so it won’t open from Saved any more.": {
     "de": "Ohne Kopie gespeichert und lässt sich danach nicht mehr aus „Gespeichert“ öffnen.",
     "es": "Se guardó sin copia, así que ya no se abrirá desde Guardado.",
