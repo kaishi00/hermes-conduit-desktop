@@ -281,6 +281,40 @@ describe('Delete from Host', () => {
     expect(button('Delete from Host… (1)')).toBeTruthy()
   })
 
+  it('warns of a file saved without a copy from another chat, and says when Saved can’t be read', async () => {
+    // The panel beside chat s1; the pin was saved from chat s2.
+    pins = [file('/w/a.pdf', 3, { session_id: 's2', pinned_at: 10, not_kept: 'too_large' })]
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await draw({ page: false, sessionIds: ['s1'] })
+    const ask = async () => {
+      await press('More', rowOf('a.pdf'))
+      await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+    }
+    await ask()
+    expect(sheet().textContent).toContain('Saved without a copy')
+    await press('Cancel', sheet())
+    http.mockImplementation((...args: Parameters<typeof answer>) => (args[1].includes('/pins') ? Promise.reject(new Error('away')) : answer(...args)))
+    await ask()
+    expect(sheet().textContent).toContain('Couldn’t check Saved.')
+    expect(button('Delete from Host', sheet())!.disabled).toBe(false)
+  })
+
+  it('names all that stayed, and says so when the host never answered', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    lists.default!.push(file('/w/.env', 6))
+    disk.set('/w/.env', 'v:e')
+    refuse = path => (path === '/files/delete' ? new Error('lost') : null)
+    await draw()
+    await press('Select')
+    await press('Select All')
+    await press('Delete from Host… (3)')
+    await press('Delete from Host', sheet())
+    expect(sheet().querySelector('h2')!.textContent).toBe('Couldn’t confirm the deletion')
+    expect(sheet().textContent).toContain('/real/w/a.pdf')
+    expect(sheet().textContent).toContain('Protected, because it can hold keys or passwords')
+    expect(sentTo('/files/delete')).toHaveLength(1)
+  })
+
   it('never acts on a pick the search took off the screen', async () => {
     vi.useFakeTimers()
     try {
@@ -364,7 +398,7 @@ describe('the requests', () => {
     const send = async (path: string, body: unknown) => {
       const { ids } = body as { ids: string[] }
       bodies.push([path, ids.length])
-      return { files: ids.map(id => ({ id, path: id, link: false, version: '1' })) }
+      return { ok: true, files: ids.map(id => ({ id, path: id, link: false, version: '1' })) }
     }
     const items = Array.from({ length: 101 }, (_, n) => item(file(`/w/${n}`, n + 1)))
     const checked = await checkFiles(send, [...items, item(file('/a', 1))], one => (one.path === '/a' ? 'atlas' : 'default'))

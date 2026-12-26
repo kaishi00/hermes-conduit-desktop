@@ -31,7 +31,7 @@ import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
-import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeRemoved, checkFiles, deleteFiles, hostId, isGone, type Send } from '../state/artifactRemoval'
+import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeRemoved, checkFiles, deleteFiles, hostId, isGone, savedIn, type Send } from '../state/artifactRemoval'
 import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
@@ -744,10 +744,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   }
 
   // A read asked before a removal or a delete still lists what's gone: asked again, on what's kept without it.
-  const feedNow = useRef(feed)
-  feedNow.current = feed
+  const reading = useRef(false)
+  reading.current = feed.pending > 0 || busy === 'more'
   const readAgainIfReading = () => {
-    if (feedNow.current.pending > 0) setReload(n => n + 1)
+    if (reading.current) setReload(n => n + 1)
   }
 
   /** Takes rows out of what this list opens on next time, or they'd show until Hermes answers. */
@@ -800,12 +800,15 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (deletion || !items.length) return
     const run = ++deletionRun.current
     const send = pinnedSend()
+    const at = pictureHost() || undefined
     const store = shownStoreNow.current
     setNote(null)
     setDeletion({ files: null, send, store })
     try {
       const files = await checkFiles(send, items, item => item.storeProfile ?? profile ?? 'default')
-      if (run === deletionRun.current) setDeletion({ files, send, store })
+      if (run !== deletionRun.current) return
+      const saved = await savedIn((path, timeoutMs) => gateway.http('GET', path, undefined, timeoutMs, undefined, at), [profile, ...otherProfiles])
+      if (run === deletionRun.current) setDeletion({ files, saved, send, store })
     } catch (e) {
       console.warn(e)
       if (run !== deletionRun.current) return
@@ -822,7 +825,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const done = await deleteFiles(send, files)
     if (shownStoreNow.current !== store) return
     const gone = new Set(done.filter(({ status }) => isGone(status)).map(({ file }) => file.item.id))
-    const left = done.filter(({ status }) => !isGone(status))
+    const failed = done.filter(({ status }) => !isGone(status))
+    // With what the check already kept back, so the sheet names all that stayed.
+    const left = failed.length ? [...failed, ...files.flatMap(file => (file.stays ? [{ file, status: file.stays }] : []))] : []
     setFeed(current => ({
       ...current,
       stores: current.stores.map(s =>
@@ -840,7 +845,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     // What stayed stays picked, to look at or try again.
     setPicked(new Set(left.map(({ file }) => file.item.id)))
     if (!left.length) setPicking(false)
-    setDeletion(left.length ? { files, send, store, left } : null)
+    setDeletion(left.length ? { ...deletion, deleting: false, left } : null)
   }
   const closeDeletion = useCallback(() => {
     deletionRun.current++
@@ -1798,7 +1803,6 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         {deletion ? (
           <ArtifactDeleteSheet
             deletion={deletion}
-            savedWithoutCopy={file => savedById.has(file.item.id) && !savedById.get(file.item.id)!.keptPath}
             onDelete={() => void deleteChecked()}
             onClose={closeDeletion}
           />

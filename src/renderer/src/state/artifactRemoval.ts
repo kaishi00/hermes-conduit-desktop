@@ -7,7 +7,7 @@
  * the same rules.
  */
 import { t } from '../../../shared/i18n'
-import { ARTIFACTS_PATH, withProfile, type ArtifactItem } from './artifacts'
+import { ARTIFACTS_PATH, parsePins, pinsPath, withProfile, type ArtifactItem } from './artifacts'
 
 export const REMOVE_CAPABILITY = 'artifact-remove'
 export const DELETE_CAPABILITY = 'artifact-delete'
@@ -16,6 +16,7 @@ const REMOVE_AT_ONCE = 200
 const FILES_AT_ONCE = 100
 
 export type Send = (path: string, body: unknown, timeoutMs: number) => Promise<unknown>
+export type Get = (path: string, timeoutMs: number) => Promise<unknown>
 
 /** What the host knows an artifact by: its path, else its address as the host spelled it. */
 export const hostId = (item: ArtifactItem) => item.path ?? item.hostUrl ?? item.url ?? ''
@@ -72,7 +73,9 @@ export async function checkFiles(send: Send, items: readonly ArtifactItem[], pro
   const wanted = items.map((item): CheckedFile => ({ item, profile: profileOf(item), ...(item.path ? {} : { stays: 'link' as const }) }))
   for (const [profile, group] of byProfile(wanted.filter(file => !file.stays)))
     for (const some of chunks(group, FILES_AT_ONCE)) {
-      const rows = rowsOf(await send(withProfile(`${ARTIFACTS_PATH}/files/check`, profile), { ids: some.map(file => file.item.path) }, 35_000), 'files')
+      const answer = await send(withProfile(`${ARTIFACTS_PATH}/files/check`, profile), { ids: some.map(file => file.item.path) }, 35_000)
+      if ((answer as { ok?: unknown } | null)?.ok !== true) throw new Error('The host gave no answer Conduit can read')
+      const rows = rowsOf(answer, 'files')
       for (const file of some) {
         const row = rows.get(file.item.path)
         if (typeof row?.path === 'string' && typeof row.version === 'string') {
@@ -84,6 +87,21 @@ export async function checkFiles(send: Send, items: readonly ArtifactItem[], pro
       }
     }
   return wanted
+}
+
+/**
+ * Everything saved in `profiles`, asked of the host as the files are checked, whichever chat it was saved from. Null when
+ * one couldn't be read: the sheet says so, and never passes over a saved file that keeps no copy.
+ */
+export async function savedIn(get: Get, profiles: readonly (string | undefined)[]): Promise<ArtifactItem[] | null> {
+  const saved: ArtifactItem[] = []
+  try {
+    for (const profile of new Set(profiles.map(p => p ?? 'default'))) saved.push(...parsePins(await get(pinsPath(profile), 20_000)))
+    return saved
+  } catch (e) {
+    console.warn(e)
+    return null
+  }
 }
 
 /** A refusal: the host answered that it did nothing. A timeout or a lost connection says no such thing. */

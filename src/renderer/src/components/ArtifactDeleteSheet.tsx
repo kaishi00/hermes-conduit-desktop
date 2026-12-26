@@ -1,13 +1,16 @@
 import { useEffect, useRef } from 'react'
 import { t } from '@shared/i18n'
 import { sizeText } from '../state/workspace'
-import { statusText, type CheckedFile, type FileStatus } from '../state/artifactRemoval'
+import { hostId, statusText, type CheckedFile, type FileStatus } from '../state/artifactRemoval'
+import type { ArtifactItem } from '../state/artifacts'
 
 /** Delete from Host, from the host's check to what stayed: `files` is null while the host is asked. */
 export interface ArtifactDeletion {
   files: CheckedFile[] | null
+  /** Everything saved in the list's profiles, read as the files were checked; null when it couldn't be. */
+  saved?: ArtifactItem[] | null
   deleting?: boolean
-  /** Those that didn't go, once it ran and some stayed. */
+  /** Everything that didn't go, once it ran and something meant to stayed. */
   left?: { file: CheckedFile; status: FileStatus }[]
 }
 
@@ -15,14 +18,10 @@ export interface ArtifactDeletion {
  * What Delete from Host is about to do, file by file: each one's real place on the host, and which of those picked
  * stay and why. Cancel has the focus, so a stray Enter deletes nothing.
  */
-export function ArtifactDeleteSheet({ deletion, savedWithoutCopy, onDelete, onClose }: {
-  deletion: ArtifactDeletion
+export function ArtifactDeleteSheet({ deletion, onDelete, onClose }: { deletion: ArtifactDeletion; onDelete: () => void; onClose: () => void }) {
+  const { files, saved, deleting = false, left } = deletion
   /** Saved, but with no copy kept: once its file goes, the saved row has nothing to open. */
-  savedWithoutCopy: (file: CheckedFile) => boolean
-  onDelete: () => void
-  onClose: () => void
-}) {
-  const { files, deleting = false, left } = deletion
+  const savedWithoutCopy = (file: CheckedFile) => !!saved?.some(pin => hostId(pin) === hostId(file.item) && !pin.keptPath)
   const cancel = useRef<HTMLButtonElement>(null)
   const settled = files === null ? 'asking' : left ? 'left' : 'ready'
   useEffect(() => cancel.current?.focus(), [settled])
@@ -47,7 +46,7 @@ export function ArtifactDeleteSheet({ deletion, savedWithoutCopy, onDelete, onCl
       {warning ? <span className="artifact-delete-warning">{warning}</span> : null}
     </li>
   )
-  const title = files === null ? t('Checking which files would go…') : left ? t('Some files weren’t deleted') : go.length ? t('Delete these files from your Hermes host?') : t('Nothing here can be deleted from the host')
+  const title = files === null ? t('Checking which files would go…') : left ? (left.every(({ file, status }) => file.stays || status === 'unknown') ? t('Couldn’t confirm the deletion') : t('Some files weren’t deleted')) : go.length ? t('Delete these files from your Hermes host?') : t('Nothing here can be deleted from the host')
   return (
     <div className="shortcuts-backdrop dialog-backdrop" onMouseDown={e => e.stopPropagation()} onClick={() => !deleting && onClose()}>
       <div className="shortcuts-sheet consent-sheet conduit-dialog artifact-delete-sheet" role="dialog" aria-modal="true" aria-labelledby="artifact-delete-title" aria-busy={files === null || deleting} onClick={e => e.stopPropagation()}>
@@ -56,6 +55,7 @@ export function ArtifactDeleteSheet({ deletion, savedWithoutCopy, onDelete, onCl
           {go.length ? (
             <>
               <p>{t('The files themselves go from the host, for every chat and app that uses them. This can’t be undone. Copies kept in Saved stay.')}</p>
+              {saved ? null : <p className="artifact-delete-warning">{t('Couldn’t check Saved. A file saved without a copy won’t open from there any more.')}</p>}
               <ul className="artifact-delete-list">
                 {go.map(file =>
                   line(
