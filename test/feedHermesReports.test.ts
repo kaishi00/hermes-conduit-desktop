@@ -10,6 +10,7 @@ import type { FeedRow, FeedStore, FeedsHandle, UseFeeds } from '../src/renderer/
 const FEED = 'f_0123456789ab'
 let kept: Record<string, unknown> = {}
 let report: Record<string, unknown> = {}
+let listed: Record<string, unknown>[] = []
 let refuse = false
 // The host takes a change, but its answer never comes.
 let unanswered = false
@@ -20,6 +21,7 @@ const row = () => ({ id: FEED, name: 'Papers', unread: 2, push: 'notify', inbox_
 vi.mock('../src/renderer/src/gateway', () => ({
   dashboardHttp: () => async (method: string, path: string, body?: Record<string, unknown>) => {
     if (path.includes('/reports/r_')) return { ok: true, report }
+    if (path.includes('/feeds/reports?')) return { ok: true, reports: listed, next: null }
     if (method === 'GET') {
       const answer = { ok: true, feeds: [row()], listener: {} }
       const wait = hold
@@ -39,8 +41,9 @@ vi.mock('../src/renderer/src/components/LivePages', () => ({ farProfiles: async 
 
 // A variable path keeps the node typecheck off the component's JSX.
 const feedsModule = '../src/renderer/src/components/Feeds'
-const { useFeeds, FeedSettingsSheet, FeedReportSheet } = (await import(/* @vite-ignore */ feedsModule)) as {
+const { useFeeds, FeedReports, FeedSettingsSheet, FeedReportSheet } = (await import(/* @vite-ignore */ feedsModule)) as {
   useFeeds: UseFeeds
+  FeedReports: ComponentType<{ feeds: FeedsHandle; scope: { kind: 'all' } | { kind: 'feed'; row: FeedRow }; onAsk: () => void; onSettings: () => void }>
   FeedSettingsSheet: ComponentType<{ feeds: FeedsHandle; row: FeedRow; dashboardUrl: string | null; onClose: () => void }>
   FeedReportSheet: ComponentType<{ store: FeedStore; reportId: string; onAsk: (store: FeedStore, text: string) => void; onClose: () => void }>
 }
@@ -168,6 +171,36 @@ describe('a report Hermes filed', () => {
     expect(box.textContent!.split('Filed by Hermes')).toHaveLength(2)
     ask()
     expect(asked[0].split('Filed by Hermes')).toHaveLength(2)
+  })
+
+  it('is copied with its author', async () => {
+    const { box } = await openReport({ by: 'hermes', body: signed })
+    const copied: string[] = []
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } })
+    act(() => [...box.querySelectorAll('button')].find(button => button.textContent === 'Copy')!.click())
+    await settle()
+    vi.unstubAllGlobals()
+    expect(copied).toEqual(['Three new\n\nFiled by Hermes\n\nTwo on **sleep**.'])
+  })
+
+  it.each(['all', 'feed'] as const)("says so in its row and not in a script's (%s)", async kind => {
+    kept = { hermes_reports: true }
+    const one = { feed: FEED, feed_name: 'Papers', at: 1765000000, read: false, body: signed }
+    listed = [{ ...one, id: 'r_0000000000000001', title: 'Hers', by: 'hermes' }, { ...one, id: 'r_0000000000000002', title: 'Script', body: 'Copied.', by: null }]
+    const hook = renderHook(() => useFeeds(true, own, true, []), undefined)
+    await settle()
+    const box = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(box)
+    const feeds = hook.result()
+    act(() => root.render(createElement(FeedReports, { feeds, scope: kind === 'all' ? { kind } : { kind, row: feeds.rows[0] }, onAsk: () => {}, onSettings: () => {} })))
+    await settle()
+    unmount = () => {
+      act(() => root.unmount())
+      hook.unmount()
+    }
+    const lines = [...box.querySelectorAll('.feed-report-row')].map(item => [...item.querySelectorAll('.inbox-row-title, .inbox-row-preview')].map(line => line.textContent))
+    const named = kind === 'all' ? ['Papers'] : []
+    expect(lines).toEqual([['Hers', ...named, 'Filed by Hermes', 'Two on sleep.'], ['Script', ...named, 'Copied.']])
   })
 
   it("isn't claimed for a script's report, even one that writes the same words", async () => {

@@ -528,7 +528,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
                   </span>
                   {all ? <span className="inbox-row-preview feed-report-feed">{[row.report.feedName, row.store.label].filter(Boolean).join(' · ')}</span> : null}
                   {row.report.byHermes ? <span className="inbox-row-preview feed-report-feed">{filedBy(row.report)}</span> : null}
-                  {shownBody(row.report) ? <span className="inbox-row-preview">{plainPreview(shownBody(row.report))}</span> : null}
+                  {preview(row.report)}
                 </span>
               </button>
               <button
@@ -555,6 +555,12 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
 
 /** "Filed by Hermes" for a report Hermes filed itself; nothing for a script's. */
 const filedBy = (report: FeedReport) => (report.byHermes ? t('Filed by Hermes') : '')
+
+/** The start of a report's text in its row, as one plain line. */
+function preview(report: FeedReport) {
+  const body = shownBody(report)
+  return body ? <span className="inbox-row-preview">{plainPreview(body)}</span> : null
+}
 
 function SeverityMark({ severity }: { severity: FeedSeverity }) {
   return <span className={`feed-severity ${severity}`}>{severityTitle(severity)}</span>
