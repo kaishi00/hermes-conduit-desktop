@@ -495,8 +495,8 @@ export function GptLiveCall({
     for (const { id, text } of waiting) delegate(id, text, true, undefined, true)
   }
   const holdForWords = (id: string, text: string) => {
-    heldHandoffs.current.push({ id, text })
-    window.clearTimeout(heldTimer.current)
+    // Another handoff in the same turn joins the wait, never extends it.
+    if (heldHandoffs.current.push({ id, text }) > 1) return
     heldTimer.current = window.setTimeout(() => {
       if (ended.current || ending.current) return
       const said = words.current.open.trim()
@@ -590,7 +590,7 @@ export function GptLiveCall({
     const open = words.current.open.trim()
     // The GA events close the user's turn before a handoff, so its words are all in.
     const unfinished = !whole && !reserved && open && dialect.current !== 'ga'
-    if (unfinished && (asksToEndCall(open) || asksToEndCall(text))) return holdForWords(id, text)
+    if (unfinished && (heldHandoffs.current.length || asksToEndCall(open) || asksToEndCall(text))) return holdForWords(id, text)
     // A lookup isn't the work the user asked for.
     if (!isLookupDelegation(text) && !markedPhoneRead(text, phoneRef.current.tools)) claim.current.acted()
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)

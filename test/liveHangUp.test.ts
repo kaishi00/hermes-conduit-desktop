@@ -171,6 +171,33 @@ describe('GPT-Live, whatever order its events come in', () => {
     call.close()
   })
 
+  it('sends one whole request when the words go on past a second handoff', async () => {
+    const call = await start(live)
+    await heard('Hang up')
+    await handed('Laundry.')
+    await heard(' the laundry')
+    await handed('Laundry reminder.', 'd2')
+    expect(call.asked).toEqual([])
+    await live.user('Hang up the laundry, remind me at five.')
+    for (let i = 0; i < 6; i++) await settle()
+    expect(call.asked).toHaveLength(1)
+    expect(call.asked[0]).toContain('remind me at five')
+    expect(call.ends()).toBe(0)
+    call.close()
+  })
+
+  it('waits three seconds from the first handoff, however many follow', async () => {
+    const call = await start(live)
+    await heard('Hang up')
+    await handed('The user wants to end the call.')
+    await wait(2500)
+    await handed('The user is done.', 'd2')
+    expect(mic.enabled).toBe(true)
+    await wait(600)
+    expect(mic.enabled).toBe(false)
+    await closes(call)
+  })
+
   it("closes when the words' end never comes", async () => {
     const call = await start(live)
     await heard('Hang up')
