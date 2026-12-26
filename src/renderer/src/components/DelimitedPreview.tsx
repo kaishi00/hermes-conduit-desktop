@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { isEnvironmentFile } from '../state/artifactEditing'
 import { delimitedRows, tableRecords, type TableSort } from '../state/delimitedTable'
@@ -6,29 +6,37 @@ import './delimitedPreview.css'
 
 const pageSize = 25
 
-type Props = { path: string; text: string; truncated?: boolean; children: ReactNode }
+/** What a table showed, kept by its viewer while the editor takes its place. */
+export type TableShown = { id: string; columns: number; source: boolean; header: boolean; query: string; sort: TableSort; page: number }
+
+type Props = { path: string; text: string; truncated?: boolean; kept: RefObject<TableShown | null>; id?: string; children: ReactNode }
 
 /** A view of the same read as Source. Edits and downloads still use the original file. */
-export function DelimitedPreview({ path, text, truncated, children }: Props) {
+export function DelimitedPreview({ path, text, truncated, kept, id = path, children }: Props) {
   const rows = useMemo(() => truncated || isEnvironmentFile(path) ? null : delimitedRows(path, text), [path, text, truncated])
   if (!rows) return children
-  return <TableView key={path} rows={rows}>{children}</TableView>
+  return <TableView key={id} id={id} rows={rows} kept={kept}>{children}</TableView>
 }
 
-function TableView({ rows, children }: { rows: string[][]; children: ReactNode }) {
-  const [source, setSource] = useState(false)
-  const [header, setHeader] = useState(rows.length > 1)
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<TableSort>(null)
-  const [page, setPage] = useState(0)
+function TableView({ id, rows, kept, children }: { id: string; rows: string[][]; kept: Props['kept']; children: ReactNode }) {
+  const [before] = useState(() => (kept.current?.id === id && kept.current.columns === rows[0].length ? kept.current : null))
+  const [source, setSource] = useState(before?.source ?? false)
+  const [wantsHeader, setHeader] = useState(before?.header ?? true)
+  const [query, setQuery] = useState(before?.query ?? '')
+  const [sort, setSort] = useState<TableSort>(before?.sort ?? null)
+  const [page, setPage] = useState(before?.page ?? 0)
+  // A file of one row shows that row, whatever the switch says.
+  const header = wantsHeader && rows.length > 1
+  useLayoutEffect(() => {
+    kept.current = { id, columns: rows[0].length, source, header: wantsHeader, query, sort, page }
+  }, [kept, id, rows, source, wantsHeader, query, sort, page])
   const scroll = useRef<HTMLDivElement>(null)
   const [previous, setPrevious] = useState(rows)
   // The same file read again: rows Hermes added keep the filter and the sort, and other columns start over.
   if (previous !== rows) {
     setPrevious(rows)
-    if (previous.length < 2 || rows.length < 2) setHeader(rows.length > 1)
     if (previous[0].length !== rows[0].length) {
-      setHeader(rows.length > 1)
+      setHeader(true)
       setQuery('')
       setSort(null)
       setPage(0)

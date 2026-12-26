@@ -7,7 +7,7 @@ import { changePath, listPath, parseListing, parsePreview, readTextPath } from '
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
-import { DelimitedPreview } from './DelimitedPreview'
+import { DelimitedPreview, type TableShown } from './DelimitedPreview'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
@@ -152,6 +152,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   const pendingEdit = useRef(false)
   /** The ticket this viewer's copy is held by, while a picture, sound, video or PDF is shown from it (desktop#2546). */
   const viewTicket = useRef<string | null>(null)
+  // A table's filter, sort and page, through an edit.
+  const table = useRef<TableShown | null>(null)
   useEffect(() => {
     return () => {
       pendingEdit.current = false
@@ -339,7 +341,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
           <Markdown text={shown.text} />
         </div>
       ) : (
-        <DelimitedPreview path={staged?.name ?? path} text={shown.text} truncated={shown.truncated}>
+        <DelimitedPreview path={staged?.name ?? path} text={shown.text} truncated={shown.truncated} kept={table}>
           <pre className={isPastedTextName(staged?.name ?? path) ? 'file-viewer-text file-viewer-paste' : 'ws-code file-viewer-text'}>{shown.text}</pre>
         </DelimitedPreview>
       )

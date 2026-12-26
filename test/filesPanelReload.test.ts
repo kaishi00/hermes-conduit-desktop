@@ -490,6 +490,50 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     act(() => root.unmount())
   })
 
+  it('keeps the filter and the sort through an edit, and the header switch through a file of one row, until the file is closed', async () => {
+    const { host, root, row, click } = await mountFolder()
+    const head = (label: string) => [...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === label)!
+    const refresh = async (text: string) => {
+      written = text
+      await click(host.querySelector('button[aria-label="Refresh"]'))
+    }
+    const search = () => host.querySelector<HTMLInputElement>('.dt-tools input[type=search]')!
+    const names = () => [...host.querySelectorAll('tbody td:nth-child(2)')].map(cell => cell.textContent)
+    await click(row('data.tsv'))
+    await click(host.querySelectorAll('thead button')[1])
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search(), 'b')
+      search().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click(head('Edit'))
+    expect(host.querySelector('.dt-tools')).toBeNull()
+    act(() => {
+      const field = host.querySelector<HTMLTextAreaElement>('.ws-editor')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Name\tCost\nA\t3\nB\t2\nBee\t1')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click(head('Save'))
+    expect(saves).toHaveLength(1)
+    expect(search().value).toBe('b')
+    expect(names()).toEqual(['Bee', 'B'])
+
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search(), '')
+      search().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click(host.querySelector('.dt-tools input[type=checkbox]'))
+    await refresh('Name\tCost')
+    await refresh('Name\tCost\nA\t3')
+    expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')?.checked).toBe(false)
+    expect(names()).toContain('Name')
+
+    await click(host.querySelector('.ws-tab.on [aria-label^="Close"]') ?? host.querySelector('.ws-viewer-head [aria-label="Back"]'))
+    await click(row('data.tsv'))
+    expect(host.querySelector<HTMLInputElement>('.dt-tools input[type=checkbox]')?.checked).toBe(true)
+    expect(host.querySelector('th[aria-sort]')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('a save held while its tab is closed and reopened leaves the replacement tab’s text and date alone', async () => {
     const { host, root, row, button, tabs, click, type } = await mountFolder()
     await click(row('notes.md'))

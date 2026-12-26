@@ -30,7 +30,7 @@ import {
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
-import { DelimitedPreview } from './DelimitedPreview'
+import { DelimitedPreview, type TableShown } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { useMouseBack } from '../state/mouseBack'
 import { saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -114,6 +114,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   // The open files, a tab each (issue 454); `open` is the one shown, none while the tree shows.
   const [files, setFilesState] = useState<FolderTabs<OpenFile>>(NO_TABS)
   const open = files.files.find(f => f.entry.path === files.active) ?? null
+  // A table's filter, sort and page, through an edit and until the file is closed.
+  const table = useRef<TableShown | null>(null)
+  useEffect(() => {
+    if (files.active === null) table.current = null
+  }, [files.active])
   // Every change lands in the ref at once: a save's answer or a Replace
   // question can arrive before React draws the tab that began it (#2246).
   const filesRef = useRef(files)
@@ -743,7 +748,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
             {open.preview.truncated ? <div className="meta">{t('Only the start of this file is shown.')}</div> : null}
           </div>
         ) : (
-          <DelimitedPreview path={open.entry.path} text={open.preview.text} truncated={open.preview.truncated}>
+          <DelimitedPreview path={open.entry.path} text={open.preview.text} truncated={open.preview.truncated} kept={table}>
             <SourceLines preview={open.preview} />
           </DelimitedPreview>
         )
