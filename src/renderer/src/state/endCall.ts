@@ -59,7 +59,7 @@ export function asksToEndCall(utterance: string): boolean {
   return inSequence(said, phrases.map(spoken))
 }
 
-const SENTENCE_END = /[.!?。！？…]\s*$/
+const SENTENCE_END = /[.!?。！？؟…]\s*$/
 
 /** "Hang", "End the": the start of asking to hang up, before the rest is written. */
 export function startsAHangUp(utterance: string): boolean {
@@ -77,10 +77,43 @@ export function mayGoOnToHangUp(open: string): boolean {
   return !SENTENCE_END.test(open) && (asksToEndCall(open) || startsAHangUp(open))
 }
 
-/** Whether the last words of a turn already handed over end the call: a goodbye of its own after a finished sentence,
- * else what they make of the words before them ("Please don't" … "hang up."). */
+/** Whether the last words of a turn already handed over end the call: a goodbye of its own, after a finished sentence
+ * or begun as a new one ("Check the weather" … "Goodbye."), else what they make of the words before them
+ * ("Please don't" … "hang up."). */
 export function tailEndsCall(tail: string, before: string): boolean {
-  return asksToEndCall(SENTENCE_END.test(before) ? tail : `${before} ${tail}`)
+  return asksToEndCall(SENTENCE_END.test(before) || /^\P{L}*\p{Lu}/u.test(tail) ? tail : `${before} ${tail}`)
+}
+
+/**
+ * The words a handoff took on a call whose handoffs close the user's turn: ones begun soon after finish them, also
+ * when the model spoke in between ("Please don't" … "Sure." … "hang up."), since transcription runs behind the audio.
+ */
+export class HandedOverWords {
+  static readonly WINDOW_MS = 5000
+  private last: { text: string; at: number } | null = null
+  private before: string | null = null
+  private begun = false
+
+  took(text: string, now = Date.now()): void {
+    this.last = { text, at: now }
+  }
+
+  /** The user speaks: only a turn's first words say what it follows. */
+  heard(now = Date.now()): void {
+    if (this.begun) return
+    this.begun = true
+    this.before = this.last && now - this.last.at <= HandedOverWords.WINDOW_MS ? this.last.text : null
+    this.last = null
+  }
+
+  /** Their turn is over: the words it finishes, or null for a turn of its own. */
+  finish(now = Date.now()): string | null {
+    this.heard(now)
+    const before = this.before
+    this.before = null
+    this.begun = false
+    return before
+  }
 }
 
 /**

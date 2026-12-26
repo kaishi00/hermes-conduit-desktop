@@ -47,6 +47,7 @@ describe('words handed over before their turn ended', () => {
     expect(tailEndsCall(' call.', 'End the')).toBe(true)
     expect(tailEndsCall(' Goodbye.', "What's the weather?")).toBe(true)
     expect(tailEndsCall(' the laundry.', 'Hang up')).toBe(false)
+    expect(tailEndsCall(' Goodbye.', 'Check the weather')).toBe(true) // written with no period, then a new sentence
   })
 })
 

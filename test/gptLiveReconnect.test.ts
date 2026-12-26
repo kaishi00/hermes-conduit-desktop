@@ -268,6 +268,36 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
     }
   })
 
+  it('answers a request from the first of two drops, then ends the call on the goodbye in the second', async () => {
+    ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
+    holds = 1
+    try {
+      const { root } = await startCall()
+      deliver(channels[0]!, { type: 'session.started' })
+      fail(peers[0]!)
+      await nextSession()
+      deliver(channels[1]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      const first = release!
+      fail(peers[1]!)
+      await nextSession()
+      first('Book a table.')
+      for (let i = 0; i < 6; i++) await settle()
+      holds = 1
+      deliver(channels[2]!, { type: 'session.started' })
+      for (let i = 0; i < 6; i++) await settle()
+      release!('Goodbye.')
+      for (let i = 0; i < 6; i++) await settle()
+      expect(said(channels[2]!).join('\n')).toContain('Book a table.')
+      expect(peers[2]!.closed).toBe(false)
+      deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'On it. Bye!' } })
+      await act(async () => { await vi.waitFor(() => expect(peers[2]!.closed).toBe(true), { timeout: 3000, interval: 50 }) })
+      act(() => root.unmount())
+    } finally {
+      delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
+    }
+  })
+
   it('records the microphone while it reconnects and gives the new session those words', async () => {
     ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
     FakeMediaRecorder.made = 0

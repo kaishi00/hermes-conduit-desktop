@@ -374,6 +374,8 @@ export function GeminiLiveCall({
 
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874).
   const gap = useRef(new CallGap(profile))
+  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
+  const leaving = useRef(false)
   const dropped = () => {
     if (gap.current.begin(mic.current)) playDropCue()
   }
@@ -387,7 +389,9 @@ export function GeminiLiveCall({
       addLine('user', words)
       closeLines()
       // They asked to hang up while it was down.
-      if (asksToEndCall(words) || asksToEndCall(gap.current.last ?? '')) return endCall()
+      if (asksToEndCall(words)) return endCall()
+      // After a request from an earlier drop: the model answers that first.
+      leaving.current = asksToEndCall(gap.current.last ?? '')
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
     })
@@ -681,6 +685,7 @@ export function GeminiLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
+        leaving.current = false
         askFirst.current.heard(event.text)
         heard.current += event.text
         lastWords.current.heard(event.text)
@@ -722,7 +727,7 @@ export function GeminiLiveCall({
         spoken.current = ''
         judged.current = 0
         closeLines()
-        if (lastWords.current.answered()) endCall()
+        if (lastWords.current.answered() || leaving.current) endCall()
         return
       case 'toolCall':
         // A function call before the fresh session took over: it wasn't a stall, so the call stays on this session.

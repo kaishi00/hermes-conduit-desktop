@@ -256,8 +256,15 @@ export class TurnAssembler {
   private text = ''
   // Handoffs made on words that may still go on ("Hang up… the laundry"): they follow the turn once it's closed.
   private held: ServerEvent[] = []
+  // What the model says over such words, which transcription writes behind the audio: its turn, once theirs is closed.
+  private over: string | null = null
 
   constructor(private readonly mayGoOn: (open: string) => boolean = () => false) {}
+
+  /** Whether a handoff waits for the rest of the user's words: only they put the quiet moment off. */
+  get holding(): boolean {
+    return this.held.length > 0
+  }
 
   get open(): boolean {
     return this.role !== null
@@ -284,7 +291,7 @@ export class TurnAssembler {
         return [...this.close(), event]
       }
       case 'closed':
-        return [...this.close(), event]
+        return [...this.close(), ...this.close(), event]
       case 'turnDone':
         this.role = null
         this.text = ''
@@ -298,13 +305,22 @@ export class TurnAssembler {
   close(): ServerEvent[] {
     if (this.role === null) return []
     const done: ServerEvent = { type: 'turnDone', role: this.role, transcript: this.text }
-    this.role = null
-    this.text = ''
+    this.role = this.over === null ? null : 'assistant'
+    this.text = this.over ?? ''
+    this.over = null
     return [done, ...this.held.splice(0)]
   }
 
   private take(fragment: string, role: string): ServerEvent[] {
-    const closed = this.role === role ? [] : this.close()
+    if (role === 'assistant' && this.holding && this.mayGoOn(this.text)) {
+      this.over = (this.over ?? '') + fragment
+      return []
+    }
+    const closed: ServerEvent[] = this.role === role ? [] : this.close()
+    if (role === 'user' && this.over !== null) {
+      closed.push({ type: 'turnDone', role: 'assistant', transcript: this.over })
+      this.over = null
+    }
     this.role = role
     this.text += fragment
     return closed

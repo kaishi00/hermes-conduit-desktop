@@ -240,7 +240,7 @@ describe('a Local Live call that drops (desktop#1230)', () => {
     })
   })
 
-  it('ends the call on a goodbye said in the second of two drops', async () => {
+  it('answers a request from the first of two drops, then ends the call on the goodbye in the second', async () => {
     await withRecorder(async () => {
       holds = 1
       answers = ['take the next exit', 'Goodbye.']
@@ -257,7 +257,10 @@ describe('a Local Live call that drops (desktop#1230)', () => {
       for (let i = 0; i < 6; i++) await settle()
       await hear({ type: 'open', id: 'live-3' })
       await bringUp('live-3')
-      expect(sentTo('live-3')).not.toContain('Goodbye')
+      expect(sentTo('live-3')).toContain('take the next exit')
+      await hear(frame({ type: 'response.done' }, 'live-3')) // the setup check's own
+      expect(muted).toBe(false)
+      await hear(frame({ type: 'response.done' }, 'live-3'))
       expect(muted).toBe(true)
       act(() => root.unmount())
     })

@@ -320,6 +320,59 @@ describe('GPT-Live, whatever order its events come in', () => {
     await closes(call)
   })
 
+  it('keeps waiting while the model talks over the rest, and never sends "Hang" alone', async () => {
+    const { call, input, output } = await startGa()
+    await input('Hang')
+    await gpt(HANDOFF('g1'))
+    await output('Okay,')
+    await output(' talk soon!')
+    expect(call.asked).toEqual([])
+    await input(' up.')
+    await closes(call)
+  })
+
+  it.each([
+    ["Please don't", 'Sure.', ' hang up.', 0],
+    ["What's the weather?", 'Checking.', ' Hang up.', 1],
+    ['Check the weather', 'On it.', ' Goodbye.', 1]
+  ])('reads what follows a handoff with the words it finishes: "%s" "%s" "%s"', async (first, model, last, ends) => {
+    const { call, input, output } = await startGa()
+    await input(first)
+    await gpt(HANDOFF('g1'))
+    await output(model)
+    await input(last)
+    await wait(12_500)
+    expect(call.ends()).toBe(ends)
+    call.close()
+  })
+
+  it('takes "hang up" as its own once the handoff is a while ago', async () => {
+    const { call, input } = await startGa()
+    await input('Check the weather')
+    await gpt(HANDOFF('g1'))
+    await wait(6000)
+    await input(' hang up')
+    await wait(12_500)
+    expect(call.ends()).toBe(1)
+    call.close()
+  })
+
+  it('asks what they want when nothing follows "Hang", however long the model talks', async () => {
+    const { call, input, output } = await startGa()
+    await input('Hang')
+    await gpt(HANDOFF('g1'))
+    for (let i = 0; i < 4; i++) {
+      await wait(1000)
+      await output(' and')
+    }
+    for (let i = 0; i < 6; i++) await settle()
+    expect(call.asked).toEqual([])
+    expect(gptChannels[0]!.sent.join()).toContain('Nothing was sent')
+    await wait(9000)
+    expect(call.ends()).toBe(0)
+    call.close()
+  })
+
   it('never sends "Hang" by itself, with the events that hand over text', async () => {
     const call = await start(live)
     await heard('Hang')

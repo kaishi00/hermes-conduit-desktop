@@ -476,6 +476,8 @@ export function LocalLiveCall({
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874): in
   // either mode it's the next turn, so Hermes answers it when it answers each turn.
   const gap = useRef(new CallGap(profile))
+  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
+  const leaving = useRef(false)
   const deliverGap = () => {
     if (!gap.current.pending) return
     void gap.current.finish().then(words => {
@@ -485,7 +487,9 @@ export function LocalLiveCall({
       keep('user', words)
       userLine(null, words, true)
       // They asked to hang up while it was down.
-      if (asksToEndCall(words) || asksToEndCall(gap.current.last ?? '')) return endCall()
+      if (asksToEndCall(words)) return endCall()
+      // After a request from an earlier drop: the model answers that first.
+      leaving.current = asksToEndCall(gap.current.last ?? '')
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
@@ -886,7 +890,7 @@ export function LocalLiveCall({
         if (wantsResponse.current) {
           wantsResponse.current = false
           respond()
-        }
+        } else if (leaving.current) endCall()
         return
       case 'speechStarted':
         userSpeaking.current = true
@@ -905,6 +909,7 @@ export function LocalLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
+        leaving.current = false
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
         if (event.final) {

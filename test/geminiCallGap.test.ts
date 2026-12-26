@@ -224,7 +224,7 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
     })
   })
 
-  it('ends the call on a goodbye said in the second of two drops', async () => {
+  it('answers a request from the first of two drops, then ends the call on the goodbye in the second', async () => {
     await withRecorder(async () => {
       holds = 1
       answers = ['take the next exit', 'Goodbye.']
@@ -243,7 +243,9 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
       await hear({ type: 'open', id: 'live-3' })
       await hear(frame({ setupComplete: {} }, 'live-3'))
       expect(transcribed).toEqual(['audio/webm', 'audio/webm'])
-      expect(sentTo('live-3')).not.toContain('Goodbye')
+      expect(sentTo('live-3')).toContain('take the next exit')
+      expect(muted).toBe(false)
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
       expect(muted).toBe(true)
       act(() => root.unmount())
     })
