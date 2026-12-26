@@ -610,6 +610,9 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     }
   }
 
+  /** The list on screen when the user last acted: how many are free is the next one's to say, whatever came of it. */
+  const [actedOn, setActedOn] = useState<WorkSnapshot | null>(null)
+
   const changed = () => {
     onReload()
     if (resolved) void showResolved()
@@ -659,6 +662,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
   const act = async (ref: string, action: WorkCardAction, body: Record<string, unknown> = {}): Promise<boolean> => {
     if (busyRefs.current.has(ref)) return false
     busyRefs.current.add(ref)
+    setActedOn(snapshot)
     setBusyByRef(current => ({ ...current, [ref]: true }))
     clearProblem(ref)
     // What the card looked like when it was asked: a refusal is about that state.
@@ -821,9 +825,9 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
               <span className="work-chip tone-working">
                 {t('Working')} <strong>{snapshot.working}</strong>
               </span>
-              {snapshot.capacity ? (
+              {snapshot.waiting !== null ? (
                 <span className="work-chip">
-                  {t('Waiting')} <strong>{snapshot.capacity.waiting}</strong>
+                  {t('Waiting')} <strong>{snapshot.waiting}</strong>
                 </span>
               ) : null}
               <span className="work-chip tone-ready">
@@ -835,8 +839,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                   {t('Background')} <strong>{snapshot.background}</strong>
                 </span>
               ) : null}
-              {snapshot.capacity && snapshot.policy !== 'off' ? (
-                // How many more it could start, by the count it starts one by.
+              {snapshot.capacity && snapshot.policy !== 'off' && !error && snapshot !== actedOn ? (
+                // How many more it could start, by the count it starts one by; not off a list a failed read left up, nor one from before a tap.
                 <span className="work-chip work-free" title={t('One waiting on its own background job counts too, since it carries on by itself.')}>
                   {capacityText(snapshot.capacity)}
                 </span>

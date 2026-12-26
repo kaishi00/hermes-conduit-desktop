@@ -123,7 +123,9 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
  */
 export interface BotWork {
   working: number
-  /** How many wait on their own jobs, and how many more it could start (plugin 0.350.0+). */
+  /** How many wait on their own jobs (plugin 0.350.0+). */
+  waiting?: number | null
+  /** How many more it could start, as its last read said; null once a read since failed. */
   capacity?: WorkCapacity | null
   needsYou: number
   /** What it's doing now (botDoing), shown under its name while it works. */
@@ -135,7 +137,7 @@ export interface BotWork {
 }
 
 /** Whether a bot's work changes by itself: it works, or waits on something that starts it again. */
-const goesOn = (work: Pick<BotWork, 'working' | 'capacity'> | undefined) => !!work && (work.working > 0 || (work.capacity?.waiting ?? 0) > 0)
+const goesOn = (work: Pick<BotWork, 'working' | 'waiting'> | undefined) => !!work && (work.working > 0 || (work.waiting ?? 0) > 0)
 
 /** How often the Bots list reads work again while a bot works, for the step it's on. */
 export const DOING_POLL_MS = 5000
@@ -185,7 +187,9 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
               // A bot this read skipped isn't aged.
               const failed = (failures.get(profile) ?? 0) + 1
               failures.set(profile, failed)
+              const kept = last.get(profile)
               if (failed >= STAND_IN_READS) last.delete(profile)
+              else if (kept?.capacity) last.set(profile, { ...kept, capacity: null }) // how many are free is only as good as its read
             }
           }
         }
@@ -197,7 +201,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         for (const profile of profiles) {
           const answer = last.get(profile)
           if (!answer) continue
-          byBot.set(profile, { working: answer.working, capacity: answer.capacity, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
+          byBot.set(profile, { working: answer.working, waiting: answer.waiting, capacity: answer.capacity, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
           for (const id of answer.sessionIds) sessions.add(id)
         }
         // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).

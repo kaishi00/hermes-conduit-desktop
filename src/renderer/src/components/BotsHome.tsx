@@ -338,7 +338,7 @@ export function workPill(work: BotWork | undefined): { text: string; needs: bool
   if (!work) return null;
   if (work.needsYou > 0) return { text: t("{count} needs you", { count: work.needsYou }), needs: true };
   if (work.working > 0) return { text: t("{count} working", { count: work.working }), needs: false };
-  const waiting = work.capacity?.waiting ?? 0;
+  const waiting = work.waiting ?? 0;
   if (waiting > 0) return { text: t("{count} waiting", { count: waiting }), needs: false, waits: true };
   return null;
 }
@@ -1351,7 +1351,7 @@ export function BotsHome({
       className: `row bot-side-bot${pinned ? " bot-side-pin" : ""}${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`,
       "aria-current": open ? ("true" as const) : undefined,
       "aria-pressed": picked || undefined,
-      title: status ? [bot.title, status, places].filter(Boolean).join(" · ") : undefined,
+      title: status || places ? [bot.title, status, places].filter(Boolean).join(" · ") : undefined,
       onClick: () => {
         // From a look inside one of the guide's examples, back to the bot's chat.
         openExample(null);

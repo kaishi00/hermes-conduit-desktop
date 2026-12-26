@@ -910,9 +910,15 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
                   if (!outcome.ok) throw new Error('unread')
                   return outcome.result
                 }).catch(() => undefined)
-                if (stopped || result === undefined) return
+                if (stopped) return
+                if (result === undefined) {
+                  // What it last said stays, but not how many are free.
+                  const kept = byBot.current.get(b.key)
+                  if (kept?.capacity) byBot.current.set(b.key, { ...kept, capacity: null })
+                  return
+                }
                 const answer = parseWork(result)
-                byBot.current.set(b.key, { working: answer.working, capacity: answer.capacity, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
+                byBot.current.set(b.key, { working: answer.working, waiting: answer.waiting, capacity: answer.capacity, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
               })
           )
         })

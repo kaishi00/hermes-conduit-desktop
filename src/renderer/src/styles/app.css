@@ -17276,7 +17276,7 @@ button.ghost[aria-disabled='true'] {
   color: var(--text);
 }
 
-/* The bot's work, while its tab isn't showing: needs you orange, ready green, working blue. */
+/* The bot's work, while its tab isn't showing: needs you orange, ready green, working blue, waiting grey. */
 .chat-head-dot {
   position: absolute;
   top: 7px;

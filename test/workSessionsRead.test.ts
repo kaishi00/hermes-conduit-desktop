@@ -92,10 +92,17 @@ describe("the bots' workstreams read", () => {
     try {
       await act(async () => root.render(createElement(Probe)))
       await act(flush)
-      expect([seen.byBot.get('atlas')?.working, seen.byBot.get('atlas')?.capacity?.waiting]).toEqual([0, 2])
+      expect([seen.byBot.get('atlas')?.working, seen.byBot.get('atlas')?.waiting]).toEqual([0, 2])
       http.mockClear()
       await act(async () => { await vi.advanceTimersByTimeAsync(DOING_POLL_MS) })
       expect(http.mock.calls.map(call => String(call[1]).includes('atlas'))).toEqual([true])
+      // One failed read keeps the wait and forgets how many are free, until it answers again.
+      expect(seen.byBot.get('atlas')?.capacity?.free).toBe(10)
+      http.mockRejectedValueOnce(new Error('HTTP 502'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(DOING_POLL_MS) })
+      expect([seen.byBot.get('atlas')?.waiting, seen.byBot.get('atlas')?.capacity]).toEqual([2, null])
+      await act(async () => { await vi.advanceTimersByTimeAsync(DOING_POLL_MS) })
+      expect(seen.byBot.get('atlas')?.capacity?.free).toBe(10)
     } finally {
       act(() => root.unmount())
     }

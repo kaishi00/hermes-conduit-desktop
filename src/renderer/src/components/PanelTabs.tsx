@@ -11,7 +11,7 @@ export function workCount(snapshot: WorkSnapshot | null | undefined): { tone: 'n
   if (snapshot.needsYou > 0) return { tone: 'needs', count: snapshot.needsYou, label: t('{count} needs you', { count: snapshot.needsYou }) }
   if (snapshot.ready > 0) return { tone: 'ready', count: snapshot.ready, label: t('{count} ready', { count: snapshot.ready }) }
   if (snapshot.working > 0) return { tone: 'working', count: snapshot.working, label: t('{count} working', { count: snapshot.working }) }
-  const waiting = snapshot.capacity?.waiting ?? 0
+  const waiting = snapshot.waiting ?? 0
   if (waiting > 0) return { tone: 'waiting', count: waiting, label: t('{count} waiting', { count: waiting }) }
   return null
 }
