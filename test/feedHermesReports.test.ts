@@ -1,0 +1,130 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ComponentType } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook, settle } from './hookHarness'
+import type { FeedRow, FeedStore, FeedsHandle, UseFeeds } from '../src/renderer/src/state/feeds'
+
+// The switch that lets Hermes file its own reports in a feed, through the real settings sheet and feeds hook, and
+// how a report it filed is shown (the report sheet, as a Pulse card opens it).
+const FEED = 'f_0123456789ab'
+let kept: Record<string, unknown> = {}
+let report: Record<string, unknown> = {}
+let refuse = false
+const sent: { method: string; body: unknown }[] = []
+const row = () => ({ id: FEED, name: 'Papers', unread: 2, push: 'notify', inbox_dot: 'critical', dot_unread: 0, ...kept })
+vi.mock('../src/renderer/src/gateway', () => ({
+  dashboardHttp: () => async (method: string, path: string, body?: Record<string, unknown>) => {
+    if (path.includes('/reports/r_')) return { ok: true, report }
+    if (method === 'GET') return { ok: true, feeds: [row()], listener: {} }
+    if (method !== 'PATCH') return { ok: true, changed: 0 }
+    sent.push({ method, body })
+    if (refuse) throw Object.assign(new Error('refused'), { detail: 'The feed is gone' })
+    kept = { ...kept, ...body }
+    return { ok: true, feed: row() }
+  }
+}))
+vi.mock('../src/renderer/src/components/LivePages', () => ({ farProfiles: async () => [] }))
+
+// A variable path keeps the node typecheck off the component's JSX.
+const feedsModule = '../src/renderer/src/components/Feeds'
+const { useFeeds, FeedSettingsSheet, FeedReportSheet } = (await import(/* @vite-ignore */ feedsModule)) as {
+  useFeeds: UseFeeds
+  FeedSettingsSheet: ComponentType<{ feeds: FeedsHandle; row: FeedRow; dashboardUrl: string | null; onClose: () => void }>
+  FeedReportSheet: ComponentType<{ store: FeedStore; reportId: string; onAsk: (store: FeedStore, text: string) => void; onClose: () => void }>
+}
+const store: FeedStore = { host: null, profile: 'default' }
+const own: readonly FeedStore[] = [store]
+
+let unmount: () => void = () => {}
+beforeEach(() => {
+  sent.length = 0
+  refuse = false
+})
+afterEach(() => {
+  unmount()
+  document.body.innerHTML = ''
+})
+
+async function openSettings() {
+  const hook = renderHook(() => useFeeds(true, own, true, []), undefined)
+  await settle()
+  const box = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(box)
+  const draw = () => act(() => root.render(createElement(FeedSettingsSheet, { feeds: hook.result(), row: hook.result().rows[0], dashboardUrl: null, onClose: () => {} })))
+  draw()
+  unmount = () => {
+    act(() => root.unmount())
+    hook.unmount()
+  }
+  const toggle = (title: string) => [...box.querySelectorAll('label.toggle')].find(label => label.textContent === title)?.querySelector('input') ?? null
+  const flip = async (title: string) => {
+    act(() => toggle(title)!.click())
+    await settle()
+    draw()
+  }
+  return { hook, box, toggle, flip }
+}
+
+async function openReport(more: Record<string, unknown>) {
+  report = { id: 'r_0123456789abcdef', feed: FEED, feed_name: 'Papers', at: 1765000000, title: 'Three new', read: true, ...more }
+  const box = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(box)
+  const asked: string[] = []
+  act(() => root.render(createElement(FeedReportSheet, { store, reportId: 'r_0123456789abcdef', onAsk: (_: FeedStore, text: string) => asked.push(text), onClose: () => {} })))
+  await settle()
+  unmount = () => act(() => root.unmount())
+  const ask = () => act(() => [...box.querySelectorAll('button')].find(button => button.textContent === 'Ask Hermes')!.click())
+  return { box, asked, ask }
+}
+
+describe('letting Hermes file reports in a feed', () => {
+  it('is off until switched on, sends only itself each way, and leaves the badge setting and push', async () => {
+    kept = { hermes_reports: false }
+    const { hook, toggle, flip } = await openSettings()
+    expect(toggle('Let Hermes file reports')!.checked).toBe(false)
+    for (const on of [true, false]) {
+      await flip('Let Hermes file reports')
+      expect(sent.at(-1)).toEqual({ method: 'PATCH', body: { hermes_reports: on } })
+      expect(toggle('Let Hermes file reports')!.checked).toBe(on)
+      expect(hook.result().rows[0].feed).toMatchObject({ hermesReports: on, inboxDot: 'critical', push: 'notify', muted: false })
+    }
+    expect(sent).toHaveLength(2)
+  })
+
+  it('stays as it was, and says why, when the host refuses', async () => {
+    kept = { hermes_reports: true }
+    const { box, toggle, flip } = await openSettings()
+    refuse = true
+    await flip('Let Hermes file reports')
+    expect(toggle('Let Hermes file reports')!.checked).toBe(true)
+    expect(box.querySelector('.error')?.textContent).toContain('The feed is gone')
+  })
+
+  it("isn't offered by a plugin without it, whose other settings still save", async () => {
+    kept = {}
+    const { toggle, flip } = await openSettings()
+    expect(toggle('Let Hermes file reports')).toBeNull()
+    await flip('Muted')
+    expect(sent).toEqual([{ method: 'PATCH', body: { muted: true } }])
+  })
+})
+
+describe('a report Hermes filed', () => {
+  const signed = 'Two on **sleep**.\n\n*Filed by Hermes*'
+
+  it('names Hermes beside its feed, once, and in Ask Hermes', async () => {
+    const { box, asked, ask } = await openReport({ by: 'hermes', body: signed })
+    expect(box.querySelector('.feed-reports-head .meta')?.textContent).toBe('Papers · Filed by Hermes')
+    expect(box.querySelector('.feed-report-body')?.textContent).toContain('Two on sleep.')
+    expect(box.textContent!.split('Filed by Hermes')).toHaveLength(2)
+    ask()
+    expect(asked[0].split('Filed by Hermes')).toHaveLength(2)
+  })
+
+  it("isn't claimed for a script's report, even one that writes the same words", async () => {
+    const { box } = await openReport({ body: signed })
+    expect(box.querySelector('.feed-reports-head .meta')?.textContent).toBe('Papers')
+    expect(box.querySelector('.feed-report-body')?.textContent).toContain('Filed by Hermes')
+  })
+})

@@ -41,12 +41,14 @@ import {
   reportLinkOpens,
   reportPrompt,
   sameFeedStores,
+  shownBody,
   shownReports,
   storesToPage,
   type FeedBind,
   type FeedInboxDot,
   type FeedListener,
   type FeedPush,
+  type FeedReport,
   type FeedRow,
   type FeedSeverity,
   type FeedStore,
@@ -524,8 +526,12 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
                     <span className="inbox-row-title">{row.report.title}</span>
                     <span className="inbox-row-time">{relativeTime(new Date(row.report.at * 1000), now)}</span>
                   </span>
-                  {all ? <span className="inbox-row-preview feed-report-feed">{[row.report.feedName, row.store.label].filter(Boolean).join(' · ')}</span> : null}
-                  {row.report.body ? <span className="inbox-row-preview">{plainPreview(row.report.body)}</span> : null}
+                  {all || row.report.byHermes ? (
+                    <span className="inbox-row-preview feed-report-feed">
+                      {[...(all ? [row.report.feedName, row.store.label] : []), filedBy(row.report)].filter(Boolean).join(' · ')}
+                    </span>
+                  ) : null}
+                  {shownBody(row.report) ? <span className="inbox-row-preview">{plainPreview(shownBody(row.report))}</span> : null}
                 </span>
               </button>
               <button
@@ -550,6 +556,9 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   )
 }
 
+/** "Filed by Hermes" for a report Hermes filed itself; nothing for a script's. */
+const filedBy = (report: FeedReport) => (report.byHermes ? t('Filed by Hermes') : '')
+
 function SeverityMark({ severity }: { severity: FeedSeverity }) {
   return <span className={`feed-severity ${severity}`}>{severityTitle(severity)}</span>
 }
@@ -568,14 +577,15 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
   const { report } = row
   const [copied, setCopied] = useState(false)
   const intro = t('About this report from my {name} feed:', { name: report.feedName })
-  const plain = [report.title, report.body.trim(), ...report.links.map(link => link.url)].filter(Boolean).join('\n\n')
+  const body = shownBody(report)
+  const plain = [report.title, filedBy(report), body.trim(), ...report.links.map(link => link.url)].filter(Boolean).join('\n\n')
   return (
     <section className="feed-report">
       <div className="feed-reports-head">
         <button className="round" aria-label={t('Back')} title={t('Back')} onClick={onBack}>
           <Icon name="back" />
         </button>
-        <span className="meta">{[report.feedName, row.store.label].filter(Boolean).join(' · ')}</span>
+        <span className="meta">{[report.feedName, row.store.label, filedBy(report)].filter(Boolean).join(' · ')}</span>
         <span className="spacer" />
         <button className="secondary" onClick={() => onRead(!report.read)}>
           {report.read ? t('Mark as Unread') : t('Mark as Read')}
@@ -583,7 +593,7 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
         <button className="secondary" onClick={() => void navigator.clipboard.writeText(plain).then(() => setCopied(true), () => undefined)}>
           {copied ? t('Copied') : t('Copy')}
         </button>
-        <button className="primary" onClick={() => onAsk(row.store, reportPrompt(report, intro, severityTitle(report.severity)))}>
+        <button className="primary" onClick={() => onAsk(row.store, reportPrompt(report, intro, severityTitle(report.severity), filedBy(report)))}>
           {t('Ask Hermes')}
         </button>
       </div>
@@ -594,10 +604,10 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
       <div className="meta" title={formatDate(report.at * 1000, { dateStyle: 'medium', timeStyle: 'short' })}>
         {relativeTime(new Date(report.at * 1000), now)}
       </div>
-      {report.body.trim() ? (
+      {body.trim() ? (
         // Only the web, as the report's links: a sender's Markdown link never opens another app.
         <div className="feed-report-body" onClickCapture={guardLink} onAuxClickCapture={guardLink}>
-          <Markdown text={report.body} sent />
+          <Markdown text={body} sent />
         </div>
       ) : null}
       {report.links.length ? (
@@ -948,6 +958,16 @@ export function FeedSettingsSheet({ feeds, row, dashboardUrl, onClose }: { feeds
               <span className="meta">{days(Number(keepDays) || feed.keepDays)}</span>
             </span>
           </label>
+          {/* Only where the feed's plugin can file Hermes' own reports. */}
+          {feed.hermesReports !== null ? (
+            <>
+              <label className="toggle">
+                <input type="checkbox" role="switch" checked={feed.hermesReports} onChange={e => void save({ hermes_reports: e.target.checked })} />
+                {t('Let Hermes file reports')}
+              </label>
+              <p className="meta">{t('Hermes can add its own reports to this feed without asking each time, from chats and scheduled jobs. Turn this off to stop it.')}</p>
+            </>
+          ) : null}
 
           <h3>{t('Sending reports')}</h3>
           {address ? (

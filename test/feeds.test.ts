@@ -22,6 +22,7 @@ import {
   pulseReportTarget,
   feedStoreKey,
   reportLinkOpens,
+  shownBody,
   reportPrompt,
   rereadReports,
   markedReports,
@@ -53,6 +54,7 @@ const feed = (id: string, name: string, more: Partial<FeedSummary> = {}): FeedSu
   criticalUnread: 0,
   inboxDot: 'all',
   dotUnread: more.unread ?? 0,
+  hermesReports: false,
   latest: null,
   path: '/p/default/feeds/' + id,
   ...more
@@ -364,6 +366,33 @@ describe('Sending a report', () => {
     expect(reportPrompt(report, 'About this report from my Backups feed:', 'Critical')).toBe(
       'About this report from my Backups feed:\n\nNightly failed (Critical)\n\ndisk full\nhttps://example.com/a\nLogs: https://example.com/logs\n'
     )
+  })
+})
+
+describe('Reports Hermes files itself', () => {
+  const read = (more: Record<string, unknown>) => parseReport({ id: 'r_0123456789abcdef', feed: 'f_0123456789ab', feed_name: 'Papers', title: 'Three new', ...more })!
+
+  it('reads the permission only from a plugin that keeps it', () => {
+    const one = (more: Record<string, unknown>) => parseFeeds({ ok: true, feeds: [{ id: 'f_0123456789ab', name: 'Papers', ...more }] })!.feeds[0].hermesReports
+    expect([one({ hermes_reports: true }), one({ hermes_reports: false }), one({}), one({ hermes_reports: 'yes' })]).toEqual([true, false, null, null])
+  })
+
+  it("goes by the host's mark, never by the text, and draws the signature once", () => {
+    const signed = '- One\n- Two\n\n*Filed by Hermes*'
+    const hers = read({ by: 'hermes', body: signed })
+    expect([hers.byHermes, shownBody(hers)]).toEqual([true, '- One\n- Two'])
+    expect(shownBody(read({ by: 'hermes', body: '*Filed by Hermes*' }))).toBe('')
+    expect(shownBody(read({ by: 'hermes', body: 'No signature' }))).toBe('No signature')
+    // A script that writes the words is still a script, and its text stays as sent.
+    for (const by of [undefined, null, 'someone']) {
+      const script = read({ by, body: signed })
+      expect([script.byHermes, shownBody(script)]).toEqual([false, signed])
+    }
+  })
+
+  it('says who filed it in Ask Hermes, however long the report is', () => {
+    const long = read({ by: 'hermes', body: 'x'.repeat(5000) + '\n\n*Filed by Hermes*' })
+    expect(reportPrompt(long, 'Intro', 'Info', 'Filed by Hermes')).toBe(`Intro\n\nThree new (Info)\nFiled by Hermes\n\n${'x'.repeat(4000)}\n`)
   })
 })
 
