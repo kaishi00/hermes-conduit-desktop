@@ -13,7 +13,7 @@ import {
   type Room,
 } from "../state/groups";
 import { starterFace } from "../state/starterFaces";
-import { useAvatar, useFace } from "../state/useBots";
+import { useAvatar, useFace, useFacePlays } from "../state/useBots";
 import { canDelete } from "../state/botActions";
 import { matchesBot, sectionOpen } from "../state/botSearch";
 import { HideListButton } from "./HideListButton";
@@ -21,6 +21,7 @@ import { Icon } from "./icons";
 import { Orb } from "./Orb";
 import { orbForDoing } from "../state/liveDoing";
 import { FacePet } from "./FacePet";
+import { MovingFace } from "./MovingFace";
 import { PetSprite } from "./PetSprite";
 import { usePet, usePetPicture } from "../state/pets";
 import { inviteRowLine, type RoomInvite } from "../state/roomInvites";
@@ -40,6 +41,8 @@ import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type Col
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragArea, SortableBlock, SortableButton, nearestPlace, onlyVertical } from "./Sortable";
 import { BotSideWork } from "./BotSideWork";
+import { ExampleRows } from "./ExampleWork";
+import { openExample } from "../state/exampleWork";
 import { SIDE_MOST, isItsWork, namedWork, sideWork, type SideWork, type WorkChat } from "../state/workSide";
 import { AvatarShapeTip, BotsGesturesTip } from "./Tips";
 import { retireTip } from "../state/tips";
@@ -69,7 +72,9 @@ export function useReplyFace(bot: Bot | undefined): ((moving: boolean) => ReactN
  * and never with Reduce Motion; everywhere else it keeps its first frame.
  */
 export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size: number; moving?: boolean; host?: string }) {
-  const url = useFace(useAvatar(bot.name, bot.hasAvatar, host), moving);
+  const picture = useAvatar(bot.name, bot.hasAvatar, host);
+  const url = useFace(picture, moving);
+  const plays = useFacePlays(picture, moving);
   // Its ring is its chat's glow color, as on the phone.
   const color = useContext(GlowContext)(bot.name);
   // Pets as pictures (Appearance › Pets): the bot's pet in its face, idling where the face moves, another combined
@@ -102,7 +107,9 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
       }}
       aria-hidden="true"
     >
-      {url ? (
+      {url && plays ? (
+        <MovingFace url={url} size={size} />
+      ) : url ? (
         <img src={url} alt="" draggable={false} />
       ) : (
         <StarterFaceArt
@@ -1290,17 +1297,24 @@ export function BotsHome({
     return sideWork(chats, { open, onScreen: open ? side.openWork : null });
   };
   const sideRows = (tile: MixedTile, kids = sideOf(tile), withFace = false) => {
+    const face = withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined;
+    // The Workstreams guide's examples, under a bot with no work of its own yet.
+    const example = tile.own && tileOpen(tile) && !kids?.rows.length ? <ExampleRows key={`example:${tile.key}`} bot={tile.bot.name} face={face} /> : null;
     return kids ? (
+      <Fragment key={`work:${tile.key}`}>
       <BotSideWork
-        key={`work:${tile.key}`}
         side={kids}
         chats={workOf(tile)?.chats ?? []}
         botName={tile.bot.title}
-        face={withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined}
+        face={face}
         openIds={tileOpen(tile) ? (side.openIds ?? []) : []}
         onOpen={(chat) => onOpenWork?.(tile, chat)}
         onAll={() => onAllWork?.(tile)}
+        motionKey={withFace ? `work:${tile.key}` : undefined}
+        open={tile.own && tileOpen(tile)}
       />
+      {example}
+      </Fragment>
     ) : null;
   };
   /** A bot's row; `pinned`: its larger tile in the Pinned band, its face, name and state under it. */
@@ -1333,6 +1347,8 @@ export function BotsHome({
       "aria-pressed": picked || undefined,
       title: status ? `${bot.title} · ${status}` : undefined,
       onClick: () => {
+        // From a look inside one of the guide's examples, back to the bot's chat.
+        openExample(null);
         if (tile.own) return openOrPick(bot);
         const far = draft ? farOf(tile) : null;
         if (!far) return onOpenOther?.({ host: tile.host, bot });

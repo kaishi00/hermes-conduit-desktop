@@ -14,11 +14,12 @@ import { isQuestion } from './stepSummaries'
 import { SHOW_TOOL, boardFrom, type Board } from './boards'
 import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
-import { silenceShown, streamShown } from './silence'
+import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
+import { askAnswer, askStatus, holdsNote, peerFact, quotedWords, steerWords, withoutNewerRule, withoutTracking, workResultNote, type WorkResultNote } from './workNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
 import { inboundDMRow } from './inboundDMAuthor'
 
@@ -26,6 +27,8 @@ export interface UserItem {
   kind: 'user'
   key: string
   text: string
+  /** The row's exact words where the bubble shows fewer, kept only for one Conduit may have written: its proof counts them. */
+  carrier?: string
   /** A clip marker survived without a playable file. It still isn't a typed-only turn. */
   clipRemnant?: true
   /** Files and links the message named on its first lines. */
@@ -331,6 +334,13 @@ export interface HandoffItem extends HandoffNote {
   at?: number
 }
 
+/** A finished workstream's result, posted in its Bot Chat: not something the user or the bot wrote. */
+export interface WorkResultItem extends WorkResultNote {
+  kind: 'result'
+  key: string
+  at?: number
+}
+
 /** A workstream's first message, the brief its coordinating bot wrote (the plugin's WORKER_PROMPT): not something the user typed. */
 export interface BriefItem {
   kind: 'brief'
@@ -343,6 +353,8 @@ export interface BriefItem {
   words?: string
   /** What the bot passed on after the brief (the plugin's FOLLOW_UP), drawn as its note rather than the brief. */
   followUp?: true
+  /** Another bot's answer to what this work asked it; `bot` is the one that answered. */
+  answer?: true
   at?: number
 }
 
@@ -375,6 +387,7 @@ export type TranscriptItem =
   | CronReportItem
   | ConnectorEventItem
   | HandoffItem
+  | WorkResultItem
   | BriefItem
   | DelegationItem
   | CallItem
@@ -411,6 +424,10 @@ export function cronReport(raw: string): { job: string; report: string; acted?: 
 
 const BRIEF_OPENING = "You're working on a task for "
 const BRIEF_TASK = '\n\nTask:\n'
+const MANAGED_TASK = '\n\nOriginal assignment (later direction may amend it):\n'
+/** In the first line of every brief in the new way of working, and how each closes. */
+const MANAGED_OPENING = 'Use work_ask(bot,text) only for scoped dependencies'
+const MANAGED_RULES = '\n\nAssignment runtime: '
 /** Where the plugin's go-ahead rules begin, after the task. */
 const BRIEF_RULES = ["\nBefore a step that can't be undone", "\nHermes' approvals decide which steps"]
 const BRIEF_WORDS = "\n\nThe user's message that "
@@ -421,17 +438,27 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (!text.startsWith(BRIEF_OPENING)) return null
   // The user's words are quoted last, right before the task: their own "Task:" lines stay inside the quote.
   // A quote is read only ahead of the first ordinary mark: one in the task is the task's own text.
-  const first = text.indexOf(BRIEF_TASK)
-  if (first < 0) return null
+  // A brief in the new way of working says so in its first line, so a "Task:" in the notes above its task isn't its mark.
+  // Otherwise whichever mark comes first: the other one is then the task's own words.
+  const marks = text.split('\n', 1)[0]!.includes(MANAGED_OPENING) ? [MANAGED_TASK] : [MANAGED_TASK, BRIEF_TASK]
+  const earliest = (before: string, from = 0) =>
+    marks
+      .map(marker => ({ marker, at: text.indexOf(before + marker, from) }))
+      .filter(m => m.at >= 0)
+      .sort((a, b) => a.at - b.at)[0]
+  const plain = earliest('')
+  if (!plain) return null
+  const first = plain.at
   const quoted = text.indexOf(BRIEF_WORDS)
-  const afterQuote = quoted >= 0 && quoted < first ? text.indexOf('»' + BRIEF_TASK, quoted) : -1
-  const mark = afterQuote >= 0 ? afterQuote + 1 : first
+  const afterQuote = quoted >= 0 && quoted < first ? earliest('»', quoted) : undefined
+  const mark = afterQuote ? afterQuote.at + 1 : first
+  const { marker } = afterQuote ?? plain
   const head = text.slice(BRIEF_OPENING.length, mark)
   const comma = head.indexOf(', who coordinates')
   if (comma < 0) return null
   const bot = head.slice(0, comma).trim()
-  let task = text.slice(mark + BRIEF_TASK.length)
-  const rules = BRIEF_RULES.map(r => task.indexOf(r)).filter(i => i >= 0)
+  let task = text.slice(mark + marker.length)
+  const rules = [...BRIEF_RULES, '\nDirection order: current user instructions supersede', MANAGED_RULES].map(r => task.indexOf(r)).filter(i => i >= 0)
   if (rules.length) task = task.slice(0, Math.min(...rules))
   task = task.trim()
   if (!bot || !task) return null
@@ -460,16 +487,16 @@ export function coordinatorFollowUp(raw: string): { bot: string; task: string; w
   const head = text.slice(0, end)
   if (!head.endsWith(FOLLOW_UP_HEAD)) return null
   const bot = head.slice(0, -FOLLOW_UP_HEAD.length).trim()
-  let task = text.slice(end + 1).trimEnd()
+  let task = withoutNewerRule(text.slice(end + 1)).trimEnd()
   let words: string | undefined
   // The plugin quotes the user's message last, in «»: one earlier in the text is the bot's own.
   const quoted = task.lastIndexOf(BRIEF_WORDS)
   const open = quoted >= 0 ? task.indexOf('«', quoted) : -1
   if (open >= 0 && task.endsWith('»')) {
-    words = task.slice(open + 1, -1).trim() || undefined
+    words = quotedWords(task.slice(open + 1, -1)) || undefined
     task = task.slice(0, quoted)
   }
-  task = task.trim()
+  task = withoutTracking(task).trim()
   if (!bot || !task) return null
   return words ? { bot, task, words } : { bot, task }
 }
@@ -480,11 +507,19 @@ export function flaggedSummary(row: HistoryRow): boolean {
   return flag(row._compressed_summary) || flag(metadataOf(row.metadata)?._compressed_summary)
 }
 
+/** What a user row draws, before its markers are read. Hermes names it in `display_content` where the stored text also holds
+ *  what isn't the user's (a bot's note joined to their message); a page read by HTTP has both, `session.resume` only that.
+ *  It's the words themselves, so nothing in them is taken for scaffolding. Null when nothing is left to draw. */
+function drawnUserText(row: HistoryRow): string | null {
+  if (typeof row.text !== 'string' && typeof row.display_content === 'string') return row.display_content.trim() ? row.display_content : null
+  return withoutCompaction(rowText(row), flaggedSummary(row))
+}
+
 /** A user row's own words as the transcript draws them (Edit and resend, `/undo`'s prefill): the
  *  compaction scaffolding and a summary carrier dropped, Hermes' `typed_ask` preferred, stored
  *  attachment markers cleaned. Null when nothing of the person's is left. */
 export function userWords(row: HistoryRow): string | null {
-  const own = withoutCompaction(rowText(row), flaggedSummary(row))
+  const own = drawnUserText(row)
   if (own === null) return null
   const asked = metadataOf(row.display_metadata)?.typed_ask
   if (typeof asked === 'string' && asked.trim()) return cleanUserText(asked).text
@@ -500,11 +535,114 @@ function userRow(key: string, raw: string, at?: number, typed?: string, stored =
   if (cron) return { kind: 'cron', key, ...cron, at }
   const event = connectorEvent(raw.trim())
   if (event) return { kind: 'event', key, ...event, at }
-  const brief = workstreamBrief(raw)
-  if (brief) return { kind: 'brief', key, ...brief, at }
-  const followUp = coordinatorFollowUp(raw)
-  if (followUp) return { kind: 'brief', key, ...followUp, followUp: true, at }
   return userItem(key, raw, at, typed, stored)
+}
+
+export type NoteKind = 'start' | 'send' | 'answer' | 'peer'
+/** `joined`: Hermes put several messages in one row, each of its `parts` a note of Conduit's or the user's own words. */
+export type CoordinatorReceipt = { row_id: number; bytes: number; kind: NoteKind | 'joined'; parts?: { kind: NoteKind | 'user'; bytes: number }[] }
+
+// Presentation only. Keep the user carrier intact for queue reconciliation, history and retry.
+export function attributedItem(item: TranscriptItem, rows?: CoordinatorReceipt[]): TranscriptItem {
+  const card = provenItem(item, rows ?? [])
+  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of
+  // them. Nor is a row it did speak of read by its words: a joined one's would put the user's into a bot's card.
+  const told = (r: CoordinatorReceipt) => r.kind === 'start' || r.kind === 'send' || (item.kind === 'user' && r.row_id === item.rowId)
+  return card !== item || rows?.some(told) ? card : wordedItem(item)
+}
+
+/** The host's proof for a row and the exact words it counted; null without exactly one, of the same size. */
+function proofOf(item: TranscriptItem, rows: CoordinatorReceipt[]): { item: UserItem; carrier: string; receipt: CoordinatorReceipt } | null {
+  if (item.kind !== 'user' || !item.rowId || item.pending || (item.attachments?.length && item.carrier === undefined)) return null
+  const carrier = item.carrier ?? item.text
+  const matches = rows.filter(r => r.row_id === item.rowId)
+  return matches.length === 1 && matches[0]!.bytes === new TextEncoder().encode(carrier).length ? { item, carrier, receipt: matches[0]! } : null
+}
+
+function noteCard(kind: NoteKind, words: string, key: string, at?: number): BriefItem | null {
+  const answer = kind === 'answer' ? askAnswer(words) : null
+  const brief = kind === 'start' ? workstreamBrief(words) : kind === 'send' ? coordinatorFollowUp(words) : kind === 'answer' ? (answer ?? askStatus(words)) : peerFact(words)
+  const mark = kind === 'start' ? {} : answer ? { answer: true as const } : { followUp: true as const }
+  return brief ? { kind: 'brief', key, ...brief, ...mark, at } : null
+}
+
+function provenItem(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem {
+  const proof = proofOf(item, rows)
+  return (proof && proof.receipt.kind !== 'joined' && noteCard(proof.receipt.kind, proof.carrier, item.key, proof.item.at)) || item
+}
+
+/** A row Hermes joined from several messages, as those: Conduit's notes as cards, the user's words as theirs. Null unless every part reads. */
+function joinedItems(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem[] | null {
+  const proof = proofOf(item, rows)
+  if (proof?.receipt.kind !== 'joined' || !proof.receipt.parts) return null
+  const bytes = new TextEncoder().encode(proof.carrier)
+  const drawn: TranscriptItem[] = []
+  const files = new Set<string>()
+  let notes = ''
+  let from = 0
+  for (const [n, part] of proof.receipt.parts.entries()) {
+    // One line break between two parts, as Hermes joins them.
+    if (n && bytes[from++] !== 10) return null
+    const words = new TextDecoder().decode(bytes.subarray(from, (from += part.bytes)))
+    // The first keeps the row's key: a jump to the row lands there.
+    const key = drawn.length ? `${item.key}-part${from - part.bytes}` : item.key
+    if (part.kind !== 'user') {
+      const card = noteCard(part.kind, words, key, proof.item.at)
+      if (!card) return null
+      drawn.push(card)
+      notes += `${words}\n`
+    } else if (words.trim()) {
+      const own = userItem(key, words, proof.item.at, undefined, true)
+      for (const file of own?.attachments ?? []) files.add(file.value)
+      // The agent's tapbacks sit once, on the first of the user's words.
+      const reactions = drawn.some(i => i.kind === 'user') ? undefined : proof.item.reactions
+      if (own) drawn.push({ ...own, ...(proof.item.steer ? { steer: true as const } : {}), ...(reactions ? { reactions } : {}) })
+    }
+  }
+  // A file of the row's that no piece draws and no note names is the user's: whole, the row still shows it.
+  if (proof.item.attachments?.some(a => !files.has(a.value) && !(a.value && notes.includes(a.value)))) return null
+  return from === bytes.length && drawn.length ? drawn : null
+}
+
+const worded = new WeakMap<TranscriptItem, TranscriptItem>()
+
+/** A host that proves none of its rows (a plugin before `coordinator_rows`): a brief or what its bot passed on is known by its words. The same item gives the same card, so its row isn't drawn again. */
+function wordedItem(item: TranscriptItem): TranscriptItem {
+  if (item.kind !== 'user') return item
+  const known = worded.get(item)
+  if (known) return known
+  const carrier = item.carrier ?? item.text
+  const brief = workstreamBrief(carrier)
+  const followUp = brief ? null : coordinatorFollowUp(carrier)
+  const card: TranscriptItem = brief
+    ? { kind: 'brief', key: item.key, ...brief, at: item.at }
+    : followUp
+      ? { kind: 'brief', key: item.key, ...followUp, followUp: true, at: item.at }
+      : item
+  worded.set(item, card)
+  return card
+}
+
+/** A chat's rows as drawn; the same list when none is a card. */
+export function attributedItems(items: TranscriptItem[], rows?: CoordinatorReceipt[]): TranscriptItem[] {
+  // With every proof, not only the joined ones: a row with two is refused, as anywhere.
+  const joined = rows?.some(r => r.kind === 'joined') ? rows : undefined
+  const drawn = items.flatMap(item => (joined && joinedItems(item, joined)) || [attributedItem(item, rows)])
+  return drawn.length === items.length && drawn.every((item, n) => item === items[n]) ? items : drawn
+}
+
+/** The transcript as it's drawn. `turnFrom` is a place in its items, so it moves with the rows above it that draw as several. */
+export function attributedState(state: TranscriptState, rows?: CoordinatorReceipt[]): TranscriptState {
+  const items = attributedItems(state.items, rows)
+  if (items === state.items) return state
+  const { turnFrom } = state
+  return { ...state, items, ...(turnFrom === undefined ? {} : { turnFrom: attributedItems(state.items.slice(0, turnFrom), rows).length }) }
+}
+
+/** The exact words of a row Conduit may have written, when the bubble would show fewer. */
+function carrierOf(raw: string, shown: string): { carrier?: string } {
+  const text = raw.trim()
+  return text !== shown && (workstreamBrief(text) || coordinatorFollowUp(text) || askAnswer(text) || peerFact(text) || holdsNote(text)) ? { carrier: text } : {}
 }
 
 const REVIEW_PREFIX = '💾 self-improvement review:'
@@ -768,6 +906,11 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         items.push({ kind: 'handoff', key, ...handoff, at })
         continue
       }
+      const result = row.display_kind === 'internal_notification' ? workResultNote(projected ?? raw, metadataOf(row.display_metadata)) : null
+      if (result) {
+        items.push({ kind: 'result', key, ...result, at })
+        continue
+      }
       const title = timelineNotice(row.display_kind, raw, row.display_metadata, projected)!
       const entries = row.display_kind === 'async_delegation_complete' && projected === null ? delegationReport(raw) : null
       items.push(entries ? { kind: 'delegation', key, title, entries, at } : { kind: 'notice', key, text: title, tone: 'info' })
@@ -777,7 +920,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
     const key = row.row_id != null ? `row-${row.row_id}` : nextKey('h')
     switch (row.role) {
       case 'user': {
-        const own = withoutCompaction(rowText(row), flaggedSummary(row))
+        const stored = drawnUserText(row)
+        const own = stored !== null && row.display_kind === 'steer' ? steerWords(stored) : stored
         const meta = metadataOf(row.display_metadata)
         const asked = meta?.typed_ask
         const typed = typeof asked === 'string' && asked.trim() ? asked : undefined
@@ -787,6 +931,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           const reactions = reactionsFrom(meta?.reactions)
           items.push({
             ...item,
+            ...carrierOf(own!, item.text),
             ...(row.display_kind === 'steer' ? { steer: true as const } : {}),
             // A client's own submission, or a row the gateway brought in: what lets a DM's
             // inbound rows take their writer's name and nothing else (inboundDMAuthor.ts).
@@ -984,6 +1129,21 @@ export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFro
 }
 
 /**
+ * A reply's final text without the words these rows of its turn already show. Some gateways send the turn's words
+ * whole, others only what followed the last tool. A note Hermes added on the way isn't in either.
+ */
+function withoutSaid(finalText: string, rows: TranscriptItem[]): string {
+  let rest = finalText
+  for (const row of rows) {
+    if (row.kind !== 'assistant' || row.interim === 'whole' || row.commentaryOf) continue
+    rest = rest.trimStart()
+    if (!rest.startsWith(row.text.trim())) return finalText
+    rest = rest.slice(row.text.trim().length)
+  }
+  return rest
+}
+
+/**
  * Whether the turn beginning at `turnFrom` drew a reply of its own — any reply at or after the turn's start.
  * With no start, the turn after the user's last message. A steer or a send queued during the turn joins it as a
  * user row placed after replies already drawn, so it never moves this turn's start (desktop#1097 review).
@@ -1151,6 +1311,15 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const drew = drewSinceTurn(items, state.turnFrom) || !!finalText?.trim()
       if (finalText?.trim() && !repliedThisTurn) {
         items = [...items, { kind: 'assistant', key: nextKey('a'), text: finalText.trim(), at: Date.now(), streaming: false }]
+      } else if (payload.response_transformed === true && finalText?.trim()) {
+        // The plugin changed the reply as it ended (what a card was filled with, a line it adds): Hermes keeps that text.
+        const from = runningTurnStart({ ...state, items })
+        const at = items.findLastIndex(i => i.kind === 'assistant')
+        const streamed = items[at]
+        if (at >= from && streamed?.kind === 'assistant' && !streamed.interim && !streamed.commentaryOf) {
+          const text = withoutSaid(finalText, items.slice(from, at)).trim()
+          if (text) items = items.map((item, i) => (i === at ? { ...streamed, text } : item))
+        }
       }
       // The reply is words already said on the way: tools may have run since, so the turn is counted to now.
       const said = items.findLastIndex(i => i.kind === 'assistant')
@@ -1201,9 +1370,15 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'user.message': {
       // Sent from another client of this chat (the phone).
-      const item = userRow(nextKey('u'), str(payload.text) ?? '', Date.now())
+      const kind = str(payload.display_kind)
+      const said = kind === 'steer' ? steerWords(str(payload.text) ?? '') : (str(payload.text) ?? '')
+      const result = kind === 'internal_notification' ? workResultNote(said, metadataOf(payload.display_metadata)) : null
+      if (result) return { ...state, items: [...seal(state.items), { kind: 'result', key: nextKey('w'), ...result, at: Date.now() }] }
+      const item = userRow(nextKey('u'), said, Date.now())
       if (!item) return state
-      const steer = item.kind === 'user' && str(payload.display_kind) === 'steer'
+      if (item.kind === 'user') Object.assign(item, carrierOf(said, item.text))
+      if (item.kind === 'user' && typeof payload.row_id === 'number' && Number.isSafeInteger(payload.row_id)) item.rowId = payload.row_id
+      const steer = item.kind === 'user' && kind === 'steer'
       return { ...state, items: [...seal(state.items), steer ? { ...item, steer: true } : item] }
     }
     case 'review.summary': {
@@ -1327,7 +1502,9 @@ export function olderPagesOf(kept: TranscriptState, state: TranscriptState): Tra
  * resume's `inflight.assistant` is everything the turn has streamed, and a
  * turn working through tools has stored its earlier parts as rows of their
  * own, so drawing it whole says them twice (seen on a reconnect mid-turn,
- * desktop#485's hand check). Rows that don't lead the text leave it whole.
+ * desktop#485's hand check). A row leaves off a silence marker its reply opened
+ * with, which the streamed text still has. Rows that don't lead the text leave
+ * it whole.
  */
 export function inflightRemainder(state: TranscriptState, text: string): string {
   let last = -1
@@ -1338,8 +1515,9 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   for (const item of state.items.slice(last + 1)) {
     if (item.kind !== 'assistant' || item.commentaryOf) continue
     const said = item.text.trim()
-    const ahead = rest.trimStart()
     if (!said) continue
+    let ahead = rest.trimStart()
+    if (!ahead.startsWith(said)) ahead = withoutLead(ahead)
     if (!ahead.startsWith(said)) break
     rest = ahead.slice(said.length)
   }
@@ -1548,6 +1726,35 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     return next
   })
   return changed ? { ...state, items } : state
+}
+
+/** Whether two rows' plain values say the same; a field set to undefined is one left out. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((value, i) => sameValue(value, (b as unknown[])[i]))
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  for (const key in left) if (!sameValue(left[key], right[key])) return false
+  for (const key in right) if (right[key] !== undefined && left[key] === undefined) return false
+  return true
+}
+
+/**
+ * The transcript with every row the one on screen already draws the same
+ * kept as that very row: a row is drawn again only when it's another
+ * object, and a chat read again (its copy, its page, then its open) mostly
+ * brings back the rows it had.
+ */
+export function withKeptRows(state: TranscriptState, drawn: TranscriptState): TranscriptState {
+  if (state.items === drawn.items || !state.items.length || !drawn.items.length) return state
+  const held = new Map(drawn.items.map(item => [item.key, item]))
+  const items = state.items.map(item => {
+    const same = held.get(item.key)
+    return same && sameValue(same, item) ? same : item
+  })
+  const unchanged = items.length === drawn.items.length && items.every((item, i) => item === drawn.items[i])
+  return { ...state, items: unchanged ? drawn.items : items }
 }
 
 /** Each call's arguments in a page of `/api/sessions/{id}/messages`, from the assistant rows' tool_calls, by call id. */
@@ -1829,6 +2036,8 @@ export function sideAgentAnswer(event: { type: string; payload?: unknown }): str
  * on its way isn't sent yet, a steer is part of its turn). A steer offers none: `/undo`
  * takes back the whole turn it steers, not the correction alone (desktop#1633). Nor does a
  * message with files, pictures or a recording, which can't come back as they were.
+ * Give it the chat's stored rows, not the drawn ones: a note drawn as a card is a turn to
+ * Hermes too, and a row drawn as several pieces is one.
  */
 export function editTurns(items: readonly TranscriptItem[]): Map<string, number> {
   const turns = new Map<string, number>()

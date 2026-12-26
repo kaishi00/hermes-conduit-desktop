@@ -54,14 +54,16 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * dashboard), its Inbox feeds, which the Inbox creates, changes, deletes and marks read in place (Eric,
  * 2026-12-11: feeds reach every combined dashboard), a new bot's Conduit plugin, which New Bot turns on
  * when it makes the bot there in place, Control from Hermes' answers to its ticked bots (`/pc/result`, `/pc/ask`,
- * `/pc/stop`, `/pc/computer`), which ask from every combined dashboard with no switch (#3280's audit), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
- * (issue 3899).
+ * `/pc/stop`, `/pc/computer`), which ask from every combined dashboard with no switch (#3280's audit), which plugin versions its Hermes installs (`/self/channel`, issue 5289), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
+ * (issue 3899). A kept card's words and tables (`/boards/export`) are only written out: nothing there changes.
  */
 export const KEPT_WRITE_PATHS: readonly string[] = [
   '/api/cron/jobs',
   '/api/plugins/kanban/',
   '/api/plugins/conduit_push/self/update',
+  '/api/plugins/conduit_push/self/channel',
   '/api/plugins/conduit_push/pages/',
+  '/api/plugins/conduit_push/boards/export',
   '/api/plugins/conduit_push/feeds',
   '/api/plugins/conduit_push/profiles/plugin',
   '/api/plugins/conduit_push/pc/',
@@ -192,6 +194,13 @@ export function keptGuestSetupWritable(method: string, path: string, body: unkno
   const row = body as Record<string, unknown>
   return typeof row.interrupt === 'boolean' && Object.keys(row).every(key =>
     key === 'interrupt' || ((key === 'ceiling' || key === 'mcp_servers') && Array.isArray(row[key]) && row[key].every(v => typeof v === 'string')))
+}
+
+/** Only a bot's Live calls switch for guests, turned on or off while sharing it. */
+export function keptGuestLiveWritable(method: string, path: string, body: unknown): boolean {
+  if (method !== 'POST' || path !== '/api/plugins/conduit_push/guests/live' || !body || typeof body !== 'object' || Array.isArray(body)) return false
+  const row = body as Record<string, unknown>
+  return Object.keys(row).length === 2 && typeof row.enabled === 'boolean' && typeof row.bot === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(row.bot)
 }
 
 /**
@@ -325,7 +334,8 @@ export class KeptHosts {
       !keptTapDropWritable(method, path) &&
       !keptProfileDeleteWritable(method, path, body) &&
       !keptGuestInviteWritable(method, path, body) &&
-      !keptGuestSetupWritable(method, path, body)
+      !keptGuestSetupWritable(method, path, body) &&
+      !keptGuestLiveWritable(method, path, body)
     )
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)

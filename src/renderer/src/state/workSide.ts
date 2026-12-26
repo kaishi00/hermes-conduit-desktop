@@ -6,8 +6,9 @@
  */
 import { t } from '../../../shared/i18n'
 import type { ContentHit } from './contentSearch'
+import { CHAT_CODE } from './notifications'
 import { searchFold } from './searchFold'
-import { isWorking, needsYou, shownTitle, statusText, statusWord, workTone, type WorkItem, type WorkTone } from './work'
+import { isHeldUp, isWorking, needsYou, shownTitle, statusText, statusWord, workTone, type WorkItem, type WorkTone } from './work'
 
 /** A workstream as the Bots list and the searches draw it. */
 export interface WorkChat {
@@ -32,7 +33,7 @@ export const SIDE_MOST = 5
 export const SIDE_RECENT_MS = 24 * 60 * 60 * 1000
 
 export function workChat(item: WorkItem): WorkChat {
-  const going = needsYou(item) || isWorking(item) || item.status === 'waiting'
+  const going = needsYou(item) || isWorking(item) || isHeldUp(item) || item.status === 'waiting'
   const step = item.checklist.findIndex(one => one.state === 'doing')
   return {
     ref: item.ref,
@@ -138,9 +139,6 @@ export function namedWork(chats: readonly WorkChat[], query: string): WorkChat[]
     .filter(chat => searchFold(chat.title).includes(needle) || searchFold(chat.ref) === needle)
     .sort((a, b) => Number(b.going) - Number(a.going) || (a.going ? started(b) - started(a) : b.at - a.at))
 }
-
-/** Hermes' name for a workstream's chat ends in a code that keeps two of one name apart ("Login bug · 6e69f0b9322f"). */
-const CHAT_CODE = / · [0-9a-f]{12}$/
 
 /** A workstream a Chats search found. */
 export interface WorkMatch {

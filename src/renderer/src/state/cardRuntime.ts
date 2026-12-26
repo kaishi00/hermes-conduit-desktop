@@ -132,6 +132,38 @@ export const cleanText = (words: string): string => words.replace(/[\u0000-\u001
 // eslint-disable-next-line no-control-regex
 const typedText = (words: string): string => words.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, ' ').replace(HIDDEN, '')
 
+/** The sizes card-schema.json gives a chart and a table. */
+const DATA_LIMITS = { points: 60, label: 24, value: 1e12, rows: 50, cell: 80 }
+
+/** The first `most` characters as the host counts them: an emoji is one, never half of one. */
+const cut = (words: string, most: number): string => [...words].slice(0, most).join('')
+
+const words = (value: unknown, most: number): string | null => (typeof value === 'string' ? cut(cleanText(value), most).trim() : null)
+
+/** A chart's bound labels or values as the runtime worked them out, the rest as it came: one value for each label, or the whole chart as it came. */
+function checkedChart(original: unknown, drawn: unknown, bound: Set<string>): unknown {
+  const chart = (original ?? {}) as Record<string, unknown>
+  const answer = (drawn && typeof drawn === 'object' ? drawn : {}) as Record<string, unknown>
+  const series = list(chart.series)
+  const lines = bound.has('values') ? list(answer.series) : series
+  const given = bound.has('labels') ? answer.labels : chart.labels
+  const labels = Array.isArray(given) ? given.map(label => words(label, DATA_LIMITS.label)) : []
+  if (!labels.length || labels.length > DATA_LIMITS.points || labels.includes(null) || lines.length !== series.length) return original
+  const values = lines.map(line => (Array.isArray(line.values) ? (line.values as unknown[]) : []))
+  if (!values.every(line => line.length === labels.length && line.every(value => finite(value) && Math.abs(value) <= DATA_LIMITS.value))) return original
+  return { ...chart, labels, series: series.map((line, at) => ({ ...line, values: values[at] })) }
+}
+
+/** A bound table's rows as the runtime worked them out, each as wide as the table, or the table as it came. */
+function checkedTable(original: unknown, drawn: unknown): unknown {
+  const table = (original ?? {}) as Record<string, unknown>
+  const rows = (drawn && typeof drawn === 'object' ? (drawn as Record<string, unknown>) : {}).rows
+  const width = Array.isArray(table.columns) ? table.columns.length : 0
+  if (!Array.isArray(rows) || rows.length > DATA_LIMITS.rows) return original
+  const kept = rows.map(row => (Array.isArray(row) ? row.map(cell => words(cell, DATA_LIMITS.cell)) : []))
+  return kept.every(row => row.length === width && !row.includes(null)) ? { ...table, rows: kept } : original
+}
+
 /** An element as the runtime drew it, keeping only what the card's binds (and a field's value) may change, checked. */
 function checkedElement(original: Record<string, unknown>, drawn: unknown): Record<string, unknown> {
   if (!drawn || typeof drawn !== 'object') return original
@@ -141,13 +173,17 @@ function checkedElement(original: Record<string, unknown>, drawn: unknown): Reco
   if (original.kind === 'field') bound.add('value')
   for (const key of bound) {
     const value = answer[key]
-    if (key === 'progress') {
+    if (key === 'labels' || key === 'values') {
+      out.chart = checkedChart(original.chart, answer.chart, bound)
+    } else if (key === 'rows') {
+      out.table = checkedTable(original.table, answer.table)
+    } else if (key === 'progress') {
       if (typeof value === 'number' && Number.isFinite(value)) out.progress = Math.min(1, Math.max(0, value))
     } else if (key === 'tone') {
       if (typeof value === 'string' && TONES.has(value)) out.tone = value
     } else if (key in LIMITS && typeof value === 'string') {
       const typing = key === 'value' && original.kind === 'field' && original.input === 'text'
-      const words = typing ? typedText(value).slice(0, LIMITS[key]) : cleanText(value).slice(0, LIMITS[key]).trim()
+      const words = typing ? cut(typedText(value), LIMITS[key]!) : cut(cleanText(value), LIMITS[key]!).trim()
       if (!words && key !== 'value') continue
       // A send's message and a tap's label are the user's own words: never a command, as the host checks.
       if (((key === 'target' && original.action === 'send') || (key === 'label' && original.action === 'tap')) && !plainMessage(words)) continue
@@ -179,14 +215,17 @@ const STATE_TYPES = ['number', 'text', 'on', 'numbers', 'texts'] as const
 /** The runtime's caps on state values (runtime.js MAX_TEXT, MAX_NUMBERS, MAX_TEXTS, MAX_TEXTS_ITEM). */
 const STATE_LIMITS = { text: 500, numbers: 200, texts: 100, textsItem: 200 }
 
-/** card_state_store.card_key: its live name, else its title, else "card", as the host keeps it. */
-export function cardStateKey(card: Card): string {
+/** The name the host keeps a card's state or ticks under: its live name, else its title, else `otherwise`. */
+export function liveKey(card: Card, otherwise: string): string {
   for (const field of ['live', 'title'] as const) {
-    const value = card[field]
-    if (typeof value === 'string' && value.trim()) return cleanText(value).trim().slice(0, 80).trimEnd().toLowerCase()
+    const name = cut(cleanText(text(card[field])).trim(), 80).trimEnd()
+    if (name) return name.toLowerCase()
   }
-  return 'card'
+  return otherwise
 }
+
+/** card_state_store.card_key, as the host keeps it. */
+export const cardStateKey = (card: Card): string => liveKey(card, 'card')
 
 /** The card's declared state values and their types, in its order. */
 const stateTypes = (card: Card): [string, string][] =>
@@ -249,6 +288,10 @@ type KeptRead = { saved?: Record<string, unknown>; unread: boolean }
 async function readSaved(card: Card, chat: CardChat | null): Promise<KeptRead> {
   if (!chat?.states || stateTypes(card).length === 0) return { unread: false }
   try {
+    if (chat.page) {
+      const kept = await chat.page.read()
+      return { saved: kept === undefined ? undefined : savedState(kept), unread: false }
+    }
     const answer = (await shownHostHttp(chat.host)('GET', query(chat), undefined, 5000)) as { states?: unknown } | null
     const states = answer?.states
     if (!states || typeof states !== 'object') return { unread: true }
@@ -261,6 +304,7 @@ async function readSaved(card: Card, chat: CardChat | null): Promise<KeptRead> {
 
 /** Saves one card's state on the chat's dashboard; false when it didn't reach the host. */
 async function save(card: Card, chat: CardChat, state: unknown): Promise<boolean> {
+  if (chat.page) return chat.page.save(stateEntries(card, state)).catch(() => false)
   const body = { sessions: chat.sessionIds.slice(0, 4), key: cardStateKey(card), title: text(card.title), state: stateEntries(card, state) }
   try {
     await shownHostHttp(chat.host)('POST', `${CARD_STATE_PATH}?${new URLSearchParams({ profile: chat.profile }).toString()}`, body)
@@ -366,6 +410,14 @@ interface PendingEvent {
   done: () => void
 }
 
+/** These state values as the card starts them, written out: a tool's answers, for telling a new one. */
+const startsOf = (card: Card, names: string[]): Record<string, string> =>
+  Object.fromEntries(list(card.state).flatMap(entry => (names.includes(text(entry.name)) ? [[text(entry.name), JSON.stringify(entry)]] : [])))
+
+/** A state without the values of these names. */
+const without = (state: Record<string, unknown>, names: string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(state).filter(([name]) => !names.includes(name)))
+
 /** A card with what its user put in the fields no state value holds, taken from the card drawn before it, by the field's id. */
 function withFieldsFrom(card: Card, before: Card): Card {
   const values = new Map(
@@ -389,15 +441,16 @@ function withFieldsFrom(card: Card, before: Card): Card {
  * Runs a card's code while it's on screen, in this chat, saving its state on the chat's dashboard. A `growing` card
  * (one a reply is still writing) that changes goes on from the values it holds, shows as it was until the new one is
  * drawn, and hears again what its old code hadn't answered: a place in it never moves as more is written. Any other
- * changed card starts over.
+ * changed card starts over. `filled` names the values a tool's answer gives the card (replyCards.ts): what was saved
+ * or held for one never sets it back.
  */
-export function useCardProgram(card: Card, chat: CardChat | null, growing = false): CardProgram {
+export function useCardProgram(card: Card, chat: CardChat | null, growing = false, filled: string[] = []): CardProgram {
   const [drawn, setDrawn] = useState<Card | null>(null)
   const [stopped, setStopped] = useState(false)
   const worker = useRef<CardWorker | null>(null)
   const saver = useRef<CardStateSaver | null>(null)
   // What the card last drew, for the card it grows into.
-  const held = useRef<{ chatKey: string | null; names: string; unread: boolean; drawn: Card; state: Record<string, unknown> } | null>(null)
+  const held = useRef<{ chatKey: string | null; names: string; unread: boolean; drawn: Card; state: Record<string, unknown>; gives: Record<string, string> } | null>(null)
   const chatKey = chat ? `${chat.chat}\u0000${chat.states}` : null
   const pending = useRef<{ chatKey: string | null; events: PendingEvent[] }>({ chatKey, events: [] })
   const drawing = useRef(card)
@@ -428,13 +481,16 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
       saver.current = null
     }
     let unread = false
+    // A tool's answer wins over what the card held when it came, and over what the host kept; not over what the user set since.
+    const gives = startsOf(card, filled)
+    const given = filled.filter(name => !before || before.gives[name] === undefined || before.gives[name] !== gives[name])
     // The load is asked first, so a change made while the saved state is read waits for it.
     // A card that grew with the same values has what the host kept already.
     const read = before && before.names === names ? Promise.resolve<KeptRead>({ unread: before.unread }) : readSaved(card, chat)
     const loading = read.then(kept => {
       unread = kept.unread
-      if (!before) return { op: 'load', card, saved: kept.saved }
-      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: { ...kept.saved, ...before.state } }
+      if (!before) return { op: 'load', card, saved: kept.saved && without(kept.saved, filled) }
+      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: { ...without(kept.saved ?? {}, filled), ...without(before.state, given) } }
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
@@ -443,13 +499,15 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
         return failed()
       }
       const shown = checkedCard(card, answer.card)
-      held.current = { chatKey, names, unread, drawn: shown, state: answer.state as Record<string, unknown> }
+      held.current = { chatKey, names, unread, drawn: shown, state: answer.state as Record<string, unknown>, gives }
       setDrawn(shown)
       // The values it starts with are kept already, or the card's own: only the user's changes are saved. A save
       // replaces the card's whole state on the host, so a card whose kept state couldn't be read saves nothing:
       // its first change would put every untouched field back to its default.
       if (unread) saver.current = null
-      else if (chat?.states && !saver.current) {
+      // A change still on its way to the host goes with this card's values, so one a tool has since given isn't set back.
+      else if (saver.current) saver.current.want(answer.state, JSON.stringify(stateEntries(card, answer.state)))
+      else if (chat?.states) {
         saver.current = new CardStateSaver(state => save(drawing.current, chat, state), JSON.stringify(stateEntries(card, answer.state)))
       }
     }, failed)

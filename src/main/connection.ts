@@ -24,6 +24,7 @@ import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-s
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
 import { PLUGIN_OFF, PluginOff } from './pluginOff'
 import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
+import { withdrawnFromQueue } from './withdrawnMessages'
 import {
   AuthError,
   CONDUIT_HEADERS,
@@ -1056,7 +1057,7 @@ export class Connection {
     }
     const once = async () => {
       const response = await this.request(method, path, body, deadline, 'application/json', undefined, dispatch)
-      eligible = sends === 1 && response.ok && !response.redirected
+      eligible = sends === 1 && response.ok
       return { response, text: await response.text() }
     }
     const { response, text } = await once().catch(async error => {
@@ -1206,7 +1207,6 @@ export class Connection {
       if (body !== undefined) headers['Content-Type'] = 'application/json'
       if (raw?.body) headers['Content-Type'] = 'application/octet-stream'
       const cookies = saved.cookies
-      if (saved.method === 'password' && cookies && typeof body !== 'function') headers.Cookie = cookieHeader(cookies)
       if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
       if (saved.method === 'token' && saved.token) headers[SESSION_TOKEN_HEADER] = saved.token
       if (saved.method === 'open') {
@@ -1214,13 +1214,14 @@ export class Connection {
         headers[SESSION_TOKEN_HEADER] = this.openToken
       }
       if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
-      const response = await (dispatch ?? this.fetchFor(saved))(endpoint(saved.url, path), {
-        method,
-        headers,
-        redirect: saved.method === 'oidc' ? 'manual' : 'follow',
-        body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)),
-        signal
-      })
+      const fetchImpl = dispatch ?? this.fetchFor(saved)
+      const url = endpoint(saved.url, path)
+      const init: RequestInit = { method, headers, body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)), signal }
+      // Redirects are followed on the dashboard's own origin only: fetch would take the session token and a proxy's
+      // headers along to wherever one points (it drops only Authorization and cookies). A native sign-in's never are.
+      const response = saved.method === 'oidc'
+        ? await fetchImpl(url, { ...init, redirect: 'manual' })
+        : (await fetchKeepingCookies(fetchImpl, url, init, (saved.method === 'password' && cookies) || {}, { send: (impl, at, hop) => impl(at, hop) })).response
       // Hermes rotates an expired session on an ordinary success, including a retry.
       // Don't adopt a redirect target's cookies or roll back a concurrent renewal.
       if (saved.method === 'password' && response.ok && response.headers.has('set-cookie') &&
@@ -1463,6 +1464,8 @@ export class Connection {
         if (typeof id === 'string' && this.pending.get(id)?.prompt) this.dropRequest(id)
       }
       if (this.status.sessionAuthority && event.session_id && typeof event.seq === 'number') this.cursors.advance(this.saved?.url ?? '', event.session_id, event.seq)
+      // Not a turn's end, whatever listens for one: the queue's own rows come with `session.info`.
+      if (withdrawnFromQueue(event)) return
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({
         type: event.type,

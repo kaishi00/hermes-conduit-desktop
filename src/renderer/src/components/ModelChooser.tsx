@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '@shared/i18n'
-import { groupModels, reasoningLabel, reasoningWord, shownLevels, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
+import { groupModels, listedProviderRow, offeredLevels, reasoningLabel, reasoningWord, shownLevels, typedModelId, typedModelProviders, type ModelProviderRow } from '../state/models'
 import { ModelCard, PickRow, ProviderHeader, QuickPickTiles, ReasoningSteps, TypedIdRow } from './ModelSheet'
-import { isPinned, pinnedRows, recentRows } from '../state/modelQuickPicks'
+import { isPinned, pinnedRows, recentRows, type ModelPick } from '../state/modelQuickPicks'
 import { chooserLines, chooserListed, chooserPick, chooserValue, providerStartsOpen } from '../state/modelChooser'
 import { useModelQuickPicks, useModelVisibility } from './ModelOptions'
 import { modelHidden, visibleProviders } from '../state/modelVisibility'
@@ -25,6 +25,15 @@ interface Props {
   className?: string
   /** The setting's reasoning, set in the page's top card with its own levels and inherit choice. */
   reasoning?: ChooserReasoning
+  /** Models that suit this setting, over the rest, under their own names. */
+  recommended?: ChooserSuggestion[]
+  /** Open from the start, telling this so: something else led here to pick. */
+  onStartsOpen?: () => void
+}
+
+export interface ChooserSuggestion {
+  title: string
+  picks: ModelPick[]
 }
 
 export interface ChooserReasoning {
@@ -48,8 +57,9 @@ export interface ChooserReasoning {
  * Model panel; the pick stays on top marked Hidden, and search finds hidden
  * models marked Hidden, so a setting can still be put on one.
  */
-export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning }: Props) {
-  const [open, setOpen] = useState(false)
+export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning, recommended, onStartsOpen }: Props) {
+  const [open, setOpen] = useState(!!onStartsOpen)
+  useEffect(() => onStartsOpen?.(), [])
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
   const detail = [lines.detail, reasoningLabel(reasoning?.value)].filter(Boolean).join(' · ')
   return (
@@ -80,6 +90,7 @@ export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLa
           emptyLabel={emptyLabel}
           label={label}
           reasoning={reasoning}
+          recommended={recommended}
           onClose={() => setOpen(false)}
           onPick={next => {
             // A save still running takes no second pick: two writes could land out of order.
@@ -101,6 +112,7 @@ function ModelChooserPage({
   emptyLabel,
   label,
   reasoning,
+  recommended,
   onClose,
   onPick
 }: {
@@ -110,6 +122,7 @@ function ModelChooserPage({
   emptyLabel?: string
   label: string
   reasoning?: ChooserReasoning
+  recommended?: ChooserSuggestion[]
   onClose: () => void
   onPick: (value: string) => void
 }) {
@@ -154,6 +167,7 @@ function ModelChooserPage({
     highlighted.current?.scrollIntoView({ block: 'nearest' })
   }, [highlight])
   const pinned = searching ? [] : pinnedRows(quick.picks, shownProviders)
+  const suggested = searching ? [] : (recommended ?? []).filter(group => group.picks.length)
   const recent = searching ? [] : recentRows(quick.picks, shownProviders, current)
   const typedId = typedModelId(query)
   const typedProviders = typedId && providers ? typedModelProviders(providers, typedId, current?.provider) : []
@@ -211,7 +225,7 @@ function ModelChooserPage({
                 </>
               }
             >
-              {reasoning ? <ReasoningChoice reasoning={reasoning} /> : null}
+              {reasoning ? <ReasoningChoice reasoning={reasoning} row={listedProviderRow(providers ?? [], current?.provider)} model={current?.model} /> : null}
             </ModelCard>
             <label className="model-search-field">
               <Icon name="search" />
@@ -259,6 +273,17 @@ function ModelChooserPage({
                 </>
               ) : (
                 <>
+                  {suggested.length ? (
+                    <section className="model-group-card model-suggested" aria-label={t('Recommended')}>
+                      <h3>{t('Recommended')}</h3>
+                      {suggested.map(group => (
+                        <div key={group.title} role="group" aria-label={group.title}>
+                          <p className="meta">{group.title}</p>
+                          {group.picks.map(p => row(p.model, p.provider, true))}
+                        </div>
+                      ))}
+                    </section>
+                  ) : null}
                   {pinned.length || recent.length ? (
                     <QuickPickTiles>
                       {pinned.map(p => row(p.model, p.provider, true, undefined, true))}
@@ -299,14 +324,16 @@ function ModelChooserPage({
  * its inherit choice, where it has one, under them. A saved level the page
  * doesn't list stays, in its place among the levels (Off before Min, not
  * after Ultra), so the step's place line reads true; one Conduit doesn't know
- * goes last.
+ * goes last. Of those, only the ones the pick takes are steps; a saved level
+ * it doesn't take is named above them. The setting's default choice keeps them
+ * all: which model that runs on isn't the page's to know.
  */
-function ReasoningChoice({ reasoning }: { reasoning: ChooserReasoning }) {
+function ReasoningChoice({ reasoning, row, model }: { reasoning: ChooserReasoning; row?: ModelProviderRow; model?: string }) {
   const value = reasoningWord(reasoning.value)
-  const levels = shownLevels(reasoning.levels, value)
+  const levels = offeredLevels(shownLevels(reasoning.levels, value), row, model)
   return (
     <>
-      <ReasoningSteps levels={levels} value={value} disabled={reasoning.disabled} unsetTitle={reasoning.inheritLabel} onPick={reasoning.onChange} />
+      <ReasoningSteps levels={levels} value={value} disabled={reasoning.disabled} unsetTitle={value ? undefined : reasoning.inheritLabel} onPick={reasoning.onChange} />
       {reasoning.inheritLabel ? (
         <button
           className={`model-inherit${!reasoning.value ? ' on' : ''}`}

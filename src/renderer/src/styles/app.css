@@ -9,6 +9,13 @@ body,
   margin: 0;
 }
 
+/* The window itself never scrolls, only what's in it. `overflow: hidden` (the body's) still lets the page be
+   scrolled by a focus: a side panel's message box takes it while the panel is sliding in from past the window's
+   edge, and the whole window, rail and all, jumped sideways to show it. */
+#root {
+  overflow: clip;
+}
+
 body {
   font-family: var(--font);
   font-size: 15px;
@@ -508,7 +515,7 @@ a:hover {
   border-radius: 50%;
   background: var(--accent);
   flex: none;
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse 1.4s steps(21) infinite;
 }
 
 @keyframes pulse {
@@ -846,7 +853,7 @@ a:hover {
 }
 .assistant.streaming .reply-head .bot-avatar,
 .assistant.streaming .reply-mark {
-  animation: reply-breath 2.2s ease-in-out infinite;
+  animation: reply-breath 2.2s steps(33) infinite;
 }
 @keyframes reply-breath {
   50% { transform: scale(1.06); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 42%, transparent)); }
@@ -1071,7 +1078,7 @@ a:hover {
   vertical-align: -2px;
   border-radius: 2px;
   background: var(--accent);
-  animation: pulse 1s ease-in-out infinite;
+  animation: pulse 1s steps(15) infinite;
 }
 
 .card {
@@ -1234,6 +1241,17 @@ a:hover {
   color: var(--text-3);
 }
 
+/* The thread a sent message leaves the message box on (state/sendMotion.ts), over the chat's pane. */
+.sent-thread {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  fill: var(--accent-fill-2);
+}
+
 /* Composer ----------------------------------------------------------- */
 
 /* The chat's column (Settings › Chat width, state/chatWidth.ts): the transcript, the docks above the
@@ -1367,7 +1385,7 @@ a:hover {
   display: none;
 }
 
-.composer-row:not([data-fold='0']) > .send {
+.composer-row:not([data-fold='0']) > :is(.send, .composer-send-wrap) {
   margin-left: auto;
 }
 
@@ -1430,6 +1448,21 @@ a:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+
+.composer-send-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.composer-row .composer-busy-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  width: max-content;
+  min-width: 120px;
 }
 
 .send {
@@ -3006,7 +3039,8 @@ html[data-window='quick'] body {
   letter-spacing: 0.02em;
 }
 
-.bot-avatar img {
+.bot-avatar img,
+.bot-avatar:not(.pet-picture) canvas {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -4878,7 +4912,7 @@ html[data-window='quick'] body {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: background-color 0.12s, color 0.12s;
+  transition: background-color 0.12s, color 0.12s, var(--press-ease);
 }
 
 .reasoning-step:hover:not(:disabled):not(.on) {
@@ -8242,6 +8276,13 @@ a.code-link code {
   gap: 8px;
 }
 
+.shown-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
 .shown-tabs {
   flex-wrap: wrap;
 }
@@ -8372,7 +8413,7 @@ a.code-link code {
 }
 
 .shown-list,
-.shown-checklist,
+.shown-checklist ul,
 .shown-milestones,
 .shown-day ul {
   margin: 0;
@@ -8410,6 +8451,12 @@ a.code-link code {
 .shown-value {
   font-weight: 600;
   white-space: nowrap;
+}
+
+.shown-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .shown-checklist label {
@@ -8460,17 +8507,43 @@ a.code-link code {
 
 /* A tinted box, no side stripe (Eric, 2026-11-20). */
 .shown-callout {
+  --tone: var(--working);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
   padding: 10px 12px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--working) 10%, transparent);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
 }
 
 .shown-callout.warning {
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
+  --tone: var(--warning);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
 .shown-callout.tip {
-  background: color-mix(in srgb, var(--success) 10%, transparent);
+  --tone: var(--success);
+}
+
+.shown-callout > .ico {
+  flex: none;
+  color: var(--tone);
+}
+
+.shown-callout > div {
+  min-width: 0;
+}
+
+.shown-callout h4 {
+  margin: 0 0 2px;
+}
+
+.shown-callout h4 + * {
+  margin-top: 0;
+}
+
+.shown-callout > div > :last-child {
+  margin-bottom: 0;
 }
 
 .shown-status {
@@ -8682,6 +8755,16 @@ a.code-link code {
 .watch-budget-row {
   flex-wrap: wrap;
   justify-content: flex-start;
+}
+
+.decision-model-form {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.decision-model-endpoint {
+  overflow-wrap: anywhere;
 }
 
 .watch-budget-field {
@@ -8932,7 +9015,7 @@ a.code-link code {
   height: 10px;
   border-radius: 50%;
   background: var(--danger);
-  animation: voice-pulse 1.2s ease-in-out infinite;
+  animation: voice-pulse 1.2s steps(18) infinite;
 }
 
 @keyframes voice-pulse {
@@ -9118,6 +9201,20 @@ a.code-link code {
 
 .call-elsewhere .link {
   margin-left: auto;
+}
+
+/* A bot at work in its browser with its chat off screen: the same strip, its words giving way to its two buttons. */
+.browser-elsewhere .link {
+  flex: none;
+  margin-left: 0;
+}
+
+.browser-elsewhere-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .voice-call-status {
@@ -9649,6 +9746,68 @@ a.code-link code {
   color: var(--muted, inherit);
 }
 
+.coord-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.coord-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.coord-top strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coord-top svg {
+  align-self: center;
+  flex: none;
+  transition: transform 0.15s;
+}
+.coord-head[aria-expanded='true'] .coord-top svg {
+  transform: rotate(90deg);
+}
+.coord-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.coord-text.clipped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.coord-state {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.coord-state.late {
+  color: var(--warning);
+  opacity: 1;
+}
+.coord-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.coord-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .work-card-top {
   display: flex;
   align-items: flex-start;
@@ -9805,8 +9964,19 @@ a.code-link code {
 .work-progress .usage-meter > span {
   background: var(--working);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .work-progress .usage-meter > span {
+    transition: width 0.24s ease-out;
+  }
+}
+/* A reply that went: the button says so for a moment. */
+.work-reply .round.send.sent:disabled {
+  background: var(--success);
+  color: #fff;
+  opacity: 1;
+}
 
-/* Open chat with Pin and Resolve on one row (Eric 2026-11-20); Keep {bot} out of
+/* Open chat with Pin on one row (Eric 2026-11-20); Keep {bot} out of
    this on its own row under them (Eric 2026-11-21). */
 .work-buttons {
   display: flex;
@@ -9827,8 +9997,20 @@ a.code-link code {
   height: 15px;
 }
 
-/* Pin and Resolve go together: on Open chat's row when they fit, else both
-   on the next, never one left on a row of its own. */
+/* Mark as resolved (Reopen on the Resolved list), last on every card that allows it. */
+.work-file {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-file svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Pin: on Open chat's row when it fits, else on the next. */
 .work-manage {
   margin-left: auto;
   display: flex;
@@ -9975,7 +10157,7 @@ a.code-link code {
 }
 .spinner .spinner-arc {
   transform-origin: center;
-  animation: spin 0.75s linear infinite;
+  animation: spin 0.8s steps(24) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner .spinner-arc {
@@ -10500,6 +10682,10 @@ div.agent-tool {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+/* What the call was given, over what it returned. */
+.agent-tool-given {
+  color: var(--text-3);
 }
 .agent-steer {
   display: flex;
@@ -11408,6 +11594,11 @@ div.agent-tool {
   font-size: 11px;
   white-space: nowrap;
 }
+.cron-report-head .work-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .brief-card {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -11671,6 +11862,83 @@ div.agent-tool {
   align-self: flex-start;
   margin: 2px 6px 0;
   font-size: 13px;
+}
+/* Settings > Chat > While it works, One line (issue 1160): the running run as one row that changes in place. */
+.live-line-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--working) 18%, transparent);
+  color: var(--working);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 55%, transparent);
+}
+.live-line-icon .ico {
+  width: 14px;
+  height: 14px;
+}
+.live-line-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.live-line-detail {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.live-line-count {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+}
+/* Waiting on you: orange, as every card that needs you is (.ask). */
+.live-line.waiting {
+  border-color: color-mix(in srgb, var(--warning) 32%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+.live-line.waiting .live-line-icon,
+.live-line.waiting .live-line-label {
+  color: var(--warning);
+}
+.live-line.waiting .live-line-icon {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warning) 55%, transparent);
+}
+.live-line-failed {
+  font-weight: 400;
+  color: var(--danger);
+}
+[data-setting='chat.liveActivity'] .segmented button:disabled {
+  opacity: 0.5;
+}
+/* The row already says what the line below it would: one place for it. Hermes' own status still shows. */
+.status-line.echoes {
+  display: none;
+}
+/* The label swaps at once and the ring holds still unless motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .live-line-label {
+    animation: live-line-in 0.18s ease-out;
+  }
+  .live-line:not(.waiting) .live-line-icon {
+    animation: live-line-ring 1.6s steps(24) infinite;
+  }
+  @keyframes live-line-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes live-line-ring {
+    50% {
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 20%, transparent);
+    }
+  }
 }
 .lone-step {
   display: flex;
@@ -12708,6 +12976,31 @@ div.agent-tool {
   color: var(--text);
   padding: 9px 16px;
   border-bottom: 1px solid var(--line);
+}
+
+.live-card-page {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.page-full .live-card-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.live-card .shown-card {
+  border: 0;
+  padding: 0;
+}
+.shown-card-keep {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .live-page-unavailable {
@@ -14038,6 +14331,19 @@ button.secondary.danger {
   max-width: 100%;
   border-radius: 8px;
   align-self: flex-start;
+}
+.shown-composed-image img {
+  max-height: 256px;
+  border-radius: 8px;
+}
+/* A picture of the host's that's being read, or found. */
+.shown-composed-image.waiting {
+  display: grid;
+  place-items: center;
+  width: min(240px, 100%);
+  height: 120px;
+  color: var(--text-3);
+  background: var(--surface-hover);
 }
 .shown-composed-divider {
   width: 100%;
@@ -16413,7 +16719,7 @@ button.secondary.danger {
     color-mix(in srgb, var(--work-color, var(--working)) 45%, transparent) 78%,
     var(--work-color, var(--working))
   );
-  animation: work-ring-spin 1.4s linear infinite;
+  animation: work-ring-spin 1.4s steps(42) infinite;
 }
 .work-ring.needs {
   border: 2px solid var(--warning);
@@ -17110,8 +17416,12 @@ button.ghost:disabled {
 }
 
 /* The opened card's details: a box for the chevron's aria-controls, laid out as the card's own rows. */
+/* Its own column, the card's gap in it: it folds open as one (Unfold). */
 .work-details {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .work-activity-full {
@@ -17862,7 +18172,7 @@ main.docked-pulse.pulse-page {
  * Code gives the bench the whole pane and hides the list, so the rail keeps
  * its own edge there.
  */
-.body:not(.code-open):has(> .chats-section:not(.away) > .list-keeper:not([hidden]) > .chatlist, > .list-keeper:not([hidden]) > .chatlist, > .chatlist) > .rail {
+.body:not(.code-open):has(> .chats-section.here > .list-keeper.shown > .chatlist, > .list-keeper.shown > .chatlist, > .chatlist) > .rail {
   border-right: 0;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -18027,23 +18337,28 @@ main.docked-pulse.pulse-page {
 }
 
 /*
+ * What the window shows is told by the order of its parts (`.titlebar`, a
+ * `.banner`, `.body`) and by classes, never by a `:has()` that looks for
+ * "anything but …": with one anywhere in the app, every row a chat added
+ * restyled the whole window (test/shellStyle.test.ts).
+ *
  * The open window's chat rises into the title bar's band, as the rail's island
  * does (desktop issue 1155): its header, 40 px, is level with the island's top
  * and centred in the band. The band stays the window's drag area behind the
  * header's gaps; the pills take clicks. While a banner holds the island down
  * the chat stays under it too.
  */
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat {
   margin-top: calc(var(--shell-gap) - 44px);
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft {
   height: 40px;
   pointer-events: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft > *,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .workspace-tabs {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft > *,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .workspace-tabs {
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
@@ -18063,12 +18378,12 @@ main.docked-pulse.pulse-page {
  * them under the caption buttons, and with nothing beside the chat its
  * header stops short of them (3 × 46 px, and a gap).
  */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
 
-:root:not([data-platform='darwin']) .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
+:root:not([data-platform='darwin']) .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
   /* At least the room the chat column's own edge keeps (the header's padding beside a wide column, desktop#1191). */
   padding-right: max(calc(144px - var(--shell-gap)), var(--composer-inline-padding, 0px), calc((100% - var(--chat-column, 100%)) / 2));
 }
@@ -18091,15 +18406,15 @@ main.docked-pulse.pulse-page {
 }
 
 /* The brand is in one place: the rail's top, or the title bar while a banner holds the island down. */
-.app:not(:has(> .banner)) > .titlebar.bare > .brand,
-.app:has(> .banner) .rail-brand {
+.titlebar.bare:not(:has(~ .banner)) > .brand,
+.banner ~ .body .rail-brand {
   display: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chatlist {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .rail,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chatlist {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
@@ -18164,15 +18479,15 @@ button.rail-brand-button:hover {
 }
 
 /* The traffic lights sit at the island's top corner on a Mac: the brand starts below them. */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (centred at y 30, ending near y 36), not level with All. */
   padding-top: 40px;
 }
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail > .rail-brand {
   margin-top: -17px;
 }
 /* macOS 26's and later traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
-[data-platform='darwin'][data-window-buttons='large'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'][data-window-buttons='large'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   padding-top: 48px;
 }
 
@@ -18334,7 +18649,7 @@ button.rail-brand-button:hover {
   display: grid;
   pointer-events: none;
 }
-.rail-brand-mark:has(.rail-brand-orb) > :first-child {
+.rail-brand-mark.connecting > :not(.rail-brand-orb) {
   opacity: 0.3;
 }
 .brand-orb {
@@ -19264,7 +19579,7 @@ button.rail-brand-button:hover {
   border-radius: 50%;
   border: 2px solid var(--line);
   border-top-color: var(--accent);
-  animation: sb-spin 0.8s linear infinite;
+  animation: sb-spin 0.8s steps(24) infinite;
 }
 
 @keyframes sb-spin {
@@ -19291,7 +19606,7 @@ button.rail-brand-button:hover {
 .sb-tab-bot.using {
   width: 8px;
   height: 8px;
-  animation: sb-tab-using 1.4s ease-in-out infinite;
+  animation: sb-tab-using 1.4s steps(21) infinite;
 }
 
 @keyframes sb-tab-using {
@@ -19458,7 +19773,7 @@ button.rail-brand-button:hover {
   margin: 0 6px;
   border-radius: 50%;
   background: var(--accent);
-  animation: sb-pulse 1.4s ease-in-out infinite;
+  animation: sb-pulse 1.4s steps(21) infinite;
 }
 
 .sb-working-dot.marking {
@@ -19473,6 +19788,11 @@ button.rail-brand-button:hover {
 
 .sb-working-dot.paused {
   background: var(--text-3);
+  animation: none;
+}
+
+/* Between two steps, or waiting for another bot: still its own colour, and still. */
+.sb-working-dot.resting {
   animation: none;
 }
 
@@ -19954,7 +20274,8 @@ button.rail-brand-button:hover {
 }
 
 /* A panel's slide holder (PanelMotion.tsx): out of the layout, so the panel keeps its place in the row. */
-.panel-motion {
+.panel-motion,
+.dock-motion {
   display: contents;
 }
 
@@ -20041,6 +20362,13 @@ button.rail-brand-button:hover {
   padding-inline: 4px;
 }
 .bot-side-kids.with-face::before {
+  content: none;
+}
+/* Between jobs: the box waits, so the next row fades in and the last one could fade out. */
+.bot-side-kids.between-jobs {
+  margin-block: 0;
+}
+.bot-side-kids.between-jobs::before {
   content: none;
 }
 .bot-side-kid {
@@ -20273,7 +20601,7 @@ button.rail-brand-button:hover {
 .model-chip {
   gap: 5px;
   /* The outline eases in and out, as the phone's does (hermes-conduit#3790): a color fade, so Reduce Motion keeps it. */
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, var(--press-ease);
 }
 .model-chip-name {
   min-width: 0;
@@ -20852,6 +21180,23 @@ button.rail-brand-button:hover {
   width: 26px;
   height: 26px;
 }
+.tip-card-choices {
+  justify-content: flex-start;
+}
+/* In the work panel's own column, which has its margins and gaps. */
+.work-body .tip-card {
+  flex: none;
+  margin: 0;
+}
+.model-suggested h3 {
+  margin: 0;
+  padding: 8px 10px 0;
+  font-size: 13px;
+}
+.model-suggested .meta {
+  margin: 0;
+  padding: 6px 10px 2px;
+}
 @keyframes tip-card-in {
   from {
     opacity: 0;
@@ -21020,9 +21365,115 @@ button.rail-brand-button:hover {
   height: auto;
   display: block;
 }
+.shown-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --chart-rest: #8a8a8a;
+}
+@media (prefers-color-scheme: light) {
+  .shown-chart {
+    --chart-1: #257de0;
+    --chart-2: #f47230;
+    --chart-3: #00b894;
+    --chart-4: #f2a600;
+    --chart-5: #ee7fac;
+    --chart-6: #008a17;
+    --chart-7: #6a4ce2;
+    --chart-8: #ec4647;
+  }
+}
+.shown-chart-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.shown-chart-plot {
+  position: relative;
+}
 .shown-chart-axis {
   stroke: currentColor;
-  opacity: 0.2;
+  opacity: 0.1;
+}
+.shown-chart-axis.zero {
+  opacity: 0.3;
+}
+.shown-chart-at {
+  stroke: currentColor;
+  opacity: 0.35;
+}
+.shown-chart-point,
+.shown-chart-slice {
+  stroke: var(--menu);
+  stroke-width: 1.5;
+}
+.shown-chart-readout {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 60%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--menu);
+  font-size: 12px;
+  pointer-events: none;
+}
+.shown-chart-readout > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shown-chart-across {
+  justify-content: center;
+}
+.shown-chart svg.shown-chart-scale {
+  width: 60px;
+  height: 8px;
+}
+.shown-chart-pie {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.shown-chart-pie > svg {
+  width: 132px;
+  flex: none;
+}
+.shown-chart-slices {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+  font-size: 13px;
+}
+.shown-chart-slices > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shown-chart-slices .meta {
+  margin-inline-start: auto;
+}
+.shown-composed-data {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 .shown-chart-label {
   fill: currentColor;
@@ -21045,11 +21496,6 @@ button.rail-brand-button:hover {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
-}
-.shown-pie {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .shown-weather {
   display: flex;
@@ -21844,7 +22290,7 @@ html[data-window='pet'][data-platform='linux'] body {
   background: var(--pb-fill);
   color: var(--pb-cloud-text);
   box-shadow: 0 0 0 2px var(--pb-cloud-line), 0 10px 24px rgba(40, 30, 70, 0.18);
-  animation: pet-bubble-float 3s ease-in-out infinite;
+  animation: pet-bubble-float 3s steps(45) infinite;
 }
 .pet-look[data-bubble='cloud'] .pet-said {
   font-style: italic;
@@ -21964,7 +22410,7 @@ html[data-window='pet'][data-platform='linux'] body {
   top: -16px;
 }
 /* A popped-out pet's bubble sits centered over it: the tail points straight down, room left for it and the shadow. */
-.pet-window:has(.pet-look:not([data-bubble='plain'])) {
+.pet-window[data-bubble]:not([data-bubble='plain']) {
   padding: 10px 12px 4px;
   gap: 26px;
 }
@@ -22243,7 +22689,7 @@ html[data-window='pet'][data-platform='linux'] body {
   box-shadow: 0 0 0 1px var(--accent);
 }
 .pet-draft.waiting {
-  animation: pet-draft-wait 1.4s ease-in-out infinite;
+  animation: pet-draft-wait 1.4s steps(21) infinite;
 }
 @keyframes pet-draft-wait {
   50% {
@@ -22340,4 +22786,286 @@ html[data-window='pet'][data-platform='linux'] body {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/*
+ * A guide in the chat (components/Discovery.tsx): its room between the
+ * messages and the message box, no card and no border, on the chat's own
+ * ground (Eric's pick, 2026-12-25).
+ */
+.discovery {
+  flex: none;
+  height: 0;
+  overflow: hidden;
+}
+.discovery-in {
+  max-width: var(--chat-column);
+  margin: 0 auto;
+  padding: 16px 32px 14px;
+}
+.discovery-step {
+  max-width: 560px;
+  margin: 0 auto;
+  animation: discovery-in 0.24s ease both;
+}
+.discovery.away .discovery-step {
+  animation: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+@keyframes discovery-in {
+  from {
+    opacity: 0;
+  }
+}
+.discovery-words {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  justify-items: center;
+}
+.discovery-words h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.discovery-words p {
+  margin: 0;
+  max-width: 460px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.discovery-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
+  margin-top: 2px;
+}
+.discovery-acts .link {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13.5px;
+}
+.discovery-acts .discovery-go {
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+.discovery-acts .discovery-quiet {
+  color: var(--text-2);
+}
+.discovery-toggle {
+  font-weight: 600;
+}
+.discovery .discovery-say {
+  min-height: 20px;
+  margin-inline: auto;
+  text-align: center;
+}
+.discovery-starters {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin-top: 4px;
+}
+.discovery-starter {
+  max-width: 100%;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 17px;
+  background: none;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: start;
+}
+.discovery-starter:hover {
+  background: var(--accent-soft);
+}
+/* Its drawing (state/orbitStory.ts), which places every piece by its clock. */
+.story {
+  position: relative;
+  max-width: 440px;
+  margin: 0 auto 10px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.story > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.story > canvas {
+  top: -20px;
+  opacity: 1;
+  pointer-events: none;
+}
+.story-example {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.story-ask {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 34px;
+}
+.story-steer {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 13px;
+  background: linear-gradient(var(--accent-fill), var(--accent-fill-2));
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  pointer-events: none;
+}
+.story-time {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.story-lane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 116px;
+  line-height: 17px;
+}
+.story-lane b {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.story-lane small {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.story-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  color: var(--backdrop);
+}
+.story-mark .ico {
+  width: 9px;
+  height: 9px;
+}
+.story-hub {
+  width: 50px;
+  height: 50px;
+}
+.story-hub > * {
+  border-radius: 50%;
+}
+.story > .story-answer {
+  right: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.story-answer small {
+  color: var(--text-2);
+}
+/* A name on its way to where the app keeps it. */
+.story-carry {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  opacity: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.story-carry.from-end {
+  flex-direction: row-reverse;
+}
+.story-carry i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+.story-lit {
+  outline: 1.5px solid var(--accent-line);
+  outline-offset: -1px;
+}
+.story-pulse {
+  outline-color: var(--accent);
+}
+/* The guide's two examples under the bot; the drawing opens the box and brings the rows in. */
+.example-work {
+  height: 0;
+  overflow: hidden;
+}
+.example-work .bot-side-kids::before {
+  transform: scaleY(var(--story-line, 0));
+  transform-origin: 0 0;
+}
+.example-work .bot-side-kid {
+  opacity: 0;
+}
+.example-work .tone-working .bot-side-kid-mark .ico {
+  display: none;
+}
+/* A look inside one, over the bot's own chat. */
+.example-thread {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--canvas);
+  animation: discovery-in 0.18s ease both;
+}
+.example-thread > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 16px;
+}
+.example-thread > header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.example-thread > .transcript-inner {
+  width: 100%;
+  box-sizing: border-box;
+}
+.example-reply {
+  line-height: 1.55;
+}
+@media (prefers-reduced-motion: reduce) {
+  .discovery-step,
+  .example-thread {
+    animation: none;
+  }
 }

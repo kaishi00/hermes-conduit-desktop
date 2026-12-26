@@ -38,6 +38,8 @@ import {
   type ServerEvent
 } from '../state/grokLive'
 import { MEMORY_RECALL_PATH, RECALL_MEMORY, SHOW_ON_SCREEN, canRecall, recallAnswer, screenCard, withCard, type ScreenCard } from '../state/liveCall'
+import { asksToEndCall } from '../state/endCall'
+import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import { newCallId, saveCall, type CallResume, type CallTurn } from '../state/voiceSave'
 import type { PendingRequest } from '@shared/ipc'
 import { ANSWER_APPROVAL, ANSWER_QUESTION, answerApproval, answerQuestion, requestUpdate } from '../state/liveRequests'
@@ -128,6 +130,8 @@ interface Line {
 /** Saying goodbye: the call closes once the model's audio has played out, or after this at most. */
 const END_GRACE_MS = 1000
 const END_TIMEOUT_MS = 8000
+/** Asked to hang up, the model gets this long to start its goodbye. */
+const END_REPLY_MS = 1500
 /** A request Hermes never started on (the chat refused it) is let go after this. */
 const SEND_STALL_MS = 20_000
 /** Conduit's own updates wait this long after the user last spoke. */
@@ -258,6 +262,9 @@ export function GrokLiveCall({
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
   const reportSent = useChatReports(reports, onReportSpoken, prompt => { updates.current.push(prompt); return true }, !ended.current, updates.current)
   // Requests for Hermes, one at a time in the chat.
+  // The user's request the model talks about but never hands over (hermes-conduit issue 5324).
+  const claim = useRef(new LiveWorkClaim())
+  const userStoppedAt = useRef(0)
   const queue = useRef<string[]>([])
   const active = useRef<{ from: number; at: number; started: boolean } | null>(null)
   // The latest props, for the socket's handlers.
@@ -309,6 +316,9 @@ export function GrokLiveCall({
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
       userLine(null, words, true)
+      // They asked to hang up while it was down.
+      if (asksToEndCall(words)) return endCall()
+      claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
     })
@@ -379,11 +389,12 @@ export function GrokLiveCall({
     onEnd()
   }
 
-  // Closes once the goodbye has played out, or at the timeout.
-  const endCall = () => {
+  // Closes once the goodbye has played out, or at the timeout. `reply`: how long the model has to start one.
+  const endCall = (reply = 250) => {
     if (ending.current) return
     ending.current = true
     setPhase('ending')
+    mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
       if (ended.current) return
@@ -393,7 +404,7 @@ export function GrokLiveCall({
       }
       window.setTimeout(check, 250)
     }
-    window.setTimeout(check, 250)
+    window.setTimeout(check, reply)
   }
 
   const userLine = (item: string | null, text: string, final: boolean) =>
@@ -451,7 +462,10 @@ export function GrokLiveCall({
     if (answered.current.has(event.id)) return
     answered.current.add(event.id)
     callConnection.current.set(event.id, connection.current)
+    // The call is closing: nothing more goes to Hermes.
+    if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
+    claim.current.acted(event.name)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
       const routed = await live.current.sendToCallWorkstream?.(request)
@@ -590,6 +604,7 @@ export function GrokLiveCall({
         gate.current.replyEnded()
         // A response cut off before its whole transcript keeps what was said of it.
         keep('assistant', spoken.current)
+        claim.current.said(spoken.current)
         spoken.current = ''
         if (wantsResponse.current) {
           wantsResponse.current = false
@@ -609,12 +624,19 @@ export function GrokLiveCall({
         trace.current?.speechStopped()
         userSpeaking.current = false
         userSpokeAt.current = Date.now()
+        userStoppedAt.current = Date.now()
         return
       case 'input':
         userSpokeAt.current = Date.now()
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
-        if (event.final) keep('user', event.text)
+        if (event.final) {
+          keep('user', event.text)
+          // The transcript can come after the call it asked for.
+          claim.current.heard(event.text, { saidAt: userStoppedAt.current || undefined })
+          // The model may not call end_conversation, or hand the words over instead.
+          if (asksToEndCall(event.text)) endCall(END_REPLY_MS)
+        }
         return
       case 'audio':
         if (ended.current || !gate.current.audio(responding.current)) return
@@ -631,6 +653,7 @@ export function GrokLiveCall({
         if (gate.current.dropped) return
         spoken.current = ''
         keep('assistant', event.text)
+        claim.current.said(event.text)
         assistantLine(event.text, true)
         return
       case 'toolCall':
@@ -650,8 +673,13 @@ export function GrokLiveCall({
       const speaking = playing() || gate.current.replying
       if (!ending.current) setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       const quiet = !responding.current && !speaking && !userSpeaking.current && Date.now() - userSpokeAt.current > USER_QUIET_MS
+      if (quiet && !ending.current && !updates.current.length && claim.current.take()) {
+        trace.current?.step('The model spoke of work it never handed over: told nothing ran')
+        updates.current.push(ASK_THREAD_CLAIM_NOTE)
+      }
       if (quiet && !ending.current && updates.current.length) {
         const update = updates.current.shift()!
+        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
         respond()

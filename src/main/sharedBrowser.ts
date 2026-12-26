@@ -43,6 +43,8 @@ import { writeFileAtomic } from './atomicWrite'
 import { botCloses, closedAddresses, drivenTabId, openTabs, sameAddress, tabBeneath, tabForBotOpen } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
+import { CertificateTrust, untrustedPage, type UntrustedPage } from './certificateTrust'
+import { windowLives } from './windowLives'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage, type HandsReload } from './sharedBrowserHands'
@@ -52,6 +54,12 @@ import { Traffic } from './sharedBrowserTraffic'
 import { markLabel, marksFrom, marksScript, type MarkCommand, type PageMark } from './sharedBrowserMarks'
 
 const isMac = process.platform === 'darwin'
+
+/**
+ * The world the bot's hands run their scripts in, apart from the page's own (0) and the preload's (999): they see
+ * the same page, and nothing the page's scripts changed in theirs. The page can't read what the hands keep there.
+ */
+const HANDS_WORLD = 1000
 
 /** The session a bot's browser keeps: its sign-ins, apart from the app's and every other bot's. */
 export function browserPartition(key: string): string {
@@ -71,6 +79,8 @@ interface Tab {
   title: string
   loading: boolean
   error?: string
+  /** The page that didn't open over its certificate, for the user's Open Anyway. */
+  untrusted?: UntrustedPage
   byBot: boolean
   /** Where the bot's pointer was left on this tab's page. */
   pointer?: { x: number; y: number; placed: boolean }
@@ -126,10 +136,16 @@ interface Workspace {
    * another tab, until the turn ends.
    */
   botTabId?: string | null
-  /** The bot's tab drawn under the one on screen in that window, while the user looks at another; shown says it's drawn (nothing of the app's over the page). */
+  /** The bot's tab drawn under the one on screen in that window, while the user looks at another, or out of view there while its chat is away; shown says it's drawn (nothing of the app's over the page). */
   beneath?: { window: BrowserWindow; tabId: string; shown: boolean } | null
   /** Blank popups the bot's tab opened while the user looks away: each becomes the bot's tab as it gets a page, the latest kept (desktop issue 1928). */
   botTabsNext?: string[]
+  /** The window the bot's chat left in the middle of its task (desktop issue 2007): with no panel showing this browser, its tab goes on there, out of view. */
+  away?: BrowserWindow | null
+  /** The page whose frames are taken while it goes on out of view (`goOnAway`). */
+  framed?: WebContents | null
+  /** The page area's size when it was last shown: a page out of view keeps it, so nothing in it moves. */
+  size?: { width: number; height: number }
   working: boolean
   /** Its bot is held at a press, waiting for the user's OK. */
   asking?: boolean
@@ -165,13 +181,20 @@ export interface SharedBrowserDeps {
   onPageChanged?(key: string): void
   /** A line for the browser's panels, under its bar: why something the user asked for didn't happen. */
   onNote?(key: string, text: string, kind?: BrowserNote['kind']): void
+  /** A page out of view asked something of the user (an alert or a question, where to save a file), and it was turned down. */
+  onTurnedDown?(key: string, what: TurnedDown): void
 }
+
+/** What a page out of view may not put in front of the user, who is in another chat (desktop issue 2007). */
+export type TurnedDown = 'box' | 'download' | 'picker'
 
 /** What the user did in a page. */
 export type HumanInput = 'key' | 'mouse' | 'scroll'
 
 /** How long after the user's last key in the app's own page the bot's typing leaves the keys with them. */
 const TYPING_HOLDS_KEYS_MS = 5000
+/** The size of a page that goes on out of view before any panel has shown its browser. */
+const AWAY_SIZE = { width: 1024, height: 768 }
 /** The page's rounded corners, in the panel's own pixels: `.sb-page`'s border-radius in app.css. */
 const PAGE_CORNER = 12
 
@@ -188,6 +211,8 @@ function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | 
 export class SharedBrowser {
   private readonly spaces = new Map<string, Workspace>()
   private readonly sessions = new Set<string>()
+  /** The sites the user opened past their certificate (desktop issue 1967). */
+  private readonly certificates = new CertificateTrust()
   /** What each tab's page is fetching, for the bot's look at a page that has just loaded. */
   private readonly traffic = new Traffic()
   /** Tabs on Google's sign-in, whose every request goes as Firefox's (browserSignInRules.ts). */
@@ -281,6 +306,7 @@ export class SharedBrowser {
       canGoBack: live?.navigationHistory.canGoBack() ?? false,
       canGoForward: live?.navigationHistory.canGoForward() ?? false,
       ...(tab.error ? { error: tab.error } : {}),
+      ...(tab.error && tab.untrusted ? { untrusted: tab.untrusted.host } : {}),
       ...(tab.byBot ? { byBot: true } : {}),
       ...(tab.marking ? { marking: true } : {}),
       ...(tab.marks?.length ? { marks: tab.marks.map(mark => ({ n: mark.n, label: markLabel(mark) })) } : {})
@@ -478,6 +504,12 @@ export class SharedBrowser {
     })
     pages.webRequest.onCompleted(details => this.traffic.ended(details.id, details.webContentsId))
     pages.webRequest.onErrorOccurred(details => this.traffic.ended(details.id, details.webContentsId))
+    // Where to save a file is asked over the window: not for a page out of view (desktop issue 2007).
+    pages.on('will-download', (event, _item, contents) => {
+      if (!contents || this.spaces.get(key)?.framed !== contents) return
+      event.preventDefault()
+      this.deps.onTurnedDown?.(key, 'download')
+    })
     // A page Hermes drew that the user opened here from Conduit (an artifact's Open in Browser).
     serveOpenedPages(pages, key, () => errorPage(t('This page is no longer open here. Open it again from Conduit.')))
     // Sites that turn away browsers inside apps read this (Google's sign-in does).
@@ -580,14 +612,16 @@ export class SharedBrowser {
     const document = tab.document
     const loadsAtOpen = tab.loads ?? 0
     const page: HandsPage = {
-      run: code => contents.executeJavaScript(code, false),
+      // Out of the page's reach: a page that replaced JSON.stringify or a DOM method could otherwise answer the guard's question for the hands.
+      run: code => contents.executeJavaScriptInIsolatedWorld(HANDS_WORLD, [{ code }], false),
       send: event => {
         // Where the page is on the screen, so the pointer's events say where they are as a real mouse's do.
         let origin: { x: number; y: number } | null = null
         if (!window.isDestroyed()) {
           const content = window.getContentBounds()
           const place = view.getBounds()
-          origin = { x: content.x + place.x, y: content.y + place.y }
+          // A page out of view (`goOnAway`) has no place on the screen: it says the window's own edge.
+          origin = { x: content.x + Math.max(0, place.x), y: content.y + place.y }
         }
         const real = realInput(event, contents.getZoomFactor() || 1, origin, tab.sentAt ?? null)
         if ('x' in real) tab.sentAt = { x: real.x, y: real.y }
@@ -859,6 +893,13 @@ export class SharedBrowser {
       this.focusPage(space, tab)
       return
     }
+    if (command.kind === 'trust') {
+      // The user's Open Anyway, for the site the panel named. The bot has no action that sends it.
+      const page = tab.untrusted
+      if (!page || page.host !== command.host) return
+      this.certificates.trust(key, page)
+      return this.load(space, tab, page.url)
+    }
     if (command.kind === 'outside') {
       // The passkey note's Open in Browser: the user's own browser has the passkey prompt this one lacks.
       if (isWebAddress(tab.url)) void shell.openExternal(tab.url)
@@ -970,6 +1011,7 @@ export class SharedBrowser {
     }
     tab.url = url
     tab.error = undefined
+    tab.untrusted = undefined
     tab.loading = true
     const view = this.ensureView(space, tab)
     void view.webContents.loadURL(url).catch(() => undefined)
@@ -990,7 +1032,9 @@ export class SharedBrowser {
         // Gives the page nothing: on Google's sign-in alone it hides what says Chromium, and where no passkey window
         // opens it ends a passkey request (src/preload/googleSignIn.ts). In frames too, where sign-ins often run.
         preload: join(__dirname, '../preload/googleSignIn.js'),
-        nodeIntegrationInSubFrames: true
+        nodeIntegrationInSubFrames: true,
+        // A page takes the keys as it comes in only on screen (did-navigate below), never one out of view or under the user's.
+        focusOnNavigation: false
       }
     })
     view.setBackgroundColor('#ffffff')
@@ -1025,6 +1069,7 @@ export class SharedBrowser {
       return {
         action: 'allow',
         outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences: { focusOnNavigation: false } },
         createWindow: options => {
           const opened: Tab = { id: randomUUID(), view: null, url: url === 'about:blank' ? '' : url, title: '', loading: true, byBot: tab.byBot }
           // The page Chromium made for the popup (options.webContents) is the tab's: it keeps its opener.
@@ -1057,6 +1102,7 @@ export class SharedBrowser {
       const blank = !tab.url
       tab.url = url === 'about:blank' ? '' : url
       tab.error = undefined
+      tab.untrusted = undefined
       // The bot's blank popup has a page now: it's the bot's tab from here (desktop issue 1928).
       if (tab.url && space.botTabsNext?.includes(tab.id)) {
         space.botTabsNext = space.botTabsNext.filter(id => id !== tab.id)
@@ -1121,6 +1167,9 @@ export class SharedBrowser {
       if (alive()) tab.title = ''
       // Another site comes in at its own zoom: it takes the browser's.
       if (alive()) this.applyZoom(space, tab)
+      // Out of view, the new page is asked for its frames as the last one was.
+      if (alive() && tab.view && space.framed === contents) this.drawAway(space, tab.view)
+      else if (alive()) this.focusPage(space, tab)
       moved(url)
     })
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
@@ -1154,13 +1203,25 @@ export class SharedBrowser {
         () => undefined
       )
     })
-    contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    contents.on('certificate-error', (event, url, error, certificate, callback, isMainFrame) => {
+      if (this.certificates.allows(space.key, url, error, certificate.fingerprint)) {
+        event.preventDefault()
+        return callback(true)
+      }
+      // Refused, as Chromium does on its own. The load's failure, which follows, shows it.
+      if (alive() && isMainFrame) tab.untrusted = untrustedPage(url, error, certificate.fingerprint) ?? undefined
+    })
+    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       // A load the bot's reload started that fails or is cut short stops being confirmable, even an abort (-3).
       if (isMainFrame && tab.handsReload?.loads !== undefined && tab.handsReload.document === undefined) tab.handsReload.failed = true
       // -3 is a load another one cut short (a redirect, a new address).
       if (!alive() || !isMainFrame || code === -3) return
       tab.loading = false
-      tab.error = `${t('This page couldn’t be opened.')}${description ? ` (${description})` : ''}`
+      // Another failure since, or another site's, has nothing to open anyway.
+      if (tab.untrusted && untrustedPage(url, `net::${description}`, tab.untrusted.fingerprint)?.host !== tab.untrusted.host) tab.untrusted = undefined
+      tab.error = tab.untrusted
+        ? t('This computer doesn’t trust the certificate {host} sent, so someone else could be answering for it. Open it only if you know the site, such as a device on your own network.', { host: tab.untrusted.host })
+        : `${t('This page couldn’t be opened.')}${description ? ` (${description})` : ''}`
       this.changed(space)
     })
     contents.on('render-process-gone', () => {
@@ -1171,6 +1232,15 @@ export class SharedBrowser {
       tab.error = t('This page stopped working. Reload it to try again.')
       this.changed(space)
     })
+    this.turnDownBoxes(space, contents)
+    // A link's new tab is given the keys as it opens, whatever is set for it: one out of view hands them back at once
+    // (not in the event itself: Chromium is still giving them).
+    contents.on('focus', () => {
+      setImmediate(() => {
+        const window = space.framed === contents ? space.beneath?.window : null
+        if (window && !window.isDestroyed()) window.webContents.focus()
+      })
+    })
     const contentsId = contents.id
     contents.on('destroyed', () => {
       this.traffic.forget(contentsId)
@@ -1180,7 +1250,10 @@ export class SharedBrowser {
     })
     contents.on('before-input-event', (event, input) => {
       // The bot's own keys aren't the user's, and aren't the browser's shortcuts.
-      if (tab.sending || input.type !== 'keyDown') return
+      if (tab.sending) return
+      // Out of view, no key of the user's is meant for the page.
+      if (space.framed === contents) return event.preventDefault()
+      if (input.type !== 'keyDown') return
       if (this.shortcut(space, tab, input)) event.preventDefault()
       else this.deps.onHumanInput?.(space.key, tab.id, 'key')
     })
@@ -1198,6 +1271,27 @@ export class SharedBrowser {
     // The page's one right-click menu is this one: the app's text menu, which watches every page, stays out of it.
     hasOwnMenu(contents)
     contents.on('context-menu', (_event, params) => this.pageMenu(space, tab, contents, params))
+  }
+
+  /**
+   * A page's alerts and questions open over the whole window, whatever chat is in it. From one out of view none does:
+   * it gets the answer Cancel gives. Electron reads this setting as each box is asked for, through a method its types
+   * leave out: one without it opens the box, as on screen.
+   */
+  private turnDownBoxes(space: Workspace, contents: WebContents): void {
+    const page = contents as WebContents & { getLastWebPreferences?: () => Electron.WebPreferences | null }
+    const settings = page.getLastWebPreferences?.bind(contents)
+    if (!settings) return
+    page.getLastWebPreferences = () => {
+      const now = settings()
+      if (!now || space.framed !== contents) return now
+      return Object.defineProperty({ ...now }, 'disableDialogs', {
+        get: () => {
+          this.deps.onTurnedDown?.(space.key, 'box')
+          return true
+        }
+      })
+    }
   }
 
   /** A browser's own keys, pressed while a page has them. */
@@ -1369,8 +1463,16 @@ export class SharedBrowser {
     this.detachTop(space)
   }
 
-  /** The bot's tab drawn under the user's comes off its window. */
+  /** The page out of view is out of it no more: its frames are taken no longer. */
+  private endFrames(space: Workspace): void {
+    const page = space.framed
+    space.framed = null
+    if (page && !page.isDestroyed()) page.endFrameSubscription()
+  }
+
+  /** The bot's tab drawn under the user's, or gone on out of view, comes off its window. */
   private detachBeneath(space: Workspace): void {
+    this.endFrames(space)
     const beneath = space.beneath
     space.beneath = null
     if (!beneath) return
@@ -1400,6 +1502,53 @@ export class SharedBrowser {
     }
   }
 
+  /**
+   * The bot's chat left the screen in the middle of its task (desktop issue 2007), or (null) it's back or the task is
+   * over: until then its tab goes on in that window with no panel showing it.
+   */
+  setAway(key: string, window: BrowserWindow | null): void {
+    const space = this.spaces.get(key)
+    if (!space || (space.away ?? null) === window) return
+    space.away = window
+    this.place(space)
+  }
+
+  /**
+   * The bot's tab, with no page area to be drawn in, goes on just past the window's left edge: it runs and takes the
+   * bot's input as a page under the user's tab does, and is never over anything or given the keys. Chromium lets a
+   * page nobody sees draw about once a second even unthrottled, and the bot's steps wait for a frame: with something
+   * taking its frames, it draws them as it does on screen.
+   */
+  private goOnAway(space: Workspace): boolean {
+    const window = space.away
+    const tab = this.tab(space, this.drivenId(space))
+    if (!window || window.isDestroyed() || !tab?.url) return false
+    this.detachTop(space)
+    if (space.beneath && (space.beneath.window !== window || space.beneath.tabId !== tab.id)) this.detachBeneath(space)
+    const view = this.ensureView(space, tab)
+    if (!space.beneath) window.contentView.addChildView(view)
+    space.beneath = { window, tabId: tab.id, shown: true }
+    if (space.framed !== view.webContents) this.drawAway(space, view)
+    this.applyZoom(space, tab)
+    return true
+  }
+
+  /**
+   * Puts a page past its window's edge and has it draw there. A page first laid out where none of it shows is given no
+   * size at all, so a pixel of it is put in the window's corner first, and gone before anything is painted. Done again
+   * for each page the tab goes to: the frames asked for are the last page's.
+   */
+  private drawAway(space: Workspace, view: WebContentsView): void {
+    this.endFrames(space)
+    const { width, height } = space.size ?? AWAY_SIZE
+    view.setBounds({ x: 1 - width, y: 1 - height, width, height })
+    view.setVisible(true)
+    view.setBounds({ x: -width - 1, y: 0, width, height })
+    view.webContents.setBackgroundThrottling(false)
+    view.webContents.beginFrameSubscription(true, () => undefined)
+    space.framed = view.webContents
+  }
+
   /** Lays the tab on screen over its window's page area, or takes it off. */
   private place(space: Workspace): void {
     const presenter = this.presenter(space)
@@ -1413,10 +1562,12 @@ export class SharedBrowser {
     const tab = this.tab(space, space.activeId)
     const bounds = presenter && screen ? pageBounds(presenter.place, screen) : null
     if (!presenter || !window || !tab || !tab.url || !bounds) {
-      this.detach(space)
+      if (!this.goOnAway(space)) this.detach(space)
       this.endStill(space)
       return
     }
+    space.size = { width: bounds.width, height: bounds.height }
+    this.endFrames(space)
     const view = this.ensureView(space, tab)
     // The bot's tab while the user looks at another (desktop issue 1928): drawn under the one on screen, at its
     // place, so its page runs and takes the bot's input while the user sees their own.
@@ -1570,6 +1721,7 @@ export class SharedBrowser {
     if (space) for (const tab of [...space.tabs]) this.close(key, tab.id)
     delete this.loadKept()[key]
     this.saveSoon()
+    this.certificates.forget(key)
     await session.fromPartition(browserPartition(key)).clearStorageData()
   }
 
@@ -1656,7 +1808,7 @@ export function pageBounds(
 }
 
 function windowOf(contentsId: number): BrowserWindow | null {
-  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed() && window.webContents.id === contentsId) return window
+  for (const window of BrowserWindow.getAllWindows()) if (windowLives(window) && window.webContents.id === contentsId) return window
   return null
 }
 

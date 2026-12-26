@@ -1,7 +1,7 @@
 // Conduit Studio's engine without Electron or FFmpeg: a production with a fake
 // renderer and a fake way to reach agents, its MCP tools through the local
 // server, and the window's file addresses.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, readlinkSync, statSync, utimesSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DATA_DIR, POSTER, Production, STATUS_STALE_MS, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, argsFromText, didOf, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { ChatTurns, HermesRelay, TURN_MAX_MS, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
+import { actOn } from '../src/main/studio/acts'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
@@ -1573,8 +1574,11 @@ describe('clip scenes', () => {
     for (let i = 0; i < 50 && !tries(); i++) await new Promise(r => setTimeout(r, 20))
     expect(tries().n).toBe(1)
     const first = tries().at
+    // a timer can fire a millisecond before the clock says its wait is over: it reads the clip all the same
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(first - 1)
     // the retry fires on its own some 3 s later (a busy CI machine can be late to it) and fails again: the next wait is longer
     for (let i = 0; i < 300 && tries().n < 2; i++) await new Promise(r => setTimeout(r, 25))
+    clock.mockRestore()
     expect(tries().n).toBe(2)
     expect(tries().at - first).toBeGreaterThan(5500)
   }, 10_000)
@@ -1808,6 +1812,59 @@ describe('the shelf', () => {
     expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
   })
 
+  it('Shelf confirmation refuses a stale batch before approving any slot', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'sample.png')
+    const publish = (slot: string, data: string) => {
+      writeFileSync(file, data)
+      const { id, version } = p.publish('Artist', file, { title: slot, slot, saidApproved: true })
+      return { id, slot, version }
+    }
+    const first = publish('Sky', 'one')
+    const next = publish('Sea', 'two')
+    const request = { op: 'confirm-said' as const, targets: [first, next] }
+    const newer = publish('Sea', 'three')
+    await actOn(p, request)
+    expect(p.shelfItems().filter(e => e.approved)).toEqual([])
+    expect(await actOn(p, { ...request, targets: [newer, first] })).toBe(2)
+    expect(p.shelfItems().filter(e => e.approved).map(e => e.id)).toEqual([newer.id, first.id])
+  })
+
+  it('Shelf confirmation requires distinct visible targets and distinguishes slots sharing a file', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'shared.png')
+    writeFileSync(file, PNG)
+    const sky = p.publish('Artist', file, { title: 'Sky', saidApproved: true })
+    const sea = p.publish('Artist', file, { title: 'Sea', saidApproved: true })
+    expect(sea.id).toBe(sky.id)
+    const confirm = (targets: typeof sky[]) => actOn(p, { op: 'confirm-said', targets })
+    for (const targets of [[], [sky, sky], [{ ...sky, slot: 'Absent' }], [{ ...sky, version: 3 }], [{ ...sky, id: 'missing' }]]) {
+      expect(await confirm(targets)).toBe(0)
+    }
+    expect(p.shelfItems().some(e => e.approved)).toBe(false)
+    expect(await confirm([sky])).toBe(1)
+    expect(sky.approved).toBe(true)
+    expect(sea.approved).toBe(false)
+    expect(await confirm([sky])).toBe(0)
+  })
+
+  it('Shelf confirmation never substitutes another slot for a single reviewed version', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'shared.png')
+    writeFileSync(file, PNG)
+    const sky = p.publish('Artist', file, { title: 'Sky' })
+    const sea = p.publish('Artist', file, { title: 'Sea' })
+    const request = { op: 'approve-asset' as const, id: sky.id, slot: sky.slot, version: sky.version }
+    // a version that isn't there says so, rather than pass for approved
+    expect(await actOn(p, { ...request, version: 2 })).toBe(false)
+    expect(p.shelfItems().some(e => e.approved)).toBe(false)
+    expect(await actOn(p, request)).toBe(true)
+    expect(sky.approved).toBe(true)
+    expect(sea.approved).toBe(false)
+    await actOn(p, { op: 'approve-asset', id: sea.id })
+    expect(sea.approved).toBe(true)
+  })
+
   it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
     const { p } = production()
     const src = tmp()
@@ -1819,9 +1876,9 @@ describe('the shelf', () => {
     // the same file again, now said approved: marked, not a new version
     expect(p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea', saidApproved: true }).unchanged).toBe(true)
     expect(p.shelfItems().find(e => e.id === b.id)?.saidApproved).toBe(true)
-    expect(p.confirmSaid()).toBe(2)
+    expect(p.confirmSaid([a, b])).toBe(2)
     expect(p.shelfItems().every(e => e.approved && !e.saidApproved)).toBe(true)
-    expect(p.confirmSaid()).toBe(0)
+    expect(p.confirmSaid([a, b])).toBe(0)
   })
 
   it('confirms the newest version said approved in a slot, and an approval clears what was said of the others', () => {
@@ -1830,13 +1887,13 @@ describe('the shelf', () => {
     for (const f of ['a', 'b', 'c']) writeFileSync(join(src, f + '.png'), f)
     const v1 = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
     const v2 = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
-    expect(p.confirmSaid()).toBe(1)
+    expect(p.confirmSaid([v2])).toBe(1)
     expect(p.pickAsset('Sky')?.id).toBe(v2.id)
     expect(p.shelfItems().find(e => e.id === v1.id)).toMatchObject({ approved: false, saidApproved: false })
     const v3 = p.publish('Nahida', join(src, 'c.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
     p.approveAsset(v1.id)
     expect(p.shelfItems().find(e => e.id === v3.id)?.saidApproved).toBe(false)
-    expect(p.confirmSaid()).toBe(0)
+    expect(p.confirmSaid([v3])).toBe(0)
     expect(p.pickAsset('Sky')?.id).toBe(v1.id)
   })
 
@@ -3478,6 +3535,32 @@ describe('Hermes bots through their plugin', () => {
     expect(await hp.call('transcript', { source: join(p.folder, 'nothing.mp4') })).toMatchObject({ ok: false })
   })
 
+  it.each([
+    { kind: 'empty', segments: [], why: /at least one/ },
+    { kind: 'collapsed at millisecond precision', segments: [{ start: 0.0001, end: 0.0004, text: 'Too short' }], why: /millisecond precision/ },
+    { kind: 'overflowing at millisecond precision', segments: [{ start: 1e306, end: 2e306, text: 'Too large' }], why: /millisecond precision/ }
+  ])('rejects a $kind transcript import without replacing the existing captions', async ({ segments, why }) => {
+    const source = 'Interview'
+    await hp.call('publish', { title: source, slot: source }, { blob: Buffer.from('synthetic footage') })
+    const original = [{ start: 0, end: 1.5, text: 'Keep the original', speaker: 'Mia' }]
+    expect(await hp.call('transcript', { source, segments: original })).toMatchObject({ ok: true })
+    const dir = join(p.folder, '.conduit-studio', 'transcripts')
+    const file = join(dir, readdirSync(dir)[0])
+    const before = readFileSync(file, 'utf8')
+
+    const rejected = await hp.call('transcript', { source, segments })
+    expect.soft(rejected).toMatchObject({ ok: false })
+    expect.soft(JSON.stringify(rejected)).toMatch(why)
+    expect.soft(readFileSync(file, 'utf8')).toBe(before)
+    expect.soft(await hp.call('transcript', { source })).toMatchObject({ ok: true, data: { segments: original } })
+
+    const corrected = [{ start: 0.0004, end: 0.0014, text: 'One millisecond rounds correctly' }]
+    expect(await hp.call('transcript', { source, segments: corrected })).toMatchObject({ ok: true })
+    expect(await hp.call('transcript', { source })).toMatchObject({
+      ok: true, data: { segments: [{ ...corrected[0], start: 0, end: 0.001 }] }
+    })
+  })
+
   it('never hands the bot a path or loopback page of this computer', async () => {
     writeFileSync(join(p.folder, 'song.wav'), 'music')
     await server.callFor('studio_plan', { music: 'song.wav' }, { kind: 'mcp', name: 'Claude' })
@@ -3794,6 +3877,37 @@ it('passes a host film’s video on to the window’s player as it arrives, with
     expect(answer.headers.get('content-type')).toBe('video/mp4')
     expect(await answer.text()).toBe('2345')
     expect(asked).toEqual(['shelf/take.mp4 bytes=2-5'])
+  } finally {
+    s.stop()
+  }
+})
+
+// Linux lists a process's open files; the server is the same code on every system
+it.skipIf(!existsSync('/proc/self/fd'))('closes a video the player leaves partway, so a Cut tidied away can be deleted on Windows', async () => {
+  const { p } = production()
+  mkdirSync(join(p.data, 'cuts'), { recursive: true })
+  const file = join(p.data, 'cuts', 'cut-abc.mp4')
+  writeFileSync(file, Buffer.alloc(16 << 20))
+  const open = () =>
+    readdirSync('/proc/self/fd').filter(fd => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`) === file
+      } catch {
+        return false
+      }
+    }).length
+  const s = new StudioServer({ byId: () => p } as unknown as StudioHub)
+  await s.start()
+  try {
+    for (const range of [undefined, 'bytes=1000-']) {
+      const req = request(`${s.filesBase(p.id).replace('/file?', '/file/cuts/cut-abc.mp4?')}`, { headers: range ? { range } : {} })
+      req.end()
+      const res = await new Promise<import('node:http').IncomingMessage>(ok => req.on('response', ok))
+      await new Promise(ok => res.once('data', ok))
+      expect(open()).toBe(1)
+      res.destroy()
+      await vi.waitFor(() => expect(open()).toBe(0))
+    }
   } finally {
     s.stop()
   }

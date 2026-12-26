@@ -220,8 +220,8 @@ export const CHATS: DemoChat[] = [
         type: 'checklist',
         title: 'Shopping list',
         checklist: [
-          { text: 'Chickpeas (2 cans)', done: true },
-          { text: 'Halloumi', done: true },
+          { text: 'Chickpeas (2 cans)' },
+          { text: 'Halloumi' },
           { text: 'Baby spinach' },
           { text: 'Gnocchi (2 packs)' },
           { text: 'Coconut milk' },
@@ -319,7 +319,7 @@ export const WORKSTREAMS: Record<string, Record<string, unknown>[]> = {
       ],
       step: 'Searching stays in Baixa and Alfama',
       actions: ['send', 'stop'],
-      manage: ['pin', 'resolve'],
+      manage: ['pin'],
       updated_at: 0
     }
   ]

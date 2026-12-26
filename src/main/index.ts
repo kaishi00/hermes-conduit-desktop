@@ -52,8 +52,9 @@ import {
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
-import { CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
-import { browserKey } from '../shared/sharedBrowser'
+import { cardPicture } from './cardPicture'
+import { CARD_PICTURE_ADDRESS, CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
+import { BROWSER_CLOSED_PATH, browserKey, closedBody } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
@@ -73,7 +74,7 @@ import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } fro
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir, hostname } from 'node:os'
-import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
+import { hostFileName, hostFilePath, dataUrlBytes, sentBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
@@ -106,12 +107,13 @@ import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { CallNotices, callNoticeFrom } from './callNotice'
+import { PageNotices, pageNoticeFrom } from './pageNotice'
 import { Attention } from './attention'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
-import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
+import { answerDeviceRequest, deviceAuthority, initThisComputer, pluginPhoneAsks, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath, stopDriver } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
@@ -125,11 +127,13 @@ import {
   chooseWorkbench,
   workbenchOn,
   chooseHideDock,
+  chooseMenuBarIcon,
   chooseLinksOpenIn,
   chooseReopenChatWindows,
   linksOpenIn,
   reopenChatWindowsOn,
   hideDockWhenClosed,
+  showsMenuBarIcon,
   chooseHotkeyAccelerator,
   hotkeyAccelerator,
   chooseLanguage,
@@ -343,6 +347,13 @@ let recordingIn: Electron.WebContents | null = null
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
 const callNotices = new CallNotices(options => (Notification.isSupported() ? new Notification(options) : null))
+/** Every other notification a page shows (pageNotice.ts). */
+const pageNotices = new PageNotices(
+  options => (Notification.isSupported() ? new Notification(options) : null),
+  chat => (chat ? openChatIn(chat) : showWindow())
+)
+/** The pages already watched for their notifications: one pair of listeners per page. */
+const noticePages = new Set<number>()
 /** A notification shown while Conduit isn't in front bounces the Dock or flashes the taskbar button, until Conduit comes forward. */
 const attention = new Attention<BrowserWindow>(() => BrowserWindow.getFocusedWindow() !== null, () => mainWindow)
 /** The window a page's notification is from: a docked chat's page has none of its own, so the main window, which holds it, asks. */
@@ -416,6 +427,24 @@ let shownHost: string | null = null
 function farHost(contentsId: number): string | null {
   const host = dockedChats.has(contentsId) ? dockedHost(contentsId) : windowHosts.get(contentsId)
   return host && host !== shownHost ? host : null
+}
+/**
+ * Opens a chat in the main window, or in the window its Hermes has of its own (Quick Ask's Open in Conduit on it, a
+ * chat window's Open in Main Window, a notification whose page has gone). `from`: the asking page's Hermes.
+ */
+function openChatIn(chat: OpenChatRequest, from: string | null = null): void {
+  const host = (typeof chat.host === 'string' && chat.host) || from
+  const own = host ? dashboardBrowsers.get(host) : undefined
+  if (own && !own.isDestroyed()) {
+    if (own.isMinimized()) own.restore()
+    own.show()
+    own.focus()
+    const { host: _host, ...here } = chat
+    own.webContents.send(IPC.openChat, here)
+    return
+  }
+  showWindow()
+  mainWindow?.webContents.send(IPC.openChat, chat)
 }
 /**
  * A docked chat's dashboard, read from its address as it is now (its first
@@ -981,6 +1010,13 @@ const sharedBrowser = installSharedBrowser({
   download: (host, path, signal) => {
     const to = host === shownHost ? connection : keptHosts.connection(host)
     return to ? to.download(path, signal) : Promise.reject(new Error('that dashboard isn’t connected here'))
+  },
+  // A chat in a window of its own is let go as it closes; in the main window or a dashboard's own, another chat takes its place.
+  runsShell: window => window === mainWindow || dashboardPages.has(window.webContents.id),
+  openChat: chat => openChatIn(chat),
+  closed: (host, closed) => {
+    const to = host === shownHost ? connection : keptHosts.connection(host)
+    void to?.http('POST', BROWSER_CLOSED_PATH, closedBody(closed), 5_000).catch(() => undefined)
   }
 })
 
@@ -1027,6 +1063,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   },
   onHermesName: (url, name) => noteHermesName(url, name),
   onStatus: (url, status) => {
+    sharedBrowser.connected(url, status.phase === 'open')
     sendToFarWindows(url, IPC.statusChanged, status)
     // One of the group came up while the one on screen is down: it may open in its place (issue 3898).
     if (status.phase === 'open') moveOffDownHost()
@@ -1045,7 +1082,11 @@ const keptHosts: KeptHosts = new KeptHosts({
   deviceCancel: (url, id) => deviceAuthority()?.cancelRequest(url, id),
   deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
-  beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  beforeStop: (url: string): Promise<void> => {
+    // One kept no longer says nothing more: a browser task going on there is let go in time.
+    if (url !== shownHost) sharedBrowser.connected(url, false)
+    return screenWindows.closeWhere(key => parseScreenKey(key).host === url)
+  }
 })
 
 const connection = new Connection({
@@ -1063,6 +1104,9 @@ const connection = new Connection({
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
     noteShownPhase(shownHost !== before, status.phase)
     if (shownHost !== before) petWindows.showHost(shownHost)
+    // The one left has a kept connection of its own from here, or none.
+    if (before && shownHost !== before) sharedBrowser.connected(before, false)
+    if (shownHost) sharedBrowser.connected(shownHost, status.phase === 'open')
     sendStatus(status)
     keptHosts.sync(status)
     moveOffDownHost()
@@ -1102,9 +1146,12 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
+  onReminder: (owner, reminder) => send(IPC.guestReminder, { owner, reminder }),
   onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
+  onLiveOver: over => send(IPC.guestLiveOver, over),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
+  onStaged: owner => send(IPC.guestStagedChanged, owner),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
   filesRoot: join(app.getPath('userData'), 'guest-files'),
   fileUrl: (path, name) => viewGuestFile(path, name),
@@ -1381,6 +1428,27 @@ function registerIpc(): void {
   ipcMain.on(IPC.callNoticeClose, (event, id: unknown) => {
     if (typeof id === 'string') callNotices.close(id, event.sender.id)
   })
+  ipcMain.on(IPC.noticeShow, (event, raw: unknown) => {
+    const notice = pageNoticeFrom(raw)
+    const sender = event.sender
+    if (!notice) return
+    const owner = sender.id
+    const made = pageNotices.show(notice, owner, told => {
+      if (!sender.isDestroyed()) sender.send(IPC.noticeEvent, told)
+    })
+    if (!made || noticePages.has(owner)) return
+    noticePages.add(owner)
+    sender.on('did-start-navigation', navigation => {
+      if (replacesPage(navigation)) pageNotices.leave(owner)
+    })
+    sender.once('destroyed', () => {
+      noticePages.delete(owner)
+      pageNotices.leave(owner)
+    })
+  })
+  ipcMain.on(IPC.noticeClose, (event, id: unknown) => {
+    if (typeof id === 'string') pageNotices.close(id, event.sender.id)
+  })
   ipcMain.on(IPC.language, event => {
     const choice = languageChoice()
     event.returnValue = { choice, resolved: resolvedLanguage(choice) }
@@ -1515,7 +1583,15 @@ function registerIpc(): void {
     redeclare: () => {
       connection.redeclareDevice()
       keptHosts.redeclareDevice()
-    }
+    },
+    // The ask on the phone too, through the dashboard that asked: the one showing or a kept one (Eric 2026-12-24).
+    phone: pluginPhoneAsks(
+      (host, method, path, body) => (host === shownHost ? connection.http(method, path, body, 10_000) : keptHosts.http(host, path, method, body, 10_000)),
+      () => {
+        const pc = pcControlState()
+        return { id: pc.id, name: pc.shownName }
+      }
+    )
   })
   ipcMain.handle(IPC.thisComputerState, event => (fromMain(event) ? thisComputerState() : null))
   ipcMain.handle(IPC.thisComputerSet, (event, change: unknown) => (fromMain(event) ? setThisComputer(change && typeof change === 'object' ? change : {}) : null))
@@ -1546,25 +1622,22 @@ function registerIpc(): void {
     dockPresence.setEnabled(on)
     return on
   })
+  ipcMain.handle(IPC.menuBarIcon, () => (isMac ? showsMenuBarIcon() : null))
+  ipcMain.handle(IPC.setMenuBarIcon, (_event, on: unknown) => {
+    if (!isMac) return null
+    if (typeof on !== 'boolean') return showsMenuBarIcon()
+    chooseMenuBarIcon(on)
+    if (on) tray.create(appIconChoice())
+    else tray.destroy()
+    return on
+  })
   ipcMain.handle(IPC.graphics, () => currentGraphics())
   ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
   ipcMain.on(IPC.restartApp, () => restartApp())
   ipcMain.on(IPC.openChat, (event, chat: OpenChatRequest) => {
     if (!chat || typeof chat !== 'object') return
     quickAsk.hide()
-    // A chat on a Hermes with a window of its own opens there (Quick Ask's Open in Conduit on it, a chat window's Open in Main Window).
-    const host = (typeof chat?.host === 'string' && chat.host) || farHost(event.sender.id)
-    const own = host ? dashboardBrowsers.get(host) : undefined
-    if (own && !own.isDestroyed()) {
-      if (own.isMinimized()) own.restore()
-      own.show()
-      own.focus()
-      const { host: _host, ...here } = chat
-      own.webContents.send(IPC.openChat, here)
-      return
-    }
-    showWindow()
-    mainWindow?.webContents.send(IPC.openChat, chat)
+    openChatIn(chat, farHost(event.sender.id))
   })
   ipcMain.handle(IPC.openChatWindow, (_event, chat: unknown) => {
     const request = chat as ChatWindowRequest | null
@@ -1734,12 +1807,13 @@ function registerIpc(): void {
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
     if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
-    const data = bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    const image = nativeImage.createFromBuffer(data)
+    const image = nativeImage.createFromBuffer(sentBytes(bytes))
     if (image.isEmpty()) return false
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
     return true
   })
+  // A card as a PNG, drawn again whole from what the chat's window has of it.
+  ipcMain.handle(IPC.cardPicture, (_event, html: unknown, width: unknown) => cardPicture(CARD_PICTURE_ADDRESS, html, width))
   ipcMain.on(IPC.copyText, (_event, text: unknown) => {
     if (typeof text === 'string') clipboard.writeText(text)
   })
@@ -1915,6 +1989,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.guestClassicGrant, (_event, owner: string, bot: string) => outcome(() => guests.classicGrant(owner, bot)))
   ipcMain.handle(IPC.guestClassicSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string) =>
     outcome(() => guests.classicSend(owner, chat, bot, text, marker)))
+  ipcMain.handle(IPC.guestLiveStart, (_event, owner: string, call: string, bot: string, marker: string, offer: string) =>
+    outcome(() => guests.liveStart(owner, call, bot, marker, offer)))
+  ipcMain.handle(IPC.guestLiveOn, (_event, owner: string, call: string) => outcome(() => guests.liveOn(owner, call)))
+  ipcMain.handle(IPC.guestLiveEnd, (_event, owner: string, call: string) => outcome(() => guests.liveEnd(owner, call)))
+  ipcMain.handle(IPC.guestLiveSend, (_event, owner: string, chat: string, bot: string, text: string, marker: string, call: string, delegation: string) =>
+    outcome(() => guests.liveSend(owner, chat, bot, String(text ?? ''), marker, call, delegation)))
   ipcMain.handle(IPC.guestBots, (_event, owner: string) => outcome(() => guests.bots(owner)))
   ipcMain.handle(IPC.guestChats, (_event, owner: string, bot: string) => outcome(() => guests.chats(owner, bot)))
   ipcMain.handle(IPC.guestPage, (_event, owner: string, chat: string, before?: number) =>
@@ -1927,8 +2007,19 @@ function registerIpc(): void {
       : null,
     typeof sendId === 'string' && sendId ? sendId.slice(0, 64) : null)))
   ipcMain.handle(IPC.guestCancelSend, (_event, owner: string, sendId: string) => { guests.cancelSend(String(owner ?? ''), String(sendId ?? '')) })
-  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string) =>
-    outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''))))
+  ipcMain.handle(IPC.guestStage, (_event, owner: string, name: string, mime: string, base64: string, to: unknown) => {
+    const place = to && typeof to === 'object' ? (to as { chat?: unknown; bot?: unknown; share?: unknown; voice?: unknown }) : null
+    return outcome(() => guests.stage(owner, String(name ?? ''), String(mime ?? ''), String(base64 ?? ''),
+      typeof place?.chat === 'string' && typeof place.bot === 'string' ? { chat: place.chat, bot: place.bot, voice: place.voice === true, ...(typeof place.share === 'string' ? { share: place.share } : {}) } : undefined))
+  })
+  ipcMain.handle(IPC.guestStaged, (_event, owner: string, chat: string, bot: string) => {
+    try { return guests.staged(owner, String(chat ?? 'new'), String(bot ?? '')) } catch { return [] }
+  })
+  ipcMain.handle(IPC.guestMoveStaged, (_event, owner: string, uploads: unknown, chat: string, bot: string) => {
+    try {
+      guests.moveStaged(owner, Array.isArray(uploads) ? uploads.filter((u): u is string => typeof u === 'string') : [], String(chat ?? 'new'), String(bot ?? ''))
+    } catch { /* left or revoked: gone with it */ }
+  })
   ipcMain.handle(IPC.guestUnstage, (_event, owner: string, upload: string) => { try { guests.unstage(owner, String(upload ?? '')) } catch { /* gone */ } })
   ipcMain.handle(IPC.guestFile, async (_event, owner: string, file: GuestFileRow) => {
     try { return await guests.file(owner, file) } catch { return { kind: 'failed' } }
@@ -1950,6 +2041,12 @@ function registerIpc(): void {
     } catch { return 'failed' }
   })
   ipcMain.handle(IPC.guestSetNotify, (_event, owner: string, on: boolean) => guests.setNotify(owner, on === true))
+  ipcMain.handle(IPC.guestReminders, (_event, owner: string, action: unknown, id: unknown) =>
+    outcome(() => guests.reminders(String(owner ?? ''), typeof action === 'string' ? action as 'list' | 'pause' | 'resume' | 'delete' : 'list',
+      typeof id === 'string' ? id : undefined)))
+  ipcMain.handle(IPC.guestDismissReminder, (_event, owner: string, id: string) => {
+    try { guests.dismissReminder(String(owner ?? ''), String(id ?? '')) } catch { /* gone */ }
+  })
   ipcMain.handle(IPC.guestStop, (_event, owner: string, turn: string) => outcome(() => guests.stopTurn(owner, turn)))
   ipcMain.handle(IPC.guestAnswer, (_event, owner: string, turn: string, prompt: string, choice: string) =>
     outcome(() => guests.answer(owner, turn, prompt, choice)))
@@ -2199,7 +2296,7 @@ function registerIpc(): void {
     const file = hostFileName(name)
     const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
     if (picked.canceled || !picked.filePath) return false
-    await writeFile(picked.filePath, bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from((bytes as ArrayBufferView).buffer))
+    await writeFile(picked.filePath, sentBytes(bytes))
     return true
   })
   // Save a Kanban task's attachment (the board's own download link) where the person picks.
@@ -2591,7 +2688,7 @@ if (!app.requestSingleInstanceLock()) {
     watchDeviceReports(() => send(IPC.deviceReportsChanged, null))
     createWindow()
     applyAppIcon(appIconChoice())
-    tray.create(appIconChoice())
+    if (!isMac || showsMenuBarIcon()) tray.create(appIconChoice())
     for (const name of HOTKEY_NAMES) hotkeys[name].register(hotkeyAccelerator(name))
     showHotkeys()
     startUpdates(state => {

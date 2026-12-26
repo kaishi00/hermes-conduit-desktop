@@ -20,6 +20,7 @@ import { askedInChat, rowCards } from '../state/needsYou'
 import { useCommands } from '../state/useCommands'
 import { useAgents } from '../state/useAgents'
 import { useChatTasks } from '../state/useChatTasks'
+import { chatsOpened } from '../state/chatOpens'
 import type { ChatTask } from '../state/chatTasks'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { useFollowUps, usePredictions } from '../state/usePredictions'
@@ -52,6 +53,7 @@ import { PlanDock } from './PlanDock'
 import { chatPlan } from '../state/plan'
 import { BackgroundWorkDock } from './BackgroundWorkDock'
 import { ControlDock } from './ControlDock'
+import { DockMotion } from './DockMotion'
 import { ChatQueueDock } from './ChatQueueDock'
 import { LiveWorkDock } from './LiveWorkDock'
 import { useLiveWork } from '../state/useLiveWork'
@@ -71,8 +73,9 @@ import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
 import { SharedBrowserPanel } from './SharedBrowser'
+import { BrowserElsewhere } from './BrowserElsewhere'
 import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
-import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useAwayBrowsers, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { ReviewChatContext } from './ReviewChanges'
 import { CardChatContext, useCardChat, useCardTapCapabilities } from '../state/cardActions'
@@ -243,6 +246,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     chat,
     loading,
     chatOpening,
+    switching,
     error,
     chatGone,
     send,
@@ -274,6 +278,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     seekRow,
     react,
     liveSession,
+    shownSession,
     noteCorrection,
     removeNote,
     setFolder,
@@ -348,7 +353,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     [waiting.rows, profile, chat.storedId, request.id, chat.liveId]
   )
   const commands = useCommands(profile, connected, chatOpening)
-  const delegates = useAgents(chat.liveId, connected, running)
+  const delegates = useAgents(chat.liveId, connected, running, profile)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, profile, connected, running)
   const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], savedOrder), '', profile ?? 'default'), [roster.bots, savedOrder, profile])
@@ -485,10 +490,13 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     }
   }, [embedded])
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
+  // A bot whose browser task goes on in this window while its chat is off screen.
+  const awayBrowsers = useAwayBrowsers()
   const chatBrowser = useChatBrowser({
     bot: browserBot,
-    sessionId: chat.liveId ?? null,
+    sessionId: shownSession,
     liveSession,
+    open: chat.storedId ? { storedId: chat.storedId, ...(headerTitle ? { title: headerTitle } : {}), ...(botChat ? { botChat: true } : {}) } : undefined,
     panelShown: shownTab === 'browser',
     onReveal: () => openTab('browser'),
     onAsk: ask => {
@@ -839,8 +847,13 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
-      const n = showSpec(spec)
       const ref = chatRef.current
+      /** The chat for the main window to open: this one docked, or a window of its own closed since. */
+      const opens = () => {
+        const storedId = chatRef.current.storedId ?? (request.fresh ? '' : request.id)
+        return { storedId, profile, title: chatRef.current.title, host, ...(botChat ? { botChat: true } : {}), ...(storedId ? {} : { fresh: true }) }
+      }
+      const n = showSpec(spec, opens())
       trackNotification(n, {
         tag: spec.tag,
         kind: meta.kind,
@@ -851,23 +864,21 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         shownAt: Date.now()
       })
       n.onclick = () => {
-        const live = chatRef.current.liveId
         // In the main window's side panel: the chat comes forward in the main window, as its pane's button does.
         if (embedded) {
           place?.onShow?.()
           return
         }
         // Docked: the main window comes back with this chat docked again, wherever it was since.
-        if (docked) {
-          const storedId = chatRef.current.storedId ?? (request.fresh ? '' : request.id)
-          window.conduit.openChat({ storedId, profile, title: chatRef.current.title, host, ...(botChat ? { botChat: true } : {}), ...(storedId ? {} : { fresh: true }) })
-        }
-        else if (live) void window.conduit.chatWindowOf(live, true)
+        if (docked) window.conduit.openChat(opens())
+        // Its own window, found by its session or, while that's still opening, by the chat it was opened for.
+        else void window.conduit.chatWindowOf(chatRef.current.liveId ?? request.id, true, [chatRef.current.storedId, request.id].filter((id): id is string => !!id))
       }
     },
     [docked, request.id, request.fresh, profile, host, botChat, embedded, place]
   )
   const turnReplies = useRef(new TurnReplies())
+  useEffect(() => void (connected || turnReplies.current.disconnected()), [connected])
   useEffect(
     () =>
       window.conduit.onEvent(event => {
@@ -915,12 +926,14 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       }
     } else visible = document.hasFocus()
     if (!visible) return
-    const ref = chatRef.current
-    const base = [ref.liveId, ref.storedId, request.id].filter((id): id is string => !!id)
-    if (!base.length) return
-    const list = chatReadIds(base, waitingRowsRef.current)
-    closeCompletionNotificationsForSessions(list, notificationScope(host, profile))
+    const idsNow = () => [chatRef.current.liveId, chatRef.current.storedId, request.id].filter((id): id is string => !!id)
+    if (!idsNow().length) return
+    closeCompletionNotificationsForSessions(chatReadIds(idsNow(), waitingRowsRef.current), notificationScope(host, profile))
     if (!connected) return
+    // Told once the chat is open, under the ids it settles on, rather than at each id its open learns.
+    await chatsOpened()
+    const base = idsNow()
+    const list = chatReadIds(base, waitingRowsRef.current)
     const key = `${normalizeHost(host)}\u0000${profileKey(profile)}\u0000${base.slice().sort().join('\u0000')}`
     if (reportedRead.current === key || reportingRead.current === key) return
     reportingRead.current = key
@@ -1272,7 +1285,9 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           }
         />
         )}
-        <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+        <DockMotion chatKey={request.id}>
+          <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+        </DockMotion>
         <FileLinks.Provider value={fileLinks}>
           <ReviewChatContext.Provider value={reviewChat}>
           <CardChatContext.Provider value={cardChat}>
@@ -1280,8 +1295,10 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           <WorkLinks.Provider value={workLinkActions}>
             <ConnectionActionsContext.Provider value={connectionActions}>
               <LiveTranscript
+                coordinatorRows={workItem?.coordinatorRows}
                 store={transcriptStore}
                 chatId={request.id || undefined}
+                switching={switching}
                 loading={loading}
                 error={error}
                 requests={openRequests}
@@ -1335,51 +1352,56 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           />
         ) : null}
         {calls ? chatCall.view({ requests: openRequests, everyRequest: requests, onSend }) : null}
-        <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
-        <BackgroundWorkDock
-          agents={delegates.agents}
-          running={running}
-          chatKey={request.id}
-          steer={delegates.steer}
-          stop={delegates.stop}
-          tail={delegates.tail}
-          processes={delegates.processes}
-          kill={delegates.kill}
-          tasks={chatTasks.tasks}
-          bots={roster.bots}
-          onTasksChanged={() => void chatTasks.refresh()}
-          onOpenTask={place?.onOpenTask}
-        />
-        <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
-        {takeover ? (
-          <div className="takeover-offer" role="status">
-            <span>{openElsewhereMessage(owner(takeover.surface))}</span>
-            <button
-              className="primary"
-              disabled={takeover.busy || !connected}
-              onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
-            >
-              {t('Take over this chat')}
-            </button>
-          </div>
-        ) : null}
-        {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
-        <LiveWorkDock work={liveWork} running={running} />
-        <ChatQueueDock
-          rows={queue}
-          chatKey={request.id}
-          busyMode={running ? busyMode : undefined}
-          onSendNow={sendQueuedNow}
-          onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
-          onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
-          onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
-          onCancel={cancelQueued}
-          onDiscard={discardLost}
-          onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
-        />
+        <DockMotion chatKey={request.id}>
+          {embedded ? null : <BrowserElsewhere tasks={awayBrowsers} here={shownTab === 'browser' ? chatBrowser.key : null} />}
+          <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
+          <BackgroundWorkDock
+            agents={delegates.agents}
+            running={running}
+            chatKey={request.id}
+            steer={delegates.steer}
+            stop={delegates.stop}
+            tail={delegates.tail}
+            processes={delegates.processes}
+            kill={delegates.kill}
+            tasks={chatTasks.tasks}
+            bots={roster.bots}
+            onTasksChanged={() => void chatTasks.refresh()}
+            onOpenTask={place?.onOpenTask}
+          />
+          <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
+          {takeover ? (
+            <div className="takeover-offer" role="status">
+              <span>{openElsewhereMessage(owner(takeover.surface))}</span>
+              <button
+                className="primary"
+                disabled={takeover.busy || !connected}
+                onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
+              >
+                {t('Take over this chat')}
+              </button>
+            </div>
+          ) : null}
+          {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
+          <LiveWorkDock work={liveWork} running={running} />
+          <ChatQueueDock
+            rows={queue}
+            chatKey={request.id}
+            busyMode={running ? busyMode : undefined}
+            onSendNow={sendQueuedNow}
+            onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+            onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
+            onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
+            onCancel={cancelQueued}
+            onDiscard={discardLost}
+            onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
+          />
+        </DockMotion>
         <Composer
           pluginSessions={[chat.liveId ?? '', storedId ?? '']}
           pluginPrimary={!embedded}
+          chooseBusyMode
+          filesInterrupt={status.sessionAuthority === true}
           fieldId={embedded ? 'beside-composer-input' : undefined}
           compressing={compressing}
           browserPage={chatBrowser.viewing}

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isPanePick, keepChatRef, notificationTitleFor, type ChatRef, placedNotification, plainLine, requestNotification, showNotification, showSpec, turnNotification, TurnReplies, untitledAsNone } from '../src/renderer/src/state/notifications'
+import { isPanePick, keepChatRef, namedByBot, notificationTitleFor, type ChatRef, placedNotification, plainLine, requestNotification, showNotification, showSpec, turnNotification, TurnReplies, turnTells, untitledAsNone } from '../src/renderer/src/state/notifications'
+import type { PageNotice } from '../src/shared/ipc'
 
 describe('notifications', () => {
   it("keeps a chat's ref under the bot it opened in, not the next pick's", () => {
@@ -40,14 +41,14 @@ describe('notifications', () => {
   it('tells a finished turn with its reply as one plain line', () => {
     expect(turnNotification('live-1', { text: '**Done.** See the table:\n\n| a | b |\n```\ncode\n```\nMEDIA:/tmp/x.ogg', status: 'complete' }, { storedId: 's1', title: 'Trip' })).toEqual({
       title: 'Trip',
-      body: 'Done. See the table: a b',
+      body: 'Done. See the table: a b 📎 x.ogg',
       tag: 'turn-live-1'
     })
   })
 
   it('titles a reply in an untitled chat by its bot, as the phone does', () => {
     expect(turnNotification('l', { text: 'Done.', status: 'complete' }, { storedId: 's', bot: 'Kaleb' })).toMatchObject({ title: 'Kaleb', body: 'Done.' })
-    expect(turnNotification('l', { text: 'Done.', status: 'complete' }, { storedId: 's', title: 'Trip', bot: 'Kaleb' })).toMatchObject({ title: 'Trip' })
+    expect(turnNotification('l', { text: 'Done.', status: 'complete' }, { storedId: 's', title: 'Trip', bot: 'Kaleb' })).toMatchObject({ title: 'Trip · Kaleb' })
     expect(turnNotification('l', { status: 'error', error: 'Model overloaded' }, { storedId: 's', bot: 'Kaleb' })).toMatchObject({ title: 'Kaleb' })
   })
 
@@ -61,6 +62,26 @@ describe('notifications', () => {
     expect(requestNotification({ id: 'r', method: 'approval', sessionId: 'l', params: { description: 'x' }, receivedAt: 0 }, { storedId: 's', title: 'Untitled chat' }).title).toBe('Needs your OK')
   })
 
+  it("says which bot replied in its Bot Chat, which Hermes titles the same for every bot", () => {
+    const chat = { storedId: 's', title: 'Bot Chat', bot: 'Herta' }
+    expect(turnNotification('l', { text: 'On it.', status: 'complete' }, chat)).toMatchObject({ title: 'Herta', body: 'On it.' })
+    expect(requestNotification({ id: 'r', method: 'approval', sessionId: 'l', params: { description: 'x' }, receivedAt: 0 }, chat).title).toBe('Needs your OK · Herta')
+    expect(placedNotification({ title: 'Herta', body: 'Done.', tag: 't' }, 'W3 · Fix the export', chat).title).toBe('W3 · Fix the export · Herta')
+    // A workstream's chat goes by its name, without the code after it.
+    expect(turnNotification('l', { text: 'Done.' }, { storedId: 's', title: 'Fix the export · 6e69f0b9322f', bot: 'Herta' })?.title).toBe('Fix the export · Herta')
+    // A chat the user named so in part keeps its name.
+    expect(untitledAsNone('Bot Chat ideas')).toBe('Bot Chat ideas')
+  })
+
+  it('names the bot once, last, where a long title can’t push it out, and never a main bot nobody named', () => {
+    expect(namedByBot('Trip', 'Herta')).toBe('Trip · Herta')
+    expect(namedByBot('Herta', 'herta')).toBe('Herta')
+    expect(namedByBot('W3 · Herta', 'Herta')).toBe('W3 · Herta')
+    expect(namedByBot('Trip', 'Hermes')).toBe('Trip')
+    expect(namedByBot('Trip', undefined)).toBe('Trip')
+    expect(namedByBot('a'.repeat(200), 'Herta')).toBe(`${'a'.repeat(59)}… · Herta`)
+  })
+
   it('says a failure, and stays quiet about a stop', () => {
     expect(turnNotification('l', { status: 'error', error: 'Model overloaded' }, undefined)).toMatchObject({ title: 'Hermes', body: 'Model overloaded' })
     expect(turnNotification('l', { status: 'interrupted' }, undefined)).toBeNull()
@@ -71,7 +92,44 @@ describe('notifications', () => {
     expect(turnNotification('l', { text: '  *NO_REPLY*\n', status: 'complete' }, undefined)).toBeNull()
     expect(turnNotification('l', { text: 'Done.\n\n[SILENT]', status: 'complete' }, undefined)).toMatchObject({ body: 'Done.' })
     expect(turnNotification('l', { text: 'I stayed [SILENT] there.', status: 'complete' }, undefined)).toMatchObject({ body: 'I stayed [SILENT] there.' })
-    expect(turnNotification('l', { text: '', status: 'complete' }, undefined)).toMatchObject({ body: 'Replied.' })
+  })
+
+  it('never tells only that something replied: a turn with no words sent none', () => {
+    const herta = { storedId: 's', title: 'Bot Chat', bot: 'Herta' }
+    for (const chat of [undefined, herta]) {
+      expect(turnNotification('l', { text: '', status: 'complete' }, chat)).toBeNull()
+      // The dashboard lost the Hermes a forwarded turn runs in (owner_forward.py): the turn still runs there.
+      expect(turnNotification('l', { text: '' }, chat)).toBeNull()
+    }
+    expect(turnTells({ text: '' }, 'Said on the way.')).toBe(true)
+    expect(turnTells({ status: 'interrupted', text: 'Half' })).toBe(false)
+    // A reply it can't put in words: told where it came from, not by "Hermes" alone.
+    expect(turnNotification('l', { text: '---', status: 'complete' }, herta)).toMatchObject({ title: 'Herta', body: 'Replied.' })
+    expect(turnNotification('l', { text: '---', status: 'complete' }, undefined)).toBeNull()
+  })
+
+  it('says a failure as Hermes told it, whichever way, and never drops one', () => {
+    const body = (payload: object) => turnNotification('l', { status: 'error', ...payload }, undefined)?.body
+    expect(body({ error: 'Model overloaded', text: 'x' })).toBe('Model overloaded')
+    // The session authority's: no `error`, the account of it is the turn's text.
+    expect(body({ text: 'The provider refused the key.', outcome: 'failed' })).toBe('The provider refused the key.')
+    expect(body({ text: 'The first half of', partial: true })).toBe('The turn failed.')
+    expect(body({ text: '', error: '' })).toBe('The turn failed.')
+  })
+
+  it('names a sent file, a card or a page, and never the host path', () => {
+    const chat = { storedId: 's', bot: 'Herta' }
+    const says = (text: string) => turnNotification('l', { text, status: 'complete' }, chat)?.body
+    expect(says('MEDIA:/root/out/chart one.png')).toBe('📎 chart one.png')
+    expect(says('Here it is:\n\nMEDIA:/root/out/report.pdf')).toBe('Here it is: 📎 report.pdf')
+    expect(says('See MEDIA:/root/out/chart.png')).toBe('See 📎 chart.png')
+    expect(says('::preview{file="/root/out/page.html"}')).toBe('📎 page.html')
+    expect(says('MEDIA:/root/.hermes/cache/doc_0123456789ab_Invoice.pdf')).toBe('📎 Invoice.pdf')
+    expect(says('MEDIA:/root/.hermes/cache/img_0123456789ab.png')).toBe('📎 PNG')
+    expect(says('![](/root/out/shot.png)')).toBe('📎 shot.png')
+    expect(says('```py\nprint(1)\n```')).toBe('print(1)')
+    expect(says('::conduit-board{id="cb-0123456789ab"}')).toBe('🗂 Card')
+    expect(says('<div>hi</div>')).toBe('🗂 Page')
   })
 
   it('reads a Bot Chat turn that ends with no text by the reply it streamed last', () => {
@@ -127,6 +185,28 @@ describe('notifications', () => {
     ])).toBe('Streamed.')
   })
 
+  it('shows no reply cut by a lost connection, and the next one whole', () => {
+    const run = (events: Array<{ type: string; payload?: unknown }>) => {
+      const replies = new TurnReplies()
+      return events.map(e => replies.note({ ...e, session_id: 'x' })).find(Boolean)?.streamed
+    }
+    const cut = [
+      { type: 'message.start' },
+      { type: 'message.delta', payload: { text: 'Before.' } },
+      { type: 'session.replay_gap', payload: {} },
+      { type: 'message.delta', payload: { text: 'lf a sentence.' } }
+    ]
+    const end = { type: 'message.complete', payload: { text: '' } }
+    expect(run([...cut, end])).toBe('')
+    const dropped = new TurnReplies()
+    dropped.note({ type: 'message.start', session_id: 'x' }, 1000)
+    dropped.note({ type: 'message.delta', session_id: 'x', payload: { text: 'Before.' } })
+    dropped.disconnected()
+    dropped.note({ type: 'message.delta', session_id: 'x', payload: { text: 'lf a sentence.' } })
+    expect(dropped.note({ ...end, session_id: 'x' })).toEqual({ streamed: '', startedAt: 1000 })
+    expect(run([...cut, { type: 'tool.start' }, { type: 'message.delta', payload: { text: 'All done.' } }, end])).toBe('All done.')
+  })
+
   it('says when a turn started, and nothing for a turn it never saw start', () => {
     const replies = new TurnReplies()
     expect(replies.note({ type: 'message.start', session_id: 'a' }, 1000)).toBeNull()
@@ -158,8 +238,8 @@ describe('notifications', () => {
   it('titles a finished turn with where its chat lives, as the phone does', () => {
     const spec = { title: 'x', body: 'Done.', tag: 'turn-s' }
     const ref = (title?: string): ChatRef => ({ title, bot: 'Cortana' }) as ChatRef
-    expect(placedNotification(spec, 'Conduit', ref('Fix the login bug')).title).toBe('Conduit · Fix the login bug')
-    expect(placedNotification(spec, 'Daily digest', ref(undefined)).title).toBe('Daily digest')
+    expect(placedNotification(spec, 'Conduit', ref('Fix the login bug')).title).toBe('Conduit · Fix the login bug · Cortana')
+    expect(placedNotification(spec, 'Daily digest', ref(undefined)).title).toBe('Daily digest · Cortana')
     expect(placedNotification(spec, 'Daily digest', ref('Daily digest · Nov 29 08:00'))).toBe(spec)
     expect(placedNotification(spec, 'W3 · Fix the export', ref('Cortana')).title).toBe('W3 · Fix the export · Cortana')
     expect(placedNotification(spec, '', ref('Trip'))).toBe(spec)
@@ -171,24 +251,21 @@ describe('showNotification', () => {
 
   function stub(permission: NotificationPermission) {
     const order: string[] = []
-    const made: { title: string; options: NotificationOptions }[] = []
-    class FakeNotification {
-      static permission = permission
-      constructor(title: string, options: NotificationOptions) {
-        order.push('shown')
-        made.push({ title, options })
-      }
+    const made: Omit<PageNotice, 'id'>[] = []
+    const show = ({ id: _id, ...notice }: PageNotice) => {
+      order.push('shown')
+      made.push(notice)
     }
     const notified = vi.fn(() => order.push('notified'))
-    vi.stubGlobal('Notification', FakeNotification)
-    vi.stubGlobal('window', { conduit: { notified } })
+    vi.stubGlobal('Notification', { permission })
+    vi.stubGlobal('window', { conduit: { notified, notice: { show, close: vi.fn(), onEvent: vi.fn() } } })
     return { order, made, notified }
   }
 
   it('asks for attention once, after the notification is shown', () => {
     const { order, made, notified } = stub('granted')
     showNotification('Missed call from Furina', { body: 'About the trip', tag: 'missed-1' })
-    expect(made).toEqual([{ title: 'Missed call from Furina', options: { body: 'About the trip', tag: 'missed-1' } }])
+    expect(made).toEqual([{ title: 'Missed call from Furina', body: 'About the trip', tag: 'missed-1', silent: false }])
     expect(notified).toHaveBeenCalledTimes(1)
     expect(order).toEqual(['shown', 'notified'])
   })
@@ -196,7 +273,7 @@ describe('showNotification', () => {
   it("shows a spec's notification with sound and asks for attention with it", () => {
     const { made, notified } = stub('granted')
     showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })
-    expect(made[0]).toEqual({ title: 'Furina', options: { body: 'Done.', tag: 'turn-1', silent: false } })
+    expect(made[0]).toEqual({ title: 'Furina', body: 'Done.', tag: 'turn-1', silent: false })
     expect(notified).toHaveBeenCalledTimes(1)
   })
 
@@ -214,7 +291,7 @@ describe('showNotification', () => {
     })
     const { made } = stub('granted')
     showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })
-    expect(made[0]).toEqual({ title: 'Furina', options: { body: 'Done.', tag: 'turn-1', silent: true } })
+    expect(made[0]).toEqual({ title: 'Furina', body: 'Done.', tag: 'turn-1', silent: true })
     expect(played).toHaveLength(1)
     expect(played[0]).toMatch(/notification-lantern/)
     stub('denied')

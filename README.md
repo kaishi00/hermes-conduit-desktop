@@ -24,7 +24,7 @@ pop a chat or a bot out into its own window (right-click it and choose
 Conduit), ask from anywhere with Quick Ask, call your bot with the phone's voice modes (or from anywhere, in a small window,
 with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
-on the Mac), so approvals and finished replies still reach you as
+on the Mac, where Settings > Windows & startup can hide its icon), so approvals and finished replies still reach you as
 notifications, and its icon (the taskbar button on Windows, the Dock on the
 Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, as
 Settings > Notifications > App icon badge picks. Settings > Windows & startup > Open at Sign-In starts it there with your
@@ -198,7 +198,15 @@ offline Vosk speech model (download one when prompted; this is the same
 model used for wake phrases). If no local voice is available, use text chat.
 Only text goes to the shared bot. The person running it can read that text,
 including in Private chats. Mute pauses the microphone, Interrupt skips
-playback, and End call returns to chat. Use Stop to cancel a running turn.
+playback, and End call, or saying "hang up", returns to chat. Use Stop to cancel a running turn.
+
+**Live calls for family guests.** When a bot's owner turns on Live calls
+(Settings > Multiplayer > Guests, or while sharing the bot), its guests also see
+Live call. The owner's Hermes makes a GPT-Live call on its own OpenAI API key,
+which OpenAI bills by the minute; the key never reaches the guest. What the
+guest asks runs as their own chat message, with the usual permissions and
+buttons for anything that needs an OK. Saying
+"hang up" or taking back access ends the call.
 
 ![Bots in Conduit for desktop](docs/media/bots.webp)
 

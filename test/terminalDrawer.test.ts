@@ -8,6 +8,8 @@ import { endTerminal, resetTerminalEnds, terminalEndKey } from '../src/renderer/
 const focus = vi.fn()
 const http = vi.fn()
 type MockTerminal = {
+  input(data: string): void
+  options: { disableStdin?: boolean }
   buffer: { active: { type: 'normal' | 'alternate' } }
   scrollPages: ReturnType<typeof vi.fn>
   inputs: string[]
@@ -23,6 +25,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
+    constructor(readonly options: { disableStdin?: boolean }) {}
     cols = 80
     rows = 24
     buffer = { active: { type: 'normal' as 'normal' | 'alternate' } }
@@ -87,15 +90,15 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mount(code = false) {
+async function mount(code = false, botTurn = 0) {
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = (await import(/* @vite-ignore */ path)) as { TerminalDrawer: (props: unknown) => null }
   const panePath = '../src/renderer/src/components/KeptPane.tsx'
   const { KeptPane } = (await import(/* @vite-ignore */ panePath)) as { KeptPane: (props: { away: boolean; children: React.ReactNode }) => null }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const render = (code: boolean, folded = false, away = false) => {
-    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
+  const render = (code: boolean, folded = false, away = false, turn = botTurn) => {
+    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: turn })
     act(() => root.render(createElement(KeptPane, { away, children })))
   }
   render(code)
@@ -245,6 +248,52 @@ describe('Code and the Workbench share the terminal drawer', () => {
     page('down')
     expect(pageKeys()).toEqual([])
     expect(terminals[0]!.inputs).toEqual(['\x1b[5~'])
+    act(() => root.unmount())
+  })
+
+  it('keeps input off until the current socket opens and never replays blocked keys', async () => {
+    http.mockResolvedValue(list('chosen'))
+    const first = deferred<{ ok: true; id: string }>()
+    const next = deferred<{ ok: true; id: string }>()
+    const liveOpen = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(next.promise)
+    Object.assign(window.conduit, { liveOpen })
+    const { host, root } = await mount(true)
+    const term = terminals[0]!
+    const status = () => host.querySelector('.bench-terminal [role=status]')?.textContent
+    const opened = (id: string) => act(() => {
+      for (const listener of liveListeners) listener({ type: 'open', id })
+    })
+    const input = () => sent.mock.calls.filter(([, frame]) => JSON.parse(frame).type === 'input')
+    expect.soft(status()).toContain('Connecting…')
+    expect.soft(term.options.disableStdin).toBe(true)
+    term.input('a')
+    await act(async () => first.resolve({ ok: true, id: 'first' }))
+    term.input('b')
+    expect.soft(input()).toEqual([])
+    expect.soft(status()).toContain('Connecting…')
+    opened('first')
+    expect(status()).toBeUndefined()
+    expect(term.options.disableStdin).toBe(false)
+    term.input('c')
+    expect(input()).toEqual([['first', JSON.stringify({ type: 'input', data: 'c' })]])
+    sent.mockClear()
+    act(() => {
+      for (const listener of liveListeners) listener({ type: 'close', id: 'first', code: 4403 })
+    })
+    expect(status()).toContain('Terminal disconnected.')
+    expect(term.options.disableStdin).toBe(true)
+    term.input('d')
+    act(() => buttons(host, 'Reconnect')[0]!.click())
+    await act(async () => next.resolve({ ok: true, id: 'next' }))
+    opened('first')
+    term.input('e')
+    expect(status()).toContain('Connecting…')
+    expect(input()).toEqual([])
+    opened('next')
+    term.input('f')
+    expect(input()).toEqual([['next', JSON.stringify({ type: 'input', data: 'f' })]])
+    expect(terminals).toHaveLength(1)
+    expect(liveOpen).toHaveBeenCalledTimes(2)
     act(() => root.unmount())
   })
 
@@ -745,6 +794,18 @@ describe('Code terminal controls', () => {
     expect(host.textContent).not.toContain('two')
     expect(tabs(host)).toHaveLength(1)
     expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
+    act(() => root.unmount())
+  })
+
+  it('starts on the shell in another folder after a chat showed the bot’s commands, and shows them when the timeline lands on one', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root, render } = await mount(false, 2)
+    const shell = () => host.querySelector('.bench-terminal:not([hidden])')
+    expect(shell()).not.toBeNull()
+    render(false, false, false, 0)
+    expect(shell()).not.toBeNull()
+    render(false, false, false, 1)
+    expect(shell()).toBeNull()
     act(() => root.unmount())
   })
 })

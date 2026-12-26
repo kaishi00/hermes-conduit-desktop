@@ -291,6 +291,8 @@ export type RpcOutcome<T = unknown> = { ok: true; result: T } | { ok: false; err
 /** What main of hermes-conduit-notifier holds: nulls when GitHub didn't answer. */
 export interface PluginRelease {
   version: string | null
+  /** channels.yaml's `stable`: the version everyone on Stable versions only goes up to, when it's newer than their build's. */
+  stable: string | null
   changelog: string | null
 }
 
@@ -366,6 +368,9 @@ export interface ConduitApi {
   /** The Mac's Hide from the Dock while every window is closed (main/dockPresence.ts); null off the Mac. */
   hideDock(): Promise<boolean | null>
   setHideDock(on: boolean): Promise<boolean | null>
+  /** The Mac's icon in the menu bar (desktop issue 2135); null off the Mac. */
+  menuBarIcon(): Promise<boolean | null>
+  setMenuBarIcon(on: boolean): Promise<boolean | null>
   /** Settings › Graphics (desktop#816): whether Conduit draws with the graphics card, and Restart Now. */
   graphics(): Promise<GraphicsState>
   setGraphics(on: boolean): Promise<GraphicsState>
@@ -538,6 +543,8 @@ export interface ConduitApi {
   saveBytes(name: string, bytes: ArrayBuffer): Promise<boolean>
   /** Puts a picture's bytes (PNG or JPEG) on the system clipboard as a picture; false when they aren't one the system reads. */
   copyImage(bytes: ArrayBuffer): Promise<boolean>
+  /** A card's page as a PNG at twice its size, drawn whole at `width` CSS pixels; null when it couldn't be. */
+  cardPicture(html: string, width: number): Promise<Uint8Array | null>
   /**
    * Saves a Kanban task's attachment where the person picks, streamed from
    * the board's /attachments/{id}. 'saved', 'cancelled', or what went wrong.
@@ -798,6 +805,13 @@ export interface ConduitApi {
     /** A button on it, or a click: only the page that showed it hears. */
     onAction(listener: (action: CallNoticeAction) => void): () => void
   }
+  /** Every other system notification a page shows, made by the main process so a click in Windows' Notification Center is heard (main/pageNotice.ts). */
+  notice: {
+    show(notice: PageNotice): void
+    close(id: string): void
+    /** A click on one, or its going away: only the page that showed it hears. */
+    onEvent(listener: (event: PageNoticeEvent) => void): () => void
+  }
   window: {
     minimize(): void
     toggleMaximize(): void
@@ -941,6 +955,9 @@ export const IPC = {
   callNoticeShow: 'conduit:call-notice-show',
   callNoticeClose: 'conduit:call-notice-close',
   callNoticeAction: 'conduit:call-notice-action',
+  noticeShow: 'conduit:notice-show',
+  noticeClose: 'conduit:notice-close',
+  noticeEvent: 'conduit:notice-event',
   requests: 'conduit:requests',
   requestsChanged: 'conduit:requests-changed',
   answerRequest: 'conduit:answer-request',
@@ -998,6 +1015,8 @@ export const IPC = {
   browserVaultMenu: 'conduit:browser-vault-menu',
   browserZoomMenu: 'conduit:browser-zoom-menu',
   browserNote: 'conduit:browser-note',
+  browserAway: 'conduit:browser-away',
+  browserShowAway: 'conduit:browser-show-away',
   screenWindows: 'conduit:screen-windows',
   screenWindowsChanged: 'conduit:screen-windows-changed',
   noteScreenViewer: 'conduit:note-screen-viewer',
@@ -1042,6 +1061,11 @@ export const IPC = {
   guestTurns: 'conduit:guest-turns',
   guestClassicGrant: 'conduit:guest-classic-grant',
   guestClassicSend: 'conduit:guest-classic-send',
+  guestLiveStart: 'conduit:guest-live-start',
+  guestLiveOn: 'conduit:guest-live-on',
+  guestLiveEnd: 'conduit:guest-live-end',
+  guestLiveSend: 'conduit:guest-live-send',
+  guestLiveOver: 'conduit:guest-live-over',
   localTalk: 'conduit:local-talk',
   localTalkEvent: 'conduit:local-talk-event',
   wakeRelease: 'conduit:wake-release',
@@ -1066,10 +1090,16 @@ export const IPC = {
   guestInvite: 'conduit:guest-invite',
   guestStage: 'conduit:guest-stage',
   guestUnstage: 'conduit:guest-unstage',
+  guestStaged: 'conduit:guest-staged',
+  guestMoveStaged: 'conduit:guest-move-staged',
+  guestStagedChanged: 'conduit:guest-staged-changed',
   guestFile: 'conduit:guest-file',
   guestAvatar: 'conduit:guest-avatar',
   guestSaveFile: 'conduit:guest-save-file',
   guestSetNotify: 'conduit:guest-set-notify',
+  guestReminders: 'conduit:guest-reminders',
+  guestDismissReminder: 'conduit:guest-dismiss-reminder',
+  guestReminder: 'conduit:guest-reminder',
   pairStart: 'conduit:pair-start',
   pairConfirm: 'conduit:pair-confirm',
   pairCancel: 'conduit:pair-cancel',
@@ -1104,6 +1134,7 @@ export const IPC = {
   openHostPageInBrowser: 'conduit:open-host-page-in-browser',
   saveBytes: 'conduit:save-bytes',
   copyImage: 'conduit:copy-image',
+  cardPicture: 'conduit:card-picture',
   saveKanbanAttachment: 'conduit:save-kanban-attachment',
   saveChatExport: 'conduit:save-chat-export',
   keptRpc: 'conduit:kept-rpc',
@@ -1145,6 +1176,8 @@ export const IPC = {
   setLinksOpenIn: 'conduit:set-links-open-in',
   hideDock: 'conduit:hide-dock',
   setHideDock: 'conduit:set-hide-dock',
+  menuBarIcon: 'conduit:menu-bar-icon',
+  setMenuBarIcon: 'conduit:set-menu-bar-icon',
   graphics: 'conduit:graphics',
   setGraphics: 'conduit:set-graphics',
   restartApp: 'conduit:restart-app',
@@ -1348,6 +1381,24 @@ export interface CallNotice {
   /** The buttons' words. */
   answer: string
   decline: string
+}
+
+/** A page's system notification (main/pageNotice.ts). */
+export interface PageNotice {
+  id: string
+  /** A newer one with the same tag takes its place. */
+  tag: string
+  title: string
+  body: string
+  silent: boolean
+  /** The chat a click opens once the page that showed it has gone. */
+  chat?: OpenChatRequest
+}
+
+/** A click on a page's notification, or its going away. */
+export interface PageNoticeEvent {
+  id: string
+  what: 'click' | 'close'
 }
 
 /** What was done on a call's notification: a button, a click on it (which opens the window on the banner), or it went away unanswered. */

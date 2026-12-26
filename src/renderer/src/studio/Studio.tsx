@@ -2,11 +2,12 @@
  * The Studio window: the productions the person opened, and one production
  * with its Stage, its Cut and the person's changes beside them.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { STUDIO_FPS, isTechnicalRole, onWork, shownState, type AgentView, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
+import { ApprovalNote, ApproveButton, cutApproval, useApproval } from './approvals'
 import { Plan } from './Plan'
 import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
@@ -250,6 +251,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [more, setMore] = useState(false)
   // the side panel folds away so the footage gets the width; the choice stays
   const [sideOpen, setSideOpen] = useState(() => localStorage.getItem(SIDE) !== '0')
+  // once shown, the panel stays mounted while folded, so the Room's chat is there, not loaded again, when it opens
+  const [sideSeen, setSideSeen] = useState(sideOpen)
+  if (sideOpen && !sideSeen) setSideSeen(true)
   // the width the person dragged the side panel to (a full chat needs room); none: the usual width
   const [sideW, setSideW] = useState<number | null>(() => Number(localStorage.getItem(SIDE_W)) || null)
   const widen = (w: number | null) => {
@@ -450,6 +454,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Ic n="panel" s={16} />
         </button>
       </header>
+      <CutApprovalNote v={v} shown={shownCut} />
       {moving ? (
         <div className={moving.error ? 'problem' : 'film-home'} role="status">
           {moving.error ?? (moving.to === 'host' ? t('Moving the film to your Hermes host…') : t('Moving the film to this computer…'))}
@@ -535,7 +540,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} onWidth={widen} shownKey={shownCut?.key} /> : <span />}
+        {sideSeen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} onWidth={widen} shownKey={shownCut?.key} away={!sideOpen} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
       {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}
@@ -567,32 +572,38 @@ export function clock(frames: number, fps: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
 
+/** The cut Approve cut approves: the Working Cut as the window shows it (`shown`, which may be one a newer cut waits behind). */
+const cutOnScreen = (v: StudioView, shown: CutState | undefined) => (shown?.key ? shown : v.cuts.working)
+
 /** Approves the Working Cut as it plays; once every shot in it is approved, says so instead. */
-/** Approves the Working Cut as the window shows it (`shown`, which may be one a newer cut waits behind). */
 function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }) {
-  const [error, setError] = useState('')
-  const cut = shown?.key ? shown : v.cuts.working
-  // a broken shot can't be approved, so it doesn't keep the button up
-  const items = (cut?.items ?? []).filter(it => !it.broken)
-  if (!items.length) return null
-  const approved = items.every(it => v.scenes[it.id]?.approved === it.hash)
-  if (approved)
-    return (
-      <span className="chip approved-chip" title={t('Every shot in the Working Cut is approved')}>
-        <Ic n="check" s={13} />
-        {t('Approved')}
-      </span>
-    )
+  const it = cutApproval(v, cutOnScreen(v, shown))
+  const a = useApproval(v, it)
+  const box = useRef<HTMLSpanElement>(null)
+  // the button had the keyboard's place: its word takes it over, or Tab would start from the top again
+  const had = useRef(false)
+  useLayoutEffect(() => {
+    if (a.approved && had.current) box.current?.querySelector<HTMLElement>('.approved-chip')?.focus()
+    had.current = !a.approved && !!box.current?.contains(document.activeElement)
+  })
+  if (!it) return null
   return (
-    <button
-      className="outline"
-      title={error || t('Approve every shot as the Working Cut plays it now')}
-      onClick={() => void host().act(v.id, { op: 'approve-cut', key: cut?.key }).then(r => setError(r.error ?? ''))}
-    >
-      <Ic n="check" s={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />
-      {t('Approve cut')}
-    </button>
+    <span className="approve-cut" ref={box} role="status">
+      {a.approved ? (
+        <span className="chip approved-chip" tabIndex={-1} title={t('Every shot in the Working Cut is approved')}>
+          <Ic n="check" s={13} />
+          {t('Approved')}
+        </span>
+      ) : (
+        <ApproveButton a={a} icon className="outline" label={t('Approve cut')} title={t('Approve every shot as the Working Cut plays it now')} />
+      )}
+    </span>
   )
+}
+
+/** Under the header: why the cut wasn't approved, or that a Hermes host still has it. */
+function CutApprovalNote({ v, shown }: { v: StudioView; shown: CutState | undefined }) {
+  return <ApprovalNote a={useApproval(v, cutApproval(v, cutOnScreen(v, shown)))} className="strip-note" />
 }
 
 export function SceneSetup({ v }: { v: StudioView }) {
