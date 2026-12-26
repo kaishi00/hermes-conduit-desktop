@@ -223,6 +223,20 @@ describe('guest Live call', () => {
     }
   })
 
+  it('hangs up right after a request was handed over', async () => {
+    const f = setup()
+    await f.call.start()
+    f.peer.become('connected')
+    f.say({ type: 'session.input_transcript.delta', delta: "What's the weather?" })
+    f.say({ type: 'session.delegation.created', delegation: { id: 'item_1', target: 'client' } })
+    await vi.advanceTimersByTimeAsync(LATE_WORDS_MS)
+    f.say({ type: 'session.input_transcript.delta', delta: 'hang up' })
+    f.say({ type: 'session.delegation.created', delegation: { id: 'item_2', target: 'client' } })
+    await vi.advanceTimersByTimeAsync(HANG_UP_MS + LATE_WORDS_MS)
+    expect(f.phases.at(-1)).toBe('over:hung_up')
+    expect(f.request).toHaveBeenCalledExactlyOnceWith("What's the weather?", MARKER, f.call.id, 'item_1')
+  })
+
   it('never takes the end of a talked-over sentence for a hang-up', async () => {
     const f = setup()
     await f.call.start()

@@ -51,7 +51,8 @@ export class HeardWords {
     // Words that finish a line the voice cut into: it has no end yet, and they don't start as new ones do
     // (the transcript puts the space first in words that go on).
     const open = !/[.!?\u3002\uFF01\uFF1F\u061F\u2026]\s*$/.test(this.said) && !/^[\p{Lu}\p{Ll}]/u.test(text)
-    const goesOn = near && (!this.voice.trim() || open)
+    // What was handed over is done with: only words that plainly go on belong to it.
+    const goesOn = near && ((!this.voice.trim() && last >= 0) || open)
     // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
     this.said = goesOn || (this.said && open) ? this.said + text : text
     if (goesOn && last >= 0) this.lines[last] += text
