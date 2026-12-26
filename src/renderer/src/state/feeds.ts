@@ -64,6 +64,8 @@ export interface FeedSummary {
   inboxDot: FeedInboxDot | null
   /** How many of its unread reports the Inbox badge counts, as the host counts them; every one without the setting. */
   dotUnread: number
+  /** Whether the user lets Hermes file its own reports in it; null from a plugin without that. */
+  hermesReports: boolean | null
   latest: { title: string; severity: FeedSeverity; at: number } | null
   /** The path its senders post to; null when the listener can't reach its profile. */
   path: string | null
@@ -84,6 +86,8 @@ export interface FeedReport {
   severity: FeedSeverity
   links: FeedLink[]
   read: boolean
+  /** One Hermes filed itself, by the host's own mark (`by`), never by what the text says. */
+  byHermes: boolean
 }
 
 export interface FeedListener {
@@ -120,6 +124,7 @@ export function parseFeed(raw: unknown): FeedSummary | null {
     criticalUnread: num(raw.critical_unread, 0),
     inboxDot: INBOX_DOTS.includes(raw.inbox_dot as FeedInboxDot) ? (raw.inbox_dot as FeedInboxDot) : null,
     dotUnread: num(raw.dot_unread, num(raw.unread, 0)),
+    hermesReports: typeof raw.hermes_reports === 'boolean' ? raw.hermes_reports : null,
     latest: latest ? { title: str(latest.title), severity: severity(latest.severity), at: seconds(latest.at) ?? 0 } : null,
     path: typeof raw.path === 'string' && raw.path ? raw.path : null
   }
@@ -148,8 +153,20 @@ export function parseReport(raw: unknown): FeedReport | null {
     body: str(raw.body),
     severity: severity(raw.severity),
     links: (Array.isArray(raw.links) ? raw.links : []).map(parseLink).filter((link): link is FeedLink => link !== null),
-    read: raw.read === true
+    read: raw.read === true,
+    byHermes: raw.by === 'hermes'
   }
+}
+
+/** The line the host ends a report of Hermes' own with, for an app that doesn't know `by`. */
+const HERMES_SIGNED = '*Filed by Hermes*'
+const HERMES_FOOTER = `\n\n${HERMES_SIGNED}`
+
+/** A report's text as it's drawn: without that line, since the app says who filed it in its own words. */
+export function shownBody(report: FeedReport): string {
+  if (!report.byHermes) return report.body
+  if (report.body === HERMES_SIGNED) return ''
+  return report.body.endsWith(HERMES_FOOTER) ? report.body.slice(0, -HERMES_FOOTER.length) : report.body
 }
 
 export function parseListener(raw: unknown): FeedListener {
@@ -528,10 +545,11 @@ export const plainPreview = (body: string) =>
 /** A token shown in a list: its last four characters. */
 export const maskedToken = (token: string) => '•'.repeat(12) + token.slice(-4)
 
-/** Ask Hermes's draft about a report, as the phone's feedReportPrompt; `intro` is the translated first line, `severityTitle` the severity's name. */
-export function reportPrompt(report: FeedReport, intro: string, severityTitle: string): string {
+/** Ask Hermes's draft about a report, as the phone's feedReportPrompt; `intro` is the translated first line, `severityTitle` the severity's name, `filedBy` who filed it when that's Hermes. */
+export function reportPrompt(report: FeedReport, intro: string, severityTitle: string, filedBy = ''): string {
   const lines = [intro, '', `${report.title} (${severityTitle})`]
-  const body = report.body.trim()
+  if (filedBy) lines.push(filedBy)
+  const body = shownBody(report).trim()
   if (body) lines.push('', body.slice(0, 4000))
   for (const link of report.links) lines.push(link.title === link.url ? link.url : `${link.title}: ${link.url}`)
   lines.push('')
