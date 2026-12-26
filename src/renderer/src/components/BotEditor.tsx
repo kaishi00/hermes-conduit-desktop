@@ -350,7 +350,7 @@ export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved, o
   const color = keptColor(draft.color)
 
   return (
-    <main className="settings bot-editor">
+    <main aria-label={t('Edit Bot')} className="settings bot-editor">
       <div className="pset">
         <div className="pulse-head">
           <button className="staged-remove" aria-label={t('Back')} title={t('Back')} onClick={onClose}>

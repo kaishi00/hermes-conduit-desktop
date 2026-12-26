@@ -936,6 +936,20 @@ jobs:
               systems, platform-only APIs without a fallback
             - Security: credential handling, input validation, injection
               vectors, secrets in logs
+            - Keyboard and screen reader (CONTRIBUTING.md has the rules): for
+              a change to what's on screen, ask what a screen reader hears and
+              where the keyboard is after each action. Each of these is a
+              major finding when ordinary use meets it: something only the
+              mouse can do, a control with no name, focus left nowhere after
+              a close, a submit or a refusal, focus taken out of a draft,
+              something that waits on the user or fails without being
+              announced, or text that streams, ticks or comes from history
+              inside a live region. A secret or a tool's raw output that is
+              announced is major too. Menus (role="menu") and sheets
+              (aria-modal) get their keys from state/overlayKeys.ts: don't
+              ask for handlers of their own. Never say it works with NVDA,
+              JAWS, Narrator or VoiceOver: a review reads code, and only
+              hearing it shows that.
             - Connected features: this app follows the iPhone app
               (hermes-conduit) and draws what the plugin
               (hermes-conduit-notifier) sends; logic both apps need goes in

@@ -63,6 +63,36 @@ feature is never held or narrowed for it (Eric, 2026-11-11).
     pnpm test
     pnpm build
 
+A change to what's on screen, after `pnpm build:demo`:
+
+    pnpm test:demo
+    pnpm test:keyboard
+
+## Keyboard and screen reader
+
+Everything the mouse can do, the keyboard can, and what matters is said out
+loud once. CI's `pnpm test:keyboard` uses the demo by keyboard alone; add a
+step when you add a way through the app.
+
+- **Names.** Every control has one, starting with the words on it. Two that say
+  the same (Approve) name what they act on.
+- **Focus.** After a close, an answer, a refusal or another section it is
+  somewhere real: what opened it, the next thing to do, or the message box.
+  Never take it out of a draft. A focused button that turns `disabled` loses
+  it: use `HeldButton` while something is sent.
+- **Menus and sheets.** Give a menu `role="menu"` and a sheet
+  `aria-modal="true"`: `state/overlayKeys.ts` does the arrows, Tab, Escape's way
+  back and the rest. Don't write another one.
+- **Said out loud.** The transcript is no live region. `state/replyAnnouncer.ts`
+  says a finished reply once; a card that waits on the user says itself
+  (`state/requestArrival.ts`); an error has `role="alert"`. Never announce what
+  streams or ticks, a chat's history, a tool's raw output or a secret.
+- **Contrast themes.** Windows drops fills and shadows. What only those show
+  (on, selected, where a card ends) needs an edge under `forced-colors`.
+
+The checks see what the page offers a screen reader, not what one says. A PR
+says it was heard only if someone listened, and with which one.
+
 ## Reviews
 
 Two opencode reviewers review every PR, as in the phone's and the plugin's

@@ -216,6 +216,7 @@ import { WorkstreamsGuide } from './components/WorkstreamsGuide'
 import { ExampleThread } from './components/ExampleWork'
 import { guideTitle } from './components/Discovery'
 import { askGuide, noteWorkOpened } from './state/discovery'
+import { focusIfNowhere, useSectionFocus } from './state/sectionFocus'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
@@ -742,6 +743,7 @@ function Shell({
     // Studio opens a window, never a section of this one
     return first === 'studio' ? 'chats' : first
   })
+  useSectionFocus(section)
   // A chat's Kanban task opened from its line: Tasks > Board opens it on its board.
   const [taskFocus, setTaskFocus] = useState<TaskFocus | null>(null)
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
@@ -1483,6 +1485,8 @@ function Shell({
     botsSide && !!roster.bots?.length && (dockedChat ? docked?.bots === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
+  /** The Work panel's card whose chat was opened over the list, for Back. */
+  const workOpener = useRef<HTMLElement | null>(null)
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
   const [beside, setBeside] = useState<BesideChat | null>(null)
   // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
@@ -5260,7 +5264,7 @@ function Shell({
             )}
             {dockedChat ? <DockedChatPane key={dockedChat.host} chat={dockedChat} frame={dockedFrame} shown={dockedShown} onMoved={closeDocked} onCall={setDockedCalling} /> : null}
             {/* Kept while another dashboard's chat is docked over it, so coming back to it doesn't open it again. */}
-            <main className="chat" ref={chatPane} inert={!!codeRoot || !!dockedChat} style={dockedChat ? { display: 'none' } : undefined}>
+            <main className="chat" aria-label={title || t('Chat')} ref={chatPane} inert={!!codeRoot || !!dockedChat} style={dockedChat ? { display: 'none' } : undefined}>
               {showsTabStrip(tabs) && !selected.botChat ? (
                 <WorkspaceTabStrip tabs={tabs} label={tabLabel} showBots={tabsSpanBots} onPick={showTab} onClose={closeTab} onNewTab={newTab} />
               ) : null}
@@ -5638,7 +5642,12 @@ function Shell({
                     host={status.url ?? ''}
                     sessionAuthority={status.sessionAuthority === true}
                     connected={connected}
-                    onBack={() => keepWorkBeside(null)}
+                    onBack={() => {
+                      const from = workOpener.current
+                      keepWorkBeside(null)
+                      // Back on the card it was opened from, which waited behind it; else on the list's first one.
+                      focusIfNowhere(() => (from?.isConnected ? from : document.querySelector<HTMLElement>('.work-panel .work-card-head, .work-panel button')))
+                    }}
                     onOpenChat={() => {
                       keepWorkBeside(null)
                       setBotsSide(true)
@@ -5678,6 +5687,7 @@ function Shell({
                     onOpenChat={item => {
                       // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
                       if (inBotChat) {
+                        workOpener.current = document.activeElement as HTMLElement | null
                         keepWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                         return
                       }
@@ -5873,7 +5883,7 @@ function Shell({
             }}
           />
         ) : section === 'artifacts' ? (
-          <main className="needs artifacts-section">
+          <main className="needs artifacts-section" aria-label={t('Artifacts')}>
             <div className="needs-inner">
               <ArtifactsPanel
                 page
@@ -5905,7 +5915,7 @@ function Shell({
             </div>
           </main>
         ) : section === 'pulse' && shownPulseHost ? (
-          <main className="needs pulse-page docked-pulse">
+          <main className="needs pulse-page docked-pulse" aria-label={t('Pulse')}>
             {/* The chips sit over the frame on the page's own padding and column, so picking one moves nothing. */}
             <div className="docked-pulse-chips">
               <div className="needs-inner">
@@ -6227,7 +6237,7 @@ let lastPluginCapabilities: { url: string | undefined; capabilities: string[] } 
 function SettingsPane({ pane, children }: { pane: RefObject<HTMLElement | null>; children: ReactNode }) {
   return (
     <ScrollPane.Provider value={pane}>
-      <main className="settings" ref={pane}>
+      <main className="settings" aria-label={t('Settings')} ref={pane}>
         {children}
       </main>
     </ScrollPane.Provider>

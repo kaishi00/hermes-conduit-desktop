@@ -9,6 +9,7 @@ import { underSource } from '../state/voiceList'
 import { includedInAll, profileGroups, readClosedSections, readGroupByProfile, readLeftOut, shownInAll, writeClosedSections, writeGroupByProfile, writeLeftOut } from '../state/profileGroups'
 import { matchesBot } from '../state/botSearch'
 import { foldedKeyForSelection, sectionFolded, sectionRows, startOfDay, timeLabel, type ChatRow, type UnreadProfile } from '../state/chats'
+import { focusIfNowhere } from '../state/sectionFocus'
 import { keptRosters, type Bot } from '../state/bots'
 import { BotAvatar } from './BotsHome'
 import { t } from '@shared/i18n'
@@ -48,6 +49,12 @@ import { fileChat } from '../state/chatMenu'
 import { hostName } from '../state/hostNames'
 import { CHAT_CATEGORY_RENAMED, CHAT_CATEGORY_RENAMED_STORAGE, ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './ManageCategoriesSheet'
 import { sessionReference } from '../state/sessionRef'
+
+/** A rename done or left by its key: the field goes, and its row has the keyboard again. */
+function backToRow(field: HTMLElement) {
+  const row = field.closest('.row-wrap')
+  focusIfNowhere(() => row?.querySelector<HTMLElement>('button.row'))
+}
 
 const EXPANDED_NESTS = 'conduit.expanded-nests'
 /** The Pinned section's key (sectionRows'): filed pins stay there and name no category. */
@@ -1518,8 +1525,9 @@ export function ChatList({
                     value={renaming!.title}
                     onChange={e => rowHandlers.rename(match.row.id, e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') rowHandlers.finishRename(true)
-                      else if (e.key === 'Escape') rowHandlers.finishRename(false)
+                      if (e.key !== 'Enter' && e.key !== 'Escape') return
+                      backToRow(e.currentTarget)
+                      rowHandlers.finishRename(e.key === 'Enter')
                     }}
                     onBlur={() => rowHandlers.finishRename(true)}
                   />
@@ -2170,8 +2178,9 @@ const ChatRowItem = memo(function ChatRowItem({
           value={renameTitle}
           onChange={e => on.rename(row.id, e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') on.finishRename(true)
-            else if (e.key === 'Escape') on.finishRename(false)
+            if (e.key !== 'Enter' && e.key !== 'Escape') return
+            backToRow(e.currentTarget)
+            on.finishRename(e.key === 'Enter')
           }}
           onBlur={() => on.finishRename(true)}
         />

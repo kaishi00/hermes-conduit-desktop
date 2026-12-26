@@ -655,7 +655,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
 
   return (
     <ScrollPane.Provider value={pane}>
-      <main className="needs pulse-page" ref={pane}>
+      <main aria-label={t('Pulse')} className="needs pulse-page" ref={pane}>
         {view !== 'feed' ? (
           <div className="needs-inner">
             {view === 'settings' ? (

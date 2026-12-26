@@ -393,7 +393,7 @@ export function KanbanBoard({ connected, bots: ownBots, tiles = [], hostBadge, s
   const count = (name: string) => columns.find(column => column.name === name)?.tasks.length ?? 0
 
   return (
-    <main className="board">
+    <main aria-label={t('Board')} className="board">
       <div className="board-main">
       <div className="board-head">
         {segment}

@@ -17,6 +17,7 @@ import { doneTips, holdTips, retireTip, useTip } from '../state/tips'
 import { WORK, shownTitle, workPath, type WorkItem, type WorkSnapshot } from '../state/work'
 import { shortName } from '../state/workSide'
 import { parseWorkSettings } from '../state/workSettings'
+import { focusIfNowhere } from '../state/sectionFocus'
 import { DiscoverySpace } from './Discovery'
 import { Icon } from './icons'
 
@@ -60,6 +61,7 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   const [failed, setFailed] = useState(false)
   const [says, setSays] = useState<string | null>(null)
   const [played, setPlayed] = useState(false)
+  const [asked, setAsked] = useState(0)
   const [offers, setOffers] = useState(false)
   const now = useRef({ step, drafting, readiness })
   now.current = { step, drafting, readiness }
@@ -121,6 +123,8 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   const farewell = () => {
     putAway()
     setStep(null)
+    // Its button went with it: back to the message box.
+    focusIfNowhere(() => pane.current?.querySelector<HTMLElement>('.composer-wrap textarea'))
   }
   useEffect(() => {
     if (!said) return
@@ -138,6 +142,7 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
         const next = place === 'botChat' && progress.current ? resumeStep(progress.current, snapshot?.items ?? []) : 'teaser'
         if (next === 'teaser') progress.current = null
         open(next)
+        setAsked(n => n + 1)
       }),
     [host, bot.profile, place, open, check, snapshot]
   )
@@ -405,9 +410,15 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
     }
   })()
   return (
-    <DiscoverySpace open={step !== null || said} away={away} stepKey={step ?? (said ? 'said' : 'none')}>
-      {body}
-    </DiscoverySpace>
+    <>
+      <DiscoverySpace open={step !== null || said} away={away} stepKey={step ?? (said ? 'said' : 'none')} asked={asked}>
+        {body}
+      </DiscoverySpace>
+      {/* Drawn from the start, so its words are heard: where the guide went. */}
+      <span className="sr-only" role="status">
+        {said ? says : ''}
+      </span>
+    </>
   )
 }
 

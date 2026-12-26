@@ -142,6 +142,149 @@ await check('moving to another bot reads none of its history aloud', async () =>
   expect((await focus()) === 'textarea: Message Atlas…', `the keyboard is on ${await focus()}`)
 })
 
+await check('back to Hermes, whose chat and messages are headings to jump between', async () => {
+  await page.locator('.bot-side-bot', { hasText: 'Hermes' }).first().focus()
+  await press('Enter')
+  await page.getByText('Good morning! Three things').first().waitFor()
+  const said = await page.locator('main.chat').evaluate(main => ({
+    name: main.getAttribute('aria-label'),
+    headings: [...main.querySelectorAll('[role="heading"]')].map(el => `${el.getAttribute('aria-level')} ${el.textContent}`)
+  }))
+  expect(said.name === 'Hermes', `the chat is called ${said.name}`)
+  expect(said.headings.includes('3 You') && said.headings.includes('3 Hermes'), `the headings are ${said.headings.join(', ')}`)
+})
+
+/** Opens a menu from `button` with Enter, goes through it, and leaves it with Escape. */
+async function throughMenu(button) {
+  await button.focus()
+  const from = await focus()
+  await press('Enter')
+  const lines = await page.locator('[role="menu"] [role^="menuitem"]:enabled').allInnerTexts()
+  expect(lines.length > 1, 'no menu opened')
+  const on = async (line, key) => {
+    const at = await focus()
+    expect(at === `button: ${line.trim()}`, `after ${key} the keyboard is on ${at}, not ${line}`)
+  }
+  await on(lines[0], 'opening it')
+  await press('ArrowDown')
+  await on(lines[1], 'Down')
+  await press('End')
+  await on(lines.at(-1), 'End')
+  await press('ArrowDown')
+  await on(lines[0], 'Down on the last line')
+  await press('Escape')
+  expect((await page.locator('[role="menu"]').count()) === 0, 'Escape left the menu open')
+  expect((await focus()) === from, `Escape left the keyboard on ${await focus()}, not ${from}`)
+}
+await check("the chat's menu and a message's menu work by the arrow keys, and Escape goes back to their buttons", async () => {
+  await throughMenu(page.locator('main.chat .chat-head-toggle[aria-label="More"]').first())
+  await throughMenu(page.locator('.assistant button[aria-haspopup="menu"][aria-label="More"]').last())
+})
+
+await check("a menu's second page keeps the keyboard", async () => {
+  await page.locator('main.chat .chat-head-toggle[aria-label="More"]').first().focus()
+  await press('Enter')
+  await press('c')
+  expect((await focus()).startsWith('button: Category'), `"c" went to ${await focus()}`)
+  await press('Enter')
+  expect((await focus()).startsWith('button: ‹ Category'), `inside it the keyboard is on ${await focus()}`)
+  await press('Escape')
+  expect((await focus()) === 'button: More', `Escape left the keyboard on ${await focus()}`)
+})
+
+await check('the suggestions name the choice the keys are on', async () => {
+  await box.focus()
+  await page.keyboard.type('/')
+  const choice = () => box.evaluate(el => document.getElementById(el.getAttribute('aria-activedescendant') ?? '')?.textContent ?? null)
+  await page.locator('.slash-suggestions').waitFor()
+  const first = await choice()
+  await press('ArrowDown')
+  const second = await choice()
+  expect(first && second && first !== second, `the field names ${first}, then ${second}`)
+  await press('Escape')
+  expect((await choice()) === null, 'the field still names a choice with the list closed')
+  await box.fill('')
+})
+
+await check('a workstream opened from the Work panel goes back to its card', async () => {
+  await page.locator('button[aria-label^="Show side panel"]').first().focus()
+  await press('Enter')
+  const card = page.getByRole('button', { name: /^W1/ }).first()
+  await card.focus()
+  const from = await focus()
+  await press('Enter')
+  const back = page.locator('aside.beside-chat').getByRole('button', { name: 'Back' })
+  await back.waitFor()
+  await page.waitForTimeout(500)
+  await back.focus()
+  await press('Enter')
+  await page.waitForTimeout(500)
+  expect((await focus()) === from, `the keyboard is on ${await focus()}, not ${from}`)
+  await page.locator('button[aria-label^="Hide side panel"]').first().click()
+})
+
+await check('the introduction to workstreams says itself when asked for, and gives the keyboard back', async () => {
+  await page.locator('main.chat .chat-head-toggle[aria-label="More"]').first().focus()
+  await press('Enter')
+  await press('End')
+  await press('Enter')
+  await page.locator('.discovery h2').first().waitFor()
+  await page.waitForTimeout(400)
+  expect((await focus()) === 'section: Discover Workstreams', `the keyboard is on ${await focus()}`)
+  await heard()
+  await page.getByRole('button', { name: 'Not now' }).focus()
+  await press('Enter')
+  expect((await heard()).some(words => words.includes('Discover Workstreams')), 'where it went was not announced')
+  expect((await focus()).startsWith('textarea'), `after Not now the keyboard is on ${await focus()}`)
+})
+
+await check('a section opened by its shortcut has the keyboard', async () => {
+  await box.focus()
+  await press('Control+,')
+  await page.waitForTimeout(300)
+  expect((await focus()) === 'main: Settings', `the keyboard is on ${await focus()}`)
+  await press('Control+2')
+  await page.waitForTimeout(500)
+  expect((await focus()).startsWith('textarea'), `back in Chats the keyboard is on ${await focus()}`)
+})
+
+const row = page.locator('.chatlist .row-wrap').first()
+const rowMenu = row.locator('button[aria-haspopup="menu"][aria-label="More"]')
+await check('a chat’s row: its menu, a rename left by Escape, and Delete’s question all give the keyboard back', async () => {
+  await throughMenu(rowMenu)
+  const pick = async name => {
+    await rowMenu.focus()
+    await press('Enter')
+    await page.getByRole('menuitem', { name }).first().focus()
+    await press('Enter')
+  }
+  await pick(/^Rename/)
+  expect((await focus()) === 'input: Rename', `Rename put the keyboard on ${await focus()}`)
+  await press('Escape')
+  expect(await row.locator('button.row').evaluate(el => el === document.activeElement), `after the rename the keyboard is on ${await focus()}`)
+  await pick(/^Delete/)
+  const sheet = page.locator('[role="dialog"][aria-modal="true"]')
+  await sheet.waitFor()
+  const about = await sheet.evaluate(el => (el.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).join(' '))
+  expect(about.includes('cannot be undone'), `the question is described by "${about}"`)
+  for (let i = 0; i < 5; i++) {
+    await press('Tab')
+    expect(await sheet.evaluate(el => el.contains(document.activeElement)), `Tab left the question for ${await focus()}`)
+  }
+  await press('Escape')
+  expect((await focus()) === 'button: More', `after Cancel the keyboard is on ${await focus()}`)
+})
+
+await check('Keyboard Shortcuts keeps Tab inside and goes back to the message box', async () => {
+  await box.focus()
+  await press('Control+/')
+  await page.locator('[role="dialog"][aria-modal="true"]').waitFor()
+  await press('Tab', 3)
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]')), `Tab went to ${await focus()}`)
+  await press('Escape')
+  expect((await focus()).startsWith('textarea'), `after it the keyboard is on ${await focus()}`)
+})
+
 await browser.close()
 demo.close()
 if (problems.length) {

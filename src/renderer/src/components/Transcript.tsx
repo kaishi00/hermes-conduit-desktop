@@ -1365,9 +1365,14 @@ const Item = memo(function Item({
                   {[...inboundAuthor.name.trim()][0]?.toUpperCase() || '?'}
                 </span>
               )}
-              <span className="reply-name">{inboundAuthor.name}</span>
+              <span className="reply-name" role="heading" aria-level={3}>{inboundAuthor.name}</span>
             </span>
-          ) : null}
+          ) : (
+            // Not drawn: a screen reader's heading keys go from message to message, and this says whose it is.
+            <span className="sr-only message-by" role="heading" aria-level={3}>
+              {t('You')}
+            </span>
+          )}
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote, item.key)} /> : null}
           {parts ? <QuotedParts name={author} parts={parts.parts} onJump={quote => jump(quote, item.key)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
@@ -1415,7 +1420,7 @@ const Item = memo(function Item({
                 {author.trim().charAt(0).toUpperCase() || 'H'}
               </span>
             )}
-            <span className="reply-name">{author}</span>
+            <span className="reply-name" role="heading" aria-level={3}>{author}</span>
           </div>
           {followedUp ? (
             <span className="followed-up">

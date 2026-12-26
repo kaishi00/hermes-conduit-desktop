@@ -672,6 +672,8 @@ export function Composer({
   const tagging = choices.length && !picked && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
   const tagged = tagging ? filterMentionChoices(choices, tagging.query).slice(0, 8) : []
   const pickedTag = tagged[Math.min(highlight, tagged.length - 1)]
+  /** Which choice the open list's keys are on, or -1 with no list. */
+  const choiceAt = picked ? suggestions.indexOf(picked) : pickedTag ? tagged.indexOf(pickedTag) : -1
   const [mentionMenu, setMentionMenu] = useState(false)
   useEffect(() => {
     if (!mentionMenu) return
@@ -1496,11 +1498,13 @@ export function Composer({
           <FileViewer file={{ staged: viewing }} name={displayName(viewing.name)} onClose={closeViewer} />
         ) : null}
         {picked ? (
-          <div className="slash-suggestions" role="listbox" aria-label={t('Slash commands')}>
+          <div className="slash-suggestions" id={`${fieldId}-list`} role="listbox" aria-label={t('Slash commands')}>
             {suggestions.map((command, i) => (
               <button
                 key={command.name}
+                id={`${fieldId}-choice-${i}`}
                 role="option"
+                tabIndex={-1}
                 aria-selected={command === picked}
                 className={command === picked ? 'active' : undefined}
                 onMouseDown={e => e.preventDefault()}
@@ -1514,11 +1518,13 @@ export function Composer({
           </div>
         ) : null}
         {pickedTag ? (
-          <div className="slash-suggestions mention-suggestions" role="listbox" aria-label={mentions ? t('Members') : t('Mention a Bot')}>
+          <div className="slash-suggestions mention-suggestions" id={`${fieldId}-list`} role="listbox" aria-label={mentions ? t('Members') : t('Mention a Bot')}>
             {tagged.map((choice, i) => (
               <button
                 key={`${choice.tag}-${i}`}
+                id={`${fieldId}-choice-${i}`}
                 role="option"
+                tabIndex={-1}
                 aria-selected={choice === pickedTag}
                 className={choice === pickedTag ? 'active' : undefined}
                 onMouseDown={e => e.preventDefault()}
@@ -1714,6 +1720,10 @@ export function Composer({
           rows={1}
           value={text}
           placeholder={placeholder}
+          // The suggestions' keys stay in the field, so it names the choice they're on: a screen reader says it.
+          aria-autocomplete="list"
+          aria-controls={choiceAt < 0 ? undefined : `${fieldId}-list`}
+          aria-activedescendant={choiceAt < 0 ? undefined : `${fieldId}-choice-${choiceAt}`}
           onChange={e => {
             setText(e.target.value)
             setCaret(e.target.selectionStart)

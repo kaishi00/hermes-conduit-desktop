@@ -61,6 +61,17 @@ a:hover {
   white-space: nowrap;
 }
 
+/* Said, never copied with the words around it. */
+.message-by {
+  user-select: none;
+}
+
+/* A section or a guide given the keyboard so a screen reader says its name: nothing to press, so no ring around it all. */
+main[tabindex='-1']:focus-visible,
+.discovery:focus-visible {
+  outline: none;
+}
+
 .ico {
   width: 18px;
   height: 18px;
@@ -23120,5 +23131,58 @@ html[data-window='pet'][data-platform='linux'] body {
   .discovery-step,
   .example-thread {
     animation: none;
+  }
+}
+
+/*
+ * A Windows contrast theme draws its own colors and drops fills and shadows: what only those showed gets an edge
+ * (a switch and its thumb, the choice that's on, a menu over the chat). Last, so it wins over the rules above.
+ */
+@media (forced-colors: active) {
+  .shortcuts-sheet,
+  .host-menu,
+  .conduit-select-menu,
+  .slash-suggestions {
+    background: Canvas !important;
+    backdrop-filter: none;
+    border: 1px solid CanvasText;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch'] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']::after {
+    top: 1px;
+    left: 1px;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']:checked {
+    background: Highlight;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']:checked::after {
+    background: HighlightText;
+  }
+
+  button:is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false'])),
+  .segmented .on {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :is(button, input, a, summary, [tabindex='0']):focus-visible {
+    outline: 3px solid CanvasText;
+    outline-offset: 1px;
+  }
+
+  [aria-disabled='true'],
+  button:disabled {
+    color: GrayText;
+    opacity: 1;
   }
 }
