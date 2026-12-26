@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from './hookHarness'
-import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, useSeesBotChat, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, useSeesBotChat, useShownBot, type BotsSeen } from '../src/renderer/src/state/botsUnread'
 
 const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
 const host = 'https://home.example'
@@ -67,6 +67,24 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     window.removeEventListener('conduit:bots-seen', listen)
     expect(told).toBe(1)
     expect(botUnread(loadBotsSeen(), host, { name: 'Atlas', botChatId: 'c1', lastActive: 3000 })).toBe(false)
+  })
+  it('knows the Bot Chat on screen once Hermes compacts it and the roster names its newest segment (issue 2568)', () => {
+    const bots = (tip: string) => [{ name: 'default', botChatId: 'd1' }, { name: 'Atlas', botChatId: tip }]
+    const shown = (selected: { id: string | null; profile?: string; botChat?: boolean }) => {
+      const hook = renderHook((p: { tip: string; selected: typeof selected }) => useShownBot(bots(p.tip), p.selected)?.name, { tip: 'seg-1', selected })
+      const before = hook.result()
+      hook.rerender({ tip: 'seg-2', selected })
+      const after = hook.result()
+      // Another chat of the same bot isn't its Bot Chat, whose reply still counts.
+      hook.rerender({ tip: 'seg-2', selected: { id: 'other', profile: 'Atlas' } })
+      const elsewhere = hook.result()
+      hook.unmount()
+      return [before, after, elsewhere]
+    }
+    expect(shown({ id: 'seg-1', profile: 'atlas', botChat: true })).toEqual(['Atlas', 'Atlas', undefined])
+    // Opened from a list that didn't say it's a Bot Chat.
+    expect(shown({ id: 'seg-1', profile: 'Atlas' })).toEqual(['Atlas', 'Atlas', undefined])
+    expect(shown({ id: null, profile: 'Atlas', botChat: true })).toEqual([undefined, undefined, undefined])
   })
   it('marks a Bot Chat read while it shows, as its activity moves and when it goes, and not while hidden', () => {
     vi.useFakeTimers()

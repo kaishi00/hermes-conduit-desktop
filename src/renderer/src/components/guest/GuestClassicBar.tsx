@@ -5,6 +5,8 @@ import type { WakeModelChoice } from '@shared/ipc'
 import { spokenText } from '../../state/voice'
 import { isClassicEndCommand } from '../../state/classicVoice'
 import { modelLangFor } from '../../state/wakeSettings'
+import { localVoices, voiceFor } from '../../state/localVoice'
+import { useGuestCalling } from '../../state/guestCalling'
 
 interface Props {
   owner: string
@@ -16,24 +18,6 @@ interface Props {
 }
 
 type Phase = 'ready' | 'checking' | 'download' | 'downloading' | 'busy' | 'starting' | 'listening' | 'waiting' | 'speaking' | 'muted' | 'failed'
-
-// Chromium may enumerate system voices asynchronously on first use. Never
-// leave the voice unset: its default may be a network service.
-async function localVoices() {
-  const synth = window.speechSynthesis
-  const current = synth.getVoices()
-  if (current.some(v => v.localService)) return current.filter(v => v.localService)
-  return new Promise<SpeechSynthesisVoice[]>(resolve => {
-    const finish = () => {
-      clearTimeout(timer)
-      synth.removeEventListener?.('voiceschanged', finish)
-      resolve(synth.getVoices().filter(v => v.localService))
-    }
-    const timer = setTimeout(finish, 2000)
-    if (synth.addEventListener) synth.addEventListener('voiceschanged', finish)
-    else finish()
-  })
-}
 
 /** A new guest chat. No dashboard, owner speech settings, cloud voice or provider fallback. */
 export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props) {
@@ -140,7 +124,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     }
     const voices = await localVoices()
     if (!live.current) return
-    voice.current = voices.find(v => v.lang.split('-')[0] === language().split('-')[0]) ?? voices[0] ?? null
+    voice.current = voiceFor(voices, language())
     if (!voice.current) return fail()
     await listen()
   }
@@ -148,6 +132,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   // The sealed lane rechecks each queued turn. Also stop an idle mic or long
   // playback if access is withdrawn while there are no new turns to check.
   const active = !['ready', 'failed', 'download', 'downloading', 'busy'].includes(phase)
+  useGuestCalling(active)
   useEffect(() => {
     if (!active) return
     let checking = false

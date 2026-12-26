@@ -6,7 +6,7 @@
  */
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import { IPC } from '../shared/ipc'
+import { IPC, type QuickAskWords } from '../shared/ipc'
 import { t } from '../shared/i18n'
 import { QUICK_ASK_FIELD_HEIGHT, QUICK_ASK_HEIGHT } from '../shared/quickAsk'
 import { confineNavigation } from './navigation'
@@ -25,6 +25,8 @@ export class QuickAsk {
   private height = QUICK_ASK_FIELD_HEIGHT
   /** A popped-out pet's bot to ask, until the page takes it (a window just made hasn't a page listening yet). */
   private aim: string | null = null
+  /** A question said to Voice Control, until the page takes it to send. */
+  private words: QuickAskWords | null = null
 
   /**
    * Shows it, or hides it when it's in front; `aim` runs just before it shows (the Hermes it asks, stage 2c).
@@ -42,6 +44,24 @@ export class QuickAsk {
     window.show()
     window.focus()
     window.webContents.send(IPC.quickAskShown)
+  }
+
+  /** Sends a question said to Voice Control and shows its answer, the keyboard staying where it is. */
+  send(words: QuickAskWords, aim?: (contents: Electron.WebContents) => void): void {
+    const window = this.ensure()
+    this.words = words
+    aim?.(window.webContents)
+    if (!window.isVisible()) {
+      this.place(window)
+      window.showInactive()
+    }
+    window.webContents.send(IPC.quickAskShown)
+  }
+
+  takeWords(): QuickAskWords | null {
+    const words = this.words
+    this.words = null
+    return words
   }
 
   /** The pet's bot it was opened to ask, once: the page takes it as it shows and as it first mounts. */

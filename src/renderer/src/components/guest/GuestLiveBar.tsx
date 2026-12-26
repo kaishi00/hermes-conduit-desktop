@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { GuestLiveCall, type LivePhase } from '../../state/guestLive'
+import { useGuestCalling } from '../../state/guestCalling'
 
 /** Why a Live call ended or didn't start, in the guest's words. `sent`: something they asked went into the chat. */
 export function liveOverText(reason: string | null, sent: boolean): string {
@@ -26,6 +27,7 @@ export function GuestLiveBar({ owner, bot, botName, request, stop, close }: {
 }) {
   const [{ phase, reason, sent }, setState] = useState<{ phase: LivePhase; reason: string | null; sent: boolean }>({ phase: 'ready', reason: null, sent: false })
   const [muted, setMuted] = useState(false)
+  useGuestCalling(phase !== 'ready' && phase !== 'over')
   const call = useRef<GuestLiveCall | null>(null)
   const next = useRef(request)
   next.current = request

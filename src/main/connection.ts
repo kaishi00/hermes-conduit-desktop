@@ -430,14 +430,17 @@ export class Connection {
   }
 
   /** What a call tells of a chat: its profile, the server requests still open, and the authority's prompts. */
-  private noteChat(params: Record<string, unknown>, result: unknown, askedAt: number): void {
+  private noteChat(method: string, params: Record<string, unknown>, result: unknown, askedAt: number): void {
     const row = result && typeof result === 'object' && !Array.isArray(result) ? (result as Record<string, unknown>) : null
     const ids = new Set(
       [params.session_id, row?.session_id, row?.stored_session_id].filter((id): id is string => typeof id === 'string' && id !== '')
     )
     if (typeof params.profile === 'string' && params.profile) for (const id of ids) this.noteProfile(id, params.profile)
     if (!row) return
-    let changed = this.reconcileOpenRequests(row, ids, askedAt)
+    // A standalone dashboard's Hermes (no session authority) leaves the list out of a resume when nothing is open, and has
+    // since it first sent these requests (upstream `_live_session_payload`), so there a resume without one says none is.
+    const open = row.open_requests ?? (method === 'session.resume' && this.status.sessionAuthority === false ? [] : undefined)
+    let changed = this.reconcileOpenRequests(open, ids, askedAt)
     if (Array.isArray(row.prompts) && this.status.sessionAuthority) {
       const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : typeof params.session_id === 'string' ? params.session_id : ''
       // A prompt that arrived while the snapshot was on its way is newer than the snapshot: it stays until the next one.
@@ -454,13 +457,13 @@ export class Connection {
 
   /**
    * Server requests a chat's snapshot no longer lists are no longer waiting: another viewer answered them, or their turn
-   * ended. Only a snapshot that carries `open_requests` says anything; an older gateway leaves it out, and its kept cards
-   * stay as they were. A request that arrived while the snapshot was on its way is newer than it, so it stays.
+   * ended. Without a list (`listed`) nothing is known and the kept cards stay as they were. A request that arrived while
+   * the snapshot was on its way is newer than it, so it stays.
    */
-  private reconcileOpenRequests(row: Record<string, unknown>, sessionIds: ReadonlySet<string>, askedAt: number): boolean {
-    if (!Array.isArray(row.open_requests)) return false
+  private reconcileOpenRequests(listed: unknown, sessionIds: ReadonlySet<string>, askedAt: number): boolean {
+    if (!Array.isArray(listed)) return false
     const open = new Set(
-      row.open_requests.map(entry => (entry && typeof entry === 'object' ? (entry as { id?: unknown }).id : undefined)).filter((id): id is string => typeof id === 'string')
+      listed.map(entry => (entry && typeof entry === 'object' ? (entry as { id?: unknown }).id : undefined)).filter((id): id is string => typeof id === 'string')
     )
     let changed = false
     for (const [id, waiting] of [...this.pending]) {
@@ -468,6 +471,24 @@ export class Connection {
       changed = this.pending.delete(id) || changed
     }
     return changed
+  }
+
+  /**
+   * A standalone dashboard's Hermes tells no other client when one answers a request (NousResearch/hermes-agent#136709),
+   * so its card would stay counted until the chat is opened again. The tool that asked ends, or its turn does, once it's
+   * answered: only then, and only for a chat with a card kept here, Hermes is asked which requests are still open
+   * (`session.events.since`, which always lists them). A failed read changes nothing.
+   */
+  private recheckRequests(client: JsonRpcGatewayClient, sessionId: string, seq: number | undefined): void {
+    if (![...this.pending.values()].some(w => !w.prompt && w.entry.sessionId === sessionId)) return
+    const askedAt = Date.now()
+    void client.request<{ open_requests?: unknown } | null>('session.events.since', { session_id: sessionId, last_seen: seq ?? Number.MAX_SAFE_INTEGER }, REPLAY_TIMEOUT_MS).then(
+      result => {
+        if (this.client !== client) return
+        if (this.reconcileOpenRequests(result?.open_requests, new Set([sessionId]), askedAt)) this.deps.onRequests?.(this.requests())
+      },
+      () => undefined
+    )
   }
 
   dropRequest(id: string): void {
@@ -962,7 +983,7 @@ export class Connection {
       throw error
     }
     if (method === 'session.resume') this.noteResumed(client, sent, result, authority)
-    this.noteChat(sent, result, askedAt)
+    this.noteChat(method, sent, result, askedAt)
     return result
   }
 
@@ -1454,6 +1475,9 @@ export class Connection {
           this.dropRequest(id)
           if (this.saved) this.deps.deviceCancel?.(this.saved.url, id)
         }
+      }
+      if (this.status.sessionAuthority === false && event.session_id && (event.type === 'tool.complete' || event.type === 'message.complete')) {
+        this.recheckRequests(client, event.session_id, event.seq)
       }
       // The session authority's approvals and questions: events to every viewer of the chat, no server request.
       if (event.type === 'approval.request' || event.type === 'clarify.request') {

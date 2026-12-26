@@ -210,6 +210,8 @@ buttons for anything that needs an OK. Saying
 
 ![Bots in Conduit for desktop](docs/media/bots.webp)
 
+**New to workstreams?** [Understanding Bot Mode](https://github.com/kaishi00/hermes-conduit/blob/main/docs/UNDERSTANDING_BOT_MODE.md) explains what they are, how they differ from Hermes' own delegation, and when to use which.
+
 Conduit talks to the web dashboard that comes with
 [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 (`hermes dashboard`, port 9119 by default). There's no Conduit server to

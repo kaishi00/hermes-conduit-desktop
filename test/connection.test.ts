@@ -1467,6 +1467,85 @@ describe('Needs you requests', () => {
     expect(h.connection.requests()).toEqual([expect.objectContaining({ id: 'srq-11', method: 'approval', sessionId: 'live-1' })])
   })
 
+  describe('a standalone dashboard, without the session authority (issue 2568)', () => {
+    const asked = (id: string, sessionId = 'live-1') => ({ jsonrpc: '2.0', id, method: 'clarify', params: { session_id: sessionId, question: 'Which?' } })
+    const says = (type: string, sessionId = 'live-1', seq = 9) => ({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, seq, payload: {} } })
+    async function standalone(ready: Record<string, unknown> = { session_authority: false }) {
+      const h = harness({ ready })
+      await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+      await tick()
+      return { h, socket: h.sockets[0]!, ids: () => h.connection.requests().map(r => r.id) }
+    }
+
+    it('lets go of a question answered elsewhere when the chat opens and its resume lists none open', async () => {
+      const { h, socket, ids } = await standalone()
+      socket.serverSends(asked('srq-40'))
+      socket.serverSends(asked('srq-41', 'live-2'))
+      await tick()
+      const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+      // Asked while the resume was on its way: newer than it.
+      socket.serverSends(asked('srq-42'))
+      await replyTo(socket, 'session.resume', { session_id: 'live-1', running: false, messages: [] })
+      await opened
+      expect(ids()).toEqual(['srq-41', 'srq-42'])
+    })
+
+    it('keeps its cards when another call, or a refused resume, says nothing of them', async () => {
+      const { h, socket, ids } = await standalone()
+      socket.serverSends(asked('srq-43'))
+      await tick()
+      const titled = h.connection.rpc('session.title', { session_id: 'live-1' })
+      await replyTo(socket, 'session.title', { session_id: 'live-1', title: 'x' })
+      await titled
+      const refused = h.connection.rpc('session.resume', { session_id: 'live-1' })
+      await replyTo(socket, 'session.resume', { error: { code: 4007, message: 'session not found' } })
+      await expect(refused).rejects.toThrow()
+      expect(ids()).toEqual(['srq-43'])
+    })
+
+    it('keeps its cards on the session authority, which always sends the list, when a resume has none', async () => {
+      const { h, socket, ids } = await standalone({ session_authority: true })
+      socket.serverSends(asked('srq-44'))
+      await tick()
+      const opened = h.connection.rpc('session.resume', { session_id: 'live-1' })
+      await replyTo(socket, 'session.resume', { session_id: 'live-1' })
+      await opened
+      socket.serverSends(says('tool.complete'))
+      await tick()
+      expect(ids()).toEqual(['srq-44'])
+      expect(sentFrames(socket).filter(f => f.method === 'session.events.since')).toEqual([])
+    })
+
+    it('asks what is still open once a tool or the turn ends, with the chat left closed', async () => {
+      const { h, socket, ids } = await standalone()
+      const rechecks = () => sentFrames(socket).filter(f => f.method === 'session.events.since')
+      // No card kept for the chat: nothing is asked.
+      socket.serverSends(says('tool.complete'))
+      socket.serverSends(asked('srq-45'))
+      socket.serverSends(asked('srq-46'))
+      await tick()
+      socket.serverSends(says('tool.complete', 'live-2'))
+      socket.serverSends(says('message.delta'))
+      expect(rechecks()).toEqual([])
+      socket.serverSends(says('tool.complete'))
+      expect(rechecks().map(f => f.params)).toEqual([{ session_id: 'live-1', last_seen: 9 }])
+      const open = { id: 'srq-46', method: 'clarify', params: { session_id: 'live-1', question: 'Which?' } }
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[0]!.id, result: { events: [], open_requests: [open] } })
+      await tick()
+      // The one still open stays.
+      expect(ids()).toEqual(['srq-46'])
+      socket.serverSends(says('message.complete', 'live-1', 12))
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[1]!.id, error: { code: -32000, message: 'busy' } })
+      await tick()
+      expect(ids()).toEqual(['srq-46'])
+      socket.serverSends(says('message.complete', 'live-1', 13))
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[2]!.id, result: { events: [], open_requests: [] } })
+      await tick()
+      expect(ids()).toEqual([])
+      expect(h.requests.at(-1)).toEqual([])
+    })
+  })
+
   it('forgets requests when the socket drops for a retry, so the next one replays only what is open', async () => {
     const h = await open()
     h.sockets[0]!.serverSends({ jsonrpc: '2.0', id: 'srq-12', method: 'approval', params: { session_id: 'live-1' } })

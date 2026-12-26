@@ -27,6 +27,25 @@ import {
 import { lastFailureOf, lastReplyOf } from '../src/renderer/src/state/transcriptReads'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
 
+describe('GPT-Live on Nous credits', () => {
+  const plan = { ok: true, available: true, auth: 'subscription' }
+  const answer = { ok: true, auth: 'nous', transport: { type: 'webrtc', sdp: 'v=0' }, briefing_applied: true }
+
+  it('is ready only as its own status block says', () => {
+    expect(availability(plan, 'nous')).toEqual({ ok: false, reason: 'GPT-Live on Nous credits needs a newer Hermes notifier plugin.' })
+    expect(availability({ ...plan, nous: { auth: 'nous', available: false, reason: 'It is off' } }, 'nous')).toEqual({ ok: false, reason: 'It is off' })
+    const ready = { ...plan, available: false, nous: { auth: 'nous', available: true, model: 'gpt-live-1.2', voice: 'cedar' } }
+    expect(availability(ready, 'nous')).toEqual({ ok: true, model: 'gpt-live-1.2', voice: 'cedar' })
+    expect(availability(ready, 'subscription')).toMatchObject({ ok: false })
+  })
+
+  it('connects only when the host billed what was asked for', () => {
+    expect(sessionAnswer(answer, 'nous')).toMatchObject({ billing: 'nous', dialect: 'ga', briefingApplied: true })
+    for (const auth of ['subscription', 'api']) expect(() => sessionAnswer({ ...answer, auth }, 'nous')).toThrow('Nous credits')
+    for (const billing of ['subscription', 'api'] as const) expect(() => sessionAnswer(answer, billing)).toThrow('did not start')
+  })
+})
+
 describe('GPT-Live on the host', () => {
   it('reads the subscription and the API key readiness', () => {
     expect(availability({ ok: true, available: true, auth: 'subscription', model: 'gpt-live-1-codex' }, 'subscription')).toEqual({
