@@ -123,7 +123,7 @@ it('discards a stream that arrives after cancellation', async () => {
 it('streams to Hermes while it records, at the stream’s rate, only from the recording that owns the tap', async () => {
   const streams: { push: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn>; heardSeconds: number }[] = []
   liveMock.mockImplementation(() => {
-    const live = { push: vi.fn(), end: vi.fn(async () => 'live words'), cancel: vi.fn(), heardSeconds: 0 }
+    const live = { push: vi.fn(), end: vi.fn(async () => 'live words'), cancel: vi.fn(), heardSeconds: 0, over: false }
     streams.push(live)
     return live
   })
@@ -220,4 +220,41 @@ it('lets go of a microphone nobody talked into', async () => {
   expect(hook.take()).toBe(false)
   await act(async () => { await hook.start() })
   expect(hook.recording).toBe(true)
+})
+
+it('ends for a composer that is going, its microphone let go at once and its audio still given', async () => {
+  const live = { push: vi.fn(), end: vi.fn(), cancel: vi.fn(() => void (live.over = true)), heardSeconds: 99, over: false }
+  liveMock.mockImplementation(() => live)
+  await act(async () => { await hook.start({ live: { host: '', profile: '' } }) })
+  recorders[0]!.ondataavailable!({ data: new Blob(['said']) })
+  let taken: ReturnType<typeof hook.letGo>
+  act(() => { taken = hook.letGo() })
+  expect(tracks[0]!.stop).toHaveBeenCalledOnce()
+  expect(live.cancel).toHaveBeenCalled()
+  expect(hook.recording).toBe(false)
+  act(() => root.unmount())
+  recorders[0]!.onstop!()
+  expect(await (await taken!)?.blob.text()).toBe('said')
+  expect((await taken!)?.heard).toBe(true)
+  root = createRoot(document.createElement('div'))
+  act(() => root.render(createElement(Probe)))
+  expect(await hook.letGo()).toBeNull()
+})
+
+it('says when Hermes stopped hearing it partway, however the recording ends', async () => {
+  const live = { push: vi.fn(), end: vi.fn(async () => null), cancel: vi.fn(), heardSeconds: 99, over: false }
+  liveMock.mockImplementation(() => live)
+  await act(async () => { await hook.start({ live: { host: '', profile: '' } }) })
+  recorders[0]!.ondataavailable!({ data: new Blob(['said']) })
+  live.over = true
+  let taken: ReturnType<typeof hook.letGo>
+  act(() => { taken = hook.letGo() })
+  recorders[0]!.onstop!()
+  expect((await taken!)?.heard).toBe(false)
+
+  await act(async () => { await hook.start({ live: { host: '', profile: '' } }) })
+  const stopped = hook.stop()
+  recorders[1]!.ondataavailable!({ data: new Blob(['said']) })
+  act(() => recorders[1]!.onstop!())
+  expect((await stopped)?.live).toBeUndefined()
 })

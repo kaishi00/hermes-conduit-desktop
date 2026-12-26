@@ -1,6 +1,7 @@
 import type { StagedAttachment } from './attachments'
 import type { ReplyReference } from './quote'
 import type { WorkspaceReference } from './workspaceReferences'
+import { movedPlace, withWords, wordsInstead, type WordsPlace } from './dictatedWords'
 import type { DraftChange, StoredDraft, StoredDraftEntry } from '../../../shared/composerDrafts'
 
 /** Unsent words, files and quotes, kept for the chat they were typed in. */
@@ -163,12 +164,18 @@ export const sameDraftTab = (a: string, b: string) => a !== b && a.slice(a.lastI
 export const claimedDraftKey = (claim: { id: string } | null, open: { id: string | null; profile?: string }): string | null =>
   claim && open.id === claim.id ? chatDraft(open.profile, claim.id) : null
 
+/** Where a dictation's words go in a draft: the place it started, or a failed one's live words for a Retry to replace. Else the caret, or the end. */
+export interface WordsGo {
+  place?: WordsPlace
+  left?: string
+}
+
 /** A composer on screen, as the store reaches it. */
 export interface ShownComposer {
   /** A failed send's words, put in after anything newer in its field (joinDrafts). */
   putBack: (draft: ComposerDraft) => void
-  /** Words added where the caret is, or at the end. */
-  typeIn: (words: string) => void
+  /** Words added where the caret is, or at the end, or where `go` says. */
+  typeIn: (words: string, go?: WordsGo) => void
   /** New words from another window or the host, or an empty draft when the draft was cleared. */
   replace?: (draft: ComposerDraft) => void
 }
@@ -436,12 +443,13 @@ export class DraftStore {
   }
 
   /** A dictation's words join its chat's draft: typed into the composer showing it, or added to the kept draft. */
-  addWords(key: string, words: string): void {
+  addWords(key: string, words: string, go: WordsGo = {}): void {
     if (!words) return
     const composer = this.shown.get(key)?.at(-1)
-    if (composer) return composer.typeIn(words)
+    if (composer) return composer.typeIn(words, go)
     const kept = this.drafts.get(key) ?? { text: '', attachments: [], quotes: [] }
-    this.save(key, { ...kept, text: kept.text ? `${kept.text} ${words}` : words })
+    const at = go.place ? movedPlace(go.place, kept.text).at : kept.text.length
+    this.save(key, { ...kept, text: (wordsInstead(kept.text, go.left ?? '', words) ?? withWords(kept.text, at, words)).text })
   }
 
   /** Keeps a draft (an empty one drops what was kept). A local edit bumps its time unless the words are the same. */

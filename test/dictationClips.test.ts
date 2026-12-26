@@ -108,4 +108,17 @@ describe('kept dictations', () => {
     await inbox.release('a')
     expect(inbox.isMinimized('a')).toBe(false)
   })
+
+  it('notes the live words a failed dictation left in its draft, for a relaunch too', async () => {
+    const store = memoryClipStore()
+    const inbox = new ClipInbox(store)
+    await inbox.keep(clip('a', Date.now()))
+    const left = { key: 'chat', words: 'some words' }
+    await inbox.leave('a', left)
+    await inbox.leave('gone', left)
+    expect(inbox.offered('https://one', '')[0]!.left).toEqual(left)
+    expect((await store.all()).map(c => c.left)).toEqual([left])
+    await inbox.leave('a', undefined)
+    expect((await store.all())[0]!.left).toBeUndefined()
+  })
 })

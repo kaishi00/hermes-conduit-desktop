@@ -20,6 +20,7 @@ vi.mock('../src/renderer/src/state/useRecorder', () => ({
     error: null,
     start: async () => undefined,
     stop: async () => ({ ...recording, live: liveNext }),
+    letGo: async () => null,
     cancel: () => undefined,
     clearError: () => undefined
   })

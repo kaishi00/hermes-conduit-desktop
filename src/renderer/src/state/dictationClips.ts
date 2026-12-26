@@ -16,6 +16,8 @@ export interface DictationClip {
   duration: number
   /** When it was kept, in ms. */
   created: number
+  /** The live words it left in a draft (by its key) when its transcription failed: Retry's go in their place while they're as they were. */
+  left?: { key: string; words: string }
 }
 
 /** Kept recordings go once two weeks old, and past twenty the oldest go. */
@@ -23,6 +25,8 @@ export const CLIP_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const CLIP_LIMIT = 20
 /** Hermes answering empty for a recording this long or longer keeps it: words were likely said. */
 export const KEEP_EMPTY_FROM_S = 10
+/** A dictation ended by typing or leaving its chat before any words came is kept for Retry from this many seconds, as the phone's. */
+export const KEEP_UNHEARD_FROM_S = 2
 /** An upload that failed on the connection or a busy host is tried again after these many seconds. */
 export const RETRY_DELAYS_S = [5, 15, 30, 60]
 
@@ -127,6 +131,16 @@ export class ClipInbox {
     this.clips = kept
     await this.store.put(clip).catch(() => undefined)
     this.changed()
+  }
+
+  /** Notes the live words a kept recording left in its draft (DictationClip.left), or that they aren't there now. */
+  async leave(id: string, left: DictationClip['left']): Promise<void> {
+    const clip = this.clips.find(c => c.id === id)
+    if (!clip) return
+    const noted = { ...clip, left }
+    this.clips = this.clips.map(c => (c === clip ? noted : c))
+    this.changed()
+    await this.store.put(noted).catch(() => undefined)
   }
 
   /**

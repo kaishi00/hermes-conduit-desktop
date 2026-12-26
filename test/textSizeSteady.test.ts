@@ -48,6 +48,8 @@ describe('text size and pane width', () => {
     const cap = 'max-height: calc(min(240px, 50vh / var(--chat-scale, 1)) / var(--chat-scale, 1))'
     expect(rule('.composer textarea')).toContain(cap)
     expect(rule('.queue-row.editing textarea')).toContain(cap)
+    // The gray words of a dictation are drawn over the field, so they share its size and wrap alike.
+    expect(css).toMatch(/\.composer textarea,\n\.composer-ink \{[^}]*zoom: var\(--chat-scale, 1\);/)
     // Quick Ask's window is as tall as its field needs, so half of it can't be the cap.
     expect(rule('.quick .composer textarea')).toContain('max-height: 240px')
   })

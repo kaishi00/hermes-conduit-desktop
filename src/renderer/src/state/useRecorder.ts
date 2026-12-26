@@ -9,6 +9,8 @@ export interface Recording {
   duration: number
   /** Hermes' live words for it, when it streamed (liveDictation.ts): null means upload the recording instead. */
   live?: Promise<string | null>
+  /** From `letGo`: its live words were of all of it, not only until their stream stopped. */
+  heard?: boolean
 }
 
 /** A recording that streams to Hermes' live speech to text while it records, on this host's profile. */
@@ -31,6 +33,7 @@ interface ClipRecorder {
 
 interface Parts {
   recorder: ClipRecorder
+  mime: string
   stream: MediaStream
   context: AudioContext
   chunks: Blob[]
@@ -46,8 +49,18 @@ interface Parts {
   goLive?: (live: LiveOptions) => void
 }
 
+/** What a stopped recorder holds, or null when nothing was captured. */
+function recorded({ recorder, mime, chunks }: Parts, duration: number): Recording | null {
+  if (!chunks.length) return null
+  const type = recorder.mimeType || mime || 'audio/webm'
+  return { blob: new Blob(chunks, { type }), mime: type.split(';')[0]!, duration }
+}
+
 /** More of the recording than this missing from the stream (a capture that stalled) sends the whole recording instead. */
 const LIVE_GAP_S = 0.5
+
+/** Whether the stream has heard all of the recording: it neither ended early nor stalled. */
+const heardAll = (live: LiveDictation, duration: number): boolean => !live.over && duration - live.heardSeconds <= LIVE_GAP_S
 
 /** The phone's longest voice message. */
 export const MAX_RECORDING_S = 10 * 60
@@ -157,7 +170,7 @@ export function useRecorder() {
     }
     const samples = new Uint8Array(analyser.fftSize)
     const chunks: Blob[] = []
-    const current: Parts = { recorder, stream, context, chunks, started: performance.now(), timer: 0, frame: 0, onCapped: options?.onCapped }
+    const current: Parts = { recorder, mime, stream, context, chunks, started: performance.now(), timer: 0, frame: 0, onCapped: options?.onCapped }
     if (onVoice && recorder instanceof SampleRecorder) {
       const clip = recorder
       try {
@@ -234,22 +247,21 @@ export function useRecorder() {
       // A cancelled recorder's stop, queued before its cancel, never ends a newer recording or takes its result.
       if (parts.current !== current) return
       const duration = (performance.now() - current.started) / 1000
-      const type = recorder.mimeType || mime || 'audio/webm'
       release()
       const done = stopping.current
       stopping.current = null
-      const result: Recording | null = chunks.length ? { blob: new Blob(chunks, { type }), mime: type.split(';')[0]!, duration } : null
+      const result = recorded(current, duration)
       const live = current.live
       // Nobody waits for a recording the length cap stopped on its own: it goes to onCapped (when one
       // was given), else its stream goes with it.
       if (!done) {
         if (!result) return live?.cancel()
-        if (live && duration - live.heardSeconds <= LIVE_GAP_S) result.live = live.end()
+        if (live && heardAll(live, duration)) result.live = live.end()
         else live?.cancel()
         current.onCapped?.(result)
         return
       }
-      if (live && result && duration - live.heardSeconds <= LIVE_GAP_S) result.live = live.end()
+      if (live && result && heardAll(live, duration)) result.live = live.end()
       else live?.cancel()
       done(result)
     }
@@ -293,11 +305,34 @@ export function useRecorder() {
     release()
   }, [release])
 
+  /**
+   * Ends the recording and lets the microphone go at once, for a composer that is done with it or going away. Its audio
+   * still comes, unlike `stop`'s, when the composer has gone by then; its live stream is dropped, `heard` says whether
+   * that had all of it.
+   */
+  const letGo = useCallback((): Promise<Recording | null> => {
+    const current = parts.current
+    if (!current || current.recorder.state === 'inactive') return Promise.resolve(null)
+    generation.current++
+    const duration = (performance.now() - current.started) / 1000
+    const heard = !!current.live && heardAll(current.live, duration)
+    current.live?.cancel()
+    const taken = new Promise<Recording | null>(resolve => {
+      current.recorder.onstop = () => {
+        const result = recorded(current, duration)
+        resolve(result && { ...result, heard })
+      }
+    })
+    current.recorder.stop()
+    release()
+    return taken
+  }, [release])
+
   /** Hears the level each frame while recording, and 0 when it ends; returns the unsubscribe. */
   const onLevel = useCallback((listener: (level: number) => void) => {
     levelListeners.current.add(listener)
     return () => void levelListeners.current.delete(listener)
   }, [])
 
-  return { recording, elapsed, onLevel, error, start, take, stop, cancel, clearError: () => setError(null) }
+  return { recording, elapsed, onLevel, error, start, take, stop, letGo, cancel, clearError: () => setError(null) }
 }

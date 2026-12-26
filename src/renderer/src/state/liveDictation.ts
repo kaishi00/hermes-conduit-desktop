@@ -74,6 +74,8 @@ export interface LiveDictation {
   push(samples: Float32Array): void
   /** Seconds of audio pushed so far. */
   readonly heardSeconds: number
+  /** It has ended, by itself when nobody ended it: a socket that closed or failed, with speech it never heard after. */
+  readonly over: boolean
   /** The end of speech: the final words, or null when the recording must be uploaded instead. Once only; later calls get the same answer. */
   end(): Promise<string | null>
   cancel(): void
@@ -187,6 +189,9 @@ export function liveDictation(options: {
     },
     get heardSeconds() {
       return heard
+    },
+    get over() {
+      return done
     },
     end() {
       if (done || ending) return final

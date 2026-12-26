@@ -149,6 +149,7 @@ export function themeVariables(colors: PluginThemeColors, dark: boolean): Record
     '--text-2': mix(text, dark ? 75 : 80),
     '--text-3': quiet,
     '--text-4': mix(quiet, 75),
+    '--dictating': mix(text, dark ? 62 : 72),
     '--code-bg': mix(text, dark ? 6 : 5),
     '--menu': popover
   }

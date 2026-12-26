@@ -1443,15 +1443,58 @@ main[tabindex='-1']:focus-visible,
   background: transparent;
   border: 0;
   outline: none;
-  font-size: 15px;
-  line-height: 21px;
-  /* What's typed is the size of what's sent (desktop#2528); the field takes no more of the window for it, and less of a
-     short one as the words grow, so the queue and the chat above keep their room. */
-  zoom: var(--chat-scale, 1);
+  /* The field takes no more of the window at a bigger text size, and less of a short one as the words grow, so the
+     queue and the chat above keep their room. */
   max-height: calc(min(240px, 50vh / var(--chat-scale, 1)) / var(--chat-scale, 1));
   min-height: 24px;
-  padding: 2px 0;
   user-select: text;
+}
+
+/* One set of metrics for the text box and the copy drawn over it while dictated words are gray, so both wrap alike. */
+.composer textarea,
+.composer-ink {
+  font-size: 15px;
+  line-height: 21px;
+  padding: 2px 0;
+  /* What's typed is the size of what's sent (desktop#2528). */
+  zoom: var(--chat-scale, 1);
+}
+
+.composer-field {
+  position: relative;
+  display: grid;
+}
+
+/* Its caret, selection and spelling marks still show. */
+.composer textarea.dictating {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+/* In a chat window at its smallest, a long dictation leaves room for the bar above it, staged files and the row below. */
+.chat-window-page .composer:has(.voice-strip) textarea {
+  max-height: calc(min(240px, 50vh / var(--chat-scale, 1), 100vh - 230px) / var(--chat-scale, 1));
+}
+
+/* The text box's words again, the dictated ones gray (Composer.tsx): wrapped, aligned and scrolled as it is. */
+.composer-ink {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+
+.composer-ink span {
+  color: var(--dictating);
+}
+
+/* The field's own scrollbar shows; this one only keeps its room. */
+.composer-field .composer-ink::-webkit-scrollbar-thumb {
+  background: transparent;
 }
 
 .composer textarea::placeholder {
@@ -9267,15 +9310,9 @@ a.code-link code {
   transition: transform 80ms linear;
 }
 
-/* A recording's live words (Hermes' live speech to text), the newest kept. */
-.voice-live {
-  flex: 2;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  color: var(--text-2);
+/* After Dictate, Cancel stays at the right while the dictation's words are in the box. */
+.voice-strip.saying .voice-busy + .secondary {
+  margin-left: auto;
 }
 
 .voice-busy {

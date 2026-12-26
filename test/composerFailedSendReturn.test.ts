@@ -57,6 +57,15 @@ describe('words on their way back go by their chat, not their composer (desktop#
     store.addWords('a', 'second')
     expect(store.peek('a')?.text).toBe('first second')
   })
+
+  it("puts a dictation's words where it started in a kept draft, or in place of the live ones it left", () => {
+    const store = new DraftStore()
+    store.save('a', words('Please meet at noon'))
+    store.addWords('a', 'the pier at', { place: { draft: 'meet at noon', at: 8 } })
+    expect(store.peek('a')?.text).toBe('Please meet at the pier at noon')
+    store.addWords('a', 'the old pier at', { left: 'the pier at' })
+    expect(store.peek('a')?.text).toBe('Please meet at the old pier at noon')
+  })
 })
 
 beforeEach(() => {
