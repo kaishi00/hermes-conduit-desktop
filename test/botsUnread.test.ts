@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from './hookHarness'
 import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, useSeesBotChat, useShownBot, type BotsSeen } from '../src/renderer/src/state/botsUnread'
@@ -110,5 +112,33 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+  it('knows a Bot Chat picked from the Chats list by an older id from its title, and not another chat of that bot (desktop#2586)', () => {
+    const bots = [{ name: 'default', botChatId: 'd1' }, { name: 'Atlas', botChatId: 'seg-2' }]
+    const hook = renderHook((p: { id: string; title?: string }) => useShownBot(bots, { id: p.id, profile: 'Atlas', title: p.title }, host)?.name, { id: 'seg-1', title: 'Bot Chat' })
+    expect(hook.result()).toBe('Atlas')
+    hook.rerender({ id: 'seg-1', title: 'Notes from Atlas' })
+    expect(hook.result()).toBeUndefined()
+    hook.unmount()
+  })
+  it('forgets its remembered match when the window switches to another dashboard (desktop#2586)', () => {
+    const bots = (tip: string) => [{ name: 'Atlas', botChatId: tip }]
+    const hook = renderHook(
+      (p: { host: string; tip: string; selected: { id: string; profile?: string } }) => useShownBot(bots(p.tip), p.selected, p.host)?.name,
+      { host: 'https://one.example', tip: 'seg-1', selected: { id: 'seg-1', profile: 'Atlas' } }
+    )
+    expect(hook.result()).toBe('Atlas')
+    hook.rerender({ host: 'https://two.example', tip: 'seg-2', selected: { id: 'seg-1', profile: 'Atlas' } })
+    expect(hook.result()).toBeUndefined()
+    hook.unmount()
+  })
+  it('wires the title check into the list pick and the chat window, and the host into the app’s lookup', () => {
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    expect(app).toContain('const botChat = isBotChatTitle(row.title)')
+    // A Bot Chat picked from the list is shown by its bot's name, as one opened from the Bots list is (desktop#2586 review).
+    expect(app).toContain('title: bot?.title ?? row.title')
+    expect(app).toContain('useShownBot(roster.bots, selected, seenHost)')
+    const screen = readFileSync(join(__dirname, '../src/renderer/src/components/ChatScreen.tsx'), 'utf8')
+    expect(screen).toContain('isBotChatTitle(request.title)')
   })
 })

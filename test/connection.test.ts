@@ -1545,6 +1545,47 @@ describe('Needs you requests', () => {
       expect(ids()).toEqual([])
       expect(h.requests.at(-1)).toEqual([])
     })
+
+    it('keeps one session.events.since in flight per chat, and follows up once for ends during it (desktop#2586)', async () => {
+      const { socket, ids } = await standalone()
+      const rechecks = () => sentFrames(socket).filter(f => f.method === 'session.events.since')
+      socket.serverSends(asked('srq-47'))
+      await tick()
+      socket.serverSends(says('tool.complete', 'live-1', 10))
+      socket.serverSends(says('message.complete', 'live-1', 11))
+      await tick()
+      expect(rechecks()).toHaveLength(1)
+      expect(rechecks()[0]!.params).toEqual({ session_id: 'live-1', last_seen: 10 })
+      const stillOpen = { id: 'srq-47', method: 'clarify', params: { session_id: 'live-1', question: 'Which?' } }
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[0]!.id, result: { events: [], open_requests: [stillOpen] } })
+      await tick()
+      // The ends that arrived while the first read was on its way: one follow-up, with the newest cursor.
+      expect(rechecks()).toHaveLength(2)
+      expect(rechecks()[1]!.params).toEqual({ session_id: 'live-1', last_seen: 11 })
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[1]!.id, result: { events: [], open_requests: [stillOpen] } })
+      await tick()
+      // Its answer settled: nothing else is asked until the next end.
+      expect(rechecks()).toHaveLength(2)
+      expect(ids()).toEqual(['srq-47'])
+    })
+
+    it('still runs the follow-up when the read that shared the ends fails (desktop#2586)', async () => {
+      const { socket, ids } = await standalone()
+      const rechecks = () => sentFrames(socket).filter(f => f.method === 'session.events.since')
+      socket.serverSends(asked('srq-48'))
+      await tick()
+      socket.serverSends(says('tool.complete', 'live-1', 10))
+      socket.serverSends(says('message.complete', 'live-1', 11))
+      await tick()
+      expect(rechecks()).toHaveLength(1)
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[0]!.id, error: { code: -32000, message: 'busy' } })
+      await tick()
+      expect(rechecks()).toHaveLength(2)
+      expect(rechecks()[1]!.params).toEqual({ session_id: 'live-1', last_seen: 11 })
+      socket.serverSends({ jsonrpc: '2.0', id: rechecks()[1]!.id, result: { events: [], open_requests: [] } })
+      await tick()
+      expect(ids()).toEqual([])
+    })
   })
 
   it('forgets requests when the socket drops for a retry, so the next one replays only what is open', async () => {

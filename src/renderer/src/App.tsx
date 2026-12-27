@@ -144,6 +144,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
+import { isBotChatTitle } from './state/botChatTitle'
 import { dmAuthorBot } from './state/inboundDMAuthor'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -156,7 +157,6 @@ import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
   askNotification,
-  BOT_CHAT_TITLE,
   inviteNotification,
   isWatching,
   keepChatRef,
@@ -2467,10 +2467,15 @@ function Shell({
     (row: ChatRow) => {
       // An ask waiting for this chat (Wrap Up) needs it here: a window can't take it, as it can't take a draft (#621).
       const waits = pendingAsks.current.some(a => sameAsk(a, row.id, row.profile))
-      if (chatWindowIds.includes(row.id) && !waits) void window.conduit.openChatWindow({ id: row.id, profile: row.profile, title: row.title })
-      else setSelected({ id: row.id, profile: row.profile, title: row.title })
+      // A Bot Chat picked by an older id (Hermes compacted it) is still the bot's own: its title names it (desktop#2586).
+      // It is shown by its bot's name, as one opened from the Bots list is (desktop#2586 review).
+      const botChat = isBotChatTitle(row.title)
+      const bot = botChat ? roster.bots?.find(b => sameBotProfile(b.name, row.profile)) : undefined
+      const target = { id: row.id, profile: row.profile, title: bot?.title ?? row.title, ...(botChat ? { botChat: true } : {}) }
+      if (chatWindowIds.includes(row.id) && !waits) void window.conduit.openChatWindow(target)
+      else setSelected(target)
     },
-    [chatWindowIds]
+    [chatWindowIds, roster.bots, sameBotProfile]
   )
   // Opening the pane's chat in the chat's column, or a chat of another profile, closes it.
   useEffect(() => {
@@ -3286,7 +3291,7 @@ function Shell({
   // event its log shows, and each room first listed read up to what it holds.
   const [botsSeen, updateBotsSeen] = useBotsSeen()
   const seenHost = status.url ?? ''
-  const shownBot = useShownBot(roster.bots, selected)
+  const shownBot = useShownBot(roster.bots, selected, seenHost)
   const openBotChatSeen = section === 'chats' && !dockedChat ? shownBot : undefined
   const dockedBotSeen =
     section === 'chats' && dockedChat?.botChat ? otherBots.find(o => o.host === dockedChat.host && sameProfileAs(o.bot.name, dockedChat.profile)) : undefined
@@ -3839,7 +3844,7 @@ function Shell({
     profile: selectedProfile,
     title: notifyTitle || undefined,
     bot: botTitle,
-    ...((paneIsPick && (selected.botChat === true || !!openBotChat)) || chat.title?.trim() === BOT_CHAT_TITLE ? { botChat: true } : {})
+    ...((paneIsPick && (selected.botChat === true || !!openBotChat)) || isBotChatTitle(chat.title) ? { botChat: true } : {})
   })
   const titleFor = useCallback(
     (sessionId: string) => chats.current.get(sessionId)?.title ?? waiting.rows.find(row => row.sessionIds.includes(sessionId))?.title,

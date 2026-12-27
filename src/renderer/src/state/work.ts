@@ -141,6 +141,7 @@ export type QuestionAnswer =
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
 const rows = (v: unknown): Row[] => (Array.isArray(v) ? v.filter((r): r is Row => !!r && typeof r === 'object') : [])
 const KINDS: WorkKind[] = ['workstream', 'ask_out', 'ask_in']
 const ACTIONS: WorkAction[] = ['send', 'stop', 'continue', 'check']
@@ -376,7 +377,6 @@ export function forgetHeldSessions(): void {
 export function parseCapacity(raw: unknown): WorkCapacity | null {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
   const [limit, held, free, waiting, unclear] = [o.limit, o.held, o.free, o.waiting, o.unclear]
-  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
   if (!whole(limit) || !whole(held) || !whole(free) || !whole(waiting) || !whole(unclear)) return null
   return free === Math.max(0, limit - held) && waiting + unclear <= held ? { limit, held, free, unclear } : null
 }
@@ -389,10 +389,21 @@ export function capacityText(capacity: WorkCapacity): string {
   ].join(' · ')
 }
 
+/** Told when a setting that changes how many a bot could start was saved, or may have been. */
+const limitWatchers = new Set<(host: string, bot: string) => void>()
+export function noteWorkLimits(host: string, bot: string): void {
+  for (const told of [...limitWatchers]) told(host, bot)
+}
+export function onWorkLimits(told: (host: string, bot: string) => void): () => void {
+  limitWatchers.add(told)
+  return () => void limitWatchers.delete(told)
+}
+
 export function parseWork(raw: unknown): WorkSnapshot {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
   const counts = (o.counts && typeof o.counts === 'object' ? o.counts : {}) as Row
-  const waits = (o.capacity && typeof o.capacity === 'object' ? (o.capacity as Row) : {}).waiting
+  const room = (o.capacity && typeof o.capacity === 'object' ? o.capacity : {}) as Row
+  const atWork = whole(counts.at_work) ? counts.at_work : null
   const seen = new Set<string>()
   const items: WorkItem[] = []
   for (const row of rows(o.work)) {
@@ -405,10 +416,12 @@ export function parseWork(raw: unknown): WorkSnapshot {
   return {
     policy: str(o.policy),
     items,
-    working: num(counts.at_work ?? counts.working),
-    // Apart from the free count, which may not add up: a wait is still one.
-    waiting: typeof counts.at_work !== 'number' ? null : typeof waits === 'number' && waits >= 0 ? waits : items.filter(item => !item.closed && isHeldUp(item)).length,
-    capacity: parseCapacity(o.capacity),
+    working: atWork ?? num(counts.working),
+    // Apart from the free count, which may not add up: a wait is still one. The plugin's number unless it says more wait
+    // than hold a place, as on the phone; then the rows that say so.
+    waiting: atWork === null ? null : whole(room.waiting) && !(whole(room.held) && room.waiting > room.held) ? room.waiting : items.filter(item => !item.closed && isHeldUp(item)).length,
+    // With its workstreams off it starts none, whatever is free.
+    capacity: o.policy === 'off' ? null : parseCapacity(o.capacity),
     needsYou: num(counts.needs_you),
     ready: num(counts.ready),
     background: Math.max(0, num(counts.background)),

@@ -14,7 +14,7 @@ import { OrbitStory, STORY_END, STORY_LEAVES, storyJobs, type StoryPlace } from 
 import { motionStill } from '../state/panelMotion'
 import { atEnd } from '../state/scrollEnd'
 import { doneTips, holdTips, retireTip, useTip } from '../state/tips'
-import { WORK, shownTitle, workPath, type WorkItem, type WorkSnapshot } from '../state/work'
+import { WORK, noteWorkLimits, shownTitle, workPath, type WorkItem, type WorkSnapshot } from '../state/work'
 import { shortName } from '../state/workSide'
 import { parseWorkSettings } from '../state/workSettings'
 import { focusIfNowhere } from '../state/sectionFocus'
@@ -273,6 +273,7 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
       setFailed(true)
     } finally {
       setSaving(false)
+      noteWorkLimits(host, bot.profile)
     }
   }
   const pick = (text: string) => {

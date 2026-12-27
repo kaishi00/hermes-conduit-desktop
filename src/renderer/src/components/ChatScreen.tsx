@@ -99,6 +99,7 @@ import { useChatFolder } from './ChatFolder'
 import { glyphs, shortcutFor } from '../state/shortcuts'
 import { useQuoteDesk } from '../state/quoteDesk'
 import { useSeesBotChat } from '../state/botsUnread'
+import { isBotChatTitle } from '../state/botChatTitle'
 
 const pageWatched = () => window.conduit.pageWatched()
 const muteHttp = (method: 'GET' | 'PUT', path: string, body?: unknown) => gateway.http(method, path, body)
@@ -229,7 +230,9 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const roster = useBots(connected, host, { withSessions: false })
   const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   const profile = currentBotProfile(request.profile, rosterAll)
-  const botChat = request.botChat === true
+  // Hermes titles every Bot Chat "Bot Chat": a compacted chat opened by an older id is still the bot's own
+  // (desktop#2586 leftovers), so the window marks it read as its Bot Chat.
+  const botChat = request.botChat === true || isBotChatTitle(request.title)
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)
   // A chat in a window of its own shows its bot's own background, if it has one (desktop#1265); a docked one is the main window's pane.

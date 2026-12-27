@@ -1352,6 +1352,8 @@ export function BotsHome({
       "aria-current": open ? ("true" as const) : undefined,
       "aria-pressed": picked || undefined,
       title: status || places ? [bot.title, status, places].filter(Boolean).join(" · ") : undefined,
+      // Without it a screen reader gets the whole tooltip, the row's own words again.
+      "aria-description": places ?? undefined,
       onClick: () => {
         // From a look inside one of the guide's examples, back to the bot's chat.
         openExample(null);
