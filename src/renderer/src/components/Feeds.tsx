@@ -7,7 +7,7 @@
  * then counts as read; Mark All as Read marks what the list showed, never a
  * report filed since.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { formatDate, locale, t } from '@shared/i18n'
 import { dashboardHttp } from '../gateway'
 import { ask, tell, useFrontDialog } from '../state/dialogs'
@@ -61,10 +61,12 @@ import {
 } from '../state/feeds'
 import { hostName } from '../state/hostNames'
 import { relativeTime } from '../state/pulseLook'
+import { reportSpoken, useReadAloud } from '../state/readAloud'
 import { farProfiles } from './LivePages'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { PageLoading } from './PageLoading'
+import { ReadProblem, ReportReadButton, ReportVoice } from './ReportReadButton'
 import { Select, inSelectMenu } from './Select'
 
 const FEEDS_POLL_MS = 60_000
@@ -581,6 +583,8 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
   const [copied, setCopied] = useState(false)
   const intro = t('About this report from my {name} feed:', { name: report.feedName })
   const body = shownBody(report)
+  // A script's words, not a bot's: in the voice of the profile in use, whichever store or dashboard keeps the report.
+  const read = useReadAloud(`feed:${row.key}`, () => reportSpoken(report.title, body), useContext(ReportVoice))
   const plain = [report.title, filedBy(report), body.trim(), ...report.links.map(link => link.url)].filter(Boolean).join('\n\n')
   return (
     <section className="feed-report">
@@ -590,6 +594,7 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
         </button>
         <span className="meta">{[report.feedName, row.store.label, filedBy(report)].filter(Boolean).join(' · ')}</span>
         <span className="spacer" />
+        <ReportReadButton read={read} className="round" />
         <button className="secondary" onClick={() => onRead(!report.read)}>
           {report.read ? t('Mark as Unread') : t('Mark as Read')}
         </button>
@@ -600,6 +605,7 @@ function FeedReportView({ row, now, onBack, onAsk, onRead }: { row: ReportRow; n
           {t('Ask Hermes')}
         </button>
       </div>
+      <ReadProblem problem={read.problem} />
       <h2 className="feed-report-title">
         {report.severity !== 'info' ? <SeverityMark severity={report.severity} /> : null}
         {report.title}

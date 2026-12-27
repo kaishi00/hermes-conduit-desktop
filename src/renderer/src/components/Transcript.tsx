@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, cronReportWords, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
@@ -44,7 +44,8 @@ import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
-import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
+import { reportSpoken, useReadAloud } from '../state/readAloud'
+import { ReadProblem, ReportReadButton } from './ReportReadButton'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
 import { liveLine, useLiveActivity } from '../state/liveLine'
 import { LiveLineRow, type Waiting } from './LiveLineRow'
@@ -1080,6 +1081,8 @@ export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: str
   const folded = useMemo(() => cronReportPreview(report), [report])
   // A report the bot acts on has its reply right below: folded, it is one line naming the turn's trigger (notifier issue 1225).
   const oneLine = acted && !open
+  // In the chat's own voice, a bot's in its Bot Chat, as the replies around it are read.
+  const read = useReadAloud(rowKey, () => reportSpoken(job, cronReportWords(report)), useContext(PictureProfile))
   const meta = `${t('Scheduled job report')}${at ? ` · ${clock(at)}` : ''}`
   return (
     <div className={oneLine ? 'cron-report one-line' : 'cron-report'} data-key={rowKey}>
@@ -1097,7 +1100,11 @@ export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: str
       {oneLine ? null : (
         <>
           {report ? <div className="cron-report-body" data-quote-source={open ? rowKey : undefined}>{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
-          <span className="meta">{meta}</span>
+          <div className="cron-report-foot">
+            <span className="meta">{meta}</span>
+            {report ? <ReportReadButton read={read} /> : null}
+          </div>
+          <ReadProblem problem={read.problem} />
         </>
       )}
     </div>
@@ -1230,28 +1237,14 @@ function ReplyActions({
   menu: MessageMenuItem[]
   react?: ReactControls
 }) {
-  const reading = useReadingKey() === messageKey
-  const profile = useContext(PictureProfile)
-  const [problem, setProblem] = useState<string | null>(null)
-  const read: ReadControls = {
-    reading,
-    onToggle: () => {
-      setProblem(null)
-      if (reading) return stopReading()
-      readAloud(messageKey, text, profile).catch(e => setProblem(e instanceof Error ? e.message : String(e)))
-    }
-  }
+  const read = useReadAloud(messageKey, () => text, useContext(PictureProfile))
   return (
     <>
       <div className="reply-foot">
         {stamp}
         <MessageActions copy={copyableReply(text)} menu={menu} react={react} read={read} />
       </div>
-      {problem ? (
-        <div className="read-problem" role="status">
-          {t("Hermes couldn't read this aloud: {error}", { error: problem })}
-        </div>
-      ) : null}
+      <ReadProblem problem={read.problem} />
     </>
   )
 }

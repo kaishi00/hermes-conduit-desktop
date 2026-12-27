@@ -297,6 +297,7 @@ import { StepSummarySettings } from './components/StepSummarySettings'
 import { LiveActivitySetting } from './components/LiveActivitySetting'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
+import { ReportVoice } from './components/ReportReadButton'
 import { PromptCacheSetting } from './components/PromptCacheSetting'
 import { PredictiveSettings } from './components/PredictiveSettings'
 import { advancedSections, chatSections, workspaceSections } from './state/profileConfig'
@@ -355,6 +356,7 @@ import { loadNotificationSound, playNotificationSound, withNotificationSound } f
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { holdRunningTurns, useHiddenRowReads } from './state/hiddenRows'
+import { noteReplacedChat } from './state/newChatReset'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
@@ -2901,7 +2903,12 @@ function Shell({
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
-        if (outcome.kind === 'new') return newChat()
+        if (outcome.kind === 'new') {
+          const left = chat.liveId
+          newChat()
+          noteReplacedChat(draftCount.current, left)
+          return
+        }
         if (outcome.kind === 'model') setModelOpen(true)
         if (outcome.kind === 'restart') {
           askRestart(status.url ?? '')
@@ -5859,30 +5866,32 @@ function Shell({
             }}
           />
         ) : section === 'inbox' ? (
-          <Inbox
-            connected={connected}
-            available={inbox.available}
-            unsupported={inbox.unsupported}
-            loaded={inbox.loaded}
-            loadError={inbox.loadError}
-            items={inbox.items}
-            profileLabel={
-              inboxProfiles.length > 1
-                ? profile => inboxProfileLabel(profile, roster.bots ?? [])
-                : undefined
-            }
-            refreshing={inbox.refreshing}
-            onRefresh={() => void inbox.refresh()}
-            onOpenItem={item => {
-              setSelected({ id: item.sessionId, profile: item.profile ?? chatProfile ?? undefined, title: item.jobName })
-              setSection('chats')
-              if (item.unread) void inbox.markRead(item.sessionId, true)
-            }}
-            onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
-            feeds={feeds}
-            dashboardUrl={status.url ?? null}
-            onAskFeed={askAboutFeedReport}
-          />
+          <ReportVoice.Provider value={chatProfile ?? undefined}>
+            <Inbox
+              connected={connected}
+              available={inbox.available}
+              unsupported={inbox.unsupported}
+              loaded={inbox.loaded}
+              loadError={inbox.loadError}
+              items={inbox.items}
+              profileLabel={
+                inboxProfiles.length > 1
+                  ? profile => inboxProfileLabel(profile, roster.bots ?? [])
+                  : undefined
+              }
+              refreshing={inbox.refreshing}
+              onRefresh={() => void inbox.refresh()}
+              onOpenItem={item => {
+                setSelected({ id: item.sessionId, profile: item.profile ?? chatProfile ?? undefined, title: item.jobName })
+                setSection('chats')
+                if (item.unread) void inbox.markRead(item.sessionId, true)
+              }}
+              onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
+              feeds={feeds}
+              dashboardUrl={status.url ?? null}
+              onAskFeed={askAboutFeedReport}
+            />
+          </ReportVoice.Provider>
         ) : section === 'plugin' ? (
           <HermesPluginPage path={pluginPath} />
         ) : section === 'pages' ? (
@@ -5941,22 +5950,24 @@ function Shell({
             <DockedPulseFrame key={shownPulseHost} host={shownPulseHost} />
           </main>
         ) : section === 'pulse' ? (
-          <PulsePage
-            pulse={pulse}
-            onOpenChat={(target, draft) => {
-              setSelected({ id: target.id, profile: target.profile, title: target.title, ...(target.botChat ? { botChat: true } : {}) })
-              setSection('chats')
-              if (draft) setQuote(quoteRequest({ draft }))
-            }}
-            onOpenBoard={() => setSection('tasks')}
-            chips={pulseHostChips}
-            onPickHost={pickPulseHost}
-            bots={roster.bots === null ? null : glowBots}
-            onReloadBots={() => void roster.refresh()}
-            connected={connected}
-            host={status.url}
-            onAskReport={(store, text) => void askAboutFeedReport(store, text)}
-          />
+          <ReportVoice.Provider value={chatProfile ?? undefined}>
+            <PulsePage
+              pulse={pulse}
+              onOpenChat={(target, draft) => {
+                setSelected({ id: target.id, profile: target.profile, title: target.title, ...(target.botChat ? { botChat: true } : {}) })
+                setSection('chats')
+                if (draft) setQuote(quoteRequest({ draft }))
+              }}
+              onOpenBoard={() => setSection('tasks')}
+              chips={pulseHostChips}
+              onPickHost={pickPulseHost}
+              bots={roster.bots === null ? null : glowBots}
+              onReloadBots={() => void roster.refresh()}
+              connected={connected}
+              host={status.url}
+              onAskReport={(store, text) => void askAboutFeedReport(store, text)}
+            />
+          </ReportVoice.Provider>
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView
             key={shownCopy.id}
