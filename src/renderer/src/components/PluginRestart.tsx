@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { hostBusy, startRestart, useHostActions, type RestartState } from '../state/hostActions'
-import { focusIfNowhere, sectionStart } from '../state/sectionFocus'
+import { dialogStart, focusIfNowhere, sectionStart } from '../state/sectionFocus'
 import { HeldButton } from './HeldButton'
 import { RestartStatus } from './HostActions'
 
@@ -43,16 +43,23 @@ export function PluginRestart({
     setMine('none')
   }
   // A press that failed is no claim on a later restart from another place, and its own failure is said until the next try.
+  // Both blocks read this render's `mine`: a restart that came back and cleared `asks` sets the same `answered` in either.
   const [seen, setSeen] = useState<RestartState['kind']>(restart.kind)
   if (seen !== restart.kind) {
     setSeen(restart.kind)
-    if (mine === 'onItsWay' && endedBadly(restart.kind)) setMine('failed')
+    // Another restart starting, here or at the other place: what this one said about its own is done.
+    if (restart.kind === 'requesting' || restart.kind === 'restarting') setAnswered(false)
+    if (mine === 'onItsWay' && restart.kind === 'restarted') {
+      // Back, though a newer change keeps the reminder up: said here for a moment, then only the reminder asks again.
+      setAnswered(true)
+      setMine('none')
+    } else if (mine === 'onItsWay' && endedBadly(restart.kind)) setMine('failed')
     else if (mine === 'failed' && !endedBadly(restart.kind)) setMine('none')
   }
   // Its button had the keyboard and the reminder is gone: another place answered the change, Update Hermes included.
   const wasAsking = useRef(asks)
   useEffect(() => {
-    if (wasAsking.current && !asks) focusIfNowhere(sectionStart)
+    if (wasAsking.current && !asks) focusIfNowhere(() => dialogStart() ?? sectionStart())
     wasAsking.current = asks
   }, [asks])
   useEffect(() => {
