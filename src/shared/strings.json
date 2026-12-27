@@ -84202,11 +84202,11 @@
     "zh-Hant": "每週 {days}"
   },
   "Every weekday": {
-    "de": "Jeden Werktag",
-    "es": "Cada día laborable",
-    "fr": "Chaque jour de la semaine",
+    "de": "Montag bis Freitag",
+    "es": "De lunes a viernes",
+    "fr": "Du lundi au vendredi",
     "id": "Setiap hari kerja",
-    "it": "Ogni giorno feriale",
+    "it": "Dal lunedì al venerdì",
     "ja": "月曜日から金曜日まで毎日",
     "ko": "평일마다",
     "pl": "W dni robocze",
@@ -84950,5 +84950,20 @@
     "tr": "Çevrimdışı konuşma tanıma durdu. Hiçbir şey gönderilmedi.",
     "zh-Hans": "离线语音识别已停止。没有发送任何内容。",
     "zh-Hant": "離線語音辨識已停止。沒有傳送任何內容。"
+  },
+  "{text} ({zone})": {
+    "de": "{text} ({zone})",
+    "es": "{text} ({zone})",
+    "fr": "{text} ({zone})",
+    "id": "{text} ({zone})",
+    "it": "{text} ({zone})",
+    "ja": "{text}（{zone}）",
+    "ko": "{text} ({zone})",
+    "pl": "{text} ({zone})",
+    "pt-BR": "{text} ({zone})",
+    "ru": "{text} ({zone})",
+    "tr": "{text} ({zone})",
+    "zh-Hans": "{text}（{zone}）",
+    "zh-Hant": "{text}（{zone}）"
   }
 }

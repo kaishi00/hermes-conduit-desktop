@@ -7,9 +7,9 @@
 import { t } from '@shared/i18n'
 import type { GuestOwner } from '@shared/guestTypes'
 import type { GuestReminderJob, GuestReminderRow } from '@shared/guestReminders'
-import { instantTimeText, reminderHowText, reminderRepeatText, reminderTimeText } from '@shared/guestReminders'
+import { instantTimeText, reminderHowText, reminderRowRepeatText, reminderTimeText } from '@shared/guestReminders'
 import { ownerLabel } from '../../state/guestCopy'
-import { guestReminders, useGuestReminders, type GuestRemindersView } from '../../state/guestReminders'
+import { guestReminders, useDayAndZone, useGuestReminders, type GuestRemindersView } from '../../state/guestReminders'
 import { ask } from '../../state/dialogs'
 import { GuestBotFace } from './GuestBotFaces'
 
@@ -17,6 +17,7 @@ const botNameOf = (owner: GuestOwner) => owner.bots[0]?.name ?? t('your bot')
 
 export function GuestReminders({ owner }: { owner: GuestOwner }) {
   const state = useGuestReminders(owner)
+  useDayAndZone()
   if (!owner.joined || !(owner.features ?? []).includes('reminders')) return null
   const botName = botNameOf(owner)
   const coming = state.rows.filter((row) => !row.paused)
@@ -80,7 +81,7 @@ function ReminderRow({ owner, row, state }: { owner: GuestOwner; row: GuestRemin
   const error = state.actionError?.id === row.id ? state.actionError : null
   const index = Math.max(0, owner.bots.findIndex((bot) => bot.id === row.bot))
   const bot = owner.bots.find((b) => b.id === row.bot) ?? { id: row.bot, name: row.bot }
-  const repeat = reminderRepeatText(row.repeat)
+  const repeat = reminderRowRepeatText(row)
   const when = reminderTimeText(row)
   async function remove() {
     if (!(await ask(t('Delete reminder?'), { confirm: t('Delete'), destructive: true }))) return

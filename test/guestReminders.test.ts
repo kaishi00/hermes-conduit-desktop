@@ -5,7 +5,7 @@ import { GuestService } from '../src/main/guestService'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import {
   MAX_REMINDER_SEEN, decodeReminderCard, decodeReminderRow, decodeRemindersReply, instantTimeText,
-  reminderRepeatText, reminderTimeText, wallClockInstant, type GuestReminderCard, type GuestReminderRow,
+  reminderRepeatText, reminderRowRepeatText, reminderTimeText, wallClockInstant, type GuestReminderCard, type GuestReminderRow,
 } from '../src/shared/guestReminders'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
 
@@ -145,6 +145,23 @@ describe('reminder words', () => {
     expect(reminderTimeText({ ...daily, repeat: { unit: 'hour', interval: 2 } }, { now, locale: 'en-US' })).toBe('')
     const active = row({ at: utc(2026, 12, 26, 17), zone: 'Europe/London' })
     expect(reminderTimeText(active, { now, locale: 'en-US', timeZone: 'America/New_York' })).toBe('Tomorrow, 12:00 PM')
+  })
+
+  it('names the zone its days are in where the reader\'s clock differs', () => {
+    const now = utc(2026, 12, 25, 15)
+    const read = (over: Partial<GuestReminderRow>, timeZone: string) => reminderRowRepeatText(row(over), { now, locale: 'en-US', timeZone })
+    // Monday 00:30 in Tokyo is Sunday morning in Los Angeles.
+    const monday = { zone: 'Asia/Tokyo', start: '2026-12-28T00:30', at: utc(2026, 12, 27, 15, 30), repeat: { unit: 'week', interval: 1, days: [0] } }
+    expect(reminderTimeText(row(monday), { now, locale: 'en-US', timeZone: 'America/Los_Angeles' })).toBe('Sun, Dec 27, 7:30 AM')
+    expect(read(monday, 'America/Los_Angeles')).toBe('Every week on Mon (Asia/Tokyo)')
+    expect(read({ ...monday, repeat: { unit: 'week', interval: 1, days: [0, 1, 2, 3, 4] } }, 'America/Los_Angeles')).toBe('Every weekday (Asia/Tokyo)')
+    // The same clock, by this name or another; nothing that names no day; a zone nobody knows.
+    expect(read(monday, 'Asia/Tokyo')).toBe('Every week on Mon')
+    expect(read(monday, 'Japan')).toBe('Every week on Mon')
+    expect(read({ ...monday, repeat: { unit: 'day', interval: 1 } }, 'America/Los_Angeles')).toBe('Every day')
+    expect(read({ ...monday, zone: 'Mars/Base' }, 'America/Los_Angeles')).toBe('Every week on Mon')
+    // The same offset today, another one in summer.
+    expect(read({ ...monday, zone: 'America/Phoenix' }, 'America/Denver')).toBe('Every week on Mon (America/Phoenix)')
   })
 })
 

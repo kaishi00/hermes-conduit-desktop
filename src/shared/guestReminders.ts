@@ -304,6 +304,35 @@ export function reminderRepeatText(repeat: GuestReminderRepeat | null, locale?: 
   }
 }
 
+/** Whether two zones' clocks read the same through the year: the same zone, or another name for it. */
+function sameClock(a: string, b: string, now: number): boolean {
+  if (a === b) return true
+  return [0, 3, 6, 9].every((quarter) => {
+    const at = (now + quarter * 91 * 86_400) * 1000
+    const [one, two] = [zoneParts(at, a), zoneParts(at, b)]
+    return !!one && !!two && JSON.stringify(one) === JSON.stringify(two)
+  })
+}
+
+/**
+ * The row's repeat. Its days are those of the zone it was set in, and its time reads in this computer's: where the two
+ * clocks differ, days carry the zone's name, as Scheduled does on iPhone ("Every week on Mon (Asia/Tokyo)").
+ */
+export function reminderRowRepeatText(row: GuestReminderRow, options: ReminderWordsOptions = {}): string | null {
+  const words = reminderRepeatText(row.repeat, options.locale)
+  if (!words || row.repeat?.unit !== 'week' || !row.repeat.days?.length) return words
+  const now = options.now ?? Date.now() / 1000
+  if (!zoneParts(now * 1000, row.zone) || sameClock(row.zone, options.timeZone ?? deviceZone(), now)) return words
+  return t('{text} ({zone})', { text: words, zone: row.zone })
+}
+
+/** This computer's day and zone: what "Today" and every time on the list are read by. */
+export function dayAndZone(now = Date.now()): string {
+  const zone = deviceZone()
+  const parts = zoneParts(now, zone)
+  return `${zone}:${parts ? dayNumber(parts) : ''}`
+}
+
 /** How a reminder arrives: unknown values from a newer owner read as a notification. */
 export function reminderHowText(how: string): string {
   return how === 'message' ? t('Notification and message') : t('Notification')

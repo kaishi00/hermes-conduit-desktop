@@ -4,11 +4,11 @@
  * reminder notifications. A reply for an owner who was left, revoked or switched
  * away from changes nothing: every request carries that owner's epoch.
  */
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { t } from '../../../shared/i18n'
 import type { GuestOwner } from '../../../shared/guestTypes'
 import type { GuestReminderAction, GuestReminderCard, GuestReminderJob, GuestReminderRow } from '../../../shared/guestReminders'
-import { reminderTimeText, sortReminderRows } from '../../../shared/guestReminders'
+import { dayAndZone, reminderTimeText, sortReminderRows } from '../../../shared/guestReminders'
 import { guestState } from './guestApp'
 import { ownerLabel, requestErrorMessage } from './guestCopy'
 import { notificationsEnabled, plainLine, showSpec, type NotificationSpec } from './notifications'
@@ -89,6 +89,8 @@ class GuestRemindersStore {
   /** Requests by the order they were asked in, and the one each shown list is from. */
   private asked = 0
   private shown = new Map<string, number>()
+  /** The last request asked for when an owner's last refusal came: only a list asked for after it takes its words away. */
+  private refused = new Map<string, number>()
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -165,7 +167,8 @@ class GuestRemindersStore {
     for (const owner of owners) if (kept.has(owner.inbox) && this.grants.has(owner.inbox)) this.sameGrant(owner)
   }
 
-  async load(owner: GuestOwner, force = false): Promise<void> {
+  /** `follow`: the read an action's own answer asks for, which leaves that action's refusal standing. */
+  async load(owner: GuestOwner, force = false, follow = false): Promise<void> {
     if (!gate(owner)) return
     this.sameGrant(owner)
     if (!force) {
@@ -191,6 +194,7 @@ class GuestRemindersStore {
           this.patch(owner.inbox, (current) => ({
             ...current, rows: sortReminderRows(outcome.value.reminders), others: outcome.value.others,
             loaded: true, loading: false, error: null,
+            actionError: !follow && order > (this.refused.get(owner.inbox) ?? 0) ? null : current.actionError,
           }))
         } else {
           this.patch(owner.inbox, (current) => ({
@@ -233,10 +237,11 @@ class GuestRemindersStore {
     try {
       const outcome = await window.conduit.guest.reminders(owner.inbox, action, id)
       if (this.epoch(owner.inbox) !== epoch) return
+      if (!outcome.ok) this.refused.set(owner.inbox, this.asked)
       if (outcome.ok && order < (this.shown.get(owner.inbox) ?? 0)) {
         // Overtaken by a later answer, which may not know of this change.
         this.patch(owner.inbox, clearBusy)
-        void this.load(owner, true)
+        void this.load(owner, true, true)
       } else if (outcome.ok) {
         this.shown.set(owner.inbox, order)
         this.patch(owner.inbox, (state) => ({
@@ -258,7 +263,7 @@ class GuestRemindersStore {
             actionError: { id, code: outcome.code, message: reminderErrorMessage(outcome.code, owner.ownerName) },
           }))
         }
-        void this.load(owner, true)
+        void this.load(owner, true, true)
       } else {
         this.patch(owner.inbox, (state) => ({
           ...clearBusy(state),
@@ -267,6 +272,7 @@ class GuestRemindersStore {
       }
     } catch {
       if (this.epoch(owner.inbox) !== epoch) return
+      this.refused.set(owner.inbox, this.asked)
       this.patch(owner.inbox, (state) => ({
         ...clearBusy(state),
         actionError: { id, code: 'unavailable', message: reminderErrorMessage('unavailable', owner.ownerName) },
@@ -279,6 +285,7 @@ class GuestRemindersStore {
     this.epochs.clear()
     this.grants.clear()
     this.shown.clear()
+    this.refused.clear()
     this.inflight.clear()
     this.active = null
     this.notify()
@@ -286,6 +293,15 @@ class GuestRemindersStore {
 }
 
 export const guestReminders = new GuestRemindersStore()
+
+/** Draws again when this computer's day or time zone changes, so an app left open never says "Tomorrow" a day late. */
+export function useDayAndZone(): void {
+  const [, setDay] = useState(() => dayAndZone())
+  useEffect(() => {
+    const timer = setInterval(() => setDay(dayAndZone()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+}
 
 /** The reminders list state for one owner; loads it once when the feature is on. */
 export function useGuestReminders(owner: GuestOwner | null): GuestRemindersView {
