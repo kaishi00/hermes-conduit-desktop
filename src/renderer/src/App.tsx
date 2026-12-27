@@ -3797,11 +3797,17 @@ function Shell({
   // The guide's first try hears that one of the bot's workstreams was opened, here or beside its Bot Chat.
   const openedWork = workItem ?? (workBeside ? work.snapshot?.items.find(item => item.sessionId === workBeside.id) : undefined)
   const openedRef = openedWork?.ref
+  // By the bot's name in the roster, as the guide keeps it: a chat's own can be from before a rename.
+  const rosterBot = roster.bots?.find(b => sameBotProfile(b.name, selected.profile))
+  const chatBotName = rosterBot?.name ?? selected.profile ?? 'default'
+  const workItems = work.snapshot?.items
   useEffect(() => {
-    if (openedRef) noteWorkOpened(status.url ?? '', selected.profile ?? 'default', { ref: openedRef })
-  }, [openedRef, status.url, selected.profile])
-  // The Workstreams guide, for a chat of one of this dashboard's bots but a workstream's own (state/discovery.ts).
-  const guideBot = section === 'chats' && !dockedChat && !workItem ? roster.bots?.find(b => sameBotProfile(b.name, selected.profile)) : undefined
+    if (openedRef) noteWorkOpened(status.url ?? '', chatBotName, { ref: openedRef }, workItems ?? [])
+  }, [openedRef, status.url, chatBotName, workItems])
+  // The Workstreams guide, for a chat of one of this dashboard's bots but a workstream's own (state/discovery.ts), a
+  // resolved one's too, which a link opens without its card being read.
+  const isWorkChat = !!workItem || (!!selected.id && !!work.snapshot?.sessionIds.includes(selected.id))
+  const guideBot = section === 'chats' && !dockedChat && !isWorkChat ? rosterBot : undefined
   const headerMenu =
     openRow && section === 'chats' && !dockedChat
       ? [...menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }), ...(guideBot ? [{ key: 'discover', label: guideTitle(), onClick: () => askGuide('workstreams') }] : [])]

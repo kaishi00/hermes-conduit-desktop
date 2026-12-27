@@ -23119,7 +23119,15 @@ html[data-window='pet'][data-platform='linux'] body {
   flex-direction: column;
   align-items: center;
   width: 116px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   line-height: 17px;
+}
+.story-lane:disabled {
+  color: inherit;
+  cursor: default;
 }
 .story-lane b {
   margin-top: 5px;

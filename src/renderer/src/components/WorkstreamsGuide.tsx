@@ -8,13 +8,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import { keepProgress, neverUsed, onGuideAsked, readProgress, readinessOf, resumeStep, startedSince, stepFor, type GuideProgress, type WorkReadiness, type WorkstreamsStep } from '../state/discovery'
+import { keepProgress, neverUsed, onGuideAsked, readProgress, readinessOf, resumeStep, startedSince, stepFor, withWork, type GuideProgress, type WorkReadiness, type WorkstreamsStep } from '../state/discovery'
 import { exampleWork, setExampleWork } from '../state/exampleWork'
 import { OrbitStory, STORY_END, STORY_LEAVES, storyJobs, type StoryPlace } from '../state/orbitStory'
 import { motionStill } from '../state/panelMotion'
 import { atEnd } from '../state/scrollEnd'
 import { doneTips, holdTips, retireTip, useTip } from '../state/tips'
-import { WORK, noteWorkLimits, shownTitle, workPath, type WorkItem, type WorkSnapshot } from '../state/work'
+import { WORK, isWorking, noteWorkLimits, shownTitle, workPath, type WorkItem, type WorkSnapshot } from '../state/work'
 import { shortName } from '../state/workSide'
 import { parseWorkSettings } from '../state/workSettings'
 import { focusIfNowhere } from '../state/sectionFocus'
@@ -26,6 +26,8 @@ export const OFFER_AFTER_MS = 1500
 /** The least of a chat it offers itself in: its messages keep more than half. */
 export const OFFER_LEAST_HEIGHT = 600
 const PLUGIN_AGAIN_MS = 5000
+/** Words typed over the guide are gone and no turn started: they weren't sent. */
+const UNSENT_AFTER_MS = 1500
 
 export interface WorkstreamsGuideProps {
   /** The chat's pane: what's typed there puts the guide away. */
@@ -48,8 +50,8 @@ export interface WorkstreamsGuideProps {
   onOpenPlugin: () => void
 }
 
-/** The bot's chat hears of it when a session's guide leads there. */
-let leadsTo: string | null = null
+/** The bot's chat hears of it when a session's guide leads there, with what that one had read. */
+let leadsTo: { bot: string; readiness: WorkReadiness } | null = null
 
 export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, running, drafting, workBeside, onDraft, onOpenBotChat, onOpenPlugin }: WorkstreamsGuideProps) {
   const [step, setStep] = useState<WorkstreamsStep | null>(null)
@@ -60,12 +62,22 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const [says, setSays] = useState<string | null>(null)
-  const [played, setPlayed] = useState(false)
   const [asked, setAsked] = useState(0)
   const [offers, setOffers] = useState(false)
   const now = useRef({ step, drafting, readiness })
   now.current = { step, drafting, readiness }
-  const progress = useRef<GuideProgress | null>(null)
+  /** The try with this bot, as kept: another window, or opening one of its workstreams, may have moved it on. */
+  const mine = useCallback(() => {
+    const left = readProgress()
+    return left && left.host === host && left.bot === bot.profile ? left : null
+  }, [host, bot.profile])
+  /** A try kept from before comes up once this chat can show it. */
+  const resumes = useRef(false)
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => void (here.current = false)
+  }, [])
 
   const read = useCallback(async (): Promise<WorkReadiness> => {
     try {
@@ -77,30 +89,32 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
       return (e as { code?: unknown })?.code === 404 ? 'plugin' : 'unknown'
     }
   }, [bot.profile])
+  /** Only the newest answer counts: a slow one says what was so before the switch was pressed. */
+  const reads = useRef(0)
   const check = useCallback(async () => {
+    const turn = ++reads.current
     const answer = await read()
-    setReadiness(answer)
+    if (turn === reads.current) setReadiness(answer)
     return answer
   }, [read])
 
   const keep = useCallback(
     (next: WorkstreamsStep, change: Partial<GuideProgress> = {}) => {
-      const before = progress.current
-      const kept: GuideProgress = { step: next, host, bot: bot.profile, known: before?.known ?? [], active: true, at: before?.at ?? Date.now(), ...change }
-      progress.current = kept
-      keepProgress(kept)
+      const before = mine()
+      keepProgress({ step: next, host, bot: bot.profile, known: before?.known ?? [], tried: before?.tried, unread: before?.unread, active: true, at: before?.at ?? Date.now(), ...change })
     },
-    [host, bot.profile]
+    [host, bot.profile, mine]
   )
 
+  /** `goesOn`: the try as it was kept, not a new one. */
   const open = useCallback(
-    (next: WorkstreamsStep) => {
+    (next: WorkstreamsStep, goesOn = false) => {
       setSays(null)
       setFailed(false)
       setAway(false)
-      setPlayed(false)
       setStep(next)
-      if (next !== 'teaser' && next !== 'where') keep(next, next === 'ask' ? { known: (snapshot?.items ?? []).map(item => item.ref), at: Date.now() } : {})
+      if (next === 'teaser' || next === 'where') return
+      keep(next, next === 'ask' && !goesOn ? { known: (snapshot?.items ?? []).map(item => item.ref), tried: [], unread: snapshot ? undefined : true, at: Date.now() } : {})
     },
     [keep, snapshot]
   )
@@ -114,7 +128,8 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   const putAway = () => {
     retireTip('workstreams')
     // Back at the same step from the chat's menu.
-    if (progress.current) keepProgress((progress.current = { ...progress.current, active: false }))
+    const left = mine()
+    if (left) keepProgress({ ...left, active: false })
     setExampleWork(null)
     setSays(t('It’s in the chat’s ••• menu, as Discover Workstreams.'))
   }
@@ -137,35 +152,33 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
   useEffect(
     () =>
       onGuideAsked(() => {
-        const left = readProgress()
-        progress.current = left && left.host === host && left.bot === bot.profile ? left : null
+        const left = place === 'botChat' ? mine() : null
         void check()
-        const next = place === 'botChat' && progress.current ? resumeStep(progress.current, snapshot?.items ?? []) : 'teaser'
-        if (next === 'teaser') progress.current = null
-        open(next)
+        const next = left ? resumeStep(left, snapshot?.items ?? null) : 'teaser'
+        if (left && next === 'teaser') keepProgress(null)
+        open(next, !!left?.active && left.step === next)
         setAsked(n => n + 1)
       }),
-    [host, bot.profile, place, open, check, snapshot]
+    [place, mine, open, check, snapshot]
   )
-  // Led here from a session, or a try under way in this bot's chat.
+  // Led here from a session, or a try under way in this bot's chat: as the chat opens, and as a workstream beside it closes.
   useEffect(() => {
+    if (workBeside) return close()
     if (place !== 'botChat') return
-    if (leadsTo === bot.profile) {
+    if (leadsTo?.bot === bot.profile) {
+      setReadiness(leadsTo.readiness)
       leadsTo = null
       void check()
       open('where')
       return
     }
-    const left = readProgress()
-    if (!left || left.host !== host || left.bot !== bot.profile) return
-    progress.current = left
-    if (!left.active) return
-    if (left.step === 'setup') {
-      void check()
-      open('setup')
-    }
-    // Once, as the chat opens.
-  }, [place, bot.profile, host])
+    const left = mine()
+    if (!left?.active) return
+    if (left.step === 'setup') void check()
+    if (left.step === 'setup' || left.step === 'done') open(left.step)
+    // Back where it was left, or further, once its work is known (below).
+    else resumes.current = true
+  }, [workBeside, place, host, bot.profile])
 
   // Offered once: to someone whose bot has never run one, in a chat at rest, read at its end.
   const eligible = atRest && step === null && !said && neverUsed(snapshot)
@@ -174,20 +187,41 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
       setOffers(false)
       return
     }
+    const el = pane.current
+    if (!el) return
     let left = false
-    const timer = window.setTimeout(() => {
-      const el = pane.current
-      const scroller = el?.querySelector('.transcript')
-      if (!el || el.clientHeight < OFFER_LEAST_HEIGHT || (scroller && !atEnd(scroller)) || document.visibilityState === 'hidden') return
-      void read().then(answer => {
+    let timer = 0
+    let answer: WorkReadiness | null = null
+    const fits = () => {
+      const scroller = el.querySelector('.transcript')
+      return el.clientHeight >= OFFER_LEAST_HEIGHT && (!scroller || atEnd(scroller)) && document.visibilityState !== 'hidden'
+    }
+    const look = async () => {
+      if (!fits()) return
+      // Asked once, unless the host couldn't be reached.
+      if (answer === null || answer === 'unknown') {
+        answer = await read()
         if (left) return
         setReadiness(answer)
-        setOffers(answer === 'ready')
-      })
-    }, OFFER_AFTER_MS)
+      }
+      setOffers(answer === 'ready' && fits())
+    }
+    // At rest again after each move: a reader who left the end isn't interrupted, and one who comes back is asked then.
+    const again = () => {
+      if (!fits()) setOffers(false)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void look(), OFFER_AFTER_MS)
+    }
+    again()
+    el.addEventListener('scroll', again, { capture: true, passive: true })
+    window.addEventListener('resize', again)
+    document.addEventListener('visibilitychange', again)
     return () => {
       left = true
       window.clearTimeout(timer)
+      el.removeEventListener('scroll', again, { capture: true })
+      window.removeEventListener('resize', again)
+      document.removeEventListener('visibilitychange', again)
     }
   }, [eligible, read, pane])
   const turn = useTip('workstreams', offers && eligible)
@@ -217,24 +251,29 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
     setExampleWork(null)
     close()
   }, [running, close])
+  // The words are gone and nothing was sent: no empty room stays for them.
+  const inTry = step === 'ask' || step === 'askAgain'
+  useEffect(() => {
+    if (!away || drafting || running) return
+    const timer = window.setTimeout(() => (inTry ? setAway(false) : close()), UNSENT_AFTER_MS)
+    return () => window.clearTimeout(timer)
+  }, [away, drafting, running, inTry, close])
 
   // The first try, by the work the bot really started.
   const items = snapshot?.items
   useEffect(() => {
-    const left = progress.current
-    if (!items || !left?.active || place !== 'botChat' || running || drafting) return
-    const next = stepFor(left, items)
-    if (next !== left.step) open(next)
-  }, [items, place, running, drafting, open])
-  // Back from one of them, in the column or beside: that was the last thing to learn (noteWorkOpened).
-  useEffect(() => {
-    if (workBeside) return close()
-    const left = readProgress()
-    if (place !== 'botChat' || !left?.active || left.step !== 'done' || left.host !== host || left.bot !== bot.profile) return
-    progress.current = left
-    open('done')
-    // As the chat opens, and as the one beside it closes.
-  }, [workBeside, place, host, bot.profile])
+    const left = place === 'botChat' ? mine() : null
+    if (!items || !left?.active) return
+    const known = withWork(left, items)
+    if (known !== left) keepProgress(known)
+    if (running || drafting || workBeside) return
+    const back = resumes.current && step === null
+    resumes.current = false
+    const next = stepFor(known, items)
+    // Every one it started was put away: there's none to open.
+    if (next === 'open' && !startedSince(items, known.known).length) return step === 'open' ? close() : undefined
+    if (next !== known.step || back) open(next, next === known.step)
+  }, [items, place, running, drafting, workBeside, open])
 
   // The setup page was open over the chat, or in another window: look again.
   const setup = step === 'setup'
@@ -258,7 +297,10 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
 
   const go = async () => {
     retireTip('workstreams')
+    const from = now.current.step
     const answer = now.current.readiness === 'ready' ? 'ready' : await check()
+    // Put away, or left, while the host was asked.
+    if (!here.current || now.current.step !== from) return
     setExampleWork(null)
     open(answer === 'ready' ? 'ask' : 'setup')
   }
@@ -266,7 +308,9 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
     setSaving(true)
     setFailed(false)
     try {
+      reads.current++
       const answer = readinessOf(parseWorkSettings(await gateway.http('POST', workPath(`${WORK}/settings`, bot.profile), { policy: 'lookups' })))
+      reads.current++
       setReadiness(answer)
       setFailed(answer !== 'ready')
     } catch {
@@ -282,13 +326,11 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
     setSays(t('Nothing starts until you send it.'))
   }
 
-  // The try's own work, kept as last seen should one be resolved meanwhile.
-  const started = startedSince(items ?? [], progress.current?.known ?? [])
-  const tried = useRef(started)
-  if (started.length >= tried.current.length || step === 'ask') tried.current = started
-  const first = tried.current[0]
-  const second = tried.current[1]
-  const nameOf = (item?: WorkItem) => (item ? shortName(shownTitle(item)) : '')
+  // The try's own work that's still there, as it is now.
+  const there = inTry || step === 'open' ? startedSince(items ?? [], mine()?.known ?? []) : []
+  const newest = there.at(-1)
+  const goesOn = there.find(item => isWorking(item) && (step !== 'open' || item !== newest))
+  const nameOf = (item: WorkItem) => shortName(shownTitle(item))
   const later = step === 'askAgain'
   const starters = later
     ? [t('Also, help me draft a toast for my sister’s wedding.'), t('Also, write to my landlord about the cold radiators.')]
@@ -304,13 +346,13 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
       case 'teaser':
       case 'where':
         return (
-          <StoryStep key={step} step={step} place={place} bot={bot} pane={pane} snapshot={snapshot} away={away} rests={played} onPlayed={() => { setPlayed(true); retireTip('workstreams') }}>
+          <StoryStep key={step} step={step} place={place} bot={bot} pane={pane} snapshot={snapshot} away={away} onPlayed={() => retireTip('workstreams')}>
             {place === 'session' ? (
               <button
                 className="link discovery-go"
                 onClick={() => {
                   retireTip('workstreams')
-                  leadsTo = bot.profile
+                  leadsTo = { bot: bot.profile, readiness }
                   onOpenBotChat()
                 }}
               >
@@ -369,7 +411,7 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
         return (
           <div className="discovery-words">
             <h2>{later ? t('Now ask for something else') : t('Start one thing that takes a while')}</h2>
-            <p>{later ? (first && first.status !== 'done' ? t('{name} keeps going. This is still the same chat.', { name: nameOf(first) }) : t('This is still the same chat.')) : t('Pick one to put it in the message box, or write your own.')}</p>
+            <p>{later ? (goesOn ? t('{name} keeps going. This is still the same chat.', { name: nameOf(goesOn) }) : t('This is still the same chat.')) : t('Pick one to put it in the message box, or write your own.')}</p>
             <div className="discovery-starters">
               {starters.map(text => (
                 <button key={text} className="discovery-starter" onClick={() => pick(text)}>
@@ -382,10 +424,10 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
           </div>
         )
       case 'open':
-        return (
+        return !newest ? null : (
           <div className="discovery-words">
-            <h2>{t('Open {name} to change it', { name: nameOf(second) })}</h2>
-            <p>{first && first.status !== 'done' ? t('{name} keeps going meanwhile. Each one tells you here when it’s done.', { name: nameOf(first) }) : t('Each one tells you here when it’s done.')}</p>
+            <h2>{t('Open {name} to change it', { name: nameOf(newest) })}</h2>
+            <p>{goesOn ? t('{name} keeps going meanwhile. Each one tells you here when it’s done.', { name: nameOf(goesOn) }) : t('Each one tells you here when it’s done.')}</p>
             <div className="discovery-acts">{notNow}</div>
           </div>
         )
@@ -399,7 +441,6 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
                 className="link discovery-go"
                 onClick={() => {
                   retireTip('workstreams')
-                  progress.current = null
                   keepProgress(null)
                   close()
                   toMessageBox()
@@ -426,13 +467,12 @@ export function WorkstreamsGuide({ pane, host, bot, place, snapshot, atRest, run
 }
 
 /** The drawing with its words, its names landing where the app keeps the bot's work. */
-function StoryStep({ step, place, bot, pane, snapshot, away, rests, onPlayed, children }: { step: 'teaser' | 'where'; place: WorkstreamsGuideProps['place']; bot: WorkstreamsGuideProps['bot']; pane: WorkstreamsGuideProps['pane']; snapshot: WorkSnapshot | null; away: boolean; rests: boolean; onPlayed: () => void; children: ReactNode }) {
+function StoryStep({ step, place, bot, pane, snapshot, away, onPlayed, children }: { step: 'teaser' | 'where'; place: WorkstreamsGuideProps['place']; bot: WorkstreamsGuideProps['bot']; pane: WorkstreamsGuideProps['pane']; snapshot: WorkSnapshot | null; away: boolean; onPlayed: () => void; children: ReactNode }) {
   const stage = useRef<HTMLDivElement>(null)
   const [lands, setLands] = useState<'list' | 'pinned' | 'panel' | null>(null)
   const jobs = useRef(storyJobs()).current
   const played = useRef(onPlayed)
   played.current = onPlayed
-  const rest = useRef(rests)
   const own = place === 'botChat'
   const busy = !!snapshot?.items.length
   // A bot with work of its own keeps its rows: the names go to those.
@@ -464,7 +504,7 @@ function StoryStep({ step, place, bot, pane, snapshot, away, rests, onPlayed, ch
       if (from === null || from < STORY_END) story.play(motionStill())
     }
     // Once the room and the rows are drawn, their places can be measured.
-    const frame = requestAnimationFrame(() => begin(rest.current ? STORY_END : step === 'where' ? STORY_LEAVES : null))
+    const frame = requestAnimationFrame(() => begin(step === 'where' ? STORY_LEAVES : null))
     // Another width, or the list hidden: drawn again for where things are now, from the same moment.
     let size = `${el.clientWidth}`
     const again = () => {
@@ -500,31 +540,32 @@ function StoryStep({ step, place, bot, pane, snapshot, away, rests, onPlayed, ch
           : t('Bigger jobs each get their own workstream, listed under {bot}. Click one to go back into it, and hear from each when it’s done.', { bot: bot.title })
   return (
     <>
-      <div ref={stage} className="story" role="img" aria-label={t('Example: you ask {bot} to compare internet plans. While that runs, you send another message about a wedding toast, which gets its own workstream. You go back into it to keep it under a minute, and each one reports by itself.', { bot: bot.title })}>
-        <canvas />
-        <span className="story-example">{t('Example')}</span>
+      <div ref={stage} className="story">
+        <canvas role="img" aria-label={t('Example: you ask {bot} to compare internet plans. While that runs, you send another message about a wedding toast, which gets its own workstream. You go back into it to keep it under a minute, and each one reports by itself.', { bot: bot.title })} />
+        <span className="story-example" aria-hidden="true">{t('Example')}</span>
         {jobs.map(job => (
-          <span key={job.ask} className="story-ask">{job.ask}</span>
+          <span key={job.ask} className="story-ask" aria-hidden="true">{job.ask}</span>
         ))}
         {jobs.map(job => (
-          <span key={job.time} className="story-time">{job.time}</span>
+          <span key={job.time} className="story-time" aria-hidden="true">{job.time}</span>
         ))}
         {jobs.map((job, n) => (
-          <span key={job.name} className="story-lane" onClick={() => exampleWork() && setExampleWork({ bot: bot.profile, open: n })}>
+          // Only where there's an example to open; the drawing says when it can be reached.
+          <button key={job.name} className="story-lane" tabIndex={-1} disabled={!own || busy} aria-label={`${t('Example')}: ${job.name}`} onClick={() => exampleWork() && setExampleWork({ bot: bot.profile, open: n })}>
             <span className="story-mark">
               <Icon name="check" />
             </span>
             <b>{job.name}</b>
             <small />
-          </span>
+          </button>
         ))}
         {jobs.map(job => (
-          <span key={job.back} className="story-answer">
+          <span key={job.back} className="story-answer" aria-hidden="true">
             {job.answer} <small>{job.back}</small>
           </span>
         ))}
-        <span className="story-steer">{t('Keep it under a minute')}</span>
-        <span className="story-hub">{bot.face}</span>
+        <span className="story-steer" aria-hidden="true">{t('Keep it under a minute')}</span>
+        <span className="story-hub" aria-hidden="true">{bot.face}</span>
       </div>
       <div className="discovery-words">
         <h2>{step === 'where' ? t('Each one gets a name here') : t('Ask for the next thing while the first one runs')}</h2>
