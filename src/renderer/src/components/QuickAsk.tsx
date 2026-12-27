@@ -3,6 +3,7 @@ import { glyphs, shortcutFor } from '../state/shortcuts'
 import { pressRecord } from '../state/recordKey'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConnectionStatus, QuickAskWords } from '@shared/ipc'
+import { noteReplacedChat } from '../state/newChatReset'
 import { useChat } from '../state/useChat'
 import { useTranscript } from '../state/transcriptStore'
 import { useTurnSurfaceHost } from '../state/useTurnSurfaceHost'
@@ -386,7 +387,10 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
           if (!looksLikeSlashCommand(text) || attachments.length) return send(text, attachments, undefined, extras).then(went => went !== false)
           // A command that never ran gives its words back to the field.
           return command(text, commands).then(outcome => {
-            if (outcome.kind === 'new') onNew()
+            if (outcome.kind === 'new') {
+              noteReplacedChat(undefined, chat.liveId)
+              onNew()
+            }
             else if (outcome.kind === 'prefill') setQuote(prefillRequest(outcome.text, 'Hermes'))
             // Quick Ask has no Settings: it asks in place, as a chat window does.
             else if (outcome.kind === 'restart') void confirmGatewayRestart(status.url ?? '')
