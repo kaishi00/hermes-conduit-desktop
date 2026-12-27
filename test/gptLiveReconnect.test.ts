@@ -291,7 +291,7 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       expect(said(channels[2]!).join('\n')).toContain('Book a table.')
       expect(peers[2]!.closed).toBe(false)
       deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Sure.' } })
-      await act(async () => void (await new Promise(resolve => setTimeout(resolve, 1000))))
+      await act(async () => void (await new Promise(resolve => setTimeout(resolve, 2400))))
       expect(peers[2]!.closed).toBe(false)
       deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Booked. Bye!' } })
       await act(async () => { await vi.waitFor(() => expect(peers[2]!.closed).toBe(true), { timeout: 6000, interval: 50 }) })
