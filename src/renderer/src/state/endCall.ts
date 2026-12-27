@@ -117,6 +117,62 @@ export class HandedOverWords {
 }
 
 /**
+ * They asked for something and then said goodbye, in two drops of the connection: the call ends once the model is
+ * done with the request. Its first finished turn may only be "Sure.", said before it hands the request over, so the
+ * call waits for quiet, and for the answer to what was handed over, but never long: Hermes' later answer is in the chat.
+ */
+export class LeaveTaking {
+  static readonly QUIET_MS = 3000
+  static readonly ANSWER_MS = 15_000
+  private timer = 0
+  private leaving = false
+  private owed = false
+
+  constructor(private readonly end: () => void) {}
+
+  start(): void {
+    this.leaving = true
+    this.owed = false
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** They said something else, or the call is ending already. */
+  cancel(): void {
+    this.leaving = false
+    window.clearTimeout(this.timer)
+  }
+
+  modelSpeaks(): void {
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** The model handed work over: what it says before the answer doesn't end the call. */
+  handedOver(): void {
+    this.owed = true
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** The model was given that answer. */
+  told(): void {
+    this.owed = false
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  modelFinished(): void {
+    this.wait(this.owed ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS)
+  }
+
+  private wait(ms: number): void {
+    if (!this.leaving) return
+    window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => {
+      this.leaving = false
+      this.end()
+    }, ms)
+  }
+}
+
+/**
  * What the user said last on a call whose transcript comes in pieces, for a goodbye the model doesn't act on.
  * A pause isn't an end ("Hang up… the coat"): the words count once the model answered them, or once they read as
  * finished and it's quiet.

@@ -69,7 +69,7 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { asksToEndCall, HandedOverWords, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -383,6 +383,8 @@ export function GptLiveCall({
     // A reply to a delegation an earlier session made goes without its id: this session never had it.
     const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
+    // The quiet ones only say where the work is; the answer is spoken.
+    if (delegationId !== null && channelName === 'speakable') leaving.current.told()
     return true
   }
   // Reports stay with ChatCall through mode switches until the answer is spoken.
@@ -494,6 +496,7 @@ export function GptLiveCall({
     trace.current?.step('Asked to end the call')
     memory.current?.stop()
     ending.current = true
+    leaving.current.cancel()
     setPhase('ending')
     mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     clearEarly()
@@ -505,8 +508,8 @@ export function GptLiveCall({
   // Handoffs made while the user's words so far would end the call: only the whole utterance says whether they do
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
-  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
-  const leaving = useRef(false)
+  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall()))
   const heldTimer = useRef(0)
   const clearHeld = () => {
     window.clearTimeout(heldTimer.current)
@@ -867,7 +870,8 @@ export function GptLiveCall({
             if (said) {
               closeLine('user', said)
               userFinished(said, words.current.open, gapAt.current)
-              leaving.current = asksToEndCall(last ?? '')
+              if (asksToEndCall(last ?? '')) leaving.current.start()
+              else leaving.current.cancel()
             }
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
@@ -894,7 +898,7 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
-        leaving.current = false
+        leaving.current.cancel()
         handedOver.current.heard()
         // The delegated turn's late words went with it: shown and saved, never the next request's.
         if (!delegatedTurn.current.input(dialect.current)) {
@@ -908,6 +912,7 @@ export function GptLiveCall({
         heard.current = true
         delegatedTurn.current.output(dialect.current)
         modelTurn.current = true
+        leaving.current.modelSpeaks()
         if (!ending.current) setPhase('speaking')
         addLine('assistant', event.text)
         return
@@ -938,7 +943,7 @@ export function GptLiveCall({
           keep('assistant', event.transcript)
           claim.current.said(event.transcript)
           askFirst.current.modelFinishedTurn()
-          if (leaving.current) endCall()
+          leaving.current.modelFinished()
           if (ending.current) endSoon(END_GRACE_MS)
           else setPhase('listening')
         }
@@ -946,6 +951,7 @@ export function GptLiveCall({
       case 'delegation':
         trace.current?.step('Model delegation received')
         delegations.current.add(event.id)
+        leaving.current.handedOver()
         delegate(event.id, event.text)
         return
       case 'error':
