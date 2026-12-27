@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, cronReportWords, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
@@ -1082,7 +1082,7 @@ export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: str
   // A report the bot acts on has its reply right below: folded, it is one line naming the turn's trigger (notifier issue 1225).
   const oneLine = acted && !open
   // In the chat's own voice, a bot's in its Bot Chat, as the replies around it are read.
-  const read = useReadAloud(rowKey, () => reportSpoken(job, shown), useContext(PictureProfile))
+  const read = useReadAloud(rowKey, () => reportSpoken(job, cronReportWords(report)), useContext(PictureProfile))
   const meta = `${t('Scheduled job report')}${at ? ` · ${clock(at)}` : ''}`
   return (
     <div className={oneLine ? 'cron-report one-line' : 'cron-report'} data-key={rowKey}>

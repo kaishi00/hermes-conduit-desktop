@@ -86,7 +86,7 @@ describe('Read Aloud on reports', () => {
   it("reads a scheduled job's whole report from its folded card, in the chat's voice, without a delivered file's path", async () => {
     const lines = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}.`).join('\n')
     const card = await draw(
-      createElement(PictureProfile.Provider, { value: 'atlas' }, createElement(CronReportCard, { rowKey: 'note-1', job: 'Morning news', report: `${lines}\n@file:/cards/map.pdf` }))
+      createElement(PictureProfile.Provider, { value: 'atlas' }, createElement(CronReportCard, { rowKey: 'note-1', job: 'Morning news', report: `${lines}\n@file:/cards/map.pdf\n@file:output/results.bin` }))
     )
     await card.click('Read Aloud')
     expect(said[0]!.path).toBe('/api/audio/speak?profile=atlas')
