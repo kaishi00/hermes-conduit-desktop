@@ -208,6 +208,79 @@ describe('a sheet', () => {
     expect(at()).toBe('more')
   })
 
+  it('with a tabindex of its own takes the focus itself, not its first button', async () => {
+    el('more').focus()
+    const open = add('<div role="dialog" aria-modal="true" aria-label="lake.png" tabindex="-1"><button id="download">Download</button><button id="done">Done</button></div>')
+    await wait()
+    expect(document.activeElement).toBe(open)
+    key('Tab', { shiftKey: true })
+    expect(at()).toBe('done')
+    open.remove()
+    await wait()
+    expect(at()).toBe('more')
+  })
+
+  describe('with a page’s frame, a video or a sound', () => {
+    const viewer = (deep: string) =>
+      add(`<div role="dialog" aria-modal="true" aria-label="A file" tabindex="-1"><button id="download">Download</button><button id="done">Done</button>${deep}</div>`)
+
+    it.each(['<video id="deep" controls tabindex="0"></video>', '<audio id="deep" controls tabindex="0" style="display: block"></audio>', '<iframe id="deep" title="A page" tabindex="0"></iframe>'])('counts it as a stop, and leaves Tab to it: %s', async deep => {
+      el('more').focus()
+      viewer(deep)
+      await wait()
+      el('download').focus()
+      key('Tab', { shiftKey: true })
+      expect(at()).toBe('deep')
+      expect(key('Tab').defaultPrevented).toBe(false)
+      expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(false)
+      // Past its end, Electron goes on to the first button of the page.
+      el('more').focus()
+      await wait()
+      expect(at()).toBe('download')
+    })
+
+    it('sends back what left a frame, which only the window losing the keyboard told of', async () => {
+      el('more').focus()
+      const open = viewer('<iframe id="deep" title="A page"></iframe>')
+      await wait()
+      const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(el('deep'))
+      window.dispatchEvent(new Event('blur'))
+      active.mockRestore()
+      el('next').focus()
+      await wait()
+      expect(at()).toBe('download')
+      // From the viewer's own buttons it isn't the frame that was left.
+      el('done').focus()
+      open.remove()
+      await wait()
+      expect(at()).toBe('more')
+    })
+
+    it('lets a press behind it, a sheet over it and what closed it have the keyboard', async () => {
+      el('more').focus()
+      const open = viewer('<video id="deep" controls tabindex="0"></video>')
+      await wait()
+      el('deep').focus()
+      window.dispatchEvent(new Event('pointerdown'))
+      el('next').focus()
+      await wait()
+      expect(at()).toBe('next')
+      el('deep').focus()
+      const over = add('<div role="alertdialog" aria-modal="true" aria-label="Sure?"><button id="ok">OK</button></div>')
+      el('ok').focus()
+      expect(at()).toBe('ok')
+      await wait()
+      over.remove()
+      await wait()
+      expect(at()).toBe('deep')
+      // Escape in the video: the message box is given the keyboard, then the viewer goes.
+      el('next').focus()
+      open.remove()
+      await wait()
+      expect(at()).toBe('next')
+    })
+  })
+
   it('leaves Tab alone with none open, and in the plugins’ own menus', async () => {
     el('more').focus()
     expect(key('Tab').defaultPrevented).toBe(false)

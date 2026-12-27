@@ -239,7 +239,7 @@ export function PageFull({ live, url, name, onClose, children, storage, note, pr
   }, [onClose])
   return (
     <OverWindow>
-      <div className="page-full" data-live={live || undefined} role="dialog" aria-label={name}>
+      <div className="page-full" data-live={live || undefined} role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}>
         <div className="page-full-head">
           <span className="page-preview-name">{name}</span>
           {children}

@@ -257,7 +257,7 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
     act()
   }
   return (
-    <div className="picture-viewer" role="dialog" aria-label={picture.name} onClick={onClose}>
+    <div className="picture-viewer" role="dialog" aria-modal="true" aria-label={picture.name} tabIndex={-1} onClick={onClose}>
       <div className="picture-viewer-stage">
         {src ? (
           <img src={src} alt={picture.name} />
@@ -274,10 +274,11 @@ function PictureViewer({ shown, onPick, onGrid, onClose }: { shown: Shown; onPic
             <Icon name="grid" />
             <span>{t('All {count}', { count: String(count) })}</span>
           </button>
-          <button className="picture-viewer-step previous" aria-label={t('Previous picture')} disabled={index === 0} onClick={keep(() => onPick(index - 1))}>
+          {/* Not `disabled` at an end: that drops the keyboard as the last press lands there. */}
+          <button className="picture-viewer-step previous" aria-label={t('Previous picture')} aria-disabled={index === 0 || undefined} onClick={keep(() => index > 0 && onPick(index - 1))}>
             <Icon name="back" />
           </button>
-          <button className="picture-viewer-step next" aria-label={t('Next picture')} disabled={index === count - 1} onClick={keep(() => onPick(index + 1))}>
+          <button className="picture-viewer-step next" aria-label={t('Next picture')} aria-disabled={index === count - 1 || undefined} onClick={keep(() => index < count - 1 && onPick(index + 1))}>
             <Icon name="chevron" />
           </button>
           <ViewerStrip pictures={pictures} index={index} onPick={onPick} />
@@ -339,7 +340,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
   }, [])
   return (
     <div className="picture-grid-backdrop" onClick={onClose}>
-      <div className="picture-grid" role="dialog" aria-label={title} onClick={event => event.stopPropagation()}>
+      <div className="picture-grid" role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()}>
         <div className="picture-grid-head">
           <Icon name="grid" />
           <span className="picture-grid-title">{title}</span>

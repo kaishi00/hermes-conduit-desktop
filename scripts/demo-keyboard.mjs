@@ -288,6 +288,44 @@ await check('Keyboard Shortcuts keeps Tab inside and goes back to the message bo
   expect((await focus()).startsWith('textarea'), `after it the keyboard is on ${await focus()}`)
 })
 
+await check('a file opened over the window takes the keyboard, keeps Tab in it with its text and controls, and leaves it in the message box', async () => {
+  await box.focus()
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const files = [
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('A line of notes\n'.repeat(200)) },
+    { name: 'chime.wav', mimeType: 'audio/wav', buffer: Buffer.from('UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=', 'base64') },
+    { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64') }
+  ]
+  await page.locator('.composer-wrap input[type="file"]').first().setInputFiles(files)
+  for (const [name, stop] of [['notes.txt', 'pre'], ['chime.wav', 'audio'], ['dot.png', null]]) {
+    const chip = page.locator('.staged-chip', { hasText: name }).locator('.staged-open')
+    await chip.focus()
+    await press('Enter')
+    const viewer = page.locator('.file-viewer')
+    await viewer.waitFor()
+    await page.waitForTimeout(200)
+    expect(await viewer.evaluate(el => el === document.activeElement && el.getAttribute('aria-modal') === 'true'), `${name} opened with the keyboard on ${await focus()}`)
+    const stops = new Set()
+    for (let i = 0; i < 14; i++) {
+      await press('Tab')
+      const at = await viewer.evaluate(el => (el.contains(document.activeElement) ? document.activeElement.tagName.toLowerCase() : document.activeElement === document.body ? null : 'out'))
+      expect(at !== 'out', `Tab left ${name} for ${await focus()}`)
+      if (at) stops.add(at)
+    }
+    expect(stops.has('button') && (!stop || stops.has(stop)), `Tab in ${name} reached only ${[...stops].join(', ')}`)
+    if (stop === 'pre') {
+      await viewer.locator('pre').focus()
+      await press('PageDown')
+      await page.waitForTimeout(300)
+      expect(await viewer.locator('pre').evaluate(el => el.scrollTop > 0), 'the keys don’t scroll the text')
+    }
+    await viewer.getByRole('button', { name: 'Done' }).focus()
+    await press('Enter')
+    await viewer.waitFor({ state: 'detached' })
+    expect((await focus()).startsWith('textarea'), `after ${name} the keyboard is on ${await focus()}`)
+  }
+})
+
 await browser.close()
 demo.close()
 if (problems.length) {
