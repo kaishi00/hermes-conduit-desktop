@@ -12,10 +12,10 @@ const SHOW_DASHBOARD_EVENT = 'conduit:show-dashboard'
 export const showDashboard = (): void => void window.dispatchEvent(new Event(SHOW_DASHBOARD_EVENT))
 
 /**
- * `rootIsGuest`: the window shows the guest app itself, with no dashboard to put it over. A click there doesn't
- * leave it waiting to cover a dashboard signed in to later.
+ * `signedOut`: no dashboard to put it over, only the guest app itself or a sign-in card. A click there doesn't
+ * leave it waiting to cover a dashboard signed in to later. Locked isn't signed out: that click waits.
  */
-export function useGuestOver(enabled: boolean, rootIsGuest: boolean): [boolean, (over: boolean) => void] {
+export function useGuestOver(enabled: boolean, signedOut: boolean): [boolean, (over: boolean) => void] {
   const [over, setOver] = useState(false)
   useEffect(() => {
     if (!enabled) return
@@ -32,7 +32,7 @@ export function useGuestOver(enabled: boolean, rootIsGuest: boolean): [boolean, 
     }
   }, [enabled])
   useEffect(() => {
-    if (rootIsGuest && over) setOver(false)
-  }, [rootIsGuest, over])
+    if (signedOut && over) setOver(false)
+  }, [signedOut, over])
   return [over, setOver]
 }

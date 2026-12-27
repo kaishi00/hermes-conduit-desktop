@@ -43,7 +43,7 @@ describe('the guest app over the full app', () => {
     expect(openChat).toEqual([])
   })
 
-  it("a click while the window is the guest app isn't kept for a dashboard signed in to later", async () => {
+  it("a click while signed out, on the guest app or a sign-in card, isn't kept for a dashboard signed in to later", async () => {
     const page = await mount(true, true)
     await act(async () => now[1](true))
     await page.draw(false)
@@ -51,7 +51,7 @@ describe('the guest app over the full app', () => {
     await page.unmount()
   })
 
-  it('a click while locked still shows once unlocked', async () => {
+  it("a click while locked is kept: locked isn't signed out", async () => {
     const page = await mount(true, false)
     await act(async () => now[1](true))
     await page.draw(false)

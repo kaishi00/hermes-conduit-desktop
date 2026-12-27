@@ -457,11 +457,8 @@ export function App() {
   const guestOwners = useGuestOwners()
   const [guestJoin, setGuestJoin] = useState<string | null>(null)
   const [wantsOwnLogin, setWantsOwnLogin] = useState(false)
-  const rootIsGuest =
-    !DASHBOARD_WINDOW &&
-    (status?.phase === 'signed-out' || (status?.phase === 'failed' && !status.url)) &&
-    guestRoute(false, !!guestOwners?.length, wantsOwnLogin) === 'guest'
-  const [guestOver, setGuestOver] = useGuestOver(!DASHBOARD_WINDOW, rootIsGuest)
+  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
+  const [guestOver, setGuestOver] = useGuestOver(!DASHBOARD_WINDOW, signedOut)
   useEffect(() => {
     if (DASHBOARD_WINDOW) return
     const guest = window.conduit?.guest
@@ -554,7 +551,6 @@ export function App() {
       }),
     []
   )
-  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
   // The open window: everything but the lock, sign-in and dashboard pick, which keep the brand in the title bar.
   const inShell =
     !!status &&
