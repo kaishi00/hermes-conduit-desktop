@@ -373,9 +373,9 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     }
   }
   // `assistant`: drawn on the page now, it keeps the reply's text styles (Markdown, code) it had inside the reply.
+  // It takes the focus itself, not its first button: a held Enter would press that.
   return (
     <OverWindow>
-      {/* It takes the focus itself, not its first button: a held Enter would press that. */}
       <div className="page-full file-viewer assistant" role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}>
         <div className="page-full-head">
           <span className="page-preview-name" title={path || name}>
