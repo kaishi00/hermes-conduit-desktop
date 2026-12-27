@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { GatewayError } from '../src/renderer/src/gateway'
+import { setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 import { parseUpdate } from '../src/renderer/src/state/plugins'
 import { lacksPluginCheck, parseHubUpdates, parsePluginUpdates } from '../src/renderer/src/state/updateCheck'
 import { settle } from './hookHarness'
@@ -73,6 +74,7 @@ let check: () => Answer
 let update: (name: string, accept: boolean) => Answer | Promise<Answer>
 let action: Record<string, unknown>
 let installed: Record<string, unknown>[]
+let restart: () => Answer
 const ok = (result: unknown): Answer => ({ ok: true, result })
 const roots: Root[] = []
 
@@ -80,9 +82,11 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('conduit.capabilities.tab', 'plugins')
   shown = HOST_A
+  setDashboardProfilesHost(HOST_A)
   sent = []
   hub = () => ok({ updates: [{ name: 'pdf', identifier: 'skills-sh/a/pdf' }, { name: 'mine', identifier: 'github/a/mine' }] })
   installed = []
+  restart = () => ok({ ok: true })
   check = () => ok(CHECK)
   update = () => ok({ ok: true, unchanged: false, restart_required: false })
   action = { running: false, exit_code: 0, lines: [] }
@@ -93,6 +97,9 @@ beforeEach(() => {
       if (path.startsWith('/api/skills/hub/updates')) return hub()
       if (path.startsWith('/api/skills/hub/update')) return ok({ ok: true, name: 'skills-update' })
       if (path.startsWith('/api/actions/skills-update')) return ok(action)
+      if (path === '/api/gateway/restart') return restart()
+      if (path.startsWith('/api/actions/gateway-restart')) return ok({ running: false, exit_code: 0, lines: [] })
+      if (path === '/api/status') return ok({ gateway_running: true, gateway_state: 'running' })
       if (path.startsWith('/api/skills')) return ok([])
       if (path.startsWith('/api/dashboard/plugins/hub')) return ok({ plugins: installed })
       if (path === '/api/plugins/conduit_push/plugin-catalog') return ok({ entries: [] })
@@ -322,6 +329,54 @@ describe('Check for Updates on Skills & tools', () => {
     await settle()
     await settle()
     expect(button('Restart Hermes').disabled).toBe(false)
+  })
+
+  const restartButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Restart Hermes')
+  /** The tab and the sheet each have a change that waits for the restart. */
+  const bothAsk = async () => {
+    installed = [{ name: 'notes', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/plugins/notes' }]
+    update = () => ok({ ok: true, unchanged: false, restart_required: true })
+    await dialogs()
+    await page()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(restartButtons()).toHaveLength(2)
+  }
+  const restartEnds = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 1700)))
+
+  it('asks for a restart nowhere once one from either place is back (hermes-conduit#5482)', async () => {
+    await bothAsk()
+    await press('Restart Hermes', sheet())
+    // On its way: still said, and not asked for twice.
+    expect(restartButtons().map(b => b.disabled)).toEqual([true, true])
+    await restartEnds()
+    expect(restartButtons()).toHaveLength(0)
+    expect(calls('POST /api/gateway/restart')).toHaveLength(1)
+    // A later change asks again.
+    await press('Done')
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    expect(restartButtons().map(b => b.disabled)).toEqual([false])
+  })
+
+  it('keeps asking, and says why, when the restart failed, and for a change that landed during one', async () => {
+    await bothAsk()
+    restart = () => ({ ok: false, error: 'No gateway to restart' })
+    await press('Restart Hermes', sheet())
+    expect(restartButtons().map(b => b.disabled)).toEqual([false, false])
+    expect(sheet().textContent).toContain('No gateway to restart')
+    restart = () => ok({ ok: true })
+    await press('Restart Hermes', sheet())
+    await press('Done')
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await restartEnds()
+    expect(restartButtons().map(b => b.disabled)).toEqual([false])
   })
 
   it("holds the Plugins tab's restart until no update is on its way", async () => {
