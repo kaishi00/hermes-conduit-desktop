@@ -110,13 +110,13 @@ describe('a goodbye said after a request, once the call is back', () => {
   it('waits for the answer to work handed over before or after the first turn ended', () => {
     for (const before of [true, false]) {
       const { leave, ends, wait } = start()
-      if (before) leave.handedOver()
+      if (before) leave.handedOver('a')
       leave.modelFinished()
       wait(2000)
-      if (!before) leave.handedOver()
+      if (!before) leave.handedOver('a')
       wait(10_000)
       expect(ends()).toBe(0)
-      leave.told()
+      leave.told('a')
       leave.modelSpeaks()
       leave.modelFinished()
       wait(3000)
@@ -124,10 +124,25 @@ describe('a goodbye said after a request, once the call is back', () => {
     }
   })
 
+  it('waits for one answer still owed when another request was answered or cancelled', () => {
+    const { leave, ends, wait } = start()
+    leave.handedOver('chat')
+    leave.handedOver('job')
+    leave.told('job')
+    leave.told('job')
+    leave.modelFinished()
+    wait(10_000)
+    expect(ends()).toBe(0)
+    leave.told('chat')
+    leave.modelFinished()
+    wait(3000)
+    expect(ends()).toBe(1)
+  })
+
   it('never waits long for a model that says nothing or work that takes long', () => {
     for (const handed of [true, false]) {
       const { leave, ends, wait } = start()
-      if (handed) leave.handedOver()
+      if (handed) leave.handedOver('a')
       wait(14_900)
       expect(ends()).toBe(0)
       wait(100)
@@ -139,7 +154,7 @@ describe('a goodbye said after a request, once the call is back', () => {
     const { leave, ends, wait } = start()
     leave.cancel()
     leave.modelFinished()
-    leave.told()
+    leave.told('a')
     wait(60_000)
     expect(ends()).toBe(0)
   })

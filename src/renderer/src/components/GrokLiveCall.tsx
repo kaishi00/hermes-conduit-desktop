@@ -452,7 +452,7 @@ export function GrokLiveCall({
     if ((callConnection.current.get(id) ?? connection.current) !== connection.current) return void trace.current?.step('Tool answer dropped: its connection was replaced')
     trace.current?.step(`Tool answered: ${result.status ?? 'ok'}`)
     send(toolOutput(id, result))
-    leaving.current.told()
+    leaving.current.told(id)
     if (speaks) respond()
   }
 
@@ -473,7 +473,7 @@ export function GrokLiveCall({
     if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
-    leaving.current.handedOver()
+    leaving.current.handedOver(event.id)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
       const routed = await live.current.sendToCallWorkstream?.(request)

@@ -384,7 +384,7 @@ export function GptLiveCall({
     const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
     // The quiet ones only say where the work is; the answer is spoken.
-    if (delegationId !== null && channelName === 'speakable') leaving.current.told()
+    if (delegationId !== null && channelName === 'speakable') leaving.current.told(delegationId)
     return true
   }
   // Reports stay with ChatCall through mode switches until the answer is spoken.
@@ -951,7 +951,7 @@ export function GptLiveCall({
       case 'delegation':
         trace.current?.step('Model delegation received')
         delegations.current.add(event.id)
-        leaving.current.handedOver()
+        leaving.current.handedOver(event.id)
         delegate(event.id, event.text)
         return
       case 'error':

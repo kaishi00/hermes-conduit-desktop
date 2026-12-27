@@ -519,7 +519,7 @@ export function GeminiLiveCall({
   // A request's outcome: on its call while it's open, otherwise as a message once the conversation is quiet.
   const deliver = (call: string, text: string) => {
     claim.current.told()
-    leaving.current.told()
+    leaving.current.told(call)
     if (openCalls.current.delete(call)) send(toolResponse(call, callNames.current.get(call) ?? ASK_THREAD, { status: 'done', result: text }, 'WHEN_IDLE'))
     else updates.current.push(text)
   }
@@ -539,11 +539,11 @@ export function GeminiLiveCall({
     if (event.name === ASK_THREAD && lastWords.current.ends) return endCall()
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
-    leaving.current.handedOver()
+    leaving.current.handedOver(event.id)
     const answer = (result: Record<string, string>) => {
       trace.current?.step(`Tool answered: ${result.status ?? 'ok'}`)
       send(toolResponse(event.id, event.name, result, 'WHEN_IDLE'))
-      leaving.current.told()
+      leaving.current.told(event.id)
     }
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {

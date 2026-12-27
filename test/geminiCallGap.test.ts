@@ -254,10 +254,12 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
       expect(muted).toBe(false)
       // "Sure." is a turn of its own: the request is handed over after it, and still goes.
       await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
-      await hear(frame({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_thread', args: { request: 'Take the next exit' } }] } }, 'live-3'))
+      await hear(frame({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_thread', args: { request: 'Take the next exit' } }, { id: 'c2', name: 'list_jobs', args: {} }] } }, 'live-3'))
       await quiet()
       expect(muted).toBe(false)
       await act(async () => void (await vi.waitFor(() => expect(asked).toEqual(['Take the next exit']), { timeout: 4000 })))
+      // The other call it made at once is answered already. That says nothing of this one.
+      expect(sentTo('live-3')).toContain('list_jobs')
       // Hermes is still on it: the call waits for the answer, but not for long.
       await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
       await quiet()

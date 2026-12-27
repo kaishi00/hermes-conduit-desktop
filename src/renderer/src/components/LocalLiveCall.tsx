@@ -531,7 +531,7 @@ export function LocalLiveCall({
     trace.current?.step(`Tool answered: ${result.status ?? 'ok'}`)
     if (speak) answers.current.set(id, { name, result })
     send(toolResult(id, result, speak))
-    leaving.current.told()
+    leaving.current.told(id)
   }
 
   // A request for the chat: it goes once the chat is free.
@@ -550,7 +550,7 @@ export function LocalLiveCall({
     if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
-    leaving.current.handedOver()
+    leaving.current.handedOver(event.id)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
       const routed = await live.current.sendToCallWorkstream?.(request)

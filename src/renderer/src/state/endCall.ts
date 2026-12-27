@@ -126,13 +126,14 @@ export class LeaveTaking {
   static readonly ANSWER_MS = 15_000
   private timer = 0
   private leaving = false
-  private owed = false
+  // The handoffs whose answer is still to come: one answered, or cancelled, says nothing of the others.
+  private owed = new Set<string>()
 
   constructor(private readonly end: () => void) {}
 
   start(): void {
     this.leaving = true
-    this.owed = false
+    this.owed.clear()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
@@ -147,19 +148,19 @@ export class LeaveTaking {
   }
 
   /** The model handed work over: what it says before the answer doesn't end the call. */
-  handedOver(): void {
-    this.owed = true
+  handedOver(id: string): void {
+    this.owed.add(id)
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
-  /** The model was given that answer. */
-  told(): void {
-    this.owed = false
+  /** The model was given that one's answer. */
+  told(id: string): void {
+    this.owed.delete(id)
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
   modelFinished(): void {
-    this.wait(this.owed ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS)
+    this.wait(this.owed.size ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS)
   }
 
   private wait(ms: number): void {
