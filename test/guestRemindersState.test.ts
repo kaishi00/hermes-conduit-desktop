@@ -64,6 +64,30 @@ describe('guest reminders state', () => {
     expect(store.snapshot('i_eric')).toMatchObject({ rows: [], loading: false, error: null })
   })
 
+  it('why a change was refused goes once a list asked for after it is shown, and not before', async () => {
+    const store = await state()
+    store.reset()
+    const eric = owner()
+    answer = async () => ({ ok: true, value: list([row(ROW_A)]) })
+    await store.load(eric)
+    // Asked for before the refusal: how things were then says nothing about it.
+    const early = deferred<unknown>()
+    answer = async (_owner, action) => action === 'list' ? early.promise : { ok: false, code: 'past' }
+    const reading = store.load(eric, true)
+    await store.act(eric, 'resume', ROW_A)
+    early.resolve({ ok: true, value: list([row(ROW_A)]) })
+    await reading
+    expect(store.snapshot('i_eric').actionError).toMatchObject({ code: 'past' })
+    answer = async () => ({ ok: true, value: list([row(ROW_A)]) })
+    await store.load(eric)
+    expect(store.snapshot('i_eric').actionError).toBeNull()
+    // The read a refusal asks for itself leaves its words up.
+    answer = async (_owner, action) => action === 'list' ? { ok: true, value: list([]) } : { ok: false, code: 'gone' }
+    await store.act(eric, 'pause', ROW_A)
+    await new Promise((done) => setTimeout(done))
+    expect(store.snapshot('i_eric')).toMatchObject({ rows: [], actionError: { code: 'gone' } })
+  })
+
   it('the same bots in another order are the same sharing, and an odd refusal isn\'t the connection\'s fault', async () => {
     const { reminderGrant, reminderErrorMessage } = await import('../src/renderer/src/state/guestReminders')
     const a = { id: 'furina', name: 'Furina', share: 's1' }, b = { id: 'klee', name: 'Klee' }

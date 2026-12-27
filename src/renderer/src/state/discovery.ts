@@ -25,6 +25,10 @@ export interface GuideProgress {
   bot: string
   /** The bot's work there was before the first try, so only what the try starts counts. */
   known: string[]
+  /** What the try has started so far, one since put away too. */
+  tried?: string[]
+  /** The bot's work wasn't read yet as the try began: the first list to come is what there was before it. */
+  unread?: true
   /** It comes up by itself for the next step; not once it was put away. */
   active: boolean
   at: number
@@ -33,6 +37,7 @@ export interface GuideProgress {
 export const PROGRESS_KEY = 'conduit.discovery'
 /** A try left for longer than this doesn't come up by itself again. */
 export const PROGRESS_LASTS_MS = 24 * 60 * 60 * 1000
+const refs = (list: unknown): string[] => (Array.isArray(list) ? list.filter(ref => typeof ref === 'string') : [])
 const STEPS: readonly WorkstreamsStep[] = ['teaser', 'where', 'setup', 'ask', 'askAgain', 'open', 'done']
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -46,7 +51,7 @@ export function readProgress(now = Date.now(), store?: Store): GuideProgress | n
     const one = raw?.workstreams
     read =
       one && STEPS.includes(one.step as WorkstreamsStep) && typeof one.bot === 'string' && typeof one.host === 'string'
-        ? { step: one.step!, host: one.host, bot: one.bot, known: Array.isArray(one.known) ? one.known.filter(ref => typeof ref === 'string') : [], active: one.active === true, at: Number(one.at) || 0 }
+        ? { step: one.step!, host: one.host, bot: one.bot, known: refs(one.known), tried: refs(one.tried), ...(one.unread === true ? { unread: true as const } : {}), active: one.active === true, at: Number(one.at) || 0 }
         : null
   } catch {
     // Kept for this run only.
@@ -79,25 +84,42 @@ export function startedSince(items: readonly WorkItem[], known: readonly string[
   return items.filter(item => item.kind === 'workstream' && !item.fromCall && !known.includes(item.ref)).sort((a, b) => number(a) - number(b))
 }
 
+/** A try with the bot's work as just read: what it has started, added to what it had. The same one when nothing's new. */
+export function withWork(progress: GuideProgress, items: readonly WorkItem[]): GuideProgress {
+  if (progress.unread) return { ...progress, known: items.map(item => item.ref), tried: [], unread: undefined }
+  const before = progress.tried ?? []
+  const more = startedSince(items, [...progress.known, ...before]).map(item => item.ref)
+  return more.length ? { ...progress, tried: [...before, ...more] } : progress
+}
+
 /** The step a try is at, by the work it started. Only ever a later one. */
 export function stepFor(progress: GuideProgress, items: readonly WorkItem[]): WorkstreamsStep {
   if (progress.step !== 'ask' && progress.step !== 'askAgain') return progress.step
-  const started = startedSince(items, progress.known).length
+  const started = withWork(progress, items).tried?.length ?? 0
   return started > 1 ? 'open' : started === 1 ? 'askAgain' : progress.step
 }
 
-/** Where a try left midway goes on: by the work it has now, since some may be resolved. */
-export function resumeStep(progress: GuideProgress, items: readonly WorkItem[]): WorkstreamsStep {
-  if (progress.step !== 'askAgain' && progress.step !== 'open') return progress.step === 'done' ? 'teaser' : progress.step
-  const started = startedSince(items, progress.known).length
+/**
+ * Where a try goes on when it's asked for again: by the work it has now, since some may be resolved. One put away
+ * before it started anything begins anew. Without the bot's work (null), nothing can be named yet.
+ */
+export function resumeStep(progress: GuideProgress, items: readonly WorkItem[] | null): WorkstreamsStep {
+  if (progress.step === 'done') return 'teaser'
+  if (progress.step === 'setup' || (progress.step === 'ask' && (!progress.active || !items))) return progress.step
+  if (!items) return 'askAgain'
+  const started = progress.unread ? 0 : startedSince(items, progress.known).length
   return started > 1 ? 'open' : started === 1 ? 'askAgain' : 'ask'
 }
 
-/** One of the bot's workstreams is on screen: going back into one the try started was the last thing to learn. */
-export function noteWorkOpened(host: string, bot: string, item: Pick<WorkItem, 'ref'>): void {
+/**
+ * One of the bot's workstreams is on screen: going back into one the try started was the last thing to learn, once it
+ * has started two. With one there's still the second to ask for.
+ */
+export function noteWorkOpened(host: string, bot: string, item: Pick<WorkItem, 'ref'>, items: readonly WorkItem[]): void {
   const left = readProgress()
-  if (!left?.active || left.host !== host || left.bot !== bot || left.known.includes(item.ref)) return
-  if (left.step === 'askAgain' || left.step === 'open') keepProgress({ ...left, step: 'done' })
+  if (!left?.active || left.host !== host || left.bot !== bot || (left.step !== 'askAgain' && left.step !== 'open')) return
+  const tried = withWork(left, items).tried ?? []
+  if (tried.includes(item.ref) && (left.step === 'open' || tried.length > 1)) keepProgress({ ...left, tried, step: 'done' })
 }
 
 type Listener = (id: GuideId) => void

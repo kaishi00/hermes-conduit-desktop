@@ -5,7 +5,7 @@ import { GuestService } from '../src/main/guestService'
 import type { OpenedEnvelope } from '../src/main/roomEnvelope'
 import {
   MAX_REMINDER_SEEN, decodeReminderCard, decodeReminderRow, decodeRemindersReply, instantTimeText,
-  reminderRepeatText, reminderTimeText, wallClockInstant, type GuestReminderCard, type GuestReminderRow,
+  reminderRepeatText, reminderRowRepeatText, reminderTimeText, wallClockInstant, type GuestReminderCard, type GuestReminderRow,
 } from '../src/shared/guestReminders'
 import { FakeOwnerMailbox, OWNER, START, TestClock, vectorKeys } from './guestFakes'
 
@@ -145,6 +145,23 @@ describe('reminder words', () => {
     expect(reminderTimeText({ ...daily, repeat: { unit: 'hour', interval: 2 } }, { now, locale: 'en-US' })).toBe('')
     const active = row({ at: utc(2026, 12, 26, 17), zone: 'Europe/London' })
     expect(reminderTimeText(active, { now, locale: 'en-US', timeZone: 'America/New_York' })).toBe('Tomorrow, 12:00 PM')
+  })
+
+  it('names the zone its days are in where the reader\'s clock differs', () => {
+    const now = utc(2026, 12, 25, 15)
+    const read = (over: Partial<GuestReminderRow>, timeZone: string) => reminderRowRepeatText(row(over), { now, locale: 'en-US', timeZone })
+    // Monday 00:30 in Tokyo is Sunday morning in Los Angeles.
+    const monday = { zone: 'Asia/Tokyo', start: '2026-12-28T00:30', at: utc(2026, 12, 27, 15, 30), repeat: { unit: 'week', interval: 1, days: [0] } }
+    expect(reminderTimeText(row(monday), { now, locale: 'en-US', timeZone: 'America/Los_Angeles' })).toBe('Sun, Dec 27, 7:30 AM')
+    expect(read(monday, 'America/Los_Angeles')).toBe('Every week on Mon (Asia/Tokyo)')
+    expect(read({ ...monday, repeat: { unit: 'week', interval: 1, days: [0, 1, 2, 3, 4] } }, 'America/Los_Angeles')).toBe('Every weekday (Asia/Tokyo)')
+    // The same clock, by this name or another; nothing that names no day; a zone nobody knows.
+    expect(read(monday, 'Asia/Tokyo')).toBe('Every week on Mon')
+    expect(read(monday, 'Japan')).toBe('Every week on Mon')
+    expect(read({ ...monday, repeat: { unit: 'day', interval: 1 } }, 'America/Los_Angeles')).toBe('Every day')
+    expect(read({ ...monday, zone: 'Mars/Base' }, 'America/Los_Angeles')).toBe('Every week on Mon')
+    // The same offset today, another one in summer.
+    expect(read({ ...monday, zone: 'America/Phoenix' }, 'America/Denver')).toBe('Every week on Mon (America/Phoenix)')
   })
 })
 
@@ -410,5 +427,32 @@ describe('guest service reminders', () => {
       expect(store.access(OWNER.inbox)?.reminders).toEqual([])
       expect(store.access(OWNER.inbox)?.reminderSeen).toContain(cards[0]!.id)
     } finally { service.stopAll() }
+  })
+})
+
+describe('a reminder that calls, in the mailbox', () => {
+  const ID = `${ROW_ID}.1797600000`
+  it('says it can ring, rings once for each, and settles with the words', async () => {
+    const rang: (number | null)[] = [], over: string[] = []
+    const { mailbox, session, store } = fixture((o) => o.kind === 'guest.ring' ? ok(o, { text: 'Tea' }) : ok(o, { reminders: [], others: [] }), { features: ['reminders'] })
+    const options = (session as unknown as { options: { onReminder: unknown; onRingOver: unknown } }).options
+    options.onReminder = (_o: string, _c: GuestReminderCard, ring: number | null) => rang.push(ring)
+    options.onRingOver = (_o: string, id: string, outcome: string) => over.push(`${id} ${outcome}`)
+    session.start()
+    try {
+      await session.reminders()
+      expect(mailbox.sent.at(-1)!.opened!.body.rings).toBe(true)
+      const body = { id: ID, bot: 'furina', text: 'Tea', due: 1797600000, ring: { until: 1797600060 } }
+      mailbox.deliver('guest.reminder', body, 'dev_mei_mac')
+      mailbox.deliver('guest.reminder', body, 'dev_mei_mac')
+      mailbox.deliver('guest.ring_over', { id: ID, outcome: 'withdrawn' }, 'dev_mei_mac')
+      await until(() => over.length === 1)
+      expect(rang).toEqual([1797600060])
+      expect(over).toEqual([`${ID} withdrawn`])
+      expect(store.access(OWNER.inbox)!.reminders).toEqual([])
+      expect(await session.settleRing(ID, 'answer')).toBe('Tea')
+      expect(mailbox.sent.at(-1)!.opened!.body).toMatchObject({ id: ID, did: 'answer' })
+      await expect(session.settleRing('nope', 'answer')).rejects.toMatchObject({ code: 'gone' })
+    } finally { session.stop() }
   })
 })

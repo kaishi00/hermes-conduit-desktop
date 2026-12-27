@@ -15,7 +15,7 @@ export const STORY_END = 10.6
 /** Just before the names leave for their places: where the story takes up in the bot's own chat, after a session told the rest. */
 export const STORY_LEAVES = 4.7
 /** Under Reduce Motion: these moments as still pictures, changed in place. */
-export const STORY_STILLS = [1, 2.55, 3.4, 4.7, 6.25, 7.7, 9.35, STORY_END]
+export const STORY_STILLS = [1, 2.55, 3.4, 4.7, 6.25, 7.2, 9.35, STORY_END]
 const STILL_MS = 1500
 const HEIGHT = 186
 const OPEN = 4.75
@@ -202,7 +202,8 @@ export class OrbitStory {
   play(still: boolean): void {
     this.stopClock()
     this.playing = true
-    if (still) return this.stills(0)
+    // From where the drawing stands: a guide that begins later in the story doesn't tell the rest again.
+    if (still) return this.stills(Math.max(0, STORY_STILLS.findIndex(at => at >= this.t)))
     let last = 0
     const from = this.t
     let gone = 0
@@ -358,6 +359,7 @@ export class OrbitStory {
       const lane = parts.lanes[k]!
       const there = seg(now, go + 0.55, go + 0.85)
       this.put(lane, x - 58, sy - 7, there, lerp(0.85, 1, there))
+      lane.tabIndex = there > 0.5 ? 0 : -1
       const said = beatAt(job.notes, now)
       const small = lane.querySelector<HTMLElement>('small')!
       if (small.textContent !== said.words) small.textContent = said.words

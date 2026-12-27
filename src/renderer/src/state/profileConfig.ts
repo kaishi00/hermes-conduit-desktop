@@ -185,7 +185,7 @@ export function chatSections(config: Row): Section[] {
         {
           key: WHOLE_REPLIES_KEY,
           label: t('Read finished replies in full'),
-          help: t('With a screen reader on, it reads each finished reply. Off, it only says that the reply is ready.'),
+          help: t('On, a screen reader reads each finished reply. Off, it only says that the reply is ready.'),
           control: { kind: 'toggle', defaultValue: true }
         },
         {

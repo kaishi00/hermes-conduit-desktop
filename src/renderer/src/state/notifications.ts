@@ -12,8 +12,10 @@ import { cleanTitle, plainLine } from './text'
 import { t } from '../../../shared/i18n'
 import { loadNotificationSound, playNotificationSound, withNotificationSound } from './notificationSound'
 import { SystemNotification } from './systemNotification'
+import { BOT_CHAT_TITLE } from './botChatTitle'
 
 export { plainLine }
+export { BOT_CHAT_TITLE }
 
 export interface ChatRef {
   storedId: string | null
@@ -111,9 +113,6 @@ export function setNotificationsEnabled(on: boolean): void {
     // Private storage: the default (on) stands.
   }
 }
-
-/** Hermes' title for every bot's Bot Chat, in every language. */
-export const BOT_CHAT_TITLE = 'Bot Chat'
 
 /** Hermes' name for a workstream's chat ends in a code that keeps two of one name apart ("Login bug · 6e69f0b9322f"). */
 export const CHAT_CODE = / · [0-9a-f]{12}$/

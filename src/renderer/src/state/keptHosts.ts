@@ -22,7 +22,7 @@ import { PREFS_PATH } from './pinnedOrder'
 import { COPIES_PATH, parseCopies, type RoomCopy } from './roomCopies'
 import { keptCopies } from './useRoomCopies'
 import { keptOwnRooms } from './useGroups'
-import { WORK, botDoing, parseWork, readWork, sameBotWork } from './work'
+import { WORK, botDoing, onWorkLimits, parseWork, readWork, sameBotWork } from './work'
 import { isItsWork, workChats } from './workSide'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
@@ -30,7 +30,7 @@ import type { BotWork } from './useWork'
 import type { NewChatLink } from '../../../shared/linkUrls'
 import { keepsFor } from './savedHosts'
 import { keptWaitsCounted } from '../../../shared/dashboardWindows'
-import { GUESTS_CAPABILITY, isGuestPrivate, privateChatIds } from './guests'
+import { GUESTS_CAPABILITY, isGuestPrivate, readGuestChats, withGuestStarter } from './guests'
 import { keptGateway } from '../gateway'
 
 export const keptStateLabel = (state: KeptHostState): string =>
@@ -337,10 +337,10 @@ export function useKeptChats(kept: readonly KeptHost[], on: boolean): OtherChatR
           if (stopped || !outcomes.some(o => o.ok)) return
           // A profile whose read failed keeps nothing back: the rest still show.
           const chats = mergeKeptChats(url, outcomes.filter(o => o.ok).map(o => (o as { result: unknown }).result))
-          const hidden = await privateChatIds(path => keptGateway(url).http('GET', path))
-          if (!hidden || stopped || ticket < (applied.get(url) ?? 0)) return
+          const guests = await readGuestChats(path => keptGateway(url).http('GET', path))
+          if (!guests || stopped || ticket < (applied.get(url) ?? 0)) return
           applied.set(url, ticket)
-          byHost.current.set(url, keepSameRows(byHost.current.get(url) ?? null, chats.filter(row => !isGuestPrivate([row.id, row.lineageRoot], hidden))))
+          byHost.current.set(url, keepSameRows(byHost.current.get(url) ?? null, chats.filter(row => !isGuestPrivate([row.id, row.lineageRoot], guests.hidden)).map(row => withGuestStarter(row, guests))))
           keptChatsRead.add(url)
         })
       )
@@ -887,6 +887,8 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
     show()
     if (!bots.length) return
     let stopped = false
+    /** How often each bot's limit changed: a read asked before the last change doesn't know how many are free. */
+    const limits = new Map<string, number>()
     const read = async () => {
       if (document.hidden) return
       await Promise.all(
@@ -904,15 +906,22 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
               .filter(b => b.host === host)
               .map(async b => {
                 const path = keptWorkPath(b.name, dashboardProfiles)
+                const limit = limits.get(b.key)
                 // Its workstream chats only when they changed (readWork, notifier issue 1732).
                 const result = await readWork(`${host}\u0000${path}`, path, async asked => {
                   const outcome = await window.conduit.keptHttp(host, asked)
                   if (!outcome.ok) throw new Error('unread')
                   return outcome.result
                 }).catch(() => undefined)
-                if (stopped || result === undefined) return
+                if (stopped) return
+                if (result === undefined) {
+                  // What it last said stays, but not how many are free.
+                  const kept = byBot.current.get(b.key)
+                  if (kept?.capacity) byBot.current.set(b.key, { ...kept, capacity: null })
+                  return
+                }
                 const answer = parseWork(result)
-                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
+                byBot.current.set(b.key, { working: answer.working, waiting: answer.waiting, capacity: limits.get(b.key) === limit ? answer.capacity : null, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
               })
           )
         })
@@ -926,10 +935,21 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
       if (!document.hidden) void read()
     }
     document.addEventListener('visibilitychange', onVisible)
+    // Its Edit Bot was saved as the window switched to another host.
+    const offLimits = onWorkLimits((host, bot) => {
+      const key = keptWorkKey(host, bot)
+      if (!bots.some(b => b.key === key)) return
+      limits.set(key, (limits.get(key) ?? 0) + 1)
+      const kept = byBot.current.get(key)
+      if (kept?.capacity) byBot.current.set(key, { ...kept, capacity: null })
+      show()
+      void read()
+    })
     return () => {
       stopped = true
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      offLimits()
     }
   }, [names])
 

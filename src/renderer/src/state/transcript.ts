@@ -1056,6 +1056,8 @@ function seal(items: TranscriptItem[]): TranscriptItem[] {
     }
     if (item.kind === 'thinking' && item.streaming) {
       changed = true
+      // A thought that never said anything but whitespace leaves no block (desktop#2583).
+      if (!item.text.trim()) return []
       return [{ ...item, streaming: false, ...(item.at != null ? { durationS: Math.max(0, (Date.now() - item.at) / 1000) } : {}) }]
     }
     return [item]
@@ -1100,6 +1102,9 @@ function appendStreaming(items: TranscriptItem[], kind: 'assistant' | 'thinking'
   if (last && last.kind === kind && last.streaming) {
     return [...items.slice(0, -1), { ...last, text: last.text + text }]
   }
+  // A reasoning chunk of only whitespace (a provider's stray newline between blocks) says nothing: it starts no
+  // Thinking block of its own between the tool cards (desktop#2583).
+  if (kind === 'thinking' && !text.trim()) return items
   const base = kind === 'assistant' ? seal(items) : items
   const item: TranscriptItem =
     kind === 'assistant'

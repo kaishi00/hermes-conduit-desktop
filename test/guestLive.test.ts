@@ -237,6 +237,40 @@ describe('guest Live call', () => {
     expect(f.request).toHaveBeenCalledExactlyOnceWith("What's the weather?", MARKER, f.call.id, 'item_1')
   })
 
+  it('hangs up on "hang up" said straight after a question, and sends nothing', async () => {
+    const f = setup()
+    await f.call.start()
+    f.peer.become('connected')
+    f.say(heard("What's the weather?"))
+    f.say(heard('Hang up.'))
+    f.say(delegation('item_1'))
+    await vi.advanceTimersByTimeAsync(HANG_UP_MS + LATE_WORDS_MS)
+    expect(f.phases.at(-1)).toBe('over:hung_up')
+    expect(f.request).not.toHaveBeenCalled()
+  })
+
+  it('leaves no timer behind when it ends while finding the network, or after a taken-back hang-up', async () => {
+    const f = setup()
+    f.peer.iceGatheringState = 'gathering'
+    const starting = f.call.start()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(vi.getTimerCount()).toBe(1)
+    f.call.end()
+    await starting
+    expect(vi.getTimerCount()).toBe(0)
+    expect(f.api.liveStart).not.toHaveBeenCalled()
+
+    const g = setup()
+    await g.call.start()
+    g.peer.become('connected')
+    const before = vi.getTimerCount()
+    for (const words of ['Hang up', ' the laundry', ' and hang', ' up the coat']) g.say(heard(words))
+    expect(vi.getTimerCount()).toBe(before)
+    expect((g.call as unknown as { timers: Set<unknown> }).timers.size).toBe(before)
+    g.call.end()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('never takes the end of a talked-over sentence for a hang-up', async () => {
     const f = setup()
     await f.call.start()
@@ -337,6 +371,13 @@ describe('guest Live call', () => {
     words.spoke('Hello.')
     words.heard('Check the weather', 71_500) // small talk the voice answered stays out
     expect(words.take()).toBe('Check the weather')
+    words.heard('Book a table.', 74_000)
+    words.heard('And a taxi.', 74_300) // said at once: a sentence ended, and another started
+    expect(words.take()).toBe('Book a table.\nAnd a taxi.')
+    words.heard('Hang', 76_000)
+    words.heard(' up', 78_500) // far apart in silence: not one hang-up
+    expect(words.hangUp).toBe(false)
+    words.take()
     words.heard('x'.repeat(33_000), 80_000)
     expect(words.take()).toHaveLength(32_000)
   })
@@ -396,6 +437,12 @@ describe('guest Live bar and owner settings', () => {
     await flip(true)
     expect(client.setLive).toHaveBeenCalledExactlyOnceWith('furina', true)
     expect(host.querySelector<HTMLInputElement>('input[role=switch]')!.checked).toBe(true)
+    // Neither the change nor the look after it got through: it says nobody knows.
+    client.live.mockRejectedValueOnce(new Error('offline'))
+    client.setLive.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => host.querySelector<HTMLInputElement>('input[role=switch]')!.click())
+    await settle()
+    expect(host.textContent).toContain("We don't know if this changed.")
     await act(async () => root.unmount())
   })
 
@@ -412,5 +459,6 @@ describe('guest Live bar and owner settings', () => {
     const row = { id: 'g1', name: 'Ayaka', mode: 'shared', bots: ['furina'], usage: { today: {}, month: { turns: 3, call_seconds: 600, call_cost_usd: 0.5 } } }
     expect(callUsageLine(parseGuest(row)!)).toBe('10 min on Live calls this month, at most $0.50')
     expect(callUsageLine(parseGuest({ ...row, usage: { month: { turns: 3 } } })!)).toBeNull()
+    expect(callUsageLine(parseGuest({ ...row, usage: { month: { turns: 3, call_seconds: 600 } } })!)).toBe('10 min on Live calls this month')
   })
 })

@@ -111,8 +111,8 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       if (document.hidden) {
         // Only what's counted can go stale: a profile with rows is read at its slow pace, whatever asked for the read.
         const counted = (name: string) => !!byProfile.current.get(name)?.length
-        // The rest aren't read, so the timer has no reason to wake sooner than the slow poll (a shown window reads on visibilitychange).
-        for (const name of due) if (!counted(name)) dueAt.current.set(name, Math.max(dueAt.current.get(name) ?? 0, now + WAITING_POLL_MS))
+        // The rest aren't read, so the timer doesn't wake sooner than the slow hidden poll (a shown window reads on visibilitychange).
+        for (const name of due) if (!counted(name)) dueAt.current.set(name, Math.max(dueAt.current.get(name) ?? 0, now + WAITING_HIDDEN_POLL_MS))
         due = due.filter(name => counted(name) && (dueAt.current.get(name) ?? 0) <= now)
         if (!due.length) return
       }

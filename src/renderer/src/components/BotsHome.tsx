@@ -2,6 +2,7 @@ import { WorkRing } from "./WorkRing";
 import { FitText } from "./FitText";
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import type { BotWork } from "../state/useWork";
+import { capacityText } from "../state/work";
 import { timeLabel } from "../state/chats";
 import { keptColor, type Bot } from "../state/bots";
 import { GlowContext } from "./GlowColors";
@@ -332,11 +333,13 @@ export interface BotCategories {
   refileRooms?: (old: string, to: string | null) => void;
 }
 
-/** A bot's pill: what needs you first, then what's working, else nothing. */
-export function workPill(work: BotWork | undefined): { text: string; needs: boolean } | null {
+/** A bot's pill: what needs you first, then what's working, then what waits on its own jobs, else nothing. */
+export function workPill(work: BotWork | undefined): { text: string; needs: boolean; waits?: boolean } | null {
   if (!work) return null;
   if (work.needsYou > 0) return { text: t("{count} needs you", { count: work.needsYou }), needs: true };
   if (work.working > 0) return { text: t("{count} working", { count: work.working }), needs: false };
+  const waiting = work.waiting ?? 0;
+  if (waiting > 0) return { text: t("{count} waiting", { count: waiting }), needs: false, waits: true };
   return null;
 }
 
@@ -1334,8 +1337,11 @@ export function BotsHome({
     // What waits on you is named right under its row, so the row has its last message, as drawn, and not the same words again
     // (Eric's locked drawing, 2026-12-23). A question asked in the Bot Chat has no row of its own, and keeps them.
     const needsBelow = !pinned && needs > 0 && (kids?.rows.filter((chat) => chat.tone === "needs").length ?? 0) >= needs;
-    const busy = !needs && (!!pill || (tile.own && runningProfiles.has(bot.name)));
-    const status = pill?.text ?? (busy ? t("Working") : null);
+    // Workstreams that only wait on their own jobs aren't at work: no ring, and the words stay still.
+    const busy = !needs && ((!!pill && !pill.waits) || (tile.own && runningProfiles.has(bot.name)));
+    const waits = !!pill?.waits && !busy;
+    const status = pill && (!pill.waits || waits) ? pill.text : busy ? t("Working") : null;
+    const places = botWork?.capacity ? capacityText(botWork.capacity) : null;
     // A reply not seen yet (hermes-conduit issue 4349): a gold dot where nothing needs you.
     const unread = !needs && !open && (botUnread?.(tile) ?? false);
     // The step it's on: the open chat's live step, else another chat's (the plugin's live steps), else its workstream's; never the chat's last message (Eric, 2026-11-26).
@@ -1345,7 +1351,9 @@ export function BotsHome({
       className: `row bot-side-bot${pinned ? " bot-side-pin" : ""}${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`,
       "aria-current": open ? ("true" as const) : undefined,
       "aria-pressed": picked || undefined,
-      title: status ? `${bot.title} · ${status}` : undefined,
+      title: status || places ? [bot.title, status, places].filter(Boolean).join(" · ") : undefined,
+      // Without it a screen reader gets the whole tooltip, the row's own words again.
+      "aria-description": places ?? undefined,
       onClick: () => {
         // From a look inside one of the guide's examples, back to the bot's chat.
         openExample(null);
@@ -1376,7 +1384,7 @@ export function BotsHome({
             {/* The whole name on up to two lines, broken only between words, a word too wide for the tile
                 shrinking to fit; the state on one line, a little smaller before any "…" (issue 4023). */}
             <FitText className="row-title" text={bot.title} min={0.7} />
-            {status ? <FitText className={`meta bot-side-pill${needs ? " needs" : ""}`} text={status} min={0.8} /> : null}
+            {status ? <FitText className={waits ? "meta" : `meta bot-side-pill${needs ? " needs" : ""}`} text={status} min={0.8} /> : null}
           </span>
         ) : (
         <span className="bot-side-text">
@@ -1399,6 +1407,8 @@ export function BotsHome({
               </span>
               {doingNow ? <span className="sr-only">{status}</span> : null}
             </>
+          ) : waits ? (
+            <span className="meta">{status}</span>
           ) : bot.lastLine ? (
             <span className="meta">{bot.lastLine}</span>
           ) : null}

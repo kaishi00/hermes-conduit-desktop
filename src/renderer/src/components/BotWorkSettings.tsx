@@ -6,7 +6,8 @@ import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
 import { DecisionModelSettings } from './DecisionModelSettings'
 import { retireTip } from '../state/tips'
-import { WORK, workPath } from '../state/work'
+import { WORK, noteWorkLimits, workPath } from '../state/work'
+import { dashboardHost } from '../state/dashboardProfile'
 import {
   WATCH_BUDGET_LIMITS,
   WATCH_BUDGET_PRESETS,
@@ -134,6 +135,8 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
       return false
     } finally {
       setSaving(false)
+      // Whatever came of it: one with no answer may have been saved.
+      if ('max_running' in change || 'policy' in change) noteWorkLimits(pageHost ?? dashboardHost(), bot)
     }
   }
 
@@ -223,6 +226,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
             <div className="pset-row">
               <span>{t('What It Does Itself')}</span>
               <Select
+                aria-label={t('What It Does Itself')}
                 className="language-select"
                 value={settings.policy}
                 disabled={saving}
@@ -241,6 +245,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
                 <div className="pset-row">
                   <span>{t('Steps in One Turn')}</span>
                   <Select
+                    aria-label={t('Steps in One Turn')}
                     className="language-select"
                     value={settings.quickSteps}
                     disabled={saving}
@@ -264,6 +269,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
             <div className="pset-row">
               <span>{t('Running at Once')}</span>
               <Select
+                aria-label={t('Running at Once')}
                 className="language-select"
                 value={settings.maxRunning}
                 disabled={saving}
@@ -277,7 +283,8 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
               </Select>
             </div>
             <p className="meta">
-              {t('When this many are running, {bot} waits for one to finish or sends new work to one that’s already on it.', { bot: botName })}
+              {t('When this many are running, {bot} waits for one to finish or sends new work to one that’s already on it.', { bot: botName })}{' '}
+              {t('One waiting on its own background job counts too, since it carries on by itself.')}
             </p>
           </>
         ) : null}
@@ -297,7 +304,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
           </label>
           <p className="meta">
             {t(
-              'You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds of Conduit on iPhone turn this on. Work that’s already running carries on either way.',
+              'You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. Conduit turns this on unless you turn it off here. Work that’s already running carries on either way.',
               { bot: botName }
             )}
           </p>
@@ -310,6 +317,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
           <div className="pset-row">
             <span>{t('Between Workstreams')}</span>
             <Select segments
+              aria-label={t('Between Workstreams')}
               value={settings.coordination}
               disabled={saving}
               onChange={picked => void save({ coordination: picked }, { coordination: picked as WorkSettings['coordination'] })}
@@ -455,6 +463,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
           <div className="pset-row">
             <span>{t('After a Restart')}</span>
             <Select segments
+              aria-label={t('After a Restart')}
               value={settings.afterRestart}
               disabled={saving}
               onChange={picked => void save({ after_restart: picked }, { afterRestart: picked as WorkSettings['afterRestart'] })}
@@ -467,6 +476,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
           <div className="pset-row">
             <span>{t('Approvals in Workstreams')}</span>
             <Select segments
+              aria-label={t('Approvals in Workstreams')}
               value={settings.approvals}
               disabled={saving}
               onChange={picked => void save({ workstream_approvals: picked }, { approvals: picked as WorkSettings['approvals'] })}

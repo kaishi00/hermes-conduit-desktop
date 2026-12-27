@@ -40,6 +40,7 @@ import { AddMcpServer } from './AddMcpServer'
 import { UpdatesSheet } from './UpdatesSheet'
 import { useUpdateCheck } from '../state/useUpdateCheck'
 import { SettingsBack } from './SettingsBack'
+import { PageScope } from './SettingsScope'
 
 interface Props {
   bots: { name: string; title: string }[]
@@ -206,8 +207,8 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
   })
   const checkForUpdates = () => {
     setUpdatesOpen(true)
-    // Updates still running keep what the sheet says about them.
-    if (!updates.updating) void updates.check()
+    // What's still on its way keeps what the sheet says about it.
+    void updates.check()
   }
   const closeUpdates = useCallback(() => setUpdatesOpen(false), [])
 
@@ -623,6 +624,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
           </Select>
         ) : null}
       </div>
+      <PageScope page="capabilities" name={bots.find(b => b.name === profile)?.title ?? profile} />
       <div className="cap-bar">
         <div className="segmented" role="tablist" aria-label={t('Skills & tools')}>
           {(['skills', 'tools', 'connectors', 'plugins'] as CapabilityTab[]).map(id => (
@@ -653,7 +655,7 @@ export function CapabilitiesPage({ bots, profile: initialProfile, host, apps, on
       ) : tab === 'connectors' ? (
         connectorsTab()
       ) : (
-        <PluginsTab key={host} profile={profile} query={query} host={host} updates={pluginUpdates} />
+        <PluginsTab key={host} profile={profile} query={query} host={host} updates={pluginUpdates} updating={updates.updating} />
       )}
       {updatesOpen ? <UpdatesSheet updates={updates} host={host} onClose={closeUpdates} /> : null}
     </div>

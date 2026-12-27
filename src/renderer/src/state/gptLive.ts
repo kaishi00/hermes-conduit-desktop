@@ -72,7 +72,7 @@ export const withProfile = (path: string, profile?: string) => (profile && profi
 
 // MARK: The host's answers
 
-export type Availability = { ok: true; model: string; voice: string | null } | { ok: false; reason: string | null }
+export type Availability = { ok: true; model: string; voice: string | null } | { ok: false; reason: string | null; /** `reason` says all of it: nothing goes around it. */ whole?: true }
 
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
@@ -84,13 +84,13 @@ export function availability(response: unknown, billing: Billing): Availability 
   if (r.ok !== true) return { ok: false, reason }
   if (billing === 'api') {
     const api = r.api as Row | undefined
-    if (!api || typeof api !== 'object') return { ok: false, reason: t('GPT-Live on an API key needs the Hermes notifier plugin 0.22 or newer.') }
+    if (!api || typeof api !== 'object') return { ok: false, reason: t('GPT-Live on an API key needs the Hermes notifier plugin 0.22 or newer.'), whole: true }
     if (api.available !== true || api.auth !== 'api') return { ok: false, reason: str(api.reason) }
     return { ok: true, model: str(api.model) ?? 'gpt-live-1', voice: str(api.voice) }
   }
   if (billing === 'nous') {
     const nous = r.nous as Row | undefined
-    if (!nous || typeof nous !== 'object') return { ok: false, reason: t('GPT-Live on Nous credits needs a newer Hermes notifier plugin.') }
+    if (!nous || typeof nous !== 'object') return { ok: false, reason: t('GPT-Live on Nous credits needs a newer Hermes notifier plugin.'), whole: true }
     if (nous.available !== true || nous.auth !== 'nous') return { ok: false, reason: str(nous.reason) }
     return { ok: true, model: str(nous.model) ?? 'gpt-live-1.2', voice: str(nous.voice) }
   }
@@ -254,6 +254,17 @@ export class TurnAssembler {
   static readonly USER_QUIET_MS = 3000
   private role: string | null = null
   private text = ''
+  // Handoffs made on words that may still go on ("Hang up… the laundry"): they follow the turn once it's closed.
+  private held: ServerEvent[] = []
+  // What the model says over such words, which transcription writes behind the audio: its turn, once theirs is closed.
+  private over: string | null = null
+
+  constructor(private readonly mayGoOn: (open: string) => boolean = () => false) {}
+
+  /** Whether a handoff waits for the rest of the user's words: only they put the quiet moment off. */
+  get holding(): boolean {
+    return this.held.length > 0
+  }
 
   get open(): boolean {
     return this.role !== null
@@ -265,45 +276,50 @@ export class TurnAssembler {
 
   receive(event: ServerEvent, delegatedTail = false): ServerEvent[] {
     switch (event.type) {
-      case 'speechStarted': {
-        const done = delegatedTail && this.role === 'user' ? this.flush() : null
-        return done ? [done, event] : [event]
-      }
+      case 'speechStarted':
+        return delegatedTail && this.role === 'user' ? [...this.close(), event] : [event]
       case 'input':
         return [...this.take(event.text, 'user'), event]
       case 'output':
         return [...this.take(event.text, 'assistant'), event]
       case 'delegation': {
         if (this.role !== 'user') return [event]
-        const done = this.flush()
-        return done ? [done, event] : [event]
+        if (this.held.length || this.mayGoOn(this.text)) {
+          this.held.push(event)
+          return []
+        }
+        return [...this.close(), event]
       }
-      case 'closed': {
-        const done = this.flush()
-        return done ? [done, event] : [event]
-      }
+      case 'closed':
+        return [...this.close(), ...this.close(), event]
       case 'turnDone':
         this.role = null
         this.text = ''
-        return [event]
+        return [event, ...this.held.splice(0)]
       default:
         return [event]
     }
   }
 
-  flush(): ServerEvent | null {
-    if (this.role === null) return null
+  /** The open turn's end, then the handoffs that waited for it. */
+  close(): ServerEvent[] {
+    if (this.role === null) return []
     const done: ServerEvent = { type: 'turnDone', role: this.role, transcript: this.text }
-    this.role = null
-    this.text = ''
-    return done
+    this.role = this.over === null ? null : 'assistant'
+    this.text = this.over ?? ''
+    this.over = null
+    return [done, ...this.held.splice(0)]
   }
 
   private take(fragment: string, role: string): ServerEvent[] {
-    const closed: ServerEvent[] = []
-    if (this.role !== role) {
-      const done = this.flush()
-      if (done) closed.push(done)
+    if (role === 'assistant' && this.holding && this.mayGoOn(this.text)) {
+      this.over = (this.over ?? '') + fragment
+      return []
+    }
+    const closed: ServerEvent[] = this.role === role ? [] : this.close()
+    if (role === 'user' && this.over !== null) {
+      closed.push({ type: 'turnDone', role: 'assistant', transcript: this.over })
+      this.over = null
     }
     this.role = role
     this.text += fragment

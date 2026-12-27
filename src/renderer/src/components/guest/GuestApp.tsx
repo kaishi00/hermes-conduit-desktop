@@ -15,7 +15,7 @@ import { GUEST_OPEN_HOME_EVENT, instantTimeText } from '@shared/guestReminders'
 import { leaveNote, leaveQuestion, leaveTitle, noBotsSharedAnyNote, noBotsSharedNote, notifyCaption, ownerLabel, requestErrorMessage, startedBy } from '../../state/guestCopy'
 import { useGuestTurns } from '../../state/guestApp'
 import { isClosed } from '@shared/guestTranscript'
-import { dismissGuestReminder, guestReminders, useGuestReminderSummary } from '../../state/guestReminders'
+import { dismissGuestReminder, guestReminders, useDayAndZone, useGuestReminderSummary } from '../../state/guestReminders'
 import { ask } from '../../state/dialogs'
 import { useValue } from '../../plugins/sdk'
 import { $themeChoice, chooseThemeMode } from '../../plugins/themes'
@@ -27,7 +27,7 @@ import { GUEST_OPEN_CHAT_EVENT, takePendingGuestOpen } from '../../state/guestNo
 import '../../styles/guest.css'
 
 type Open =
-  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean; key: number; call?: GuestCallKind }
+  | { kind: 'chat'; owner: string; bot: string; chat: string | null; shared: boolean | null; key: number; call?: GuestCallKind }
   | { kind: 'reminders'; owner: string }
   | { kind: 'settings' }
   | null
@@ -42,14 +42,14 @@ export function GuestApp({ owners, insideFullApp = false, onClose, onConnectOwn,
 }) {
   const [open, setOpen] = useState<Open>(() => {
     const waiting = takePendingGuestOpen()
-    return waiting ? { kind: 'chat', owner: waiting.owner, bot: waiting.bot, chat: waiting.chat === 'new' ? null : waiting.chat, shared: false, key: Date.now() } : null
+    return waiting ? { kind: 'chat', owner: waiting.owner, bot: waiting.bot, chat: waiting.chat === 'new' ? null : waiting.chat, shared: waiting.chat === 'new' ? false : null, key: Date.now() } : null
   })
   // A notification's click: that owner's chat.
   useEffect(() => {
     const onOpen = (event: Event) => {
       const { owner, bot, chat } = (event as CustomEvent<{ owner: string; bot: string; chat: string }>).detail
       takePendingGuestOpen()
-      setOpen({ kind: 'chat', owner, bot, chat: chat === 'new' ? null : chat, shared: false, key: Date.now() })
+      setOpen({ kind: 'chat', owner, bot, chat: chat === 'new' ? null : chat, shared: chat === 'new' ? false : null, key: Date.now() })
     }
     const onHome = () => setOpen(null)
     window.addEventListener(GUEST_OPEN_HOME_EVENT, onHome)
@@ -122,6 +122,7 @@ function GuestOwnerGroup({ owner, open, onOpen, onReminders }: {
   const [failed, setFailed] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const turns = useGuestTurns(owner.inbox)
+  useDayAndZone()
   // Read again after a reply (the bot may have set one), one that came round, and on leaving the list.
   const closed = [...turns.values()].filter((row) => isClosed(row.snapshot.state)).length
   const reminderSummary = useGuestReminderSummary(owner, `${closed}:${owner.reminders?.at(-1)?.id ?? ''}:${open?.kind === 'reminders'}`)

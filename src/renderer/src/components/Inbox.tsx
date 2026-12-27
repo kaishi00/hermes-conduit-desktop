@@ -178,7 +178,7 @@ export function Inbox({
 
   if (!mailbox) {
     return (
-      <main className="needs inbox-section">
+      <main aria-label={t('Inbox')} className="needs inbox-section">
         <div className="needs-inner">
           {head}
           {jobs}
@@ -229,7 +229,7 @@ export function Inbox({
     </li>
   )
   return (
-    <main className="needs inbox-section inbox-mailbox-section">
+    <main aria-label={t('Inbox')} className="needs inbox-section inbox-mailbox-section">
       <div className="needs-inner">
         {head}
         <div className="inbox-panes">

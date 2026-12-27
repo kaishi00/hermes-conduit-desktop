@@ -30,6 +30,9 @@ import { forgetBotBackground, showBackgroundOf } from './state/background'
 import { SettingsBack, SettingsBackShown } from './components/SettingsBack'
 import { SettingsNav } from './components/SettingsNav'
 import { SettingsSearchField, SettingsSearchResults } from './components/SettingsSearch'
+import { PageScope, ScopeNote, SettingsProfileName } from './components/SettingsScope'
+import { scopeLabel, settingScope, speaksWithScope } from './state/settingsScope'
+import { isShared } from './state/dictationVocabulary'
 import { SETTINGS_PAGES, searchSettings, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
 import { revealSetting } from './state/revealSetting'
 import { Composer } from './components/Composer'
@@ -56,6 +59,7 @@ import { useTurnSurfaceHost } from './state/useTurnSurfaceHost'
 import { useDashboardProfiles } from './state/useDashboardProfiles'
 import { usePluginChannelSync } from './state/pluginChannel'
 import { setDesktopCardsHost } from './state/desktopCards'
+import { useBlockedTasks } from './state/blockedTasks'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
 import { LIST_COLUMN, PANEL_COLUMN, RAIL_WIDTH, besideChatFits, clampWidth, readListHidden, readWidth, shownListWidth, shownPanelWidth, writeListHidden, writeWidth } from './state/columnWidths'
@@ -98,6 +102,7 @@ import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
 import { Icon } from './components/icons'
+import { MANAGED_WORK_CAPABILITY, useManagedWork } from './state/managedWork'
 import { useMouseBack } from './state/mouseBack'
 import { NeedsYou } from './components/NeedsYou'
 import { SignIn } from './components/SignIn'
@@ -143,6 +148,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
+import { isBotChatTitle } from './state/botChatTitle'
 import { dmAuthorBot } from './state/inboundDMAuthor'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
@@ -155,7 +161,6 @@ import { useRequests, useWaiting } from './state/useNeedsYou'
 import { clearExpired, useExpiredQuestions } from './state/expiredQuestions'
 import {
   askNotification,
-  BOT_CHAT_TITLE,
   inviteNotification,
   isWatching,
   keepChatRef,
@@ -216,6 +221,7 @@ import { WorkstreamsGuide } from './components/WorkstreamsGuide'
 import { ExampleThread } from './components/ExampleWork'
 import { guideTitle } from './components/Discovery'
 import { askGuide, noteWorkOpened } from './state/discovery'
+import { usePanelFocus, useSectionFocus, useWorkWayBack } from './state/sectionFocus'
 import { VaultPage } from './components/VaultPage'
 import { AppearancePage } from './components/AppearancePage'
 import { SpeaksWithSettings, useSpeaksWithTitle } from './components/SpeaksWithSettings'
@@ -295,6 +301,7 @@ import { StepSummarySettings } from './components/StepSummarySettings'
 import { LiveActivitySetting } from './components/LiveActivitySetting'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
+import { ReportVoice } from './components/ReportReadButton'
 import { PromptCacheSetting } from './components/PromptCacheSetting'
 import { PredictiveSettings } from './components/PredictiveSettings'
 import { advancedSections, chatSections, workspaceSections } from './state/profileConfig'
@@ -353,6 +360,7 @@ import { loadNotificationSound, playNotificationSound, withNotificationSound } f
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { holdRunningTurns, useHiddenRowReads } from './state/hiddenRows'
+import { noteReplacedChat } from './state/newChatReset'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
@@ -390,9 +398,11 @@ import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
-import { OPEN_GUEST_APP_EVENT, useGuestOwners } from './state/guestApp'
+import { useGuestOwners } from './state/guestApp'
+import { showDashboard, useGuestOver } from './state/guestOver'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
+import { GuestReminderCall } from './components/guest/GuestReminderCall'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
 import { useGuestReminderNotifications } from './state/guestReminders'
 import { GUEST_OPEN_HOME_EVENT } from '@shared/guestReminders'
@@ -400,7 +410,7 @@ import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
 import { ownerClient, type OwnerClient } from './state/guestReadiness'
 import { liveGuestShare } from './state/guestShare'
-import { GUESTS_CAPABILITY, isGuestPrivate, useGuestPrivateSessions, type GuestsHttp } from './state/guests'
+import { GUESTS_CAPABILITY, isGuestPrivate, refreshGuestChats, useGuestChats, withGuestStarter, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
@@ -451,8 +461,9 @@ export function App() {
   // (Settings > Multiplayer > Shared with you), and the guest app's "Have your own Hermes?".
   const guestOwners = useGuestOwners()
   const [guestJoin, setGuestJoin] = useState<string | null>(null)
-  const [guestOver, setGuestOver] = useState(false)
   const [wantsOwnLogin, setWantsOwnLogin] = useState(false)
+  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
+  const [guestOver, setGuestOver] = useGuestOver(!DASHBOARD_WINDOW, signedOut)
   useEffect(() => {
     if (DASHBOARD_WINDOW) return
     const guest = window.conduit?.guest
@@ -480,11 +491,6 @@ export function App() {
       window.dispatchEvent(new Event(GUEST_OPEN_HOME_EVENT))
     },
   })
-  useEffect(() => {
-    const show = () => setGuestOver(true)
-    window.addEventListener(OPEN_GUEST_APP_EVENT, show)
-    return () => window.removeEventListener(OPEN_GUEST_APP_EVENT, show)
-  }, [])
   // Edit Connection: the open host's address and sign-in, on the sign-in card.
   const [editing, setEditing] = useState<HostSummary | null>(null)
   // Repair Connection: a host that can't connect, changed in its place. It
@@ -550,7 +556,6 @@ export function App() {
       }),
     []
   )
-  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
   // The open window: everything but the lock, sign-in and dashboard pick, which keep the brand in the title bar.
   const inShell =
     !!status &&
@@ -668,6 +673,7 @@ export function App() {
           <GuestApp owners={guestOwners ?? []} insideFullApp onClose={() => setGuestOver(false)} onJoinAnother={() => setGuestJoin('')} />
         </div>
       ) : null}
+      {DASHBOARD_WINDOW ? null : <GuestReminderCall />}
     </div>
   )
 }
@@ -743,6 +749,7 @@ function Shell({
     // Studio opens a window, never a section of this one
     return first === 'studio' ? 'chats' : first
   })
+  useSectionFocus(section)
   // A chat's Kanban task opened from its line: Tasks > Board opens it on its board.
   const [taskFocus, setTaskFocus] = useState<TaskFocus | null>(null)
   const clearTaskFocus = useCallback(() => setTaskFocus(null), [])
@@ -1283,6 +1290,7 @@ function Shell({
   // Thinking and Tool cards as the profile's settings say; read again after a visit to Settings.
   const chatDisplay = useChatDisplay(selectedProfile, connected, section === 'chats')
   const busyMode = useBusyMode(selectedProfile, connected, section === 'chats')
+  const [goalActive, setGoalActive] = useState(false)
   const chatBot = roster.bots?.find(b => b.name === (selectedProfile ?? 'default'))
   const botTitle = chatBot?.title ?? 'Hermes'
   const chatFace = useReplyFace(chatBot)
@@ -1320,6 +1328,7 @@ function Shell({
   const feedsServed = usePluginServed(connected, status.url, keptHosts, FEEDS_CAPABILITY)
   const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
   const chatSyncServed = usePluginServed(connected, status.url, [], CHAT_SYNC_CAPABILITY).own === true
+  useManagedWork(connected, status.url, usePluginServed(connected, status.url, keptHosts, MANAGED_WORK_CAPABILITY))
   const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
     () => visibleRailSections(pinnedRail, { inbox: inboxOffered, pages: pagesAvailable, studio: studioOn, workbench: workbenchOn }),
@@ -1484,6 +1493,7 @@ function Shell({
     botsSide && !!roster.bots?.length && (dockedChat ? docked?.bots === true : selected.botChat === true || !!openBotChat || workSessions.has(selected.id ?? ''))
   // The workstream open in a Bot Chat's Work panel is that Bot Chat's, kept per dashboard and chat (useKeptBeside).
   const [workBeside, keepWorkBeside] = useKeptBeside<BesideChat>(status.url, selected.id)
+  const workWay = useWorkWayBack()
   // A chat beside the open one: only where both fit, else the pane hides until the window widens.
   const [beside, setBeside] = useState<BesideChat | null>(null)
   // Read live while a Bot Chat's work, the Work panel or a side-panel chat (a workstream's own chat, or one kept
@@ -1860,15 +1870,18 @@ function Shell({
   // Each chat's newest message as its line, and each bot's Bot Chat's (state/latestPreviews, issue 3717).
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
   // Private guests' chats are theirs: the list leaves them out (notifier#1751's private_sessions).
-  const guestPrivate = useGuestPrivateSessions(connected, status.url ?? '', guestsHttp)
+  // The Shared ones guests started say who on their rows (shared_sessions).
+  const guestChats = useGuestChats(connected, status.url ?? '', guestsHttp)
+  const guestPrivate = guestChats.hidden
   // Private guests' chats and Pulse's own stay out of message matches; a workstream's match shows as the workstream (ChatList's `work`).
   const hiddenSearchIds = useMemo(() => new Set([...guestPrivate, ...(pulseChat ? [pulseChat] : [])]), [guestPrivate, pulseChat])
   const voicedRows = useMemo(() => {
     const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
-    return rows && (pulseChat || workSessions.size || guestPrivate.size)
+    const shown = rows && (pulseChat || workSessions.size || guestPrivate.size)
       ? rows.filter(row => row.id !== pulseChat && !workSessions.has(row.id) && !isGuestPrivate([row.id, row.lineageRoot], guestPrivate))
       : rows
-  }, [list.rows, list.archived, voice, pulseChat, workSessions, guestPrivate])
+    return shown && guestChats.starters.size ? shown.map(row => withGuestStarter(row, guestChats)) : shown
+  }, [list.rows, list.archived, voice, pulseChat, workSessions, guestPrivate, guestChats])
   // The rows the list shows, voice's archived ones included, so every line shown is asked about.
   const latestAsks = useMemo(() => previewAsks(voicedRows, roster.bots), [voicedRows, roster.bots])
   const latestPreviews = useLatestPreviews(previewHttp, connected, latestAsks, status.url ?? '')
@@ -1981,6 +1994,7 @@ function Shell({
           reload: reloadWork,
           stillShown: () => shownChatRef.current === clickedIn,
           inPanel: () => {
+            workWay.opened()
             keepWorkBeside({ id: sessionId, profile: selected.profile, title })
             openTabRef.current('work')
           },
@@ -2118,6 +2132,7 @@ function Shell({
   useLayoutEffect(() => {
     panelPicked.current = false
   })
+  usePanelFocus(!!shownTab || !!beside)
   const browserShown = shownTab === 'browser' && !benchShown && !dockedChat && section === 'chats'
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
@@ -2298,6 +2313,8 @@ function Shell({
   }
   /** Open in New Tab, from a row's menu or a middle or ⌘/Ctrl click on it: the chat in a tab of its own beside the shown one. */
   const openRowInTab = (row: ChatRow) => {
+    // A Bot Chat takes no tab.
+    if (row.botChat) return selectRow(row)
     // An ask waiting for this chat opens it in a tab, which can take it, as selectRow does (#621, #649's review).
     const waits = pendingAsks.current.some(a => sameAsk(a, row.id, row.profile))
     if (chatWindowIds.includes(row.id) && !waits) {
@@ -2455,15 +2472,27 @@ function Shell({
     },
     [chatWindowIds, openBot]
   )
+  /** The chat a row opens. */
+  const rowTarget = useCallback(
+    (row: ChatRow) => {
+      // A Bot Chat picked by an older id (Hermes compacted it) is still the bot's own, as Hermes' title for it says (desktop#2586).
+      // It is shown by its bot's name, as one opened from the Bots list is (desktop#2586 review).
+      const botChat = row.botChat === true
+      const bot = botChat ? roster.bots?.find(b => sameBotProfile(b.name, row.profile)) : undefined
+      return { id: row.id, profile: row.profile, title: bot?.title ?? row.title, ...(botChat ? { botChat: true } : {}) }
+    },
+    [roster.bots, sameBotProfile]
+  )
   /** A row whose chat has a window of its own brings that window to the front; any other opens here. */
   const selectRow = useCallback(
     (row: ChatRow) => {
       // An ask waiting for this chat (Wrap Up) needs it here: a window can't take it, as it can't take a draft (#621).
       const waits = pendingAsks.current.some(a => sameAsk(a, row.id, row.profile))
-      if (chatWindowIds.includes(row.id) && !waits) void window.conduit.openChatWindow({ id: row.id, profile: row.profile, title: row.title })
-      else setSelected({ id: row.id, profile: row.profile, title: row.title })
+      const target = rowTarget(row)
+      if (chatWindowIds.includes(row.id) && !waits) void window.conduit.openChatWindow(target)
+      else setSelected(target)
     },
-    [chatWindowIds]
+    [chatWindowIds, rowTarget]
   )
   // Opening the pane's chat in the chat's column, or a chat of another profile, closes it.
   useEffect(() => {
@@ -2472,7 +2501,7 @@ function Shell({
   /** Open Beside: the row opens, and the chat on screen stays in the pane (an ordinary chat of the same profile only). */
   const openBeside = (row: ChatRow) => {
     const keeps = !!selected.id && !selected.botChat && selected.id !== row.id
-    setSelected({ id: row.id, profile: row.profile, title: row.title })
+    setSelected(rowTarget(row))
     setBeside(keeps ? { id: selected.id!, profile: selected.profile, title: chat.title ?? selected.title } : null)
   }
   const swapBeside = () => {
@@ -2652,10 +2681,10 @@ function Shell({
   const filterProfile = chatProfile ?? (roster.bots?.length === 1 ? roster.bots[0].name : null)
   const [filterTree, setFilterTree] = useState<{ key: string; list: Project[] } | null>(null)
   const filterTreeKey = filterProfile && connected && status.url ? `${status.url}\t${filterProfile}` : null
-  // The app icon's Unread leaves out what Filter › Projects hides, so the tree is read off Chats too when it hides any.
+  // The app icon's Unread and Chats' dot leave out what Filter › Projects hides, so the tree is read off Chats too when it hides any.
   const treeWanted = useMemo(
-    () => wantsProjectTree(section === 'chats', badgeMode === 'chats', filterProfile, p => readHiddenProjects(status.url ?? '', p)),
-    [section, badgeMode, filterProfile, status.url, listHiding]
+    () => wantsProjectTree(section === 'chats', filterProfile, p => readHiddenProjects(status.url ?? '', p)),
+    [section, filterProfile, status.url, listHiding]
   )
   useEffect(() => {
     if (!filterTreeKey || !treeWanted) return
@@ -2887,7 +2916,12 @@ function Shell({
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
-        if (outcome.kind === 'new') return newChat()
+        if (outcome.kind === 'new') {
+          const left = chat.liveId
+          newChat()
+          noteReplacedChat(draftCount.current, left)
+          return
+        }
         if (outcome.kind === 'model') setModelOpen(true)
         if (outcome.kind === 'restart') {
           askRestart(status.url ?? '')
@@ -2926,10 +2960,11 @@ function Shell({
   const mentionBots = useMemo(() => mentionCandidates(orderedRoster, '', selected.profile ?? 'default'), [orderedRoster, selected.profile])
 
   // A Bot Chat goes by its bot's name: Hermes titles every one "Bot Chat".
+  // Its bot's own name, also for one picked before the bots were read, whose row knew only Hermes' title.
   const title = workItem
     ? shownTitle(workItem)
     : selected.botChat && selected.title
-      ? selected.title
+      ? (roster.bots?.find(b => sameBotProfile(b.name, selected.profile))?.title ?? selected.title)
       : openBotChat
         ? openBotChat.title
         : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
@@ -2962,7 +2997,7 @@ function Shell({
     const steps: ChatMenuSteps = {
       openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile) ? () => openBeside(row) : undefined,
       openInTab: chatWindowIds.includes(row.id) ? undefined : () => openRowInTab(row),
-      openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title }) },
+      openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title, botChat: row.botChat }) },
       // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
       archive: connected
         ? () =>
@@ -3279,7 +3314,7 @@ function Shell({
   // event its log shows, and each room first listed read up to what it holds.
   const [botsSeen, updateBotsSeen] = useBotsSeen()
   const seenHost = status.url ?? ''
-  const shownBot = useShownBot(roster.bots, selected)
+  const shownBot = useShownBot(roster.bots, selected, seenHost)
   const openBotChatSeen = section === 'chats' && !dockedChat ? shownBot : undefined
   const dockedBotSeen =
     section === 'chats' && dockedChat?.botChat ? otherBots.find(o => o.host === dockedChat.host && sameProfileAs(o.bot.name, dockedChat.profile)) : undefined
@@ -3440,7 +3475,7 @@ function Shell({
     for (const name of botNames) {
       const work = workByBot.get(name)
       const needsYou = profileWaits(waiting.rows, name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(name, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
+      if (work || needsYou) out.set(name, { working: work?.working ?? 0, waiting: work?.waiting, capacity: work?.capacity, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [botNames, workByBot, waiting.rows])
@@ -3450,7 +3485,7 @@ function Shell({
       const key = keptWorkKey(host, bot.name)
       const work = otherWork.get(key)
       const needsYou = profileWaits(keptWaiting.filter(row => row.host === host), bot.name, work?.needsYou ?? 0)
-      if (work || needsYou) out.set(key, { working: work?.working ?? 0, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
+      if (work || needsYou) out.set(key, { working: work?.working ?? 0, waiting: work?.waiting, capacity: work?.capacity, doing: work?.doing, needsYou, chats: work?.chats, sessions: work?.sessions })
     }
     return out
   }, [otherBots, otherWork, keptWaiting])
@@ -3785,11 +3820,17 @@ function Shell({
   // The guide's first try hears that one of the bot's workstreams was opened, here or beside its Bot Chat.
   const openedWork = workItem ?? (workBeside ? work.snapshot?.items.find(item => item.sessionId === workBeside.id) : undefined)
   const openedRef = openedWork?.ref
+  // By the bot's name in the roster, as the guide keeps it: a chat's own can be from before a rename.
+  const rosterBot = roster.bots?.find(b => sameBotProfile(b.name, selected.profile))
+  const chatBotName = rosterBot?.name ?? selected.profile ?? 'default'
+  const workItems = work.snapshot?.items
   useEffect(() => {
-    if (openedRef) noteWorkOpened(status.url ?? '', selected.profile ?? 'default', { ref: openedRef })
-  }, [openedRef, status.url, selected.profile])
-  // The Workstreams guide, for a chat of one of this dashboard's bots but a workstream's own (state/discovery.ts).
-  const guideBot = section === 'chats' && !dockedChat && !workItem ? roster.bots?.find(b => sameBotProfile(b.name, selected.profile)) : undefined
+    if (openedRef) noteWorkOpened(status.url ?? '', chatBotName, { ref: openedRef }, workItems ?? [])
+  }, [openedRef, status.url, chatBotName, workItems])
+  // The Workstreams guide, for a chat of one of this dashboard's bots but a workstream's own (state/discovery.ts), a
+  // resolved one's too, which a link opens without its card being read.
+  const isWorkChat = !!workItem || (!!selected.id && !!work.snapshot?.sessionIds.includes(selected.id))
+  const guideBot = section === 'chats' && !dockedChat && !isWorkChat ? rosterBot : undefined
   const headerMenu =
     openRow && section === 'chats' && !dockedChat
       ? [...menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }), ...(guideBot ? [{ key: 'discover', label: guideTitle(), onClick: () => askGuide('workstreams') }] : [])]
@@ -3832,22 +3873,20 @@ function Shell({
     profile: selectedProfile,
     title: notifyTitle || undefined,
     bot: botTitle,
-    ...((paneIsPick && (selected.botChat === true || !!openBotChat)) || chat.title?.trim() === BOT_CHAT_TITLE ? { botChat: true } : {})
+    ...((paneIsPick && (selected.botChat === true || !!openBotChat)) || isBotChatTitle(chat.title) ? { botChat: true } : {})
   })
   const titleFor = useCallback(
     (sessionId: string) => chats.current.get(sessionId)?.title ?? waiting.rows.find(row => row.sessionIds.includes(sessionId))?.title,
     [waiting.rows]
   )
 
+  const blockedTasks = useBlockedTasks(connected, status.url ?? '')
   // The tray's count (Needs you); the app icon's number is the badge below.
   useEffect(() => {
     window.conduit.setWaiting(needsCount)
   }, [needsCount])
-  const badge = useMemo(() => {
-    // A live request's stored id: the chat on screen's, a chat this window opened (chats), else a waiting row's.
-    const storedOf = (id: string) => (id === chat.liveId ? chat.storedId : chats.current.get(id)?.storedId)
-    const requestIds = requests.flatMap(r => (r.sessionId ? [r.sessionId] : []))
-    const badgeWaiting = badgeWaitingIds(waitingIds, requestIds, storedOf, waiting.rows, otherWaiting)
+  // The unread chats the list shows, for the app icon's number and Chats' dot in the rail.
+  const listUnreadIds = useMemo(() => {
     // Only what the list's Unread shows (state/listedChats, issue 4295): its scope, less what Show in All, Filter ›
     // Projects and Filter › Sources leave out, so the number never counts a chat the list doesn't show.
     // Another dashboard's profile on screen is a look elsewhere: this dashboard's list still counts as it stands.
@@ -3859,11 +3898,17 @@ function Shell({
       sources: hiddenSourcesReader(),
       host: markHost
     }
-    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(shownMarks, row, row.id === readRow?.id))
-    // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
-    return badgeCount(badgeMode, needsCount, badgeWaiting, [...unreadIds, ...botsUnreadIds])
+    return unreadListedIds(listedRows, scope, hiding, row => showsUnread(shownMarks, row, row.id === readRow?.id))
     // listHiding: read Show in All and the filters' choices again once the list changes one.
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, shownMarks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
+  }, [listedRows, shownMarks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding])
+  const badge = useMemo(() => {
+    // A live request's stored id: the chat on screen's, a chat this window opened (chats), else a waiting row's.
+    const storedOf = (id: string) => (id === chat.liveId ? chat.storedId : chats.current.get(id)?.storedId)
+    const requestIds = requests.flatMap(r => (r.sessionId ? [r.sessionId] : []))
+    const badgeWaiting = badgeWaitingIds(waitingIds, requestIds, storedOf, waiting.rows, otherWaiting)
+    // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
+    return badgeCount(badgeMode, needsCount, badgeWaiting, [...listUnreadIds, ...botsUnreadIds])
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listUnreadIds, botsUnreadIds])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
@@ -3926,6 +3971,7 @@ function Shell({
         // By way of the main process: this screen has gone once the window shows another dashboard, and it finds the one that's there.
         if (chat) return window.conduit.openChat(chat)
         window.conduit.window.show()
+        showDashboard()
         setSection('needs')
       }
     },
@@ -4020,7 +4066,7 @@ function Shell({
         return
       }
       const known = (list.rows ?? []).find(r => row.sessionIds.includes(r.id))
-      setSelected({ id: known?.id ?? row.sessionIds[0] ?? null, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
+      setSelected({ id: known?.id ?? row.sessionIds[0] ?? null, profile: known?.profile ?? row.profile, title: known?.title ?? row.title, ...((known ? known.botChat : isBotChatTitle(row.title)) ? { botChat: true } : {}) })
       setSection('chats')
       // A workstream's wait opens its chat with its bot's Work panel beside it, where its card answers it, as the phone
       // opens the workstream's chat at its bar (Eric, 2026-12-04).
@@ -4226,7 +4272,7 @@ function Shell({
       const same = (name: string | undefined) => (name ?? 'default').toLowerCase() === tile.bot.name.toLowerCase()
       setChatProfile(null)
       setOtherProfile({ host: tile.host, name: tile.bot.name })
-      const newest = listedOtherChats.filter(r => r.host === tile.host && same(r.profile)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))[0]
+      const newest = listedOtherChats.filter(r => r.host === tile.host && !r.botChat && same(r.profile)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))[0]
       if (newest) openDocked(farChatWindow(newest))
       // A bot with no chats there yet starts a new chat in place, as this dashboard's faces do; not before that
       // dashboard's chats are first read, when it may have some.
@@ -4602,7 +4648,10 @@ function Shell({
         // By way of the main process, as a reply's click: this screen may have gone with its dashboard.
         const chat = missedChat.current(call)
         if (chat) window.conduit.openChat(chat)
-        else window.conduit.window.show()
+        else {
+          window.conduit.window.show()
+          showDashboard()
+        }
       }
     }
   }
@@ -4653,6 +4702,7 @@ function Shell({
       trackNotification(n, { tag: spec.tag, kind: 'other', host: statusUrlRef.current ?? '', shownAt: Date.now() })
       n.onclick = () => {
         window.conduit.window.show()
+        showDashboard()
         setOpenInvite(id)
       }
     }
@@ -4675,7 +4725,10 @@ function Shell({
         profile: item.profile,
         shownAt: Date.now()
       })
-      n.onclick = () => window.conduit.window.show()
+      n.onclick = () => {
+        window.conduit.window.show()
+        showDashboard()
+      }
     }
   }, [presented.waiting])
 
@@ -5094,6 +5147,9 @@ function Shell({
             setSwitchRequest({ id: 'browser.workbench', n: Date.now() })
           }}
           needsCount={needsCount}
+          botsUnread={botsUnreadIds.length > 0}
+          chatsUnread={listUnreadIds.length > 0}
+          blockedTasks={blockedTasks}
           onSelect={selectRailSection}
           onSettings={() => setSection('settings')}
           browserLine={section !== 'chats' && awayBrowsers.length ? awayBrowsers.map(awayLine).join(' · ') : undefined}
@@ -5163,6 +5219,7 @@ function Shell({
                   menuFor={projectChatMenu}
                   reloadKey={projectsChanged + turnsDone}
                   runningIds={runningIds}
+                  guestChats={guestChats}
                   onHide={() => hideList(true)}
                 />
               ) : botsSideShown && orderedRoster ? (
@@ -5184,6 +5241,7 @@ function Shell({
                 <ChatList
                   rows={listedRows}
                   hiddenSearchIds={hiddenSearchIds}
+                  guestChats={guestChats}
                   work={workSearch}
                   pageSearch={pagesAvailable ? pageSearch : undefined}
                   error={list.error}
@@ -5199,7 +5257,7 @@ function Shell({
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}
                   onOpenInTab={openRowInTab}
-                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
+                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, botChat: row.botChat, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
                   canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
                   onNewChat={startNewChat}
@@ -5217,7 +5275,10 @@ function Shell({
                   onUnpin={row => chatAction(row, { pinned: false })}
                   onRename={(row, title) => void chatAction(row, { title })}
                   onArchive={connected ? row => changeArchived(row, true) : undefined}
-                  onArchived={connected ? () => setArchivedOpen(true) : undefined}
+                  onArchived={connected ? () => {
+                    refreshGuestChats()
+                    setArchivedOpen(true)
+                  } : undefined}
                   marks={shownMarks}
                   onStar={row => updateMarks(current => toggleStar(current, row))}
                   onToggleRead={toggleRead}
@@ -5262,7 +5323,7 @@ function Shell({
             )}
             {dockedChat ? <DockedChatPane key={dockedChat.host} chat={dockedChat} frame={dockedFrame} shown={dockedShown} onMoved={closeDocked} onCall={setDockedCalling} /> : null}
             {/* Kept while another dashboard's chat is docked over it, so coming back to it doesn't open it again. */}
-            <main className="chat" ref={chatPane} inert={!!codeRoot || !!dockedChat} style={dockedChat ? { display: 'none' } : undefined}>
+            <main className="chat" aria-label={title || t('Chat')} ref={chatPane} inert={!!codeRoot || !!dockedChat} style={dockedChat ? { display: 'none' } : undefined}>
               {showsTabStrip(tabs) && !selected.botChat ? (
                 <WorkspaceTabStrip tabs={tabs} label={tabLabel} showBots={tabsSpanBots} onPick={showTab} onClose={closeTab} onNewTab={newTab} />
               ) : null}
@@ -5489,7 +5550,7 @@ function Shell({
               </div>
               <DockMotion chatKey={selected.id ?? 'new'}>
                 <BrowserElsewhere tasks={awayBrowsers} here={browserShown ? chatBrowser.key : null} />
-                <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
+                <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} onGoalActive={setGoalActive} />
                 <BackgroundWorkDock
                   agents={delegates.agents}
                   running={running}
@@ -5539,6 +5600,8 @@ function Shell({
                 stageFiles={petFiles}
                 chooseBusyMode
                 filesInterrupt={status.sessionAuthority === true}
+                busyMode={busyMode}
+                goalActive={goalActive}
                 pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
                 pluginPrimary
                 compressing={compressing}
@@ -5640,7 +5703,10 @@ function Shell({
                     host={status.url ?? ''}
                     sessionAuthority={status.sessionAuthority === true}
                     connected={connected}
-                    onBack={() => keepWorkBeside(null)}
+                    onBack={() => {
+                      keepWorkBeside(null)
+                      workWay.back()
+                    }}
                     onOpenChat={() => {
                       keepWorkBeside(null)
                       setBotsSide(true)
@@ -5680,6 +5746,7 @@ function Shell({
                     onOpenChat={item => {
                       // Beside its Bot Chat, a workstream opens in the panel's place (issue 3771).
                       if (inBotChat) {
+                        workWay.opened()
                         keepWorkBeside({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                         return
                       }
@@ -5812,6 +5879,7 @@ function Shell({
           <BotEditor key={editingBot.name} bot={editingBot} among={glowBots} host={status.url} onClose={closeBotEditor} onSaved={() => void roster.refresh()} opensHelper={editorOpensHelper} />
         ) : section === 'bots' ? null : section === 'tasks' ? (
           <Tasks
+            blockedTasks={blockedTasks}
             bots={orderedRoster}
             connected={connected}
             profile={chatProfile}
@@ -5835,30 +5903,32 @@ function Shell({
             }}
           />
         ) : section === 'inbox' ? (
-          <Inbox
-            connected={connected}
-            available={inbox.available}
-            unsupported={inbox.unsupported}
-            loaded={inbox.loaded}
-            loadError={inbox.loadError}
-            items={inbox.items}
-            profileLabel={
-              inboxProfiles.length > 1
-                ? profile => inboxProfileLabel(profile, roster.bots ?? [])
-                : undefined
-            }
-            refreshing={inbox.refreshing}
-            onRefresh={() => void inbox.refresh()}
-            onOpenItem={item => {
-              setSelected({ id: item.sessionId, profile: item.profile ?? chatProfile ?? undefined, title: item.jobName })
-              setSection('chats')
-              if (item.unread) void inbox.markRead(item.sessionId, true)
-            }}
-            onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
-            feeds={feeds}
-            dashboardUrl={status.url ?? null}
-            onAskFeed={askAboutFeedReport}
-          />
+          <ReportVoice.Provider value={chatProfile ?? undefined}>
+            <Inbox
+              connected={connected}
+              available={inbox.available}
+              unsupported={inbox.unsupported}
+              loaded={inbox.loaded}
+              loadError={inbox.loadError}
+              items={inbox.items}
+              profileLabel={
+                inboxProfiles.length > 1
+                  ? profile => inboxProfileLabel(profile, roster.bots ?? [])
+                  : undefined
+              }
+              refreshing={inbox.refreshing}
+              onRefresh={() => void inbox.refresh()}
+              onOpenItem={item => {
+                setSelected({ id: item.sessionId, profile: item.profile ?? chatProfile ?? undefined, title: item.jobName })
+                setSection('chats')
+                if (item.unread) void inbox.markRead(item.sessionId, true)
+              }}
+              onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
+              feeds={feeds}
+              dashboardUrl={status.url ?? null}
+              onAskFeed={askAboutFeedReport}
+            />
+          </ReportVoice.Provider>
         ) : section === 'plugin' ? (
           <HermesPluginPage path={pluginPath} />
         ) : section === 'pages' ? (
@@ -5875,7 +5945,7 @@ function Shell({
             }}
           />
         ) : section === 'artifacts' ? (
-          <main className="needs artifacts-section">
+          <main className="needs artifacts-section" aria-label={t('Artifacts')}>
             <div className="needs-inner">
               <ArtifactsPanel
                 page
@@ -5907,7 +5977,7 @@ function Shell({
             </div>
           </main>
         ) : section === 'pulse' && shownPulseHost ? (
-          <main className="needs pulse-page docked-pulse">
+          <main className="needs pulse-page docked-pulse" aria-label={t('Pulse')}>
             {/* The chips sit over the frame on the page's own padding and column, so picking one moves nothing. */}
             <div className="docked-pulse-chips">
               <div className="needs-inner">
@@ -5917,22 +5987,24 @@ function Shell({
             <DockedPulseFrame key={shownPulseHost} host={shownPulseHost} />
           </main>
         ) : section === 'pulse' ? (
-          <PulsePage
-            pulse={pulse}
-            onOpenChat={(target, draft) => {
-              setSelected({ id: target.id, profile: target.profile, title: target.title, ...(target.botChat ? { botChat: true } : {}) })
-              setSection('chats')
-              if (draft) setQuote(quoteRequest({ draft }))
-            }}
-            onOpenBoard={() => setSection('tasks')}
-            chips={pulseHostChips}
-            onPickHost={pickPulseHost}
-            bots={roster.bots === null ? null : glowBots}
-            onReloadBots={() => void roster.refresh()}
-            connected={connected}
-            host={status.url}
-            onAskReport={(store, text) => void askAboutFeedReport(store, text)}
-          />
+          <ReportVoice.Provider value={chatProfile ?? undefined}>
+            <PulsePage
+              pulse={pulse}
+              onOpenChat={(target, draft) => {
+                setSelected({ id: target.id, profile: target.profile, title: target.title, ...(target.botChat ? { botChat: true } : {}) })
+                setSection('chats')
+                if (draft) setQuote(quoteRequest({ draft }))
+              }}
+              onOpenBoard={() => setSection('tasks')}
+              chips={pulseHostChips}
+              onPickHost={pickPulseHost}
+              bots={roster.bots === null ? null : glowBots}
+              onReloadBots={() => void roster.refresh()}
+              connected={connected}
+              host={status.url}
+              onAskReport={(store, text) => void askAboutFeedReport(store, text)}
+            />
+          </ReportVoice.Provider>
         ) : section === 'room' && shownCopy && shownCopyRoom ? (
           <RoomView
             key={shownCopy.id}
@@ -6088,6 +6160,7 @@ function Shell({
           host={status.url ?? ''}
           profile={chatProfile}
           visibleVoiceIds={archiveVisibleIds}
+          guestChats={guestChats}
           onClose={() => setArchivedOpen(false)}
           onRestore={row => changeArchived(row, false)}
           onDelete={row => changeArchived(row, null)}
@@ -6207,7 +6280,7 @@ function Shell({
 const SETTINGS_SEARCH_EVENT = 'conduit:settings-search'
 
 /** A Settings page of rows moved off Settings home: its title and Back, as the other pages have. */
-function SettingsSubpage({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
+function SettingsSubpage({ title, scope, onBack, children }: { title: string; scope?: ReactNode; onBack: () => void; children: ReactNode }) {
   useMouseBack(onBack)
   return (
     <div className="pset">
@@ -6215,6 +6288,7 @@ function SettingsSubpage({ title, onBack, children }: { title: string; onBack: (
         <SettingsBack onBack={onBack} />
         <h1>{title}</h1>
       </div>
+      {scope}
       {children}
     </div>
   )
@@ -6229,7 +6303,7 @@ let lastPluginCapabilities: { url: string | undefined; capabilities: string[] } 
 function SettingsPane({ pane, children }: { pane: RefObject<HTMLElement | null>; children: ReactNode }) {
   return (
     <ScrollPane.Provider value={pane}>
-      <main className="settings" ref={pane}>
+      <main className="settings" aria-label={t('Settings')} ref={pane}>
         {children}
       </main>
     </ScrollPane.Provider>
@@ -6547,6 +6621,12 @@ function Settings({
   const speaksWithTitle = useSpeaksWithTitle(profile, view === 'voice' ? voicePage : 'closed')
   const matches = hasQuery ? results.reduce((counts, entry) => (entry.page === 'main' ? counts : counts.set(entry.page, (counts.get(entry.page) ?? 0) + 1)), new Map<Exclude<SettingsPage, 'main'>, number>()) : null
   const connection = status.phase === 'open' ? 'open' : status.phase === 'connecting' ? 'connecting' : 'closed'
+  const profileName = bots.find(bot => bot.name === profile)?.title ?? profile
+  // What a result says its setting is for.
+  const resultScope = (entry: IndexedSetting) => {
+    const scope = settingScope(entry, { profile, dictationShared: isShared(status.url) })
+    return scope ? scopeLabel(scope, profileName) : null
+  }
   // Every page is drawn in the same frame, so the sidebar and the scrolling pane stay the same elements from page to page.
   const frame = (children: ReactNode) => (
     <div className="settings-split" ref={root}>
@@ -6593,7 +6673,9 @@ function Settings({
       </aside>
       {/* A page's own Back only while a search's results wait behind it: the sidebar shows where you are. */}
       <SettingsBackShown.Provider value={hasQuery}>
-        <SettingsPane pane={pane}>{children}</SettingsPane>
+        <SettingsProfileName.Provider value={profileName}>
+          <SettingsPane pane={pane}>{children}</SettingsPane>
+        </SettingsProfileName.Provider>
       </SettingsBackShown.Provider>
     </div>
   )
@@ -6623,7 +6705,7 @@ function Settings({
   if (view === 'voice')
     return (
       frame(<>
-        <SettingsSubpage title={t('Voice')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Voice')} scope={<PageScope page="voice" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="voice.mode">{t('Voice mode')}</dt>
             <dd>
@@ -6665,6 +6747,7 @@ function Settings({
                   {t('How fast a reply is read aloud, without changing the voice’s pitch. Applies from the next reply read, on this computer. Your speech server and voice calls always play at normal speed.')}
                 </p>
                 <VoiceLink label={t('Speaking voice')} detail={speaksWithTitle} setting="voice.readAloudVoice" onOpen={() => setVoicePage('speaks')} />
+                <ScopeNote setting="voice.readAloudVoice" scope={speaksWithScope(profile)} />
                 <p className="meta settings-caption">{t('Classic voice speaks with this voice too.')}</p>
               </div>
             </dd>
@@ -6680,6 +6763,7 @@ function Settings({
               <>
                 <dt data-setting="voice.wake">{t('Wake phrase')}</dt>
                 <dd>
+                  <ScopeNote setting="voice.wake" />
                   <WakePhraseSettings host={status.url} profile={profile} />
                 </dd>
               </>
@@ -6691,7 +6775,7 @@ function Settings({
   if (view === 'calls')
     return (
       frame(<>
-        <SettingsSubpage title={t('Calls from Hermes')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Calls from Hermes')} scope={<PageScope page="calls" />} onBack={() => setPage('main')}>
           <div className="settings-card settings-card-single">
             <HermesCallSettings profile={profile} onNewChat={onNewChatWith} />
           </div>
@@ -6807,6 +6891,7 @@ function Settings({
     return (
       frame(<>
         <ConfigPage
+          page="chat"
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
@@ -6848,6 +6933,7 @@ function Settings({
       frame(<>
         <ConfigPage
           key={view}
+          page={view}
           title={view === 'workspace' ? t('Approvals & safety') : t('Advanced')}
           subtitle={
             view === 'workspace'
@@ -6889,7 +6975,7 @@ function Settings({
   if (view === 'connection')
     return (
       frame(<>
-        <SettingsSubpage title={t('Connection')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Connection')} scope={<PageScope page="connection" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="connection.status">{t('Connection')}</dt>
             <dd>
@@ -7017,7 +7103,7 @@ function Settings({
   if (view === 'keys')
     return (
       frame(<>
-        <SettingsSubpage title={t('Keys & Quick Ask')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Keys & Quick Ask')} scope={<PageScope page="keys" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <HotkeySetting which="quickAsk" />
             <HotkeySetting which="liveCall" />
@@ -7032,7 +7118,7 @@ function Settings({
   if (view === 'browser')
     return (
       frame(<>
-        <SettingsSubpage title={t('Browser & this computer')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Browser & this computer')} scope={<PageScope page="browser" />} onBack={() => setPage('main')}>
           <PcControlSetting state={pcControlState} bots={bots} host={status.url ?? ''} profile={profile} />
           <ThisComputerSetting bots={bots} host={status.url ?? ''} />
           <StudioSetting on={studioOn} onChange={onStudioOn} />
@@ -7044,7 +7130,7 @@ function Settings({
   if (view === 'notifications')
     return (
       frame(<>
-        <SettingsSubpage title={t('Notifications')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Notifications')} scope={<PageScope page="notifications" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <dt data-setting="notifications.replies">{t('Notifications')}</dt>
             <dd>
@@ -7072,7 +7158,7 @@ function Settings({
   if (view === 'windows')
     return (
       frame(<>
-        <SettingsSubpage title={t('Windows & startup')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Windows & startup')} scope={<PageScope page="windows" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <LoginItemSetting />
             <ReopenChatWindowsSetting />
@@ -7087,7 +7173,7 @@ function Settings({
   if (view === 'updates')
     return (
       frame(<>
-        <SettingsSubpage title={t('Updates')} onBack={() => setPage('main')}>
+        <SettingsSubpage title={t('Updates')} scope={<PageScope page="updates" />} onBack={() => setPage('main')}>
           <dl className="settings-card">
             <UpdatesSetting />
             {status.url ? <HostActions host={status.url} connected={status.phase === 'open'} part="update" /> : null}
@@ -7128,7 +7214,7 @@ function Settings({
     searching ? (
       <>
         <h1>{t('Results')}</h1>
-        <SettingsSearchResults results={results} query={query} unavailable={unavailable} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} />
+        <SettingsSearchResults results={results} query={query} unavailable={unavailable} scopeOf={resultScope} onOpen={openFound} onClear={() => setQuery('')} field={searchField} list={resultList} />
       </>
     ) : null
   )

@@ -29,6 +29,7 @@ let reminderCalls: unknown[][] = []
 let reminderAnswer: (owner: string, action?: string, id?: string) => Promise<unknown>
 let dismissCalls: unknown[][] = []
 let ownersAnswer: GuestOwner[] = []
+let chatsAnswer: () => Promise<unknown>
 let reminderListener: ((event: unknown) => void) | null = null
 let noticeListener: ((event: { id: string; what: string }) => void) | null = null
 let shown: Array<{ id: string; title?: string; body?: string; tag?: string }> = []
@@ -62,7 +63,9 @@ function installConduit() {
       owners: async () => ownersAnswer,
       turns: async () => [],
       bots: async () => ({ ok: true, value: [] }),
-      chats: async () => ({ ok: true, value: [] }),
+      chats: () => chatsAnswer(),
+      page: async () => ({ ok: true, value: { messages: [], more: false } }),
+      staged: async () => [],
       avatar: async () => null,
     },
   }
@@ -72,6 +75,7 @@ beforeEach(async () => {
   reminderCalls = []
   dismissCalls = []
   ownersAnswer = []
+  chatsAnswer = async () => ({ ok: true, value: [] })
   reminderListener = null
   noticeListener = null
   shown = []
@@ -226,6 +230,43 @@ describe('Guest home reminders row and arrived cards', () => {
     await draw(owner({ reminders: [{ id: `${ROW_A}.1797600000`, bot: 'furina', text: 'Pick up the kids', due: 1797600000 }] }))
     expect(host.querySelector('.guest-reminders-summary')?.textContent).toContain('Water the plants')
     await act(async () => root.unmount())
+  })
+
+  it('left open past midnight, says Today for what was Tomorrow', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const evening = new Date(2026, 11, 25, 23, 58)
+      vi.setSystemTime(evening)
+      reminderAnswer = async () => ({ ok: true, value: list([row(ROW_A, { at: Math.floor(new Date(2026, 11, 26, 17).getTime() / 1000) })]) })
+      const { host, unmount } = await mount(await guestApp(), { owners: [owner()], onJoinAnother: () => undefined })
+      try {
+        const summary = () => host.querySelector('.guest-reminders-summary')?.textContent
+        expect(summary()).toContain('Tomorrow')
+        await act(async () => { vi.advanceTimersByTime(3 * 60_000) })
+        expect(summary()).toContain('Today')
+      } finally { await unmount() }
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a chat a notification opens says whose it is once the owner has said so', async () => {
+    const { openGuestChat } = await import('../src/renderer/src/state/guestNotify')
+    const entry = (id: string, mine: boolean) => ({ id, title: 'Trip', updatedAt: 1797600000, startedBy: mine ? { id: 'g_mei', name: 'Mei' } : 'owner', mine })
+    const { host, unmount } = await mount(await guestApp(), { owners: [owner()], onJoinAnother: () => undefined })
+    const chip = () => host.querySelector('.guest-main .guest-chip')?.textContent ?? null
+    try {
+      chatsAnswer = async () => ({ ok: true, value: [entry('c_owner', false), entry('c_mine', true)] })
+      await act(async () => openGuestChat({ owner: 'i_eric', bot: 'furina', chat: 'c_owner' } as never))
+      await settle()
+      expect(chip()).toContain('Shared with Eric')
+      await act(async () => openGuestChat({ owner: 'i_eric', bot: 'furina', chat: 'c_mine' } as never))
+      await settle()
+      expect(chip()).toBeNull()
+      // Not known: nothing is claimed either way.
+      chatsAnswer = async () => ({ ok: false, code: 'unreachable' })
+      await act(async () => openGuestChat({ owner: 'i_eric', bot: 'furina', chat: 'c_owner' } as never))
+      await settle()
+      expect(chip()).toBeNull()
+    } finally { await unmount() }
   })
 
   it('shows an arrived reminder card with its words, bot, time and Done, and dismisses it', async () => {

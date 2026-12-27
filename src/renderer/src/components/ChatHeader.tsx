@@ -122,6 +122,8 @@ export function ChatHeader({
           {title ? (
             <div
               className="chat-title"
+              role="heading"
+              aria-level={2}
               onContextMenu={
                 items
                   ? e => {

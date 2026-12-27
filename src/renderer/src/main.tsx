@@ -26,6 +26,7 @@ import { applyStoredPluginTheme } from './plugins/themes'
 import { applyStoredBackground, dropMissingPicture } from './state/background'
 import { keepLoopsOnBeat } from './state/motionBeat'
 import { installMouseBack } from './state/mouseBack'
+import { installOverlayKeys } from './state/overlayKeys'
 import { watchScrolling } from './state/scrollbars'
 import { installTooltips } from './state/tooltips'
 import { followChatWidth } from './state/chatWidth'
@@ -56,6 +57,8 @@ installTooltips()
 keepLoopsOnBeat()
 // The mouse's back button goes back from any page or sheet with a Back.
 installMouseBack()
+// Arrow keys in every menu, Tab kept inside every sheet, and the keyboard back where it was once one closes.
+installOverlayKeys()
 // The quick ask window follows an accent or text style picked in the main one.
 window.addEventListener('storage', () => {
   applyStoredAppearance()

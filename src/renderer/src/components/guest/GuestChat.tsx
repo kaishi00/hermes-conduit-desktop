@@ -69,20 +69,22 @@ function mergePage(previous: History, page: GuestPageRows, askedAt: number, retu
 
 export type GuestCallKind = 'classic' | 'live'
 
-export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClosed, call: openedCall }: {
+export function GuestChat({ owner, bot, chat: openedChat, shared: openedShared, onChat, onClosed, call: openedCall }: {
   /** Opened to call the bot. */
   call?: GuestCallKind
   owner: GuestOwner
   bot: GuestBotRow
   /** null: a new chat, named by the owner's accept. */
   chat: string | null
-  /** Others can post here: read again every 30 s while open. */
-  shared: boolean
+  /** Others can post here: read again every 30 s while open. null: a notification opened it, so the owner's list says. */
+  shared: boolean | null
   onChat?: (chat: string) => void
   /** The owner said this chat isn't this guest's (any more). */
   onClosed?: () => void
 }) {
   const [chat, setChat] = useState(openedChat)
+  const [learned, setLearned] = useState<boolean | null>(null)
+  const shared = openedShared ?? learned
   const [calling, setCalling] = useState(openedCall ?? null)
   const [{ messages, earlier, newest, readAt }, setPage] = useState<History>({ messages: [], earlier: new Set(), newest: [], readAt: 0 })
   const [reading, setReading] = useState(false)
@@ -332,7 +334,19 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     }
   }, [inbox, bot.id, chat, newChatTurn, newTurn])
   useEffect(() => {
-    if (!shared || !chat) return
+    if (shared !== null || !chat || chat === 'new') return
+    let stale = false
+    const ask = async () => {
+      const outcome = await window.conduit.guest.chats(inbox, bot.id)
+      const row = outcome.ok ? outcome.value.find((r) => r.id === chat) : undefined
+      if (!stale && row) setLearned(!row.mine)
+    }
+    void ask()
+    const timer = setInterval(() => void ask(), SHARED_REFRESH_MS)
+    return () => { stale = true; clearInterval(timer) }
+  }, [shared, chat, inbox, bot.id])
+  useEffect(() => {
+    if (shared === false || !chat) return
     const timer = setInterval(() => void load(), SHARED_REFRESH_MS)
     return () => clearInterval(timer)
   }, [shared, chat, load])

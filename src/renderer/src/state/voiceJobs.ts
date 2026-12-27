@@ -220,6 +220,8 @@ export interface VoiceJob {
   stored?: string
   /** When its request went out (ms). */
   sentAt?: number
+  /** What Hermes admitted its request as, where Hermes keeps a queue. */
+  admission?: string
   reply?: string
   error?: string
   /** Its outcome was acknowledged by the call (for GPT-Live, only after matching speech). */
@@ -567,7 +569,14 @@ export class VoiceJobs {
       // Its turn says it was spoken on this computer (the phone's TurnSurface), dropped if Hermes refuses it.
       const surfaceSend = await this.surface.report(sid, text, 'spoken', false)
       try {
-        await this.rpc('prompt.submit', submit)
+        const receipt = (await this.rpc('prompt.submit', submit)) as Row | null
+        const admission = str(receipt?.admission_id)
+        if (admission && this.withdrawn.delete(admission)) {
+          // Taken back from its chat's queue before this answer came: it never ran, so it isn't Work and didn't start.
+          this.update(id, { admission, status: 'cancelled' })
+          return { status: 'cancelled', job_id: id, message: `${job.title} was cancelled before it ran. Tell the user in a few words, and don't start it again unless they ask.` }
+        }
+        if (admission) this.update(id, { admission })
       } catch (e) {
         this.surface.discard(sid, text, e, surfaceSend)
         // No answer back (a timeout, a dropped connection): Hermes may have it.
@@ -644,10 +653,21 @@ export class VoiceJobs {
     return { status: 'not_sent', message: `${quoted} had already finished, so this wasn't sent. Tell the user, and ask what they want instead.` }
   }
 
+  /** Messages withdrawn from a job's chat before its own receipt named it. */
+  private withdrawn = new Set<string>()
+
   private event(event: { type: string; session_id?: string; payload?: unknown }) {
     const job = this.jobs.find(j => j.sid && j.sid === event.session_id)
     if (!job || job.status !== 'running') return
     const payload = (event.payload ?? {}) as Row
+    // Taken back from its chat's queue before it ran: no reply is coming.
+    if (event.type === 'message.withdrawn') {
+      const admission = str(payload.admission_id)
+      if (!admission) return
+      if (job.admission === admission) this.update(job.id, { status: 'cancelled' })
+      else if (!job.admission) this.withdrawn.add(admission)
+      return
+    }
     if (event.type === 'message.delta') {
       this.text.set(job.id, (this.text.get(job.id) ?? '') + (str(payload.text) ?? ''))
       return

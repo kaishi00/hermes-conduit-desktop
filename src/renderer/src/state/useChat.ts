@@ -84,6 +84,7 @@ import { forwardedRow, type LiveWork } from './liveWork'
 import { discardTurnSurface, pluginServes, reportTurnSurface, stillShown, turnSurfaceNotSent, turnSurfaceSent, turnSurfaceToHandOver, type TurnSend } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
+import { REPLACED_PATH, tellReplacedChat } from './newChatReset'
 import { authorityModelPick, moveChat } from './chatActions'
 import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressedSession, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
@@ -557,12 +558,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const [takeover, setTakeover] = useState<{ surface?: string; busy: boolean } | null>(null)
   /** The open chat's queue on the Webapp; empty on `hermes dashboard`, which keeps none. */
   const [queued, setQueue] = useState<QueuedPrompt[]>([])
-  // The message (by its submission id) that stopped the reply and goes next. Hermes lists it as waiting until that
-  // reply has ended: it is about to start, so the dock gives it the same moment before drawing it. With no turn
-  // listed as started there (a Stop holding the queue, say), it really waits.
-  const [nextUp, setNextUp] = useState<string | null>(null)
+  // The messages (by submission id) that stopped the reply and go next. Hermes lists them as waiting until that
+  // reply has ended: they are about to start, so the dock gives it the same moment before drawing it. With no turn
+  // listed as started there (a Stop holding the queue, say), they really wait.
+  const [nextUp, setNextUp] = useState<readonly string[]>([])
   const queue = useMemo(
-    () => (nextUp && queued.some(row => row.status === 'started' && !row.steering) ? queued.map(row => (row.inputId === nextUp && row.status === 'queued' ? { ...row, starting: true } : row)) : queued),
+    () => (nextUp.length && queued.some(row => row.status === 'started' && !row.steering) ? queued.map(row => (row.status === 'queued' && nextUp.includes(row.inputId) ? { ...row, starting: true } : row)) : queued),
     [queued, nextUp]
   )
   /** When each forwarded send was held (ms): a live-work read asked before that can't know it yet. */
@@ -977,6 +978,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    */
   const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
   const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
+  /** The new chat's draft (`draft` in makeSession is its picks). */
+  const draftId = draft
   /** A new chat's session, made on its first send or command. */
   const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
     const params: Record<string, unknown> = sessionAuthority ? { source: 'gui' } : { cols: 96, source: 'desktop' }
@@ -1031,8 +1034,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
       if (liveId.current !== sid) throw new ChatMovedOn()
     }
+    // Before the first message, so what a plugin puts in the chat /new opened comes ahead of it.
+    await tellReplacedChat(sendHttp, dashboardProfilePath(REPLACED_PATH, profile), draftId, sid)
+    if (liveId.current !== sid) throw new ChatMovedOn()
     return { sid, storedId }
-  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc])
+  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc, sendHttp, draftId])
   /**
    * A new chat's session, made on its first send or command. A create still out is the chat's own
    * first message being made: a second send waits for the same session rather than making one of
@@ -1401,6 +1407,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       let held: string[] = []
       // What the turn-surface report took, for the chat it was made in (a reap-resume may change `sid` after).
       let reported: { sid: string; text: string; send: TurnSend | null } | null = null
+      /** This message in `nextUp`, taken out when its words go back to the composer: it stops nothing then. */
+      let stopping: string | null = null
+      const notNext = () => stopping && setNextUp(sends => sends.filter(id => id !== stopping))
       try {
         let createdStoredId: string | null = null
         if (!sid) {
@@ -1517,7 +1526,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (uploaded?.images.length) params.attachments = uploaded.images
         if (stops) {
           params.interrupt_admission_id = stops
-          setNextUp(params.submission_id as string)
+          const mine = params.submission_id as string
+          stopping = mine
+          setNextUp(sends => [...sends.slice(-7), mine])
         }
         await continueConnection(sid)
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
@@ -1585,7 +1596,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             const now = transcriptRef.current.turnAdmission
             joinsRunningTurn = now !== turnNamed && now !== stops && now !== receipt?.admission_id
           }
-          if (stops && joinsRunningTurn) setNextUp(null)
+          if (stops && joinsRunningTurn) setNextUp(sends => sends.filter(id => id !== params.submission_id))
           // A bare stop phrase ended the chat's Local Live voice chat: nothing was admitted, so no turn settles the row.
           if (receipt?.voice_stopped === true) {
             turnSurfaceNotSent(reportedFor, reportedText, surfaceSend)
@@ -1663,6 +1674,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!options.takeOver && !takesOverAutomatically()) {
             // The words go back to the composer and the offer says why; Take over sends them.
             setTakeover({ surface, busy: false })
+            notNext()
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             if (held.length) await releaseHeldImages(sendRpc, sid, profile, held)
             dispatch({ type: 'withdrawn', key })
@@ -1678,6 +1690,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!end) {
             // The takeover was left: the message didn't go, and its marks stay on the page. The plugin forgets
             // its report too, as for the offer: Hermes never had these words (#899).
+            notNext()
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             return false
           }
@@ -1692,6 +1705,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         setTakeover(null)
         return createdStoredId
       } catch (e) {
+        notNext()
         // The words go back to the composer; the chat now open gets nothing.
         if (e instanceof ChatMovedOn) return false
         // Under the chat the report was made in, which a reap-resume may have replaced since (#899).

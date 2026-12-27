@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { PROGRESS_LASTS_MS, keepProgress, neverUsed, noteWorkOpened, readProgress, readinessOf, resetDiscoveryForTests, resumeStep, startedSince, stepFor, type GuideProgress } from '../src/renderer/src/state/discovery'
+import { PROGRESS_LASTS_MS, keepProgress, neverUsed, noteWorkOpened, readProgress, readinessOf, resetDiscoveryForTests, resumeStep, startedSince, stepFor, withWork, type GuideProgress } from '../src/renderer/src/state/discovery'
 import { parseWork, type WorkItem } from '../src/renderer/src/state/work'
 import { parseWorkSettings } from '../src/renderer/src/state/workSettings'
 
@@ -48,19 +48,54 @@ describe('the Workstreams guide’s rules', () => {
   })
 
   it('ends with going back into one the try started, on its own host and bot only', () => {
+    const now = items('W1', 'W2', 'W3')
     keepProgress(left({ step: 'open' }))
-    noteWorkOpened('h', 'herta', { ref: 'W1' })
-    noteWorkOpened('h', 'furina', { ref: 'W2' })
-    noteWorkOpened('other', 'herta', { ref: 'W2' })
+    noteWorkOpened('h', 'herta', { ref: 'W1' }, now)
+    noteWorkOpened('h', 'furina', { ref: 'W2' }, now)
+    noteWorkOpened('other', 'herta', { ref: 'W2' }, now)
+    noteWorkOpened('h', 'herta', { ref: 'W9' }, now)
     expect(readProgress()?.step).toBe('open')
-    noteWorkOpened('h', 'herta', { ref: 'W2' })
+    noteWorkOpened('h', 'herta', { ref: 'W2' }, now)
     expect(readProgress()?.step).toBe('done')
   })
 
   it('leaves a try that was put away alone', () => {
     keepProgress(left({ step: 'open', active: false }))
-    noteWorkOpened('h', 'herta', { ref: 'W2' })
+    noteWorkOpened('h', 'herta', { ref: 'W2' }, items('W1', 'W2', 'W3'))
     expect(readProgress()?.step).toBe('open')
+  })
+
+  it('isn’t over with one started, and is with two, read or not since the guide last looked', () => {
+    keepProgress(left({ step: 'askAgain' }))
+    noteWorkOpened('h', 'herta', { ref: 'W2' }, items('W1', 'W2'))
+    expect(readProgress()?.step).toBe('askAgain')
+    noteWorkOpened('h', 'herta', { ref: 'W2' }, items('W1', 'W2', 'W3'))
+    expect(readProgress()?.step).toBe('done')
+  })
+
+  it('remembers what the try started, one put away since too', () => {
+    const one = withWork(left(), items('W1', 'W2'))
+    expect(one.tried).toEqual(['W2'])
+    expect(withWork(one, items('W1', 'W2'))).toBe(one)
+    expect(stepFor(one, items('W1'))).toBe('askAgain')
+    expect(stepFor(one, items('W1', 'W3'))).toBe('open')
+  })
+
+  it('takes the first list it reads for what was there before, when it began without one', () => {
+    const early = left({ known: [], unread: true })
+    expect(stepFor(early, items('W1', 'W2', 'W3'))).toBe('ask')
+    const read = withWork(early, items('W1', 'W2'))
+    expect(read.known).toEqual(['W1', 'W2'])
+    expect(stepFor(read, items('W1', 'W2', 'W3'))).toBe('askAgain')
+    keepProgress(early)
+    expect(readProgress()?.unread).toBe(true)
+  })
+
+  it('goes on with the same first try when it’s asked for again, and begins anew after it was put away', () => {
+    expect(resumeStep(left(), items('W1', 'W2'))).toBe('askAgain')
+    expect(resumeStep(left({ active: false }), items('W1', 'W2'))).toBe('ask')
+    // Nothing can be named before the bot's work is read.
+    expect(resumeStep(left({ step: 'open' }), null)).toBe('askAgain')
   })
 
   it('keeps where someone is for a day, and reads nothing from what it can’t', () => {

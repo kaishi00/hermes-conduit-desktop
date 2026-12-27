@@ -156,6 +156,24 @@ describe('every trigger shares one paced reader (issue 1011)', () => {
     hook.unmount()
   })
 
+  it('sleeps a whole hidden minute with nothing counted, instead of waking every 20 s to read nothing (desktop#2586)', async () => {
+    http.mockResolvedValue({ card_answers: true, waiting: [] })
+    const hook = renderHook(() => useWaiting(true, ['furina']), undefined)
+    await settle()
+    setHidden(true)
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      await advance(WAITING_POLL_MS)
+      const delays = spy.mock.calls.map(call => call[1])
+      expect(delays).toContain(WAITING_HIDDEN_POLL_MS)
+      expect(delays).not.toContain(WAITING_POLL_MS)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(http).toHaveBeenCalledTimes(1)
+    hook.unmount()
+  })
+
   it('goes back to the short pace after a good read', async () => {
     http.mockResolvedValueOnce(withCard).mockRejectedValueOnce(new Error('503')).mockRejectedValueOnce(new Error('503')).mockResolvedValue(withCard)
     const hook = renderHook(() => useWaiting(true, ['furina']), undefined)

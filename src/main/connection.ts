@@ -24,7 +24,7 @@ import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-s
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
 import { PLUGIN_OFF, PluginOff } from './pluginOff'
 import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
-import { withdrawnFromQueue } from './withdrawnMessages'
+import { withdrawnFromQueue, withdrawnMessage } from './withdrawnMessages'
 import {
   AuthError,
   CONDUIT_HEADERS,
@@ -319,6 +319,11 @@ export class Connection {
   private cursors = new ReplayCursors()
   /** The chats a client's socket has resumed: a resume of one of them sends no reconnect replay. */
   private resumedOn = new WeakMap<JsonRpcGatewayClient, Set<string>>()
+  /**
+   * The chats a socket is asking `session.events.since` for: one recheck in flight per chat, and the newest end
+   * that arrived while it was on its way, for one follow-up once it settles (desktop#2586).
+   */
+  private rechecking = new WeakMap<JsonRpcGatewayClient, Map<string, { follow: boolean; again?: number | undefined }>>()
   /** The chats held only because their replay went out, until a resume of them lands. */
   private heldByReplay = new WeakMap<JsonRpcGatewayClient, Set<string>>()
   /**
@@ -477,18 +482,45 @@ export class Connection {
    * A standalone dashboard's Hermes tells no other client when one answers a request (NousResearch/hermes-agent#136709),
    * so its card would stay counted until the chat is opened again. The tool that asked ends, or its turn does, once it's
    * answered: only then, and only for a chat with a card kept here, Hermes is asked which requests are still open
-   * (`session.events.since`, which always lists them). A failed read changes nothing.
+   * (`session.events.since`, which always lists them). A failed read changes nothing. One request at a time per
+   * chat: an end that arrives while one is on its way is not lost, it asks one more after it settles (whether it
+   * answered or failed), with the newest cursor, because the answer on its way may predate that end (desktop#2586).
    */
   private recheckRequests(client: JsonRpcGatewayClient, sessionId: string, seq: number | undefined): void {
     if (![...this.pending.values()].some(w => !w.prompt && w.entry.sessionId === sessionId)) return
-    const askedAt = Date.now()
-    void client.request<{ open_requests?: unknown } | null>('session.events.since', { session_id: sessionId, last_seen: seq ?? Number.MAX_SAFE_INTEGER }, REPLAY_TIMEOUT_MS).then(
-      result => {
-        if (this.client !== client) return
-        if (this.reconcileOpenRequests(result?.open_requests, new Set([sessionId]), askedAt)) this.deps.onRequests?.(this.requests())
-      },
-      () => undefined
-    )
+    let kept = this.rechecking.get(client)
+    if (!kept) {
+      kept = new Map()
+      this.rechecking.set(client, kept)
+    }
+    const running = kept.get(sessionId)
+    if (running) {
+      running.follow = true
+      running.again = seq
+      return
+    }
+    const state = { follow: false, again: seq }
+    kept.set(sessionId, state)
+    const read = (lastSeq: number | undefined): void => {
+      const askedAt = Date.now()
+      const settle = (): void => {
+        // One follow-up for every end that came while this read was on its way: its answer may be older than that end.
+        if (this.client !== client || !state.follow) {
+          kept.delete(sessionId)
+          return
+        }
+        state.follow = false
+        read(state.again)
+      }
+      void client.request<{ open_requests?: unknown } | null>('session.events.since', { session_id: sessionId, last_seen: lastSeq ?? Number.MAX_SAFE_INTEGER }, REPLAY_TIMEOUT_MS).then(
+        result => {
+          if (this.client === client && this.reconcileOpenRequests(result?.open_requests, new Set([sessionId]), askedAt)) this.deps.onRequests?.(this.requests())
+          settle()
+        },
+        () => settle()
+      )
+    }
+    read(seq)
   }
 
   dropRequest(id: string): void {
@@ -1489,7 +1521,11 @@ export class Connection {
       }
       if (this.status.sessionAuthority && event.session_id && typeof event.seq === 'number') this.cursors.advance(this.saved?.url ?? '', event.session_id, event.seq)
       // Not a turn's end, whatever listens for one: the queue's own rows come with `session.info`.
-      if (withdrawnFromQueue(event)) return
+      if (withdrawnFromQueue(event)) {
+        const withdrawn = withdrawnMessage(event)
+        if (withdrawn) this.deps.onEvent({ ...withdrawn, session_id: event.session_id, seq: event.seq, replayed: event.replayed })
+        return
+      }
       const admission = (event as { admission_id?: unknown }).admission_id
       this.deps.onEvent({
         type: event.type,
@@ -1886,12 +1922,12 @@ export class Connection {
  * upload about 1 s for every 64 KB it carries if that is longer (about
  * 0.5 Mbit/s), as on the phone.
  */
-/** A refusal's words: Hermes' `detail`, which can be a string or `{ code, message }`. */
+/** A refusal's words: Hermes' `detail`, which can be a string or `{ code, message }`, or the plugin's `{ code, note }`. */
 export function httpErrorText(detail: unknown, status: number): string {
   if (typeof detail === 'string' && detail) return detail
   if (detail && typeof detail === 'object') {
-    const row = detail as { code?: unknown; error?: unknown; message?: unknown }
-    const words = [row.code ?? row.error, row.message].filter((part): part is string => typeof part === 'string' && !!part)
+    const row = detail as { code?: unknown; error?: unknown; message?: unknown; note?: unknown }
+    const words = [row.code ?? row.error, row.message ?? row.note].filter((part): part is string => typeof part === 'string' && !!part)
     if (words.length) return words.join(': ')
   }
   return `HTTP ${status}`

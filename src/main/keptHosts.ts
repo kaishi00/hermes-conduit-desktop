@@ -196,6 +196,13 @@ export function keptGuestSetupWritable(method: string, path: string, body: unkno
     key === 'interrupt' || ((key === 'ceiling' || key === 'mcp_servers') && Array.isArray(row[key]) && row[key].every(v => typeof v === 'string')))
 }
 
+/** Only turning the new way of working on for another dashboard's Hermes (state/managedWork.ts), never a bot's own work settings. */
+export function keptManagedWorkWritable(method: string, path: string, body: unknown): boolean {
+  if (method !== 'POST' || path !== '/api/plugins/conduit_push/workstreams/settings') return false
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  return Object.keys(body).length === 1 && (body as Record<string, unknown>).managed_work_host === 'on'
+}
+
 /** Only a bot's Live calls switch for guests, turned on or off while sharing it. */
 export function keptGuestLiveWritable(method: string, path: string, body: unknown): boolean {
   if (method !== 'POST' || path !== '/api/plugins/conduit_push/guests/live' || !body || typeof body !== 'object' || Array.isArray(body)) return false
@@ -335,7 +342,8 @@ export class KeptHosts {
       !keptProfileDeleteWritable(method, path, body) &&
       !keptGuestInviteWritable(method, path, body) &&
       !keptGuestSetupWritable(method, path, body) &&
-      !keptGuestLiveWritable(method, path, body)
+      !keptGuestLiveWritable(method, path, body) &&
+      !keptManagedWorkWritable(method, path, body)
     )
       throw new Error('Only reads can go to another dashboard.')
     const kept = this.kept.get(url)

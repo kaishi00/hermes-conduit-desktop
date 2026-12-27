@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { GatewayError } from '../src/renderer/src/gateway'
+import { setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 import { parseUpdate } from '../src/renderer/src/state/plugins'
 import { lacksPluginCheck, parseHubUpdates, parsePluginUpdates } from '../src/renderer/src/state/updateCheck'
 import { settle } from './hookHarness'
@@ -68,10 +69,12 @@ describe('reading what has an update', () => {
 type Answer = { ok: boolean; result?: unknown; error?: string; code?: number }
 let shown = HOST_A
 let sent: { host: string; call: string; body?: Record<string, unknown> }[] = []
-let hub: () => Answer
+let hub: () => Answer | Promise<Answer>
 let check: () => Answer
 let update: (name: string, accept: boolean) => Answer | Promise<Answer>
 let action: Record<string, unknown>
+let installed: Record<string, unknown>[]
+let restart: () => Answer
 const ok = (result: unknown): Answer => ({ ok: true, result })
 const roots: Root[] = []
 
@@ -79,8 +82,11 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('conduit.capabilities.tab', 'plugins')
   shown = HOST_A
+  setDashboardProfilesHost(HOST_A)
   sent = []
   hub = () => ok({ updates: [{ name: 'pdf', identifier: 'skills-sh/a/pdf' }, { name: 'mine', identifier: 'github/a/mine' }] })
+  installed = []
+  restart = () => ok({ ok: true })
   check = () => ok(CHECK)
   update = () => ok({ ok: true, unchanged: false, restart_required: false })
   action = { running: false, exit_code: 0, lines: [] }
@@ -91,8 +97,11 @@ beforeEach(() => {
       if (path.startsWith('/api/skills/hub/updates')) return hub()
       if (path.startsWith('/api/skills/hub/update')) return ok({ ok: true, name: 'skills-update' })
       if (path.startsWith('/api/actions/skills-update')) return ok(action)
+      if (path === '/api/gateway/restart') return restart()
+      if (path.startsWith('/api/actions/gateway-restart')) return ok({ running: false, exit_code: 0, lines: [] })
+      if (path === '/api/status') return ok({ gateway_running: true, gateway_state: 'running' })
       if (path.startsWith('/api/skills')) return ok([])
-      if (path.startsWith('/api/dashboard/plugins/hub')) return ok({ plugins: [] })
+      if (path.startsWith('/api/dashboard/plugins/hub')) return ok({ plugins: installed })
       if (path === '/api/plugins/conduit_push/plugin-catalog') return ok({ entries: [] })
       return ok({})
     },
@@ -136,6 +145,8 @@ const press = async (label: string, within?: ParentNode) => {
   await settle()
   await settle()
 }
+/** Off, but still where the keyboard is. */
+const held = (b: HTMLButtonElement) => b.disabled || b.getAttribute('aria-disabled') === 'true'
 const calls = (call: string) => sent.filter(s => s.call.startsWith(call))
 const line = (name: string) => [...part('plugins').querySelectorAll('.updates-row')].find(r => r.querySelector('strong')?.textContent === name)!.textContent
 
@@ -251,6 +262,157 @@ describe('Check for Updates on Skills & tools', () => {
     expect(part('hub').textContent).toContain('pdf and mine')
     expect(line('weather')).toContain('Updated')
     expect(calls('plugins.manage check')).toHaveLength(1)
+  })
+
+  it('asks nothing again when opened while the hub is still being asked, so the plugins keep how their updates went', async () => {
+    let release = () => {}
+    const answer = hub()
+    hub = () => new Promise(resolve => (release = () => resolve(answer)))
+    await page()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(line('weather')).toContain('Updated')
+    await press('Done')
+    await press('Checking…')
+    expect(line('weather')).toContain('Updated')
+    expect(calls('plugins.manage check')).toHaveLength(1)
+    expect(calls('GET /api/skills/hub/updates')).toHaveLength(1)
+    release()
+    await settle()
+    expect(part('hub').textContent).toContain('pdf and mine')
+
+    // Opened anew with nothing on its way, both answer afresh.
+    hub = () => answer
+    await press('Done')
+    await press('Check for Updates')
+    expect(calls('plugins.manage check')).toHaveLength(2)
+    expect(calls('GET /api/skills/hub/updates')).toHaveLength(2)
+  })
+
+  it('offers Try Again for a catalog the hub could not ask, and asks only the hub', async () => {
+    const problem = { source: 'plugin.1a', code: 'timeout', message: "The catalog didn't answer." }
+    const updates = [{ name: 'pdf', identifier: 'skills-sh/a/pdf' }]
+    hub = () => ok({ updates, provider_errors: [problem] })
+    await page()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(part('hub').textContent).toContain("The catalog didn't answer.")
+    hub = () => ok({ updates })
+    await press('Try Again')
+    expect(part('hub').textContent).not.toContain("The catalog didn't answer.")
+    expect(line('weather')).toContain('Updated')
+    expect(calls('plugins.manage check')).toHaveLength(1)
+    expect([...sheet().querySelectorAll('button')].some(b => b.textContent === 'Try Again')).toBe(false)
+  })
+
+  it("holds the Plugins tab's restart while a plugin's own update runs, also once another one's is done", async () => {
+    const release: (() => void)[] = []
+    const row = (name: string) => ({ name, source: 'user', runtime_status: 'enabled', can_remove: true, path: `/h/plugins/${name}` })
+    installed = [row('notes'), row('timer')]
+    await dialogs()
+    await page()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(false)
+    update = () => new Promise(resolve => release.push(() => resolve(ok({ ok: true, unchanged: true }))))
+    for (const name of ['notes', 'timer']) {
+      act(() => [...document.querySelectorAll<HTMLButtonElement>('.cap-row-text')].find(b => b.querySelector('strong')?.textContent === name)!.click())
+      await settle()
+      await press('Update')
+    }
+    expect(release).toHaveLength(2)
+    expect(held(button('Restart Hermes'))).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(true)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(false)
+  })
+
+  const restartButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Restart Hermes')
+  /** The tab and the sheet each have a change that waits for the restart. */
+  const bothAsk = async () => {
+    installed = [{ name: 'notes', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/plugins/notes' }]
+    update = () => ok({ ok: true, unchanged: false, restart_required: true })
+    await dialogs()
+    await page()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    expect(restartButtons()).toHaveLength(2)
+  }
+  const restartEnds = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 1700)))
+
+  it('asks for a restart nowhere once one from either place is back (hermes-conduit#5482)', async () => {
+    await bothAsk()
+    await press('Restart Hermes', sheet())
+    // On its way: still said, and not asked for twice.
+    expect(restartButtons().map(held)).toEqual([true, true])
+    const said = () => [...sheet().querySelectorAll('.host-status')]
+    const line = said()[0]
+    await restartEnds()
+    expect(restartButtons()).toHaveLength(0)
+    expect(calls('POST /api/gateway/restart')).toHaveLength(1)
+    // It says so for a moment, in the line that said how it went, so a screen reader hears it; then it goes.
+    expect(said()).toEqual([line])
+    // Once: not on the tab behind the sheet too.
+    expect(document.querySelectorAll('.host-status')).toHaveLength(1)
+    expect(line!.textContent).toContain('Gateway restarted')
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 2050)))
+    expect(said()).toEqual([])
+    // A later change asks again.
+    await press('Done')
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    expect(restartButtons().map(held)).toEqual([false])
+  })
+
+  it('keeps asking, and says why, when the restart failed, and for a change that landed during one', async () => {
+    await bothAsk()
+    restart = () => ({ ok: false, error: 'No gateway to restart' })
+    await press('Restart Hermes', sheet())
+    expect(restartButtons().map(held)).toEqual([false, false])
+    expect(sheet().textContent).toContain('No gateway to restart')
+    restart = () => ok({ ok: true })
+    await press('Restart Hermes', sheet())
+    await press('Done')
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await restartEnds()
+    expect(restartButtons().map(held)).toEqual([false])
+  })
+
+  it("holds the Plugins tab's restart until no update is on its way", async () => {
+    const release: (() => void)[] = []
+    installed = [{ name: 'notes', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/plugins/notes' }]
+    await dialogs()
+    await page()
+    // A plugin turned off asks for a restart on the tab itself.
+    act(() => document.querySelector<HTMLInputElement>('input[role="switch"][aria-label="notes"]')!.click())
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(false)
+    update = () => new Promise(resolve => release.push(() => resolve(ok({ ok: true, restart_required: false }))))
+    await press('Check for Updates')
+    await press('Update Selected (2)')
+    await press('Done')
+    expect(held(button('Restart Hermes'))).toBe(true)
+    release[0]!()
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(true)
+    release[1]!()
+    await settle()
+    await settle()
+    expect(held(button('Restart Hermes'))).toBe(false)
   })
 
   it('updates the hub skills in one run and lists what Hermes left', async () => {

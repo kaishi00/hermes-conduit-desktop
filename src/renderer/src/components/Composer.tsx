@@ -58,6 +58,8 @@ function folderName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
+const busyModeName = (mode: BusyMode) => (mode === 'steer' ? t('Steer') : mode === 'queue' ? t('Queue') : t('Interrupt'))
+
 /** Whether a drag carries files (not words or a link). */
 function carriesFiles(event: DragEvent | globalThis.DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files')
@@ -84,6 +86,10 @@ interface Props {
   chooseBusyMode?: boolean
   /** This Hermes lets a message with files stop the reply (the Webapp's session authority), so those choices stay with files: Queue and Interrupt. */
   filesInterrupt?: boolean
+  /** What a plain send into the running turn does (Settings > Chat > During a response), said beside Send. */
+  busyMode?: BusyMode
+  /** The chat has a goal Hermes is working toward: on the Webapp, a message into its turn pauses it, and a queued one doesn't. */
+  goalActive?: boolean
   /** Sends the message. A promise of false means it didn't go: its words, files and reply come back to the draft. */
   onSend: (text: string, attachments: StagedAttachment[], extras?: SendExtras) => void | Promise<boolean | string | void>
   onStop: () => void
@@ -191,6 +197,8 @@ export function Composer({
   disabled,
   chooseBusyMode,
   filesInterrupt,
+  busyMode,
+  goalActive,
   model,
   cwd,
   project,
@@ -672,6 +680,8 @@ export function Composer({
   const tagging = choices.length && !picked && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
   const tagged = tagging ? filterMentionChoices(choices, tagging.query).slice(0, 8) : []
   const pickedTag = tagged[Math.min(highlight, tagged.length - 1)]
+  /** Which choice the open list's keys are on, or -1 with no list. */
+  const choiceAt = picked ? suggestions.indexOf(picked) : pickedTag ? tagged.indexOf(pickedTag) : -1
   const [mentionMenu, setMentionMenu] = useState(false)
   useEffect(() => {
     if (!mentionMenu) return
@@ -888,6 +898,13 @@ export function Composer({
   const busyOffered = !!chooseBusyMode && running && canSend && (hasFiles ? !!filesInterrupt : !looksLikeSlashCommand(text))
   const busyModes: readonly BusyMode[] = hasFiles ? ['queue', 'interrupt'] : ['steer', 'queue', 'interrupt']
   busyOfferedRef.current = busyOffered
+  // What a plain send does here. Files wait their turn unless they can stop the reply.
+  const plainMode: BusyMode | undefined = busyOffered || (hasFiles && !!chooseBusyMode && running && canSend) ? (hasFiles && !(filesInterrupt && busyMode === 'interrupt') ? 'queue' : busyMode) : undefined
+  // Hermes pauses the chat's goal for words the running turn takes in, steered or redirected (`pause_interrupted_goal`,
+  // Hermes 1.0.8+; an older one doesn't, hence "can"). Queued words, and files, run as a turn of their own and the goal
+  // goes on after it. `hermes dashboard` (no `filesInterrupt`) never pauses it.
+  const canPauseGoal = (mode: BusyMode | undefined) => !!goalActive && !!filesInterrupt && !hasFiles && (mode === 'steer' || mode === 'interrupt')
+  const pausesGoal = canPauseGoal(plainMode)
   // No longer offered, or another chat's draft: a hold under way, an open menu and a held-open mark all end.
   useEffect(() => {
     if (busyOffered) return
@@ -1496,11 +1513,13 @@ export function Composer({
           <FileViewer file={{ staged: viewing }} name={displayName(viewing.name)} onClose={closeViewer} />
         ) : null}
         {picked ? (
-          <div className="slash-suggestions" role="listbox" aria-label={t('Slash commands')}>
+          <div className="slash-suggestions" id={`${fieldId}-list`} role="listbox" aria-label={t('Slash commands')}>
             {suggestions.map((command, i) => (
               <button
                 key={command.name}
+                id={`${fieldId}-choice-${i}`}
                 role="option"
+                tabIndex={-1}
                 aria-selected={command === picked}
                 className={command === picked ? 'active' : undefined}
                 onMouseDown={e => e.preventDefault()}
@@ -1514,11 +1533,13 @@ export function Composer({
           </div>
         ) : null}
         {pickedTag ? (
-          <div className="slash-suggestions mention-suggestions" role="listbox" aria-label={mentions ? t('Members') : t('Mention a Bot')}>
+          <div className="slash-suggestions mention-suggestions" id={`${fieldId}-list`} role="listbox" aria-label={mentions ? t('Members') : t('Mention a Bot')}>
             {tagged.map((choice, i) => (
               <button
                 key={`${choice.tag}-${i}`}
+                id={`${fieldId}-choice-${i}`}
                 role="option"
+                tabIndex={-1}
                 aria-selected={choice === pickedTag}
                 className={choice === pickedTag ? 'active' : undefined}
                 onMouseDown={e => e.preventDefault()}
@@ -1639,6 +1660,20 @@ export function Composer({
           </div>
         ) : null}
         {notice ? <div className="composer-notice">{notice}</div> : null}
+        {pausesGoal ? (
+          <div className="composer-notice dictation-clip" role="status">
+            <span>{t('Sent now, this message can pause the goal. Queue it to keep the goal going.')}</span>
+            <button
+              className="secondary"
+              onClick={() => {
+                area.current?.focus()
+                send('queue')
+              }}
+            >
+              {t('Queue')}
+            </button>
+          </div>
+        ) : null}
         {correctionOffer.length ? (
           <div className="composer-notice dictation-clip" role="status">
             <span>
@@ -1714,6 +1749,10 @@ export function Composer({
           rows={1}
           value={text}
           placeholder={placeholder}
+          // The suggestions' keys stay in the field, so it names the choice they're on: a screen reader says it.
+          aria-autocomplete="list"
+          aria-controls={choiceAt < 0 ? undefined : `${fieldId}-list`}
+          aria-activedescendant={choiceAt < 0 ? undefined : `${fieldId}-choice-${choiceAt}`}
           onChange={e => {
             setText(e.target.value)
             setCaret(e.target.selectionStart)
@@ -1947,7 +1986,7 @@ export function Composer({
             </span>
           ) : null}
           <PluginComposerSlot slot="actions" />
-          <span className="hint">{running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
+          <span className="hint">{plainMode ? `${t('Sends as {mode}', { mode: busyModeName(plainMode) })} · ${t('Esc stops')}` : running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
           {running && !hasContent && !dictating ? (
             <button className="send stop" aria-label={t('Stop')} title={t('Stop')} data-tip-keys={stopKeys(onMac()).join(' ')} onClick={onStop}>
               <Icon name="stop" />
@@ -2037,7 +2076,8 @@ export function Composer({
                       // Held, slid onto a choice and let go: that picks it (the release's click would land on the common ancestor).
                       onPointerUp={() => heldOpen.current && pickBusy(mode)}
                     >
-                      {mode === 'steer' ? t('Steer') : mode === 'queue' ? t('Queue') : t('Interrupt')}
+                      {busyModeName(mode)}
+                      {canPauseGoal(mode) ? <small> {t('Can pause the goal')}</small> : null}
                     </button>
                   ))}
                 </div>

@@ -61,6 +61,18 @@ a:hover {
   white-space: nowrap;
 }
 
+/* Said, never copied with the words around it. */
+.message-by {
+  user-select: none;
+}
+
+/* A section, a sheet or a guide given the keyboard so a screen reader says its name: nothing to press, so no ring around it all. */
+main[tabindex='-1']:focus-visible,
+[role='dialog'][tabindex='-1']:focus-visible,
+.discovery:focus-visible {
+  outline: none;
+}
+
 .ico {
   width: 18px;
   height: 18px;
@@ -1466,6 +1478,10 @@ a:hover {
   min-width: 120px;
 }
 
+.composer-busy-menu small {
+  color: var(--text-2);
+}
+
 .send {
   width: 32px;
   height: 32px;
@@ -1695,6 +1711,11 @@ a:hover {
   align-self: flex-start;
 }
 
+.link-button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .error-text {
   color: var(--danger);
   font-size: 13px;
@@ -1873,6 +1894,10 @@ a:hover {
   padding: 13px 14px 13px 0;
   color: var(--text-3);
   min-width: 0;
+}
+
+.settings-link-detail .setting-scope {
+  display: block;
 }
 
 .settings-link-detail svg {
@@ -2463,6 +2488,35 @@ body.resizing-columns {
   border-radius: 50%;
   background: var(--accent-fill);
   box-shadow: 0 0 0 2px var(--rail);
+}
+
+/* Something there waits on you: Tasks with a blocked task. */
+.rail-dot.needs {
+  background: var(--warning);
+}
+
+/* The same, on a button or picker that leads to it. */
+.wait-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  vertical-align: 1px;
+}
+
+@media (forced-colors: active) {
+  .rail-dot,
+  .wait-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .rail-dot.needs {
+    background: Highlight;
+  }
 }
 
 /* The line that points at Updates: one line in a row, with no paragraph margins under it. */
@@ -4103,7 +4157,7 @@ html[data-window='quick'] body {
   right: 28px;
 }
 
-.picture-viewer-step:disabled {
+.picture-viewer-step[aria-disabled='true'] {
   opacity: 0.3;
   cursor: default;
 }
@@ -4130,12 +4184,12 @@ html[data-window='quick'] body {
   height: 16px;
 }
 
-.picture-viewer-save:disabled {
+.picture-viewer-save[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
 
-.picture-viewer-step:hover:not(:disabled),
+.picture-viewer-step:hover:not([aria-disabled='true']),
 .picture-viewer-all:hover {
   background: rgba(255, 255, 255, 0.26);
 }
@@ -4276,7 +4330,7 @@ html[data-window='quick'] body {
   cursor: pointer;
 }
 
-.picture-viewer-save:hover,
+.picture-viewer-save:hover:not([aria-disabled='true']),
 .picture-viewer-close:hover {
   background: rgba(255, 255, 255, 0.26);
 }
@@ -4328,7 +4382,8 @@ html[data-window='quick'] body {
   margin-bottom: -10px;
 }
 
-.message-action.active {
+.message-action.active,
+.feed-reports-head .round.active {
   color: var(--accent);
 }
 
@@ -8918,6 +8973,23 @@ a.code-link code {
   overflow: visible;
 }
 
+/* Who a setting is for (SettingsScope.tsx). */
+.settings .setting-scope {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.page-scope {
+  display: grid;
+  gap: 2px;
+}
+
+.page-scope > p {
+  margin: 0;
+}
+
 .pset-row > .meta {
   text-align: right;
 }
@@ -9684,6 +9756,12 @@ a.code-link code {
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 12px;
+}
+
+/* What it could still take on isn't work: no fill. */
+.work-chip.work-free {
+  background: none;
+  font-weight: 600;
 }
 
 .work-chip.tone-needs strong {
@@ -11517,6 +11595,12 @@ div.agent-tool {
   font-size: 12px;
   color: var(--text-2);
 }
+.cron-report-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .cron-report-body {
   font-size: 14px;
   min-width: 0;
@@ -12583,6 +12667,104 @@ div.agent-tool {
 .artifact-row.gone .artifact-name {
   color: var(--text-3);
   text-decoration: line-through;
+}
+
+.artifact-row.removed .artifact-main {
+  opacity: 0.55;
+}
+
+.artifact-row.picked {
+  background: var(--surface-hover);
+}
+
+.artifact-pick {
+  flex: none;
+  margin: 0 2px 0 8px;
+}
+
+/* Select, and what it does with the rows picked: its words wrap rather than squeeze in a narrow panel. */
+.artifact-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+}
+
+.artifacts-page .artifact-select-bar {
+  padding: 4px 0;
+}
+
+.artifact-select-bar .spacer {
+  flex: 1;
+}
+
+.artifact-select-bar .on {
+  color: var(--accent);
+}
+
+.artifact-put-back {
+  white-space: nowrap;
+}
+
+.artifact-pick,
+.artifact-removed-note {
+  animation: artifact-tool-in 140ms ease-out;
+}
+
+@keyframes artifact-tool-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artifact-pick,
+  .artifact-removed-note {
+    animation: none;
+  }
+}
+
+.artifact-delete-sheet h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+/* The files scroll; what the sheet asks and its buttons stay in sight. */
+.artifact-delete-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.artifact-delete-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.artifact-delete-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcuts-sheet .artifact-delete-list li {
+  display: grid;
+  justify-content: stretch;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.artifact-delete-list .meta {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.artifact-delete-warning {
+  font-size: 12px;
+  color: var(--danger);
 }
 
 .artifact-main {
@@ -17161,7 +17343,7 @@ button.ghost[aria-disabled='true'] {
   color: var(--text);
 }
 
-/* The bot's work, while its tab isn't showing: needs you orange, ready green, working blue. */
+/* The bot's work, while its tab isn't showing: needs you orange, ready green, working blue, waiting grey. */
 .chat-head-dot {
   position: absolute;
   top: 7px;
@@ -17178,6 +17360,11 @@ button.ghost[aria-disabled='true'] {
 
 .chat-head-dot.working {
   background: var(--working);
+}
+
+.chat-head-dot.waiting {
+  background: var(--text);
+  opacity: 0.45;
 }
 
 /* The side panel floats: one rounded surface with a gap around it, no line. */
@@ -17248,6 +17435,11 @@ button.ghost[aria-disabled='true'] {
 .panel-tab-count.working {
   background: var(--working);
   color: #0b0d12;
+}
+
+.panel-tab-count.waiting {
+  background: var(--line-strong);
+  color: var(--text);
 }
 
 /* Under the tabs, the panel's own line is quieter: its tab already names it. */
@@ -18170,6 +18362,11 @@ main.docked-pulse.pulse-page {
   padding: 16px 20px;
   /* On the page, outside the transcript: the body's user-select: none would make it uncopyable. */
   user-select: text;
+}
+
+/* The viewer cuts what's outside its edge. */
+.file-viewer-text:focus-visible {
+  outline-offset: -3px;
 }
 
 .file-viewer-markdown {
@@ -22994,7 +23191,15 @@ html[data-window='pet'][data-platform='linux'] body {
   flex-direction: column;
   align-items: center;
   width: 116px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   line-height: 17px;
+}
+.story-lane:disabled {
+  color: inherit;
+  cursor: default;
 }
 .story-lane b {
   margin-top: 5px;
@@ -23242,5 +23447,58 @@ html[data-window='voice'][data-platform='linux'] .voice-strip {
   .voice-strip,
   .voice-strip-dot {
     transition: none;
+  }
+}
+
+/*
+ * A Windows contrast theme draws its own colors and drops fills and shadows: what only those showed gets an edge
+ * (a switch and its thumb, the choice that's on, a menu over the chat). Last, so it wins over the rules above.
+ */
+@media (forced-colors: active) {
+  .shortcuts-sheet,
+  .host-menu,
+  .conduit-select-menu,
+  .slash-suggestions {
+    background: Canvas !important;
+    backdrop-filter: none;
+    border: 1px solid CanvasText;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch'] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']::after {
+    top: 1px;
+    left: 1px;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']:checked {
+    background: Highlight;
+  }
+
+  :is(.toggle, .switch-inline, .plugin-setting-check) > input[type='checkbox'][role='switch']:checked::after {
+    background: HighlightText;
+  }
+
+  button:is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false'])),
+  .segmented .on {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :is(button, input, a, summary, [tabindex='0']):focus-visible {
+    outline: 3px solid CanvasText;
+    outline-offset: 1px;
+  }
+
+  [aria-disabled='true'],
+  button:disabled {
+    color: GrayText;
+    opacity: 1;
   }
 }

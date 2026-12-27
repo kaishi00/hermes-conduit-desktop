@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from './hookHarness'
 import { botUnread, loadBotsSeen, markBotSeen, mergeBotsSeen, roomUnread, saveBotsSeen, seeBot, seedRooms, seeRoom, useSeesBotChat, useShownBot, type BotsSeen } from '../src/renderer/src/state/botsUnread'
+import { rowsFromResponse } from '../src/renderer/src/state/chats'
+import { farChatWindow } from '../src/renderer/src/state/farChatWindow'
 
 const seen = (): BotsSeen => ({ baseline: 1000, bots: {}, rooms: {} })
 const host = 'https://home.example'
@@ -110,5 +114,50 @@ describe("the bots list's unread dots (hermes-conduit issue 4349)", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+  it('knows a Bot Chat picked from the Chats list by an older id from the title Hermes gave it, never from its first message (desktop#2586)', () => {
+    const bots = [{ name: 'default', botChatId: 'd1' }, { name: 'Atlas', botChatId: 'seg-2' }]
+    const picked = (session: Record<string, unknown>) => {
+      const row = rowsFromResponse({ sessions: [{ profile: 'Atlas', ...session }] })[0]!
+      const far = farChatWindow({ ...row, host })
+      const hook = renderHook(() => useShownBot(bots, row, host)?.name, undefined)
+      const bot = hook.result()
+      hook.unmount()
+      return { title: row.title, bot, far: far.botChat }
+    }
+    expect(picked({ id: 'seg-1', title: 'Bot Chat', preview: 'Morning' })).toEqual({ title: 'Bot Chat', bot: 'Atlas', far: true })
+    // Untitled, its first message the same words: the row shows them, and it's a chat like any other.
+    for (const title of [null, undefined, '', '  ']) {
+      expect(picked({ id: 'other', title, preview: 'Bot Chat' })).toEqual({ title: 'Bot Chat', bot: undefined, far: undefined })
+    }
+    expect(picked({ id: 'other', title: 'Bot Chat #2', preview: 'Bot Chat' }).bot).toBeUndefined()
+    expect(picked({ id: 'other', title: 'Notes from Atlas', preview: 'Bot Chat' }).bot).toBeUndefined()
+  })
+  it('forgets its remembered match when the window switches to another dashboard (desktop#2586)', () => {
+    const bots = (tip: string) => [{ name: 'Atlas', botChatId: tip }]
+    const hook = renderHook(
+      (p: { host: string; tip: string; selected: { id: string; profile?: string } }) => useShownBot(bots(p.tip), p.selected, p.host)?.name,
+      { host: 'https://one.example', tip: 'seg-1', selected: { id: 'seg-1', profile: 'Atlas' } }
+    )
+    expect(hook.result()).toBe('Atlas')
+    hook.rerender({ host: 'https://two.example', tip: 'seg-2', selected: { id: 'seg-1', profile: 'Atlas' } })
+    expect(hook.result()).toBeUndefined()
+    hook.unmount()
+  })
+  it('wires the row’s Bot Chat mark into the list pick and the chat window, and the host into the app’s lookup', () => {
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    expect(app).toContain('const botChat = row.botChat === true')
+    // A Bot Chat picked from the list is shown by its bot's name, as one opened from the Bots list is (desktop#2586 review).
+    expect(app).toContain('title: bot?.title ?? row.title')
+    // Also one opened with Open Beside, and one picked before the bots were read (hermes-conduit#5524).
+    expect(app.match(/rowTarget\(row\)/g)).toHaveLength(2)
+    expect(app).toContain('(roster.bots?.find(b => sameBotProfile(b.name, selected.profile))?.title ?? selected.title)')
+    // Another dashboard's face opens that bot's newest chat, never its Bot Chat.
+    expect(app).toContain('listedOtherChats.filter(r => r.host === tile.host && !r.botChat && same(r.profile))')
+    expect(app).toContain('useShownBot(roster.bots, selected, seenHost)')
+    const screen = readFileSync(join(__dirname, '../src/renderer/src/components/ChatScreen.tsx'), 'utf8')
+    // By Hermes' title for the open chat: the request's can be the chat's first message.
+    expect(screen).toContain('isBotChatTitle(chat.title)')
+    expect(screen).not.toContain('isBotChatTitle(request.title)')
   })
 })

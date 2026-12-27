@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { t } from '@shared/i18n'
 import { pinnedHttp } from '../gateway'
 import { ask, useFrontDialog } from '../state/dialogs'
-import { startRestart } from '../state/hostActions'
 import { canRun, type PluginRun, type PluginUpdate } from '../state/updateCheck'
 import type { UpdateCheck } from '../state/useUpdateCheck'
+import { PluginRestart } from './PluginRestart'
 import { inSelectMenu } from './Select'
 import { Spinner } from './Spinner'
 
@@ -137,7 +137,7 @@ export function UpdatesSheet({ updates, host, onClose }: { updates: UpdateCheck;
     )
   }
 
-  const canTryAgain = !updates.checking && !updates.updating && (hub.kind === 'failed' || plugins.kind === 'failed')
+  const canTryAgain = updates.checkFailed && !updates.checking && !updates.updating
   return (
     <div className="shortcuts-backdrop" onClick={() => !frontDialog && onClose()}>
       <div ref={panel} className="shortcuts-sheet link-sheet updates-sheet" role="dialog" aria-modal="true" aria-label={t('Check for Updates')} onClick={e => e.stopPropagation()}>
@@ -210,24 +210,12 @@ export function UpdatesSheet({ updates, host, onClose }: { updates: UpdateCheck;
             </div>
           ))}
         </section>
-        {updates.restart ? (
-          <div className="cap-restart">
-            <span>{t('Restart the gateway to apply plugin changes.')}</span>
-            {host ? (
-              <button
-                type="button"
-                className="secondary"
-                disabled={updates.updating}
-                onClick={() => {
-                  updates.restarted()
-                  void startRestart(host, (method, path) => pinnedHttp(host)(method, path, method === 'POST' ? {} : undefined, 30_000))
-                }}
-              >
-                {t('Restart Hermes')}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <PluginRestart
+          host={host}
+          changed={updates.restart}
+          held={updates.updating}
+          request={(method, path) => pinnedHttp(host)(method, path, method === 'POST' ? {} : undefined, 30_000)}
+        />
         {canTryAgain ? (
           <div className="pset-actions">
             <button type="button" className="secondary" onClick={() => void updates.check(true)}>

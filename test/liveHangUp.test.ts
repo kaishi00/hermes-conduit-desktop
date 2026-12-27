@@ -287,6 +287,115 @@ describe('GPT-Live, whatever order its events come in', () => {
     call.close()
   })
 
+  const HANDOFF = (id: string) => ({ type: 'session.delegation.created', delegation: { id, target: 'client' } })
+  const startGa = async () => {
+    gptSession.ga = true
+    const call = await start(live)
+    return { call, input: (delta: string) => gpt({ type: 'session.input_transcript.delta', delta }), output: (delta: string) => gpt({ type: 'session.output_transcript.delta', delta }) }
+  }
+
+  it('waits for the rest of a sentence handed over early, with the same events', async () => {
+    const { call, input } = await startGa()
+    await input('Hang up')
+    await gpt(HANDOFF('g1'))
+    expect(mic.enabled).toBe(true)
+    await input(' the laundry, remind me at five.')
+    await gpt(HANDOFF('g2'))
+    expect(call.asked).toEqual([])
+    await wait(3100)
+    for (let i = 0; i < 6; i++) await settle()
+    expect(call.asked).toHaveLength(1)
+    expect(call.asked[0]).toContain('Hang up the laundry, remind me at five.')
+    expect(call.ends()).toBe(0)
+    call.close()
+  })
+
+  it.each([['Hang', ' up.'], ['Hang up', '']])('ends the call on "%s%s" and never sends the first word, with the same events', async (first, rest) => {
+    const { call, input, output } = await startGa()
+    await input(first)
+    await gpt(HANDOFF('g1'))
+    expect(call.asked).toEqual([])
+    if (rest) await input(rest)
+    await output('Bye!')
+    await closes(call)
+  })
+
+  it('keeps waiting while the model talks over the rest, and never sends "Hang" alone', async () => {
+    const { call, input, output } = await startGa()
+    await input('Hang')
+    await gpt(HANDOFF('g1'))
+    await output('Okay,')
+    await output(' talk soon!')
+    expect(call.asked).toEqual([])
+    await input(' up.')
+    await closes(call)
+  })
+
+  it.each([
+    ["Please don't", 'Sure.', ' hang up.', 0],
+    ["What's the weather?", 'Checking.', ' Hang up.', 1],
+    ['Check the weather', 'On it.', ' Goodbye.', 1]
+  ])('reads what follows a handoff with the words it finishes: "%s" "%s" "%s"', async (first, model, last, ends) => {
+    const { call, input, output } = await startGa()
+    await input(first)
+    await gpt(HANDOFF('g1'))
+    await output(model)
+    await input(last)
+    await wait(12_500)
+    expect(call.ends()).toBe(ends)
+    call.close()
+  })
+
+  it('takes "hang up" as its own once the handoff is a while ago', async () => {
+    const { call, input } = await startGa()
+    await input('Check the weather')
+    await gpt(HANDOFF('g1'))
+    await wait(6000)
+    await input(' hang up')
+    await wait(12_500)
+    expect(call.ends()).toBe(1)
+    call.close()
+  })
+
+  it('asks what they want when nothing follows "Hang", however long the model talks', async () => {
+    const { call, input, output } = await startGa()
+    await input('Hang')
+    await gpt(HANDOFF('g1'))
+    for (let i = 0; i < 4; i++) {
+      await wait(1000)
+      await output(' and')
+    }
+    for (let i = 0; i < 6; i++) await settle()
+    expect(call.asked).toEqual([])
+    expect(gptChannels[0]!.sent.join()).toContain('Nothing was sent')
+    await wait(9000)
+    expect(call.ends()).toBe(0)
+    call.close()
+  })
+
+  it('never sends "Hang" by itself, with the events that hand over text', async () => {
+    const call = await start(live)
+    await heard('Hang')
+    await handed('The user is finishing up.')
+    expect(call.asked).toEqual([])
+    await live.user('Hang up.')
+    await closes(call)
+  })
+
+  it('ends the call on a goodbye right after a request it handed over', async () => {
+    const { call, input } = await startGa()
+    await input("What's the weather?")
+    await gpt(HANDOFF('g1'))
+    await wait(500)
+    await input(' Goodbye.')
+    await wait(3100)
+    expect(mic.enabled).toBe(false)
+    expect(call.asked).toHaveLength(1)
+    await wait(9000)
+    expect(call.ends()).toBe(1)
+    call.close()
+  })
+
   it('is never told that nothing ran', async () => {
     const call = await start(live)
     await live.user('Hang up.')

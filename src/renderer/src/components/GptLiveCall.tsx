@@ -69,7 +69,7 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { asksToEndCall } from '../state/endCall'
+import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -223,9 +223,10 @@ export function GptLiveCall({
   const mic = useRef<MediaStream | null>(null)
   const speaker = useRef<HTMLAudioElement | null>(null)
   const dialect = useRef<Dialect>('frameless')
-  const turns = useRef(new TurnAssembler())
+  const turns = useRef(new TurnAssembler(mayGoOnToHangUp))
   // The turn the last delegation was made on, while its late words still come in (issue 2040).
   const delegatedTurn = useRef(new DelegatedTurn())
+  const handedOver = useRef(new HandedOverWords())
   /** The record entry the delegation closed, which a GA tail joins while nothing came after it. */
   const delegatedRecord = useRef<CallTurn | null>(null)
   const quiet = useRef<number | null>(null)
@@ -382,6 +383,8 @@ export function GptLiveCall({
     // A reply to a delegation an earlier session made goes without its id: this session never had it.
     const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
+    // The quiet ones only say where the work is; the answer is spoken.
+    if (delegationId !== null && channelName === 'speakable') leaving.current.told(delegationId)
     return true
   }
   // Reports stay with ChatCall through mode switches until the answer is spoken.
@@ -415,7 +418,8 @@ export function GptLiveCall({
         } catch {
           // The peer closed: it's due again on the next session.
         }
-        if (!sent) claim.current.notSent()
+        if (sent) leaving.current.modelSpeaks()
+        else claim.current.notSent()
       }
     }, 250)
     return () => window.clearInterval(timer)
@@ -439,6 +443,7 @@ export function GptLiveCall({
   const teardown = () => {
     memory.current?.stop()
     gap.current.cancel()
+    leaving.current.cancel()
     clearEarly()
     clearHeld()
     held.current = []
@@ -493,6 +498,7 @@ export function GptLiveCall({
     trace.current?.step('Asked to end the call')
     memory.current?.stop()
     ending.current = true
+    leaving.current.cancel()
     setPhase('ending')
     mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     clearEarly()
@@ -504,6 +510,8 @@ export function GptLiveCall({
   // Handoffs made while the user's words so far would end the call: only the whole utterance says whether they do
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
+  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const heldTimer = useRef(0)
   const clearHeld = () => {
     window.clearTimeout(heldTimer.current)
@@ -610,10 +618,11 @@ export function GptLiveCall({
     const open = words.current.open.trim()
     // The GA events close the user's turn before a handoff, so its words are all in.
     const unfinished = !whole && !reserved && open && dialect.current !== 'ga'
-    if (unfinished && (heldHandoffs.current.length || asksToEndCall(open) || asksToEndCall(text))) return holdForWords(id, text)
+    if (unfinished && (heldHandoffs.current.length || asksToEndCall(open) || startsAHangUp(open) || asksToEndCall(text))) return holdForWords(id, text)
     // A lookup isn't the work the user asked for.
     if (!isLookupDelegation(text) && !markedPhoneRead(text, phoneRef.current.tools)) claim.current.acted()
     const said = reserved ?? delegatedTurn.current.take(words.current, dialect.current)
+    if (dialect.current === 'ga' && said) handedOver.current.took(said)
     if (!said) {
       const number = readChatMarker(text)
       if (number !== null && delegatedTurn.current.takeChat(number)) {
@@ -740,6 +749,11 @@ export function GptLiveCall({
     const request = requestWords(text, said)
     // Work the user wants kept apart from the chat runs as a background job.
     const background = asksForBackground(text) || asksForBackground(said)
+    // "Hang", and nothing after it: the start of a hang-up is no request, and not enough to end the call on.
+    if (!askFirst.current.draft && startsAHangUp(said)) {
+      append(NOTHING_TO_SEND, 'commentary', id)
+      return
+    }
     // Asking first: a new request waits for the user's OK, and the next delegation carries their answer.
     const step = askFirst.current.delegation(id, text, said, request, background)
     if (step.kind !== 'pass') return carryOut(step)
@@ -761,7 +775,7 @@ export function GptLiveCall({
           if (result.status === 'started' && result.job_id) {
             jobDelegations.current.set(result.job_id, id)
             append(JOB_STARTED, 'commentary', id)
-          } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
+          } else append(`[${result.error ?? result.message ?? 'The job could not start.'}]`, 'speakable', id)
         })
         return
       }
@@ -807,7 +821,7 @@ export function GptLiveCall({
   // `open`: what's being said now, kept when the turn that finished came from a reconnect's recording.
   // `at`: where the drop happened, for words Hermes gives back after the new session already heard a turn: they're
   // placed there in the saved turns and in the next request, so the order stays the one the user spoke in.
-  const userFinished = (text: string, open = '', at: { turns: number; done: number } | null = null) => {
+  const userFinished = (text: string, open = '', at: { turns: number; done: number } | null = null, before: string | null = null) => {
     if (at) {
       const said = text.trim()
       const done = words.current.done
@@ -824,7 +838,7 @@ export function GptLiveCall({
     }
     if (ending.current) return
     // Ahead of everything the words could answer or ask for.
-    if (asksToEndCall(text)) {
+    if (before !== null ? tailEndsCall(text, before) : asksToEndCall(text)) {
       words.current = { done: '', open: '' }
       return endCall()
     }
@@ -850,7 +864,7 @@ export function GptLiveCall({
           rejoining.current = false
           if (!ending.current) setPhase('listening')
           const session = pc.current
-          const rejoin = (said: string | null) => {
+          const rejoin = (said: string | null, last: string | null = said) => {
             if (ended.current) return
             // Dropped again while Hermes transcribed: the words go with the next rejoin.
             if (pc.current !== session) return void (said && gap.current.carry(said))
@@ -858,7 +872,9 @@ export function GptLiveCall({
             if (said) {
               closeLine('user', said)
               userFinished(said, words.current.open, gapAt.current)
-            }
+              if (asksToEndCall(last ?? '')) leaving.current.start()
+              else leaving.current.cancel()
+            } else leaving.current.resume()
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
             if (ending.current) return
@@ -867,7 +883,7 @@ export function GptLiveCall({
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
           // Nothing was recorded: the note goes now, without waiting on a transcription.
-          if (gap.current.pending) void gap.current.finish().then(rejoin)
+          if (gap.current.pending) void gap.current.finish().then(said => rejoin(said, gap.current.last))
           else rejoin(null)
           return
         }
@@ -884,6 +900,8 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
+        leaving.current.cancel()
+        handedOver.current.heard()
         // The delegated turn's late words went with it: shown and saved, never the next request's.
         if (!delegatedTurn.current.input(dialect.current)) {
           words.current.open += event.text
@@ -896,6 +914,7 @@ export function GptLiveCall({
         heard.current = true
         delegatedTurn.current.output(dialect.current)
         modelTurn.current = true
+        leaving.current.modelSpeaks()
         if (!ending.current) setPhase('speaking')
         addLine('assistant', event.text)
         return
@@ -905,13 +924,16 @@ export function GptLiveCall({
           answers.current.input(true)
           closeLine('user', event.transcript)
           const final = event.transcript.trim() || words.current.open.trim()
+          // A turn can come whole, with no pieces before it.
+          if (final) leaving.current.cancel()
           const retry = delegatedTurn.current.retry(final)
+          const before = handedOver.current.finish()
           if (delegatedTurn.current.userDone()) {
             keepDelegated(event.transcript)
-            // The handoff took only the start of a goodbye.
-            if (asksToEndCall(lastHeard.current?.raw ?? '')) endCall()
+            // The handoff took only the start of a goodbye, or the user said one right after it.
+            if (before !== null ? tailEndsCall(event.transcript, before) : asksToEndCall(lastHeard.current?.raw ?? '')) endCall()
           } else {
-            userFinished(final)
+            userFinished(final, '', null, before)
             passHeld()
             if (retry && !ending.current && !askFirst.current.draft && words.current.done.trim()) {
               finishEarly(retry.id)
@@ -925,6 +947,7 @@ export function GptLiveCall({
           keep('assistant', event.transcript)
           claim.current.said(event.transcript)
           askFirst.current.modelFinishedTurn()
+          leaving.current.modelFinished()
           if (ending.current) endSoon(END_GRACE_MS)
           else setPhase('listening')
         }
@@ -932,6 +955,7 @@ export function GptLiveCall({
       case 'delegation':
         trace.current?.step('Model delegation received')
         delegations.current.add(event.id)
+        leaving.current.handedOver(event.id)
         delegate(event.id, event.text)
         return
       case 'error':
@@ -972,26 +996,40 @@ export function GptLiveCall({
     // user clock also keeps the recall transcript out of dispatch and archival.
     const observer = memory.current?.recall
     if (event.type === 'turnDone' && event.role === 'user') observer?.finish(event.transcript, !!askFirst.current.draft || !!live.current.requests.length)
-    if (event.type === 'delegation') {
-      if (askFirst.current.draft || live.current.requests.length || localControl(event.text) || markedPhoneRead(event.text, phoneRef.current.tools)) observer?.skip()
+    const observe = (handoff: ServerEvent) => {
+      if (handoff.type !== 'delegation') return
+      if (askFirst.current.draft || live.current.requests.length || localControl(handoff.text) || markedPhoneRead(handoff.text, phoneRef.current.tools)) observer?.skip()
       else if (dialect.current === 'ga') observer?.delegated()
     }
     // GA closes the assistant turn before emitting the interrupting input.
     if (event.type === 'input') answers.current.input(false)
-    if (dialect.current !== 'ga') return handle(event)
-    for (const each of turns.current.receive(event, delegatedTurn.current.hasDelegatedTail)) {
-      handle(each)
-      if (ended.current) return
+    if (dialect.current !== 'ga') {
+      observe(event)
+      return handle(event)
     }
+    const passOn = (events: ServerEvent[]) => {
+      events.forEach(observe)
+      for (const each of events) {
+        handle(each)
+        if (ended.current) return
+      }
+    }
+    passOn(turns.current.receive(event, delegatedTurn.current.hasDelegatedTail))
+    if (ended.current) return
     // The GA events have no turn.done: a quiet moment ends the open turn.
-    if (quiet.current) window.clearTimeout(quiet.current)
-    quiet.current = null
-    if (turns.current.open)
-      quiet.current = window.setTimeout(() => {
-        quiet.current = null
-        const done = turns.current.flush()
-        if (done) handle(done)
-      }, turns.current.quietMs)
+    const endWhenQuiet = () => {
+      if (quiet.current) window.clearTimeout(quiet.current)
+      quiet.current = null
+      if (turns.current.open)
+        quiet.current = window.setTimeout(() => {
+          quiet.current = null
+          passOn(turns.current.close())
+          // What the model said over the user's words is a turn of its own.
+          if (!ended.current) endWhenQuiet()
+        }, turns.current.quietMs)
+    }
+    // The model talking doesn't put off the end of words a handoff waits for.
+    if (event.type === 'input' || !turns.current.holding || !quiet.current) endWhenQuiet()
   }
 
   // Connect once; hang up on leaving.
@@ -1034,7 +1072,8 @@ export function GptLiveCall({
       clearHeld()
       modelTurn.current = false
       answers.current.reconnect()
-      turns.current = new TurnAssembler()
+      turns.current = new TurnAssembler(mayGoOnToHangUp)
+      handedOver.current = new HandedOverWords()
       delegatedTurn.current.reset()
       delegatedRecord.current = null
       releaseNous()
@@ -1053,6 +1092,7 @@ export function GptLiveCall({
       // A reconnect's own session whose connection failed before it started is one more failed attempt.
       if (rejoining.current && !sessionUp.current) return retry(attempting, t('The GPT-Live connection was lost.'))
       closePeer()
+      leaving.current.pause()
       // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
       if (gap.current.begin(mic.current)) {
         playDropCue()

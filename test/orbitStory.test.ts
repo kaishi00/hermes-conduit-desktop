@@ -75,6 +75,28 @@ describe('the Workstreams drawing', () => {
     expect(ended).toHaveBeenCalledTimes(1)
   })
 
+  it('takes the stills up from the moment it was at, and one shows the word on its way back in', () => {
+    const now = drawn()
+    now.seek(4.7)
+    now.play(true)
+    expect(now.t).toBe(4.7)
+    vi.advanceTimersByTime(1500)
+    expect(now.t).toBeGreaterThan(4.7)
+    // Read in full, below the name it's on its way to.
+    const label = parts.steer.style
+    const shown = STORY_STILLS.filter(at => (now.seek(at), Number(label.opacity) > 0.9 && !label.transform.includes('scale') && Number(/, ([\d.]+)px/.exec(label.transform)?.[1]) > 120))
+    expect(shown).toHaveLength(1)
+  })
+
+  it('lets a name be reached by keyboard only once it stands there', () => {
+    parts.lanes = parts.lanes.map(lane => Object.assign(document.createElement('button'), { innerHTML: lane.innerHTML }))
+    const now = drawn()
+    now.seek(3)
+    expect(parts.lanes.map(lane => lane.tabIndex)).toEqual([0, -1])
+    now.seek(STORY_END)
+    expect(parts.lanes.map(lane => lane.tabIndex)).toEqual([0, 0])
+  })
+
   it('doesn’t move the list under the pointer, and lets the rows in once it has left', () => {
     let over = true
     const matches = list.matches.bind(list)

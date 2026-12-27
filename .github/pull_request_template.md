@@ -29,3 +29,9 @@
 **What existing behavior did you check still works?**
 <!-- Something next to the change that already worked and could have broken.
      An entry's Must preserve lines in the feature map are a place to start. -->
+
+**By keyboard, and with a screen reader?**
+<!-- For a change to what's on screen: can all of it be done by keyboard, where
+     is the focus after each step, and what is said out loud? Say how you know:
+     `pnpm test:keyboard`, a test, by hand, or a real screen reader (which one).
+     "Nothing on screen changed" is an answer. CONTRIBUTING.md has the rules. -->

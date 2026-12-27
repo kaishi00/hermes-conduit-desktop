@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LeaveTaking } from '../src/renderer/src/state/endCall'
 import { settle } from './hookHarness'
 
 // Issue 3874, desktop#1230: Local Live keeps the words said while the call reconnects, in either mode. The gap
@@ -117,6 +118,10 @@ const mount = async () => {
   for (let i = 0; i < 6; i++) await settle()
   return { root }
 }
+
+// The waits of LeaveTaking, short.
+beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 }))
+const quiet = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 120))))
 
 const hear = async (event: Live) => {
   act(() => listener?.(event))
@@ -236,6 +241,34 @@ describe('a Local Live call that drops (desktop#1230)', () => {
       const back = sentTo('live-3')
       expect(back).toContain('While the connection was down')
       expect(back).toContain('take the next exit then left')
+      act(() => root.unmount())
+    })
+  })
+
+  it('answers a request from the first of two drops, then ends the call on the goodbye in the second', async () => {
+    await withRecorder(async () => {
+      holds = 1
+      answers = ['take the next exit', 'Goodbye.']
+      const { root } = await mount()
+      await hear({ type: 'open', id: 'live-1' })
+      await bringUp('live-1')
+      await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+      await hear({ type: 'open', id: 'live-2' })
+      // Ready again: Hermes starts transcribing, and the call drops before the words come back.
+      await bringUp('live-2')
+      expect(transcribed).toEqual(['audio/webm'])
+      await hear({ type: 'close', id: 'live-2', code: 1006, reason: '' })
+      await act(async () => release?.('take the next exit'))
+      for (let i = 0; i < 6; i++) await settle()
+      await hear({ type: 'open', id: 'live-3' })
+      await bringUp('live-3')
+      expect(sentTo('live-3')).toContain('take the next exit')
+      await hear(frame({ type: 'response.done' }, 'live-3')) // the setup check's own
+      expect(muted).toBe(false)
+      await hear(frame({ type: 'response.done' }, 'live-3'))
+      expect(muted).toBe(false)
+      await quiet()
+      expect(muted).toBe(true)
       act(() => root.unmount())
     })
   })

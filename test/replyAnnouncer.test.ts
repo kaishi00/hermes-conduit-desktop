@@ -151,6 +151,15 @@ describe('what else comes in at the end of the chat', () => {
     expect(arrivedNotes(asked, { ...asked, items: [...asked.items, { kind: 'output', key: 'note-1', text: '**12%** used', format: 'markdown' }] })).toEqual(['12% used'])
   })
 
+  it('a card to connect or install something, by the card’s own heading', () => {
+    const card = (kind: string, more = {}) => ({ kind: 'connection', key: `c-${kind}`, card: { opId: 'o', seq: 1, settled: false, targets: [{ name: 'x', kind }], ...more } }) as never
+    const said = (item: never) => arrivedNotes(asked, { ...asked, items: [...asked.items, item] })
+    expect(said(card('connector'))).toEqual(['Connect for Hermes'])
+    expect(said(card('plugin'))).toEqual(['Install for Hermes'])
+    expect(said(card('connector', { suggested: [] }))).toEqual(['Apps Hermes can use for you'])
+    expect(said(card('connector', { settled: true }))).toEqual([])
+  })
+
   it('a workstream’s result, by its name, and a question Hermes stopped waiting for', () => {
     expect(arrivedNotes(asked, { ...asked, items: [...asked.items, { kind: 'result', key: 'w1', ref: 'W65', title: 'Flights', body: 'Long details' }] })).toEqual(['Report: W65 Flights'])
     const lapsed = { request: { id: 'q1', method: 'clarify', sessionId: 's', receivedAt: 1, params: { questions: [{ qid: 'x', question: 'Which day?', choices: [] }] } }, locked: {} }

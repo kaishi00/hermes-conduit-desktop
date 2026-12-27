@@ -920,7 +920,7 @@ export function LivePages({
 
   const nothingServes = served === false && farHosts.length === 0
   return (
-    <main className="needs live-pages-section">
+    <main aria-label={t('Live Pages')} className="needs live-pages-section">
       <div className="needs-inner">
         <div className="pulse-head">
           <h1>{t('Live Pages')}</h1>
