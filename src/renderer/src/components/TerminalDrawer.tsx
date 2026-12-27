@@ -592,6 +592,7 @@ export function TerminalView({
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
   onLive: (live: boolean) => void
 }) {
+  const [pasteRefused, setPasteRefused] = useState(false)
   const [connection, setConnection] = useState<'connecting' | 'live' | 'disconnected' | 'ended'>('connecting')
   const paneAway = useContext(PaneAway)
   // A background tab keeps reading, but must not resize the host to xterm's
@@ -649,7 +650,14 @@ export function TerminalView({
     // liveOpen returns a socket ID before the WebSocket is writable. Main drops
     // earlier frames, so keep xterm read-only and never queue input for a retry.
     let writable = false
+    let refusalTimer: number | undefined
+    const clearRefusal = () => {
+      window.clearTimeout(refusalTimer)
+      refusalTimer = undefined
+      setPasteRefused(false)
+    }
     const status = (next: typeof connection) => {
+      clearRefusal()
       writable = next === 'live'
       if (term.options) term.options.disableStdin = !writable
       if (term.textarea) term.textarea.readOnly = !writable
@@ -778,7 +786,17 @@ export function TerminalView({
       }
       handle(event)
     })
-    const typed = term.onData(data => { if (!exited) send(inputFrame(data)) })
+    const typed = term.onData(data => {
+      if (exited || disposed || !writable || !socket) return
+      const frame = inputFrame(data)
+      if (refusalTimer !== undefined) clearRefusal()
+      if (frame === null) {
+        setPasteRefused(true)
+        refusalTimer = window.setTimeout(clearRefusal, 5000)
+        return
+      }
+      send(frame)
+    })
     const resized = term.onResize(measured)
     const observer = new ResizeObserver(() => {
       if (host.current?.offsetParent) {
@@ -796,6 +814,7 @@ export function TerminalView({
       reopen.current = null
       window.clearTimeout(retry)
       off()
+      window.clearTimeout(refusalTimer)
       typed.dispose()
       resized.dispose()
       observer.disconnect()
@@ -844,6 +863,7 @@ export function TerminalView({
   return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
     style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
     ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus}>
+    {pasteRefused && <div className="terminal-connection" role="alert">{t('Paste too large. Try a smaller selection.')}</div>}
     {!row.exited && (connection === 'connecting' || (connection === 'disconnected' && !onDisconnected)) && (
       <div className="terminal-connection">
         <span role="status">{connection === 'connecting' ? t('Connecting…') : t('Terminal disconnected.')}</span>
