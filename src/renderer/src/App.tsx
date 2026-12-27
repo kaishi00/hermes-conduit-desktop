@@ -355,6 +355,7 @@ import { loadNotificationSound, playNotificationSound, withNotificationSound } f
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { holdRunningTurns, useHiddenRowReads } from './state/hiddenRows'
+import { noteReplacedChat } from './state/newChatReset'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
@@ -2899,7 +2900,12 @@ function Shell({
       if (looksLikeSlashCommand(text) && !attachments.length) {
         const outcome = await command(text, commands, { botChat, mentionNote: words => withMentionNote(words, roster.bots, selected.profile ?? 'default') })
         if (outcome.kind === 'unsent') return false
-        if (outcome.kind === 'new') return newChat()
+        if (outcome.kind === 'new') {
+          const left = chat.liveId
+          newChat()
+          noteReplacedChat(draftCount.current, left)
+          return
+        }
         if (outcome.kind === 'model') setModelOpen(true)
         if (outcome.kind === 'restart') {
           askRestart(status.url ?? '')
