@@ -6,5 +6,8 @@
  */
 export const BOT_CHAT_TITLE = 'Bot Chat'
 
-/** Whether a title names a Bot Chat (the one canonical chat of a bot), not another chat of that bot. */
+/**
+ * Whether a title names a Bot Chat (the one canonical chat of a bot), not another chat of that bot. Only for a title
+ * Hermes gave: a list row's shown title can be the chat's first message, so a row says it itself (ChatRow.botChat).
+ */
 export const isBotChatTitle = (title: string | undefined): boolean => (title ?? '').trim() === BOT_CHAT_TITLE

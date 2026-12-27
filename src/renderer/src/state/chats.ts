@@ -3,6 +3,7 @@
  * profile, newest activity first), with the gateway's `session.list` as the
  * fallback an older dashboard needs, grouped the way the phone groups them.
  */
+import { isBotChatTitle } from './botChatTitle'
 import { noteChatLength } from './chatLength'
 import { formatDate, t } from '../../../shared/i18n'
 import { cleanTitle, previewText } from './text'
@@ -13,6 +14,11 @@ import { inboundDMAuthorName } from './inboundDMAuthor'
 export interface ChatRow {
   id: string
   title: string
+  /**
+   * Hermes itself titled this row "Bot Chat": the bot's own Bot Chat. `title` can't say so, since an untitled chat's is
+   * its first message, which may read the same (desktop#2586).
+   */
+  botChat?: true
   preview?: string
   /** Last activity, in milliseconds. */
   activeAt?: number
@@ -267,6 +273,7 @@ export function rowsFromResponse(body: unknown): ChatRow[] {
     rows.push({
       id,
       title: title || preview || t('Untitled chat'),
+      ...(typeof obj.title === 'string' && isBotChatTitle(obj.title) ? { botChat: true as const } : {}),
       preview: title && preview && preview !== title ? preview : undefined,
       activeAt,
       profile: typeof obj.profile === 'string' ? obj.profile : undefined,

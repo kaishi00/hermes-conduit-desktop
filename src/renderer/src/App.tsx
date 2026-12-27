@@ -2305,6 +2305,8 @@ function Shell({
   }
   /** Open in New Tab, from a row's menu or a middle or ⌘/Ctrl click on it: the chat in a tab of its own beside the shown one. */
   const openRowInTab = (row: ChatRow) => {
+    // A Bot Chat takes no tab.
+    if (row.botChat) return selectRow(row)
     // An ask waiting for this chat opens it in a tab, which can take it, as selectRow does (#621, #649's review).
     const waits = pendingAsks.current.some(a => sameAsk(a, row.id, row.profile))
     if (chatWindowIds.includes(row.id) && !waits) {
@@ -2467,9 +2469,9 @@ function Shell({
     (row: ChatRow) => {
       // An ask waiting for this chat (Wrap Up) needs it here: a window can't take it, as it can't take a draft (#621).
       const waits = pendingAsks.current.some(a => sameAsk(a, row.id, row.profile))
-      // A Bot Chat picked by an older id (Hermes compacted it) is still the bot's own: its title names it (desktop#2586).
+      // A Bot Chat picked by an older id (Hermes compacted it) is still the bot's own, as Hermes' title for it says (desktop#2586).
       // It is shown by its bot's name, as one opened from the Bots list is (desktop#2586 review).
-      const botChat = isBotChatTitle(row.title)
+      const botChat = row.botChat === true
       const bot = botChat ? roster.bots?.find(b => sameBotProfile(b.name, row.profile)) : undefined
       const target = { id: row.id, profile: row.profile, title: bot?.title ?? row.title, ...(botChat ? { botChat: true } : {}) }
       if (chatWindowIds.includes(row.id) && !waits) void window.conduit.openChatWindow(target)
@@ -2484,7 +2486,7 @@ function Shell({
   /** Open Beside: the row opens, and the chat on screen stays in the pane (an ordinary chat of the same profile only). */
   const openBeside = (row: ChatRow) => {
     const keeps = !!selected.id && !selected.botChat && selected.id !== row.id
-    setSelected({ id: row.id, profile: row.profile, title: row.title })
+    setSelected({ id: row.id, profile: row.profile, title: row.title, ...(row.botChat ? { botChat: true } : {}) })
     setBeside(keeps ? { id: selected.id!, profile: selected.profile, title: chat.title ?? selected.title } : null)
   }
   const swapBeside = () => {
@@ -2974,7 +2976,7 @@ function Shell({
     const steps: ChatMenuSteps = {
       openBeside: besideFits && row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile) ? () => openBeside(row) : undefined,
       openInTab: chatWindowIds.includes(row.id) ? undefined : () => openRowInTab(row),
-      openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title }) },
+      openInWindow: { shown: chatWindowIds.includes(row.id), open: () => void popOut({ id: row.id, profile: row.profile, title: row.title, botChat: row.botChat }) },
       // An unpinned or archived chat leaves the saved pinned order, as from its row's menu (desktop#503).
       archive: connected
         ? () =>
@@ -4038,7 +4040,7 @@ function Shell({
         return
       }
       const known = (list.rows ?? []).find(r => row.sessionIds.includes(r.id))
-      setSelected({ id: known?.id ?? row.sessionIds[0] ?? null, profile: known?.profile ?? row.profile, title: known?.title ?? row.title })
+      setSelected({ id: known?.id ?? row.sessionIds[0] ?? null, profile: known?.profile ?? row.profile, title: known?.title ?? row.title, ...((known ? known.botChat : isBotChatTitle(row.title)) ? { botChat: true } : {}) })
       setSection('chats')
       // A workstream's wait opens its chat with its bot's Work panel beside it, where its card answers it, as the phone
       // opens the workstream's chat at its bar (Eric, 2026-12-04).
@@ -5217,7 +5219,7 @@ function Shell({
                   onSelect={selectRow}
                   onOpenBeside={besideFits ? openBeside : undefined}
                   onOpenInTab={openRowInTab}
-                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
+                  onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, botChat: row.botChat, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
                   canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
                   onNewChat={startNewChat}
