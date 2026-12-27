@@ -84,6 +84,7 @@ import { forwardedRow, type LiveWork } from './liveWork'
 import { discardTurnSurface, pluginServes, reportTurnSurface, stillShown, turnSurfaceNotSent, turnSurfaceSent, turnSurfaceToHandOver, type TurnSend } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
+import { REPLACED_PATH, tellReplacedChat } from './newChatReset'
 import { authorityModelPick, moveChat } from './chatActions'
 import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressedSession, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
@@ -977,6 +978,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    */
   const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
   const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
+  /** The new chat's draft (`draft` in makeSession is its picks). */
+  const draftId = draft
   /** A new chat's session, made on its first send or command. */
   const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
     const params: Record<string, unknown> = sessionAuthority ? { source: 'gui' } : { cols: 96, source: 'desktop' }
@@ -1031,8 +1034,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
       if (liveId.current !== sid) throw new ChatMovedOn()
     }
+    // Before the first message, so what a plugin puts in the chat /new opened comes ahead of it.
+    await tellReplacedChat(sendHttp, dashboardProfilePath(REPLACED_PATH, profile), draftId, sid)
+    if (liveId.current !== sid) throw new ChatMovedOn()
     return { sid, storedId }
-  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc])
+  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc, sendHttp, draftId])
   /**
    * A new chat's session, made on its first send or command. A create still out is the chat's own
    * first message being made: a second send waits for the same session rather than making one of
