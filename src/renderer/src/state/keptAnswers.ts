@@ -167,14 +167,14 @@ export function changeKeptAnswers(of: string, change: KeptChange, storage: Stora
   }
 }
 
-/** Whether an answer kept for the dashboard `of` is one `matches` looks for. */
-export function someKeptAnswer(of: string, matches: (path: string, value: unknown) => boolean, storage: Storage = localStorage): boolean {
-  if (!of) return false
+/** Shows `look` every answer kept for the dashboard `of`, on screen or not. */
+export function eachKeptAnswer(of: string, look: (path: string, value: unknown) => void, storage: Storage = localStorage): void {
+  if (!of) return
   try {
     const all = of === host ? read(storage) : (JSON.parse(storage.getItem(PREFIX + of) ?? '{}') as Record<string, Entry>)
-    return Object.entries(all).some(([path, entry]) => matches(path, entry?.value))
+    for (const [path, entry] of Object.entries(all)) look(path, entry?.value)
   } catch {
-    return false
+    // Unreadable: nothing kept to look at.
   }
 }
 

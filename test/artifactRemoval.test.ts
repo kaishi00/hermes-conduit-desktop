@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { changeKeptLists, changeRemoved, checkFiles, deleteFiles, undoRemoved } from '../src/renderer/src/state/artifactRemoval'
+import { changeKeptLists, changeRemoved, checkFiles, deleteFiles, goneIn, keptPathsOf, undoRemoved } from '../src/renderer/src/state/artifactRemoval'
 import { feedItems, listPath, nextStore, parseItem, parsePage, parsePins, pinsPath, withoutRows, type ArtifactItem } from '../src/renderer/src/state/artifacts'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 import { answerKeeper, keptAnswer, setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
@@ -317,6 +317,49 @@ describe('Remove from Artifacts', () => {
     await press('Try Again')
     expect(removed.default.size).toBe(0)
     expect(host.querySelector('.artifact-removed-note')).toBeNull()
+  })
+
+  it('keeps the keyboard somewhere real through a removal, a refused Undo and a Put Back', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const at = () => (document.activeElement as HTMLElement | null)?.textContent
+    const later = () => act(async () => void (await new Promise(done => setTimeout(done, 5))))
+    const use = async (name: string, within?: Element) => {
+      button(name, within)!.focus()
+      await press(name, within)
+      await later()
+    }
+    await draw()
+    await press('More', rowOf('a.pdf'))
+    await use('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(at()).toBe('Undo')
+    // Held while it's asked, in its place.
+    let answered = () => {}
+    const waiting = new Promise<void>(done => (answered = done))
+    http.mockImplementation(async (...args: Parameters<typeof answer>) => {
+      if (args[1].includes('/removed')) {
+        await waiting
+        throw new Error('busy')
+      }
+      return answer(...args)
+    })
+    await use('Undo')
+    expect([at(), document.activeElement!.getAttribute('aria-disabled')]).toEqual(['Undo', 'true'])
+    answered()
+    await settle()
+    await later()
+    expect([at(), document.activeElement!.getAttribute('aria-disabled')]).toEqual(['Try Again', null])
+    http.mockImplementation(answer)
+    await use('Try Again')
+    expect(document.activeElement!.classList).toContain('artifact-list')
+    // And from a row, where Put Back goes as it works.
+    removed.default = new Set(['/w/b.pdf'])
+    await press('Show Removed')
+    refuse = path => (path === '/removed' ? new Error('busy') : null)
+    await use('Put Back', rowOf('b.pdf'))
+    expect(['Put Back', 'Try Again']).toContain(at())
+    refuse = () => null
+    await use('Put Back', rowOf('b.pdf'))
+    expect(document.activeElement!.classList).toContain('artifact-list')
   })
 
   it('changes the kept lists of the dashboard it was made on, though another one shows by then', async () => {
@@ -675,6 +718,23 @@ describe('the requests', () => {
     expect([chat, { profile: 'atlas' }, {}].map(opensOn)).toEqual([['b.pdf'], ['a.pdf', 'b.pdf'], ['b.pdf']])
     answerKeeper(listPath(chat))(rows)
     expect(opensOn(chat)).toEqual(['a.pdf', 'b.pdf'])
+  })
+
+  it('asks another profile’s host only about paths its own lists have, and keeps what each page of the answer said', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    keepRows({ profile: 'atlas', sessionIds: ['s2'] }, [file('/w/a.pdf', 9)])
+    answerKeeper(pinsPath('atlas'))({ ok: true, pins: [file('/w/b.pdf', 8, { pinned_at: 1 })] })
+    expect(keptPathsOf(HERE, ['/w/a.pdf', '/w/b.pdf', '/w/c.pdf'], 'atlas')).toEqual(['/w/a.pdf', '/w/b.pdf'])
+    expect(keptPathsOf(HERE, ['/w/a.pdf'], 'default')).toEqual([])
+    let pages = 0
+    const send = async (_: string, body: Row) => {
+      if (++pages === 2) throw new Error('busy')
+      const files = (body.ids as string[]).map(id => ({ id, refused: 'gone' }))
+      return pages === 3 ? { files } : { ok: true, files }
+    }
+    const paths = Array.from({ length: 201 }, (_, i) => `/w/${i}`)
+    expect(await goneIn(send as never, 'atlas', paths)).toEqual(paths.slice(0, 100))
+    expect(pages).toBe(3)
   })
 
   it('takes a check that isn’t an answer for no answer', async () => {

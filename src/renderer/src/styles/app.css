@@ -1707,6 +1707,11 @@ main[tabindex='-1']:focus-visible,
   align-self: flex-start;
 }
 
+.link-button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .error-text {
   color: var(--danger);
   font-size: 13px;

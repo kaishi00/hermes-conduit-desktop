@@ -8,7 +8,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { ARTIFACTS_PATH, parsePins, pinsPath, withProfile, type ArtifactItem } from './artifacts'
-import { changeKeptAnswers, someKeptAnswer } from './keptAnswers'
+import { changeKeptAnswers, eachKeptAnswer } from './keptAnswers'
 
 export const REMOVE_CAPABILITY = 'artifact-remove'
 export const DELETE_CAPABILITY = 'artifact-delete'
@@ -106,26 +106,33 @@ export function changeKeptLists(host: string, { profile, ids, was }: Taken, how:
 }
 
 /**
- * The other `profiles` whose kept lists have a file at one of `paths`. On this host it's the file just deleted; on a
- * machine of the profile's own it isn't, and only Hermes can say which (`goneIn`).
+ * Which of `paths` the lists kept for `profile` have. On this host that's the file just deleted; on a machine of the
+ * profile's own it isn't, and only Hermes can say which (`goneIn`), asked about these alone.
  */
-export const keepersOf = (host: string, paths: readonly string[], profiles: readonly string[]): string[] =>
-  profiles.filter(profile =>
-    someKeptAnswer(host, (path, value) => {
-      const url = new URL(path, 'https://hermes')
-      const rows = (value as { items?: unknown; pins?: unknown } | null)?.[url.pathname === ARTIFACTS_PATH ? 'items' : 'pins']
-      if ((url.pathname !== ARTIFACTS_PATH && url.pathname !== pinsPath()) || (url.searchParams.get('profile') ?? 'default') !== profile) return false
-      return Array.isArray(rows) && rows.some((row: KeptRow) => !!row?.path && paths.includes(row.path))
-    })
-  )
+export function keptPathsOf(host: string, paths: readonly string[], profile: string): string[] {
+  const kept = new Set<string>()
+  eachKeptAnswer(host, (path, value) => {
+    const url = new URL(path, 'https://hermes')
+    const key = url.pathname === ARTIFACTS_PATH ? 'items' : url.pathname === pinsPath() ? 'pins' : null
+    const rows = key && (value as Record<string, unknown> | null)?.[key]
+    if (!Array.isArray(rows) || (url.searchParams.get('profile') ?? 'default') !== profile) return
+    for (const row of rows as KeptRow[]) if (row?.path) kept.add(row.path)
+  })
+  return paths.filter(path => kept.has(path))
+}
 
-/** Which of `paths` the host no longer has where `profile` works. Changes nothing; one it can't say is left out. */
+/** Which of `paths` the host no longer has where `profile` works. Changes nothing; one it can't say, or didn't answer for, is left out. */
 export async function goneIn(send: Send, profile: string, paths: readonly string[]): Promise<string[]> {
   const gone: string[] = []
-  for (const some of chunks(paths, FILES_AT_ONCE)) {
-    const rows = rowsOf(await send(withProfile(`${ARTIFACTS_PATH}/files/check`, profile), { ids: some }, 35_000), 'files')
-    gone.push(...some.filter(path => rows.get(path)?.refused === 'gone'))
-  }
+  for (const some of chunks(paths, FILES_AT_ONCE))
+    try {
+      const answer = await send(withProfile(`${ARTIFACTS_PATH}/files/check`, profile), { ids: some }, 35_000)
+      if ((answer as { ok?: unknown } | null)?.ok !== true) continue
+      const rows = rowsOf(answer, 'files')
+      gone.push(...some.filter(path => rows.get(path)?.refused === 'gone'))
+    } catch (e) {
+      console.warn(e)
+    }
   return gone
 }
 

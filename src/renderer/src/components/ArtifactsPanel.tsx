@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { formatDate, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { answerKeeper, keptAnswer, keptAnswersHost } from '../state/keptAnswers'
+import { focusIfNowhere } from '../state/sectionFocus'
 import {
   VIDEO_AUDIO_CAPABILITY,
   days,
@@ -31,7 +32,7 @@ import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
-import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeKeptLists, changeRemoved, checkFiles, deleteFiles, goneIn, hostId, isGone, keepersOf, savedIn, undoRemoved, type Change, type Send, type Taken } from '../state/artifactRemoval'
+import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeKeptLists, changeRemoved, checkFiles, deleteFiles, goneIn, hostId, isGone, keptPathsOf, savedIn, undoRemoved, type Change, type Send, type Taken } from '../state/artifactRemoval'
 import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
@@ -43,6 +44,7 @@ import { openPageInBrowser } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
 import { pictureHost } from '../state/gatewayPictures'
 import { GatewayPicture, PictureImage, PictureProfile, useSeen } from './Picture'
+import { HeldButton } from './HeldButton'
 import { Icon, type IconName } from './icons'
 import { pdfFirstPage } from '../state/pdfThumb'
 import { KEPT_PROFILES_MAX_AGE_MS, keptArtifactKey, profileNames, type HostBadge, type KeptArtifact } from '../state/keptHosts'
@@ -795,9 +797,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const undoRemoval = async () => {
     if (removing || !undo) return
     const { taken, ...where } = undo
+    // The note stays while it's asked, its button held, so the keyboard keeps its place.
     setRemoving(true)
     setNote(null)
-    setUndo(null)
     settleBack(await undoRemoved(where.send, taken), where)
   }
 
@@ -807,9 +809,24 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     setRemoving(false)
     for (const one of taken) changeKeptLists(keptHost, one, 'restored')
     if (shownStoreNow.current !== store) return
-    if (rest.length) setUndo({ how: taken.length ? 'partly back' : 'not back', taken: rest, send, store, keptHost })
+    setUndo(rest.length ? { how: taken.length ? 'partly back' : 'not back', taken: rest, send, store, keptHost } : null)
+    // Back at once, but for one an earlier removal took out: Hermes says about those.
+    const back = (row: ArtifactItem, of: string) => taken.some(one => one.profile === of && one.ids.includes(hostId(row)) && !one.was?.[hostId(row)])
+    setFeed(current => ({
+      ...current,
+      stores: current.stores.map(s => (s.dashboard ? s : { ...s, read: s.read.map(row => (row.removed && back(row, s.profile ?? 'default') ? { ...row, removed: undefined } : row)) }))
+    }))
     setReload(n => n + 1)
   }
+
+  // What was pressed can go with its row or its note: the keyboard lands on what can be done next, or on the list.
+  const undoRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const wasRemoving = useRef(false)
+  useEffect(() => {
+    if (wasRemoving.current && !removing) focusIfNowhere(() => undoRef.current?.querySelector('button') ?? listRef.current)
+    wasRemoving.current = removing
+  }, [removing])
 
   const askToDelete = async (items: ArtifactItem[]) => {
     if (deletion || !items.length) return
@@ -845,12 +862,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     for (const of of own) {
       const its = went.filter(file => file.profile === of).map(file => hostId(file.item))
       if (its.length) changeKeptLists(keptHost, { profile: of, ids: its }, 'deleted')
-      const others = paths.filter(path => !its.includes(path))
       // Only looked at there: a file of another machine at the same path stays listed.
-      if (others.length && keepersOf(keptHost, others, [of]).length)
-        void goneIn(send, of, others)
-          .then(ids => ids.length && changeKeptLists(keptHost, { profile: of, ids }, 'deleted'))
-          .catch(e => console.warn(e))
+      const others = keptPathsOf(keptHost, paths.filter(path => !its.includes(path)), of)
+      if (others.length) void goneIn(send, of, others).then(ids => ids.length && changeKeptLists(keptHost, { profile: of, ids }, 'deleted'))
     }
     if (shownStoreNow.current !== store) return
     const gone = new Set(went.map(file => file.item.id))
@@ -1278,9 +1292,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         <span className="artifact-actions">
           {canPutBack(item) ? (
             // In place of the rest, which come back with the row.
-            <button className="secondary artifact-put-back" disabled={removing} onClick={() => void removeItems([item], 'restore')}>
+            <HeldButton className="secondary artifact-put-back" held={removing} onClick={() => void removeItems([item], 'restore')}>
               {t('Put Back')}
-            </button>
+            </HeldButton>
           ) : (
             <>
               {elsewhere(item) ? null : (
@@ -1759,7 +1773,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           </div>
         ) : null}
         {undo ? (
-          <div className="model-note artifact-removed-note" role="status">
+          <div ref={undoRef} className="model-note artifact-removed-note" role="status">
             {undo.how === 'removed'
               ? t('Removed from Artifacts. Nothing on your Hermes host was deleted.')
               : undo.how === 'partly removed'
@@ -1767,9 +1781,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                 : undo.how === 'partly back'
                   ? t('Not everything was put back in Artifacts.')
                   : t('Couldn’t put back in Artifacts')}{' '}
-            <button className="link-button" disabled={removing} onClick={() => void undoRemoval()}>
+            <HeldButton className="link-button" held={removing} onClick={() => void undoRemoval()}>
               {undo.how === 'removed' || undo.how === 'partly removed' ? t('Undo') : t('Try Again')}
-            </button>
+            </HeldButton>
             <button className="staged-remove" aria-label={t('Close')} onClick={() => setUndo(null)}>
               <Icon name="close" />
             </button>
@@ -1819,7 +1833,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
               panelFilters
             )}
             {removalBar}
-            <div className="ws-tree artifact-list">{list()}</div>
+            <div ref={listRef} className="ws-tree artifact-list" role="group" aria-label={t('Artifacts')} tabIndex={-1}>{list()}</div>
           </>
         )}
         {rowMenu ? (
