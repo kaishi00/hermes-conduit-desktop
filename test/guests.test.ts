@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
-import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, guestStarterLine, readGuestChats, useGuestChats, withGuestStarter, type GuestsHttp, type OwnerGuest } from '../src/renderer/src/state/guests'
+import { GuestsError, guestsClient, guestsCode, guestsMessage, isGuestPrivate, guestStarterLine, readGuestChats, refreshGuestChats, useGuestChats, withGuestStarter, type GuestsHttp, type OwnerGuest } from '../src/renderer/src/state/guests'
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'g_mei', name: 'Mei', mode: 'shared', bots: ['furina'], cap_per_day: null, commands: false,
@@ -168,6 +168,23 @@ describe('guests client', () => {
       expect(hook.result().hidden.has('s_new')).toBe(true)
       hook.unmount()
     } finally { vi.useRealTimers() }
+  })
+
+  it('a rename or a removal is read at once, and an older answer can’t undo it', async () => {
+    const answers: ReturnType<typeof deferred<unknown>>[] = []
+    const http = (async () => { const answer = deferred<unknown>(); answers.push(answer); return answer.promise }) as GuestsHttp
+    const list = (name: string) => ({ guests: [], private_sessions: [], shared_sessions: [{ id: 's1', bot: 'furina', name }] })
+    const hook = renderHook(() => useGuestChats(true, 'h', http), undefined)
+    refreshGuestChats()
+    expect(answers).toHaveLength(2)
+    answers[1]!.resolve(list('Mei Lin'))
+    await settle()
+    answers[0]!.resolve(list('Mei'))
+    await settle()
+    expect(hook.result().starters.get('s1')?.name).toBe('Mei Lin')
+    hook.unmount()
+    refreshGuestChats()
+    expect(answers).toHaveLength(2)
   })
 
   it('private sessions left out of the chat list', () => {

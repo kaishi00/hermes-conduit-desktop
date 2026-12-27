@@ -404,7 +404,7 @@ import { GuestJoin } from './components/guest/GuestJoin'
 import { ShareWithGuestSheet, type OwnBot } from './components/OwnerGuests'
 import { ownerClient, type OwnerClient } from './state/guestReadiness'
 import { liveGuestShare } from './state/guestShare'
-import { GUESTS_CAPABILITY, isGuestPrivate, useGuestChats, withGuestStarter, type GuestsHttp } from './state/guests'
+import { GUESTS_CAPABILITY, isGuestPrivate, refreshGuestChats, useGuestChats, withGuestStarter, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
@@ -5249,7 +5249,10 @@ function Shell({
                   onUnpin={row => chatAction(row, { pinned: false })}
                   onRename={(row, title) => void chatAction(row, { title })}
                   onArchive={connected ? row => changeArchived(row, true) : undefined}
-                  onArchived={connected ? () => setArchivedOpen(true) : undefined}
+                  onArchived={connected ? () => {
+                    refreshGuestChats()
+                    setArchivedOpen(true)
+                  } : undefined}
                   marks={shownMarks}
                   onStar={row => updateMarks(current => toggleStar(current, row))}
                   onToggleRead={toggleRead}

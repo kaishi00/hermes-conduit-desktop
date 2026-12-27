@@ -81,7 +81,9 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
   const searchRef = useRef<HTMLInputElement>(null)
   const searching = query.trim() !== ''
   const arranged = useMemo(() => (projects ? arrangedProjects(projects, projectOrder.order) : null), [projects, projectOrder.order])
-  const shown = useMemo(() => (arranged && searching ? matchingProjects(arranged, query) : arranged), [arranged, searching, query])
+  // A Private guest's chat gives its project no dot, no Running line and no match in the search.
+  const previewsOf = useCallback((project: Project) => project.previews.filter(chat => !isGuestPrivate([chat.id, chat.lineageRoot], guestChats.hidden)), [guestChats.hidden])
+  const shown = useMemo(() => (arranged && searching ? matchingProjects(arranged, query, previewsOf) : arranged), [arranged, searching, query, previewsOf])
   // The open project's own profile under All, the list's otherwise.
   const scope = open?.profile ?? profile
   const withProfile = useCallback((params: Record<string, unknown>) => (scope ? { ...params, profile: scope } : params), [scope])
@@ -326,8 +328,8 @@ export function ProjectsPane({ host = '', profile, profiles, connected, selected
           >
             {shown.map(project => {
               // The dot while any chat the tree lists for it is unread, and the Running line beside it (issue 1496).
-              const unread = !!isUnread && project.previews.some(chat => isUnread(chat))
-              const running = !!runningIds && project.previews.some(chat => runningIds.has(chat.id))
+              const unread = !!isUnread && previewsOf(project).some(chat => isUnread(chat))
+              const running = !!runningIds && previewsOf(project).some(chat => runningIds.has(chat.id))
               return (
                 <SortableButton
                   id={rowKey(project)}

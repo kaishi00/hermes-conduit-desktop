@@ -349,21 +349,37 @@ export const NO_GUEST_CHATS: GuestChats = { hidden: new Set(), starters: new Map
  */
 export const GUEST_PRIVATE_REFRESH_MS = 30_000
 
+const asking = new Set<() => void>()
+/** Reads them again now: a guest was renamed or removed, or a list that shows them opens. */
+export const refreshGuestChats = () => asking.forEach(ask => ask())
+
 export function useGuestChats(connected: boolean, host: string, http: GuestsHttp): GuestChats {
   const [read, setRead] = useState<{ host: string; chats: GuestChats }>({ host, chats: NO_GUEST_CHATS })
   useEffect(() => {
     if (!connected) return
     let live = true
-    const ask = () => void guestsClient(http).list().then(
-      (list) => live && setRead({ host, chats: { hidden: list.privateSessions, starters: list.starters } }),
-      () => undefined
-    )
+    let asked = 0
+    let answered = 0
+    const ask = () => {
+      const mine = ++asked
+      void guestsClient(http).list().then(
+        (list) => {
+          // A read that began before one already shown can't bring its names back.
+          if (!live || mine < answered) return
+          answered = mine
+          setRead({ host, chats: { hidden: list.privateSessions, starters: list.starters } })
+        },
+        () => undefined
+      )
+    }
     ask()
+    asking.add(ask)
     window.addEventListener('focus', ask)
     // Again every 30 s, so a Private guest's new chat leaves the list while the window stays open.
     const timer = setInterval(ask, GUEST_PRIVATE_REFRESH_MS)
     return () => {
       live = false
+      asking.delete(ask)
       window.removeEventListener('focus', ask)
       clearInterval(timer)
     }

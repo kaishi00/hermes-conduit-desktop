@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls: { method: string; params: Record<string, unknown> }[] = []
-const tree = { lone: false }
+const tree = { lone: false, preview: false }
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async () => ({ ok: true }),
@@ -13,7 +13,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (method === 'projects.tree')
         return {
           projects: [
-            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false, lastActive: 2 },
+            { id: 'p_site', name: 'Site', path: '/work/site', session_count: 1, is_auto: false, lastActive: 2, preview_sessions: tree.preview ? [{ id: 's1', title: 'Fix header', last_active: 1 }] : [] },
             { id: 'auto', name: 'Scratch', path: '/work/scratch', session_count: 1, is_auto: true, lastActive: 1 }
           ].slice(tree.lone ? 1 : 0)
         }
@@ -36,6 +36,7 @@ let root: Root | null = null
 beforeEach(() => {
   calls.length = 0
   tree.lone = false
+  tree.preview = false
   answers.text = 'Renamed'
   answers.confirm = true
   localStorage.clear()
@@ -214,4 +215,25 @@ it('leaves a Private guest’s chat out of a project, and names the guest who st
   act(() => root!.unmount())
   const hidden = await open({ hidden: new Set(['s1']), starters: new Map() })
   expect(hidden.textContent).not.toContain('Fix header')
+})
+
+it('gives a project no dot, Running line or search match for a Private guest’s chat', async () => {
+  tree.preview = true
+  const none = { hidden: new Set<string>(), starters: new Map() }
+  const site = (host: HTMLElement) => [...host.querySelectorAll('.project-row')].find(b => b.textContent?.includes('Site'))
+  const look = async (guestChats: unknown) => {
+    const host = await mount({ guestChats, isUnread: () => true, runningIds: new Set(['s1']) })
+    const seen = [!!site(host)?.querySelector('.unread-dot'), !!site(host)?.textContent?.includes('Running')]
+    const input = host.querySelector('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Fix header')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const found = !!site(host)
+    act(() => root!.unmount())
+    host.remove()
+    return [...seen, found]
+  }
+  expect(await look(none)).toEqual([true, true, true])
+  expect(await look({ ...none, hidden: new Set(['s1']) })).toEqual([false, false, false])
 })
