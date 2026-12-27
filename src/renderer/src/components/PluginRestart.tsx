@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { hostBusy, startRestart, useHostActions } from '../state/hostActions'
+import { hostBusy, startRestart, useHostActions, type RestartState } from '../state/hostActions'
 import { focusIfNowhere, sectionStart } from '../state/sectionFocus'
 import { HeldButton } from './HeldButton'
 import { RestartStatus } from './HostActions'
 
 /** How long it says "Gateway restarted" before it goes, as on the phone. */
 const OUTCOME_STAYS = 2000
+
+/** A restart that ended without the gateway coming back. */
+const endedBadly = (kind: RestartState['kind']) =>
+  kind === 'failed' || kind === 'failedToStart' || kind === 'notBackYet' || kind === 'unsupported'
 
 /**
  * Asks for the gateway restart a plugin change waits for: on the Plugins tab and on Check for Updates'
@@ -28,20 +32,31 @@ export function PluginRestart({
   const { restart, restartedFrom } = useHostActions(host ?? '')
   const asks = changed !== null && changed >= restartedFrom
   const [asked, setAsked] = useState(asks)
-  // Its own restart just answered it, and for now it says only that. The tab's and the sheet's can both be there, and
-  // what's asked for elsewhere, Update Hermes included, says so where it was asked.
-  const [pressed, setPressed] = useState(false)
+  // How this place's own press goes: on its way, or ended without the gateway coming back. A restart asked for
+  // elsewhere, Update Hermes included, is said where it was asked, so this place stays quiet about it.
+  const [mine, setMine] = useState<'none' | 'onItsWay' | 'failed'>('none')
   const [answered, setAnswered] = useState(false)
   // As it's drawn, not after: the line that said how the restart goes is the one that says it's back, so it's read out.
   if (asked !== asks) {
     setAsked(asks)
-    setAnswered(!asks && pressed && restart.kind === 'restarted')
-    setPressed(false)
+    setAnswered(!asks && mine === 'onItsWay' && restart.kind === 'restarted')
+    setMine('none')
   }
+  // A press that failed is no claim on a later restart from another place, and its own failure is said until the next try.
+  const [seen, setSeen] = useState<RestartState['kind']>(restart.kind)
+  if (seen !== restart.kind) {
+    setSeen(restart.kind)
+    if (mine === 'onItsWay' && endedBadly(restart.kind)) setMine('failed')
+    else if (mine === 'failed' && !endedBadly(restart.kind)) setMine('none')
+  }
+  // Its button had the keyboard and the reminder is gone: another place answered the change, Update Hermes included.
+  const wasAsking = useRef(asks)
+  useEffect(() => {
+    if (wasAsking.current && !asks) focusIfNowhere(sectionStart)
+    wasAsking.current = asks
+  }, [asks])
   useEffect(() => {
     if (!answered) return
-    // Its button had the keyboard, and has gone.
-    focusIfNowhere(sectionStart)
     const timer = setTimeout(() => setAnswered(false), OUTCOME_STAYS)
     return () => clearTimeout(timer)
   }, [answered])
@@ -57,7 +72,8 @@ export function PluginRestart({
               className="secondary"
               held={held || hostBusy(host)}
               onClick={() => {
-                setPressed(true)
+                setAnswered(false)
+                setMine('onItsWay')
                 void startRestart(host, request)
               }}
             >
@@ -66,7 +82,7 @@ export function PluginRestart({
           ) : null}
         </div>
       ) : null}
-      {asks && restart.kind === 'restarted' ? null : <RestartStatus state={restart} />}
+      {mine !== 'none' || answered ? <RestartStatus state={restart} /> : null}
     </>
   )
 }
