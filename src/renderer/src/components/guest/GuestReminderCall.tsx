@@ -2,12 +2,13 @@
  * A guest's reminder that calls: the banner a call from Hermes rings with, and the same notification with
  * Answer and Decline while Conduit isn't in front. It says "Reminder" throughout: nobody is on the other end.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { t } from '@shared/i18n'
 import { guestState } from '../../state/guestApp'
 import { ownerLabel } from '../../state/guestCopy'
 import { guestRings, type GuestRingView } from '../../state/guestRing'
 import { plainLine, showSpec } from '../../state/notifications'
+import { focusIfNowhere, sectionStart } from '../../state/sectionFocus'
 import { startTone, useCallNotice } from '../IncomingCall'
 import { Icon } from '../icons'
 
@@ -32,8 +33,14 @@ export function GuestReminderCall() {
 function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
   const heading = t('Reminder from {bot}', { bot: ring.botName })
   const status = phase === 'answering' ? t('Connecting…') : phase === 'speaking' ? t('Speaking') : why
+  const banner = useRef<HTMLDivElement>(null)
+  // The button pressed goes with the press: the keyboard stays on the banner, and leaves it for the page once it closes.
+  const press = (act: () => void) => () => {
+    act()
+    focusIfNowhere(() => banner.current?.querySelector('button') ?? sectionStart())
+  }
   return (
-    <div className="incoming-call guest-ring" role="alertdialog" aria-label={heading}>
+    <div ref={banner} className="incoming-call guest-ring" role="alertdialog" aria-label={heading}>
       {phase === 'ringing' ? <Ringing id={ring.id} heading={heading} owner={ownerLabel(ring.ownerName)} text={ring.text} /> : null}
       <div className="incoming-call-text">
         <strong>{heading}</strong>
@@ -42,11 +49,11 @@ function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
         <span className="meta" role="status">{status}</span>
       </div>
       {phase === 'ringing' ? <>
-        <button className="incoming-call-decline" type="button" aria-label={t('Decline')} title={t('Decline')} onClick={() => guestRings.decline()}>
+        <button className="incoming-call-decline" type="button" aria-label={t('Decline')} title={t('Decline')} onClick={press(() => guestRings.decline())}>
           <Icon name="close" />
         </button>
-        <button className="incoming-call-answer" type="button" onClick={() => void guestRings.answer()}>{t('Answer')}</button>
-      </> : <button className="secondary" type="button" onClick={() => guestRings.close()}>{phase === 'said' || phase === 'over' ? t('Done') : t('Stop')}</button>}
+        <button className="incoming-call-answer" type="button" onClick={press(() => void guestRings.answer())}>{t('Answer')}</button>
+      </> : <button className="secondary" type="button" onClick={press(() => guestRings.close())}>{phase === 'said' || phase === 'over' ? t('Done') : t('Stop')}</button>}
     </div>
   )
 }
