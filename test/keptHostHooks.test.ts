@@ -4,11 +4,12 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { KEPT_CAPABILITIES_RETRY_MS, KEPT_CHATS_CHANGE_WAIT_MS, keptChatsRead, useKeptCanDisband, keptWorkKey, patchKeptChat, refreshKeptHostChats, useKeptChats, useKeptGuestHosts, useKeptRooms, useKeptWaiting, useKeptWork, useListedOthers, type OtherBot, type OtherChatRow } from '../src/renderer/src/state/keptHosts'
-import { WAITING_HIDDEN_POLL_MS, waitingPath } from '../src/renderer/src/state/needsYou'
+import { WAITING_HIDDEN_POLL_MS, WAITING_POLL_MS, waitingPath } from '../src/renderer/src/state/needsYou'
 import { STATUS_PATH } from '../src/renderer/src/state/plugin'
 import { COPIES_PATH } from '../src/renderer/src/state/roomCopies'
 import { PREFS_PATH } from '../src/renderer/src/state/pinnedOrder'
 import { useShownAgain } from '../src/renderer/src/state/keptScroll'
+import { noteWorkLimits } from '../src/renderer/src/state/work'
 import type { BotWork } from '../src/renderer/src/state/useWork'
 import type { KeptHost } from '../src/shared/ipc'
 
@@ -16,18 +17,20 @@ const HOST = 'https://far.example'
 type Outcome = { ok: true; result: unknown } | { ok: false; error: string }
 let prefs: Outcome = { ok: true, result: { values: {} } }
 let paths: string[] = []
+let workAnswer: Outcome
 
 beforeEach(() => {
   localStorage.clear()
   paths = []
   prefs = { ok: true, result: { values: {} } }
+  workAnswer = { ok: true, result: { counts: { working: 1, needs_you: 0 } } }
   ;(window as unknown as { conduit: unknown }).conduit = {
     keptRpc: async (_url: string, method: string) => (method === 'groups.list' ? { ok: true, result: { rooms: [] } } : { ok: false, error: 'no' }),
     keptHttp: async (_url: string, path: string): Promise<Outcome> => {
       paths.push(path)
       if (path === COPIES_PATH) return { ok: true, result: { copies: [] } }
       if (path === PREFS_PATH) return prefs
-      if (path.startsWith('/api/plugins/conduit_push/workstreams')) return { ok: true, result: { counts: { working: 1, needs_you: 0 } } }
+      if (path.startsWith('/api/plugins/conduit_push/workstreams')) return workAnswer
       return { ok: false, error: 'not served' }
     }
   }
@@ -80,6 +83,47 @@ describe("another host's bots' workstreams, which aren't chats of its list (desk
     // Chats was away: its bots' work is read again after its chats are.
     hook.rerender({ work: new Map() })
     expect(hook.result()).toBe(listed)
+    hook.unmount()
+  })
+})
+
+describe("how many another host's bot has free", () => {
+  const others: OtherBot[] = [{ host: HOST, bot: { name: 'mira', hasAvatar: false } as OtherBot['bot'] }]
+  const read = (limit: number): Outcome => ({ ok: true, result: { counts: { working: 3, at_work: 1 }, capacity: { limit, held: 3, free: limit - 3, working: 1, waiting: 2, needs_you: 0, unclear: 0 } } })
+  const start = () => {
+    vi.useFakeTimers()
+    workAnswer = read(12)
+    const hook = renderHook(({ others }: { others: OtherBot[] }) => useKeptWork(others, true), { others })
+    const now = () => {
+      const work = hook.result().get(keptWorkKey(HOST, 'mira'))
+      return [work?.working, work?.waiting, work?.capacity?.free]
+    }
+    const seen = async (wait: number) => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(wait) })
+      return now()
+    }
+    return { hook, now, seen }
+  }
+
+  it("isn't said once its work can't be read again, and its counts stay", async () => {
+    const { hook, seen } = start()
+    expect(await seen(0)).toEqual([1, 2, 9])
+    workAnswer = { ok: false, error: 'offline' }
+    expect(await seen(WAITING_POLL_MS)).toEqual([1, 2, undefined])
+    workAnswer = read(12)
+    expect(await seen(WAITING_POLL_MS)).toEqual([1, 2, 9])
+    hook.unmount()
+  })
+
+  it('is asked for again when its limit is saved as the window goes to another host', async () => {
+    const { hook, now, seen } = start()
+    expect(await seen(0)).toEqual([1, 2, 9])
+    workAnswer = read(4)
+    act(() => noteWorkLimits('https://third.example', 'mira'))
+    expect(await seen(1)).toEqual([1, 2, 9])
+    act(() => noteWorkLimits(HOST, 'mira'))
+    expect(now()).toEqual([1, 2, undefined])
+    expect(await seen(1)).toEqual([1, 2, 1])
     hook.unmount()
   })
 })

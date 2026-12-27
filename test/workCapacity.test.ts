@@ -35,12 +35,21 @@ describe('the count', () => {
     const off = (wrong: unknown) => read({ counts: { working: 1, at_work: 0 }, capacity: wrong, work: [waiting] })
     expect([off({ ...capacity, free: 9 }).waiting, off({ ...capacity, free: 9 }).capacity]).toEqual([6, null])
     expect([off(undefined).waiting, off(undefined).capacity]).toEqual([1, null])
+    // Nor can more wait than hold a place, or part of one; and a yes is no count, so that answer reads as an older plugin's.
+    for (const wrong of [8, 1.5, true]) expect(off({ ...capacity, waiting: wrong }).waiting).toBe(1)
+    const yes = read({ counts: { working: 6, at_work: true } })
+    expect([yes.working, yes.waiting]).toEqual([6, null])
   })
 
   it('shows none free at the limit and past it, and names what the plugin could not read', () => {
     expect(capacityText(parseCapacity({ ...capacity, held: 12, free: 0 })!)).toBe('0 free')
     expect(capacityText(parseCapacity({ ...capacity, held: 14, free: 0 })!)).toBe('0 free')
     expect(capacityText(parseCapacity({ ...capacity, unclear: 1 })!)).toBe('5 free · 1 unclear')
+  })
+
+  it('offers no places in a bot whose workstreams are off, whatever is free', () => {
+    const off = read({ policy: 'off' })
+    expect([off.working, off.waiting, off.capacity]).toEqual([1, 6, null])
   })
 
   it('counts as news when only the places changed', () => {
@@ -107,6 +116,11 @@ describe('where it shows', () => {
     expect(row(1)).toContain('bot-side-working')
     // With nothing going, how many it could start is what there is to say.
     expect(row(0, [], 0)).toContain('title="Herta · 5 free"')
+    // A screen reader gets the free count once, without the row's own words again.
+    for (const said of [row(0), row(1), row(0, [], 0)]) {
+      expect(said).toContain('aria-description="5 free"')
+      expect(said.match(/aria-description=/g)).toHaveLength(1)
+    }
     // Its Bot Chat is replying: that is work, whatever its workstreams wait on.
     expect(row(0, ['herta'])).toContain('bot-side-working')
   })
