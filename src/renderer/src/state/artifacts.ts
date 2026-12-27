@@ -126,10 +126,10 @@ export interface ArtifactPage {
   nextBefore: number | null
 }
 
-export function parsePage(response: unknown, showMissing = true): ArtifactPage {
+export function parsePage(response: unknown, showMissing = true, showRemoved = false): ArtifactPage {
   const r = (response ?? {}) as Row
   if (r.ok !== true || !Array.isArray(r.items)) throw new Error(t('Hermes sent artifacts Conduit can’t read.'))
-  const items = r.items.map(parseItem).filter((i): i is ArtifactItem => !!i && (showMissing || i.exists))
+  const items = r.items.map(parseItem).filter((i): i is ArtifactItem => !!i && (showMissing || i.exists) && (showRemoved || !i.removed))
   return { items: merged([], items), nextBefore: typeof r.next_before === 'number' ? r.next_before : null }
 }
 

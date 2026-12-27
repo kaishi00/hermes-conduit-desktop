@@ -20,6 +20,15 @@ type Entry = { at: number; value: unknown }
 let host = ''
 let memory: Record<string, Entry> | null = null
 
+type KeptChange = (path: string, value: unknown) => unknown
+/**
+ * The changes made lately to what's kept, numbered: an answer asked for before one still says what it changed, so it's
+ * changed the same way before it's kept. One older than the changes still remembered isn't kept.
+ */
+let changes: { number: number; of: string; change: KeptChange }[] = []
+let changesMade = 0
+const CHANGES_REMEMBERED = 200
+
 /** The dashboard whose answers pages read and keep now ('' before one opens). */
 export function keptAnswersHost(): string {
   return host
@@ -110,9 +119,11 @@ export function keptAt(path: string, storage: Storage = localStorage): number | 
  */
 export function answerKeeper(path: string, storage: Storage = localStorage): (value: unknown) => void {
   const asked = host
+  const askedAfter = changesMade
   return value => {
-    if (!asked || asked !== host) return
-    const clean = withoutCredentials(value)
+    if (!asked || asked !== host || askedAfter < changesMade - changes.length) return
+    let clean = withoutCredentials(value)
+    for (const { number, of, change } of changes) if (number > askedAfter && of === asked) clean = change(path, clean) ?? clean
     let text: string
     try {
       text = JSON.stringify(clean)
@@ -136,10 +147,11 @@ export function answerKeeper(path: string, storage: Storage = localStorage): (va
 
 /**
  * Changes what's kept for the dashboard `of`, on screen or not: `change` gives an answer's new value, or undefined to
- * leave it. When each was kept stays, since it's no newer than it was.
+ * leave it. When each was kept stays, since it's no newer than it was. An answer still on its way is changed as it lands.
  */
-export function changeKeptAnswers(of: string, change: (path: string, value: unknown) => unknown, storage: Storage = localStorage): void {
+export function changeKeptAnswers(of: string, change: KeptChange, storage: Storage = localStorage): void {
   if (!of) return
+  changes = [...changes, { number: ++changesMade, of, change }].slice(-CHANGES_REMEMBERED)
   try {
     const all = of === host ? read(storage) : (JSON.parse(storage.getItem(PREFIX + of) ?? '{}') as Record<string, Entry>)
     let changed = false
@@ -152,6 +164,17 @@ export function changeKeptAnswers(of: string, change: (path: string, value: unkn
     if (changed) storage.setItem(PREFIX + of, JSON.stringify(all))
   } catch {
     // Unreadable, or storage full: the next answer from Hermes replaces it.
+  }
+}
+
+/** Whether an answer kept for the dashboard `of` is one `matches` looks for. */
+export function someKeptAnswer(of: string, matches: (path: string, value: unknown) => boolean, storage: Storage = localStorage): boolean {
+  if (!of) return false
+  try {
+    const all = of === host ? read(storage) : (JSON.parse(storage.getItem(PREFIX + of) ?? '{}') as Record<string, Entry>)
+    return Object.entries(all).some(([path, entry]) => matches(path, entry?.value))
+  } catch {
+    return false
   }
 }
 

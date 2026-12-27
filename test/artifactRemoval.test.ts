@@ -2,8 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { changeRemoved, checkFiles, deleteFiles, undoRemoved } from '../src/renderer/src/state/artifactRemoval'
-import { feedItems, listPath, nextStore, parseItem, withoutRows, type ArtifactItem } from '../src/renderer/src/state/artifacts'
+import { changeKeptLists, changeRemoved, checkFiles, deleteFiles, undoRemoved } from '../src/renderer/src/state/artifactRemoval'
+import { feedItems, listPath, nextStore, parseItem, parsePage, parsePins, pinsPath, withoutRows, type ArtifactItem } from '../src/renderer/src/state/artifacts'
 import { setPictureHost } from '../src/renderer/src/state/gatewayPictures'
 import { answerKeeper, keptAnswer, setKeptAnswersHost } from '../src/renderer/src/state/keptAnswers'
 import { expectAccessible } from './axe'
@@ -40,6 +40,8 @@ let lists: Record<string, Row[]>
 let removed: Record<string, Set<string>>
 let pins: Row[]
 let disk: Map<string, string>
+/** The files of a profile that works on a machine of its own; the others share `disk`. */
+let machines: Record<string, Map<string, string>>
 let capabilities: string[]
 let sent: { path: string; profile: string; body: Record<string, unknown>; host: unknown }[]
 let refuse: (path: string, profile: string) => unknown
@@ -47,13 +49,14 @@ let refuse: (path: string, profile: string) => unknown
 const answer = async (method: string, address: string, body: Record<string, unknown>, _ms?: number, _signal?: unknown, host?: unknown) => {
   const url = new URL(address, 'https://x')
   const profile = url.searchParams.get('profile') ?? 'default'
+  const files = machines[profile] ?? disk
   if (address.includes('/capabilities')) return { ok: true, version: '0.350.0', capabilities }
   if (method === 'GET' && url.pathname === `${PLUGIN}/pins`) return { ok: true, pins: profile === 'default' ? pins.map(pin => ({ ...pin, exists: disk.has(pin.path as string) })) : [] }
   if (method === 'GET') {
     const gone = removed[profile] ?? new Set()
     const show = url.searchParams.get('removed') === 'show'
     const rows = (lists[profile] ?? [])
-      .map((row): Row => ({ ...row, ...(row.path ? { exists: disk.has(row.path as string) } : {}), ...(gone.has((row.path ?? row.url) as string) ? { removed: true } : {}) }))
+      .map((row): Row => ({ ...row, ...(row.path ? { exists: files.has(row.path as string) } : {}), ...(gone.has((row.path ?? row.url) as string) ? { removed: true } : {}) }))
       .filter(row => (show || !row.removed) && (url.searchParams.get('missing') !== 'hide' || row.exists !== false))
     return { ok: true, items: rows, next_before: null }
   }
@@ -72,14 +75,14 @@ const answer = async (method: string, address: string, body: Record<string, unkn
     return {
       ok: true,
       files: (body.ids as string[]).map(id =>
-        id.endsWith('.env') ? { id, refused: 'protected' } : disk.has(id) ? { id, path: `/real${id}`, size: 10, link: id.includes('link'), version: disk.get(id) } : { id, refused: 'gone' }
+        id.endsWith('.env') ? { id, refused: 'protected' } : files.has(id) ? { id, path: `/real${id}`, size: 10, link: id.includes('link'), version: files.get(id) } : { id, refused: 'gone' }
       )
     }
   return {
     ok: true,
     results: (body.files as { id: string; version: string }[]).map(({ id, version }) => {
-      if (disk.get(id) !== version) return { id, status: disk.has(id) ? 'changed' : 'gone' }
-      disk.delete(id)
+      if (files.get(id) !== version) return { id, status: files.has(id) ? 'changed' : 'gone' }
+      files.delete(id)
       return { id, status: 'deleted' }
     })
   }
@@ -108,6 +111,10 @@ const press = async (text: string, within?: Element) => {
   await settle()
 }
 const rowOf = (name: string) => [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === name)!
+/** What a list would open on from its kept answer: names, a missing file's in brackets. */
+const opensOn = (options: Parameters<typeof listPath>[0]) =>
+  parsePage(keptAnswer(listPath(options)), options.showMissing, options.showRemoved).items.map(i => (i.exists ? i.name : `(${i.name})`) + (i.removed ? ' removed' : ''))
+const keepRows = (options: Parameters<typeof listPath>[0], rows: Row[]) => answerKeeper(listPath(options))({ ok: true, items: rows, next_before: null })
 const pick = (name: string) => act(() => rowOf(name).querySelector<HTMLInputElement>('.artifact-pick')!.click())
 const sheet = () => host.querySelector('.artifact-delete-sheet')!
 const sentTo = (path: string) => sent.filter(one => one.path === path)
@@ -119,6 +126,7 @@ beforeEach(() => {
   lists = { default: [file('/w/a.pdf', 9), file('/w/b.pdf', 8), link('https://example.com', 7)] }
   removed = {}
   pins = []
+  machines = {}
   disk = new Map([
     ['/w/a.pdf', 'v:a'],
     ['/w/b.pdf', 'v:b']
@@ -230,7 +238,7 @@ describe('Remove from Artifacts', () => {
     await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
     await press('More', rowOf('a.pdf'))
     await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
-    expect(host.textContent).toContain('Only some profiles took this out, so it may still be listed.')
+    expect(host.textContent).toContain('Not everything was taken out, so some may still be listed.')
     expect(names()).toContain('a.pdf')
     sent = []
     await press('Undo')
@@ -250,27 +258,120 @@ describe('Remove from Artifacts', () => {
   })
 
   it('stays out of every list kept for its profile, a chat’s own too, and of no other’s', async () => {
-    const kept = (options: Parameters<typeof listPath>[0]) => ((keptAnswer(listPath(options)) as { items: Row[] }).items ?? []).map(row => [row.path, row.removed ?? row.exists])
-    const rows = { ok: true, items: [file('/w/a.pdf', 9), file('/w/b.pdf', 8)], next_before: null }
     const lists = [{ sessionIds: ['s1'], showMissing: false }, { sessionIds: ['s1'], showMissing: true }, { showMissing: true, showRemoved: true }, { profile: 'atlas' }]
-    for (const options of lists) answerKeeper(listPath(options))(rows)
+    for (const options of lists) keepRows(options, [file('/w/a.pdf', 9), file('/w/b.pdf', 8)])
     await draw()
     await press('More', rowOf('a.pdf'))
     await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
-    expect(lists.map(kept)).toEqual([[['/w/b.pdf', true]], [['/w/b.pdf', true]], [['/w/a.pdf', true], ['/w/b.pdf', true]], [['/w/a.pdf', true], ['/w/b.pdf', true]]])
-    const marked = (keptAnswer(listPath({ showMissing: true, showRemoved: true })) as { items: Row[] }).items
-    expect(marked.map(row => row.removed)).toEqual([true, undefined])
+    expect(lists.map(opensOn)).toEqual([['b.pdf'], ['b.pdf'], ['a.pdf removed', 'b.pdf'], ['a.pdf', 'b.pdf']])
     // A delete leaves the row in a list that shows missing files, as missing.
     await press('More', rowOf('b.pdf'))
     await press('Delete from Host…', host.querySelector('[role="menu"]')!)
     await press('Delete from Host', sheet())
-    expect(kept(lists[0]!)).toEqual([])
-    expect(kept(lists[1]!)).toEqual([['/w/b.pdf', false]])
-    expect(kept(lists[3]!)).toHaveLength(2)
+    expect(lists.map(opensOn)).toEqual([[], ['(b.pdf)'], ['a.pdf removed', '(b.pdf)'], ['a.pdf', 'b.pdf']])
+  })
+
+  it('is back in every kept list after an Undo, and after a Put Back', async () => {
+    const chat = { sessionIds: ['s1'], showMissing: false }
+    keepRows(chat, [file('/w/a.pdf', 9), file('/w/b.pdf', 8)])
+    keepRows({ profile: 'atlas' }, [file('/w/a.pdf', 9)])
+    await draw()
+    for (const back of ['Undo', 'Put Back']) {
+      await press('More', rowOf('a.pdf'))
+      await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+      expect(opensOn(chat)).toEqual(['b.pdf'])
+      if (back === 'Put Back') await press('Show Removed')
+      await press(back, back === 'Undo' ? host : rowOf('a.pdf'))
+      expect(opensOn(chat)).toEqual(['a.pdf', 'b.pdf'])
+      expect(opensOn({ profile: 'atlas' })).toEqual(['a.pdf'])
+    }
+  })
+
+  it('keeps an Undo that failed to try again, for the part that failed and as that removal found it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    lists.atlas = [file('/w/a.pdf', 5)]
+    removed.atlas = new Set(['/w/a.pdf'])
+    await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    refuse = (path, profile) => (path === '/removed' && profile === 'atlas' ? new Error('busy') : null)
+    await press('Undo')
+    expect(host.textContent).toContain('Not everything was put back in Artifacts.')
+    refuse = () => null
+    sent = []
+    await press('Try Again')
+    expect(sent.map(one => [one.profile, one.body])).toEqual([['atlas', { restore: ['/w/a.pdf'], was: { '/w/a.pdf': 100 } }]])
+    expect([removed.default!.has('/w/a.pdf'), removed.atlas.has('/w/a.pdf')]).toEqual([false, true])
+    expect(button('Try Again')).toBeUndefined()
+  })
+
+  it('offers a Put Back that failed again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    removed.default = new Set(['/w/a.pdf'])
+    await draw()
+    await press('Show Removed')
+    refuse = path => (path === '/removed' ? new Error('busy') : null)
+    await press('Put Back', rowOf('a.pdf'))
+    expect(host.querySelector('.artifact-removed-note')!.textContent).toContain('Couldn’t put back in Artifacts')
+    refuse = () => null
+    await press('Try Again')
+    expect(removed.default.size).toBe(0)
+    expect(host.querySelector('.artifact-removed-note')).toBeNull()
+  })
+
+  it('changes the kept lists of the dashboard it was made on, though another one shows by then', async () => {
+    const chat = { sessionIds: ['s1'] }
+    keepRows(chat, [file('/w/a.pdf', 9)])
+    setKeptAnswersHost(FAR)
+    keepRows(chat, [file('/w/a.pdf', 9)])
+    setKeptAnswersHost(HERE)
+    await draw()
+    const other = answer
+    http.mockImplementation(async (...args: Parameters<typeof answer>) => {
+      const reply = await other(...args)
+      if (args[1].includes('/removed')) setKeptAnswersHost(FAR)
+      return reply
+    })
+    await press('More', rowOf('a.pdf'))
+    await press('Remove from Artifacts', host.querySelector('[role="menu"]')!)
+    expect(opensOn(chat)).toEqual(['a.pdf'])
+    setKeptAnswersHost(HERE)
+    expect(opensOn(chat)).toEqual([])
   })
 })
 
 describe('Delete from Host', () => {
+  it('leaves another profile’s kept lists alone where the file is another machine’s, and changes them where it’s the same', async () => {
+    const chat = { profile: 'atlas', sessionIds: ['s2'] }
+    for (const own of [true, false]) {
+      machines = own ? { atlas: new Map([['/w/a.pdf', 'v:theirs']]) } : {}
+      disk.set('/w/a.pdf', 'v:a')
+      keepRows(chat, [file('/w/a.pdf', 9)])
+      await draw({ otherStores: [{ profile: 'atlas', ids: [], label: 'Atlas' }] })
+      sent = []
+      await press('More', rowOf('a.pdf'))
+      await press('Delete from Host…', host.querySelector('[role="menu"]')!)
+      await press('Delete from Host', sheet())
+      expect(sentTo('/files/delete').map(one => one.profile)).toEqual(['default'])
+      expect(sentTo('/files/check').map(one => one.profile)).toEqual(['default', 'atlas'])
+      expect(opensOn(chat)).toEqual([own ? 'a.pdf' : '(a.pdf)'])
+      expect(machines.atlas?.has('/w/a.pdf') ?? false).toBe(own)
+      unmount()
+      host.remove()
+    }
+  })
+
+  it('has Saved’s kept answer open the copy, also from a read asked before the delete', async () => {
+    const saved = file('/w/a.pdf', 9, { pinned_at: 10, kept_path: '/kept/a.pdf' })
+    const late = answerKeeper(pinsPath())
+    answerKeeper(pinsPath())({ ok: true, pins: [saved] })
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/a.pdf'] }, 'deleted')
+    const opens = () => parsePins(keptAnswer(pinsPath())).map(i => [i.exists, i.keptPath])
+    expect(opens()).toEqual([[false, '/kept/a.pdf']])
+    late({ ok: true, pins: [saved] })
+    expect(opens()).toEqual([[false, '/kept/a.pdf']])
+  })
+
   it('names what the check kept back also when everything sent went, and leaves it picked', async () => {
     lists.default!.push(file('/w/.env', 6))
     disk.set('/w/.env', 'v:e')
@@ -521,7 +622,7 @@ describe('the requests', () => {
       if (!path.includes('profile=')) throw new Error('busy')
     }
     const change = await changeRemoved(send, 'remove', [item(file('/w/a', 1))], [undefined, 'default', 'atlas'])
-    expect(change).toEqual({ taken: [{ profile: 'atlas', ids: ['/w/a'] }], failure: new Error('busy') })
+    expect(change).toEqual({ taken: [{ profile: 'atlas', ids: ['/w/a'] }], rest: [{ profile: 'default', ids: ['/w/a'] }], failure: new Error('busy') })
     expect(asked).toEqual([`${PLUGIN}/removed`, `${PLUGIN}/removed?profile=atlas`])
   })
 
@@ -535,6 +636,45 @@ describe('the requests', () => {
     bodies.length = 0
     expect((await undoRemoved(send, taken)).failure).toBeUndefined()
     expect(bodies).toEqual([{ restore: ['/w/a'] }, { restore: ['/w/a'], was: { '/w/a': 100 } }])
+  })
+
+  it('leaves the rows of a batch that wasn’t taken in the kept lists', async () => {
+    const rows = Array.from({ length: 250 }, (_, i) => file(`/w/${i}.pdf`, 1000 - i))
+    keepRows({}, rows)
+    let sends = 0
+    const send = async () => {
+      if (++sends === 2) throw new Error('busy')
+      return { ok: true }
+    }
+    const { taken, rest } = await changeRemoved(send, 'remove', rows.map(item), [undefined])
+    expect([taken, rest].map(all => all.map(one => one.ids.length))).toEqual([[200], [50]])
+    for (const one of taken) changeKeptLists(HERE, one, 'removed')
+    expect(opensOn({})).toEqual(rows.slice(200).map(row => (row.path as string).slice(3)))
+  })
+
+  it('puts a row back in the kept lists only when the host lists it again', () => {
+    // Out since 5: b came up again after that, a didn't.
+    keepRows({}, [file('/w/b.pdf', 6), file('/w/a.pdf', 5)])
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/a.pdf', '/w/b.pdf'] }, 'removed')
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/a.pdf', '/w/b.pdf'], was: { '/w/a.pdf': 5, '/w/b.pdf': 5 } }, 'restored')
+    expect(opensOn({})).toEqual(['b.pdf'])
+  })
+
+  it('changes an answer asked before a removal as it’s kept, and leaves one asked after it', () => {
+    const rows = { ok: true, items: [file('/w/a.pdf', 9), file('/w/b.pdf', 8)], next_before: null }
+    const chat = { sessionIds: ['s1'] }
+    const before = answerKeeper(listPath(chat))
+    const other = answerKeeper(listPath({ profile: 'atlas' }))
+    const undone = answerKeeper(listPath({}))
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/b.pdf'] }, 'removed')
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/b.pdf'] }, 'restored')
+    changeKeptLists(HERE, { profile: 'default', ids: ['/w/a.pdf'] }, 'removed')
+    before(rows)
+    other(rows)
+    undone(rows)
+    expect([chat, { profile: 'atlas' }, {}].map(opensOn)).toEqual([['b.pdf'], ['a.pdf', 'b.pdf'], ['b.pdf']])
+    answerKeeper(listPath(chat))(rows)
+    expect(opensOn(chat)).toEqual(['a.pdf', 'b.pdf'])
   })
 
   it('takes a check that isn’t an answer for no answer', async () => {

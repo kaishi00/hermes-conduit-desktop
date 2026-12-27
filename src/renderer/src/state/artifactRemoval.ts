@@ -8,7 +8,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { ARTIFACTS_PATH, parsePins, pinsPath, withProfile, type ArtifactItem } from './artifacts'
-import { changeKeptAnswers } from './keptAnswers'
+import { changeKeptAnswers, someKeptAnswer } from './keptAnswers'
 
 export const REMOVE_CAPABILITY = 'artifact-remove'
 export const DELETE_CAPABILITY = 'artifact-delete'
@@ -24,28 +24,33 @@ export const hostId = (item: ArtifactItem) => item.path ?? item.hostUrl ?? item.
 
 const chunks = <T>(all: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, (i + 1) * size))
 
-/** What one profile took: the ids sent, and when each one that was out already had been taken out. */
+/** Ids one profile is asked about, or took, and when each one that was out before had been taken out. */
 export interface Taken {
   profile: string
   ids: string[]
-  was?: unknown
+  was?: Record<string, number>
 }
 
-/** `failure`: the first one, when a profile didn't take it. */
+/** `rest`: what wasn't taken, to ask again; `failure`: the first reason why. */
 export interface Change {
   taken: Taken[]
+  rest: Taken[]
   failure?: unknown
 }
 
 async function changeEach(send: Send, action: 'remove' | 'restore', wanted: readonly Taken[]): Promise<Change> {
-  const change: Change = { taken: [] }
-  for (const { profile, ids, was } of wanted)
+  const change: Change = { taken: [], rest: [] }
+  for (const one of wanted) {
+    const { profile, ids, was } = one
     try {
-      const answer = (await send(withProfile(`${ARTIFACTS_PATH}/removed`, profile), { [action]: ids, ...(was ? { was } : {}) }, 20_000)) as { was?: unknown } | null
-      change.taken.push({ profile, ids, ...(answer?.was ? { was: answer.was } : {}) })
+      const answer = (await send(withProfile(`${ARTIFACTS_PATH}/removed`, profile), { [action]: ids, ...(was ? { was } : {}) }, 20_000)) as { was?: Record<string, number> } | null
+      const before = action === 'restore' ? was : answer?.was
+      change.taken.push({ profile, ids, ...(before ? { was: before } : {}) })
     } catch (e) {
+      change.rest.push(one)
       change.failure ??= e
     }
+  }
   return change
 }
 
@@ -62,26 +67,66 @@ export function changeRemoved(send: Send, action: 'remove' | 'restore', items: r
   )
 }
 
-/** Undoes a removal where it was taken, and only that one: what an earlier removal had taken out stays out. */
+/**
+ * Undoes a removal where it was taken, and only that one: what an earlier removal had taken out stays out. Also asks
+ * again for what an Undo or a Put Back left.
+ */
 export const undoRemoved = (send: Send, taken: readonly Taken[]): Promise<Change> => changeEach(send, 'restore', taken)
 
+/** What a list's kept answers must follow: a removal, one put back (`was` as `Taken` has it), or a delete. */
+export type KeptListChange = 'removed' | 'restored' | 'deleted'
+type KeptRow = { path?: string; url?: string; timestamp?: number; removed?: boolean } | null
+
 /**
- * Takes rows a removal or a delete changed out of every answer kept for the `profiles`' lists on the dashboard `host`:
- * the page's, and each chat's own. A list that shows removed or missing ones keeps them, marked. One left in would open
- * a list on a row that's gone until Hermes answers, or all the time without it.
+ * Changes the rows one profile took in every answer kept for its lists on the dashboard `host`: the page's, each chat's
+ * own, and Saved. One left as it was would open a list on a row that's gone until Hermes answers, or all the time
+ * without it. A removed row stays there, marked, and the lists leave it out (`parsePage`): so putting it back finds it.
  */
-export function changeKeptLists(host: string, profiles: readonly (string | undefined)[], ids: ReadonlySet<string>, how: 'removed' | 'deleted'): void {
-  const wanted = new Set(profiles.map(p => p ?? 'default'))
+export function changeKeptLists(host: string, { profile, ids, was }: Taken, how: KeptListChange): void {
+  const wanted = new Set(ids)
+  const idOf = (row: KeptRow) => row?.path ?? row?.url ?? ''
+  const changed = (row: KeptRow): KeptRow => {
+    if (!row || !wanted.has(idOf(row))) return row
+    if (how === 'deleted') return { ...row, exists: false } as KeptRow
+    if (how === 'removed') return { ...row, removed: true }
+    // Out since before this removal, unless it came up again after that (the host's own rule).
+    const before = was?.[idOf(row)]
+    if (before !== undefined && (row.timestamp ?? 0) <= before) return row
+    const { removed: _, ...back } = row
+    return back
+  }
   changeKeptAnswers(host, (path, value) => {
     const url = new URL(path, 'https://hermes')
-    const items = (value as { items?: unknown } | null)?.items
-    if (url.pathname !== ARTIFACTS_PATH || !wanted.has(url.searchParams.get('profile') ?? 'default') || !Array.isArray(items)) return undefined
-    const its = (row: { path?: string; url?: string } | null) => ids.has(row?.path ?? row?.url ?? '')
-    if (!items.some(its)) return undefined
-    const keeps = how === 'removed' ? url.searchParams.get('removed') === 'show' : url.searchParams.get('missing') !== 'hide'
-    const mark = how === 'removed' ? { removed: true } : { exists: false }
-    return { ...(value as object), items: keeps ? items.map(row => (its(row) ? { ...row, ...mark } : row)) : items.filter(row => !its(row)) }
+    if ((url.searchParams.get('profile') ?? 'default') !== profile) return undefined
+    const key = url.pathname === ARTIFACTS_PATH ? 'items' : url.pathname === pinsPath() && how === 'deleted' ? 'pins' : null
+    const rows = key && (value as Record<string, unknown> | null)?.[key]
+    if (!key || !Array.isArray(rows) || !rows.some(row => wanted.has(idOf(row as KeptRow)))) return undefined
+    return { ...(value as object), [key]: rows.map(changed) }
   })
+}
+
+/**
+ * The other `profiles` whose kept lists have a file at one of `paths`. On this host it's the file just deleted; on a
+ * machine of the profile's own it isn't, and only Hermes can say which (`goneIn`).
+ */
+export const keepersOf = (host: string, paths: readonly string[], profiles: readonly string[]): string[] =>
+  profiles.filter(profile =>
+    someKeptAnswer(host, (path, value) => {
+      const url = new URL(path, 'https://hermes')
+      const rows = (value as { items?: unknown; pins?: unknown } | null)?.[url.pathname === ARTIFACTS_PATH ? 'items' : 'pins']
+      if ((url.pathname !== ARTIFACTS_PATH && url.pathname !== pinsPath()) || (url.searchParams.get('profile') ?? 'default') !== profile) return false
+      return Array.isArray(rows) && rows.some((row: KeptRow) => !!row?.path && paths.includes(row.path))
+    })
+  )
+
+/** Which of `paths` the host no longer has where `profile` works. Changes nothing; one it can't say is left out. */
+export async function goneIn(send: Send, profile: string, paths: readonly string[]): Promise<string[]> {
+  const gone: string[] = []
+  for (const some of chunks(paths, FILES_AT_ONCE)) {
+    const rows = rowsOf(await send(withProfile(`${ARTIFACTS_PATH}/files/check`, profile), { ids: some }, 35_000), 'files')
+    gone.push(...some.filter(path => rows.get(path)?.refused === 'gone'))
+  }
+  return gone
 }
 
 /** Why a file stays, or how its delete went. */
