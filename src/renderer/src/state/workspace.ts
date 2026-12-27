@@ -48,7 +48,7 @@ export function partialNote(search: WorkspaceSearch): string | null {
   if (!search.truncated) return null
   return Math.max(search.names.length, new Set(search.matches.map(hit => hit.path)).size) >= MOST_LISTED
     ? t('Showing the first matches. Search for something more specific to find the rest.')
-    : t('This folder is too large to search in full. There may be matches deeper inside.')
+    : t('The search stopped before it reached the whole folder. There may be matches deeper inside.')
 }
 
 export interface FilePreview {

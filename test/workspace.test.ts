@@ -26,9 +26,9 @@ describe('the Folder', () => {
     const note = (names: unknown[], matches: unknown[], truncated: boolean) => partialNote(parseSearch({ names, matches, truncated }))
     expect(note([], [], false)).toBeNull()
     expect(note([], many(200), false)).toBeNull()
-    expect(note([], [], true)).toMatch(/too large to search in full/)
+    expect(note([], [], true)).toMatch(/stopped before it reached the whole folder/)
     // 199 files are 398 lines here: files are what the host counts.
-    expect(note([], many(199), true)).toMatch(/too large to search in full/)
+    expect(note([], many(199), true)).toMatch(/stopped before it reached the whole folder/)
     expect(note([], many(200), true)).toMatch(/first matches/)
     expect(note(many(200), [], true)).toMatch(/first matches/)
   })

@@ -52,13 +52,13 @@ const hit = { names: [{ name: 'needle.txt', path: '/r/needle.txt' }], matches: [
 it('says that a search which found nothing stopped early', async () => {
   const tree = await searched({ names: [], matches: [], truncated: true })
   expect(tree.textContent).toContain('No Results')
-  expect(tree.querySelector('[role=status]')?.textContent).toMatch(/too large to search in full/)
+  expect(tree.querySelector('[role=status]')?.textContent).toMatch(/stopped before it reached the whole folder/)
 })
 
 it('says so under a list that is only part of what there is', async () => {
   const tree = await searched({ ...hit, truncated: true })
   expect(tree.querySelectorAll('.ws-row')).toHaveLength(1)
-  expect(tree.lastElementChild?.textContent).toMatch(/too large to search in full/)
+  expect(tree.lastElementChild?.textContent).toMatch(/stopped before it reached the whole folder/)
   expect(tree.textContent).not.toContain('No Results')
 })
 
