@@ -117,7 +117,9 @@ export function installOverlayKeys(win: Window = window): () => void {
       if (menu && byPointer && !same) continue
       // A sheet that places the focus itself does so as it's drawn, or a moment later.
       if (menu) enter(overlay)
-      else win.setTimeout(() => open.includes(overlay) && open[open.length - 1] === overlay && enter(overlay), 0)
+      // On a slow machine that moment comes after the first presses of Tab: a keyboard that has gone through the
+      // sheet to what's deep, or is on its way out of there, is looked after below.
+      else win.setTimeout(() => open.includes(overlay) && open[open.length - 1] === overlay && !(deep && el.contains(deep)) && enter(overlay), 0)
     }
     const left = gone.filter(overlay => !fresh.some(el => boxOf(el) === overlay.box))
     if (left.length && nowhere()) giveBack(left[0]!.trail)
@@ -133,10 +135,10 @@ export function installOverlayKeys(win: Window = window): () => void {
     if (deep && front && !front.menu && !inside && !pressing && !closed(front.el) && front.el.contains(deep) && !el.closest(`${MODAL}, ${MENU}, ${APART}`)) {
       const stops = stopsOf(front.el)
       const back = (stops[0] === deep ? stops[stops.length - 1] : stops[0]) ?? front.el
-      deep = null
       // Unless it's what closes the sheet that put the focus there (Escape in a video): the sheet has gone by then.
       return void win.setTimeout(() => {
         if (doc.activeElement !== el) return
+        deep = null
         if (closed(front.el) || open[open.length - 1] !== front) took(el)
         else back.focus()
       }, 0)

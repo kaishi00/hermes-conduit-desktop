@@ -14,7 +14,10 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-const wait = () => new Promise(done => setTimeout(done, 5))
+/** Lets the timers set so far run, then those they set, and so on: by their order, so a slow machine changes nothing. */
+const wait = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise(done => setTimeout(done, 0))
+}
 const el = (id: string) => document.getElementById(id) as HTMLElement
 const at = () => (document.activeElement === document.body ? 'nowhere' : (document.activeElement as HTMLElement).id || document.activeElement!.textContent)
 function key(name: string, init: KeyboardEventInit = {}) {
@@ -221,10 +224,11 @@ describe('a sheet', () => {
   })
 
   describe('with a page’s frame, a video or a sound', () => {
+    const DEEP = ['<video id="deep" controls tabindex="0"></video>', '<audio id="deep" controls tabindex="0" style="display: block"></audio>', '<iframe id="deep" title="A page" tabindex="0"></iframe>']
     const viewer = (deep: string) =>
       add(`<div role="dialog" aria-modal="true" aria-label="A file" tabindex="-1"><button id="download">Download</button><button id="done">Done</button>${deep}</div>`)
 
-    it.each(['<video id="deep" controls tabindex="0"></video>', '<audio id="deep" controls tabindex="0" style="display: block"></audio>', '<iframe id="deep" title="A page" tabindex="0"></iframe>'])('counts it as a stop, and leaves Tab to it: %s', async deep => {
+    it.each(DEEP)('counts it as a stop, and leaves Tab to it: %s', async deep => {
       el('more').focus()
       viewer(deep)
       await wait()
@@ -234,6 +238,45 @@ describe('a sheet', () => {
       expect(key('Tab').defaultPrevented).toBe(false)
       expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(false)
       // Past its end, Electron goes on to the first button of the page.
+      el('more').focus()
+      await wait()
+      expect(at()).toBe('download')
+    })
+
+    it.each(DEEP)('sends back what left it while the viewer’s first focus is still to come: %s', async deep => {
+      el('more').focus()
+      const late: (() => void)[] = []
+      const timer = vi.spyOn(window, 'setTimeout').mockImplementationOnce(((run: () => void) => late.push(run)) as never)
+      const open = viewer(deep)
+      // The viewer is found, and its first focus set for later, before any timer runs.
+      await Promise.resolve()
+      timer.mockRestore()
+      expect(late).toHaveLength(1)
+      expect(at()).toBe('more')
+      el('download').focus()
+      key('Tab', { shiftKey: true })
+      expect(at()).toBe('deep')
+      el('more').focus()
+      late[0]!()
+      await wait()
+      expect(at()).toBe('download')
+      open.remove()
+      await wait()
+      expect(at()).toBe('more')
+    })
+
+    it('its first focus still to come doesn’t take the keyboard between a video and what’s behind it', async () => {
+      el('more').focus()
+      const late: (() => void)[] = []
+      const timer = vi.spyOn(window, 'setTimeout').mockImplementationOnce(((run: () => void) => late.push(run)) as never)
+      viewer(DEEP[0]!)
+      await Promise.resolve()
+      timer.mockRestore()
+      el('deep').focus()
+      // Past a video's last control Chromium has it nowhere for a moment.
+      el('deep').blur()
+      expect(at()).toBe('nowhere')
+      late[0]!()
       el('more').focus()
       await wait()
       expect(at()).toBe('download')
