@@ -474,8 +474,9 @@ function ProjectPage({
     })
   const lanes = (detail?.lanes ?? []).map(lane => ({ ...lane, chats: lane.chats.filter(chat => !isGuestPrivate([chat.id, chat.lineageRoot], guestChats.hidden)) })).filter(lane => lane.chats.length)
   // A chat that names no profile is the page's own.
+  const starterOf = (chat: ProjectChat) => guestStarterLine(withGuestStarter({ ...chat, profile: chat.profile ?? pinsProfile ?? undefined }, guestChats))
   const chatLine = (chat: ProjectChat) =>
-    [guestStarterLine(withGuestStarter({ ...chat, profile: chat.profile ?? pinsProfile ?? undefined }, guestChats)), chat.preview !== chat.title ? chat.preview : null].filter(Boolean).join(' · ')
+    [starterOf(chat), chat.preview !== chat.title ? chat.preview : null].filter(Boolean).join(' · ')
   return (
     <section className="chatlist projects" aria-label={project.title}>
       <div className="chatlist-head">
@@ -546,6 +547,7 @@ function ProjectPage({
                       key={chat.id}
                       className="row"
                       aria-current={chat.id === selectedId ? 'true' : undefined}
+                      aria-description={(runningIds?.has(chat.id) && starterOf(chat)) || undefined}
                       onClick={() => onSelect(chat)}
                       onContextMenu={
                         menuFor

@@ -369,7 +369,12 @@ export function useGuestChats(connected: boolean, host: string, http: GuestsHttp
           answered = mine
           setRead({ host, chats: { hidden: list.privateSessions, starters: list.starters } })
         },
-        () => undefined
+        (error: { code?: number } | null) => {
+          // A plugin without guests now: nothing it said before still holds. Any other failure keeps the last answer.
+          if (!live || mine < answered || error?.code !== 404) return
+          answered = mine
+          setRead({ host, chats: NO_GUEST_CHATS })
+        }
       )
     }
     ask()

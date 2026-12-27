@@ -182,9 +182,17 @@ describe('guests client', () => {
     answers[0]!.resolve(list('Mei'))
     await settle()
     expect(hook.result().starters.get('s1')?.name).toBe('Mei Lin')
+    refreshGuestChats()
+    answers[2]!.reject(new Error('offline'))
+    await settle()
+    expect(hook.result().starters.size).toBe(1)
+    refreshGuestChats()
+    answers[3]!.reject(Object.assign(new Error('gone'), { code: 404 }))
+    await settle()
+    expect(hook.result().starters.size).toBe(0)
     hook.unmount()
     refreshGuestChats()
-    expect(answers).toHaveLength(2)
+    expect(answers).toHaveLength(4)
   })
 
   it('private sessions left out of the chat list', () => {
