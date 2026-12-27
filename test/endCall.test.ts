@@ -139,6 +139,45 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(ends()).toBe(1)
   })
 
+  it('waits a while longer while the request is still being put right', () => {
+    vi.useFakeTimers()
+    let ends = 0
+    let held = true
+    const leave = new LeaveTaking(() => ends++, () => held)
+    leave.start()
+    leave.modelFinished()
+    vi.advanceTimersByTime(4000)
+    expect(ends).toBe(0)
+    held = false
+    vi.advanceTimersByTime(200)
+    expect(ends).toBe(1)
+    held = true
+    leave.start()
+    leave.modelFinished()
+    vi.advanceTimersByTime(18_200)
+    expect(ends).toBe(2)
+  })
+
+  it('never ends in another drop: silence leaves the goodbye standing, other words take it back', () => {
+    const { leave, ends, wait } = start()
+    leave.modelFinished()
+    leave.pause()
+    leave.modelFinished()
+    wait(60_000)
+    expect(ends()).toBe(0)
+    leave.resume()
+    wait(14_900)
+    expect(ends()).toBe(0)
+    wait(100)
+    expect(ends()).toBe(1)
+    leave.start()
+    leave.pause()
+    leave.cancel()
+    leave.resume()
+    wait(60_000)
+    expect(ends()).toBe(1)
+  })
+
   it('never waits long for a model that says nothing or work that takes long', () => {
     for (const handed of [true, false]) {
       const { leave, ends, wait } = start()

@@ -418,7 +418,8 @@ export function GptLiveCall({
         } catch {
           // The peer closed: it's due again on the next session.
         }
-        if (!sent) claim.current.notSent()
+        if (sent) leaving.current.modelSpeaks()
+        else claim.current.notSent()
       }
     }, 250)
     return () => window.clearInterval(timer)
@@ -442,6 +443,7 @@ export function GptLiveCall({
   const teardown = () => {
     memory.current?.stop()
     gap.current.cancel()
+    leaving.current.cancel()
     clearEarly()
     clearHeld()
     held.current = []
@@ -509,7 +511,7 @@ export function GptLiveCall({
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
   /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
-  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall()))
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const heldTimer = useRef(0)
   const clearHeld = () => {
     window.clearTimeout(heldTimer.current)
@@ -872,7 +874,7 @@ export function GptLiveCall({
               userFinished(said, words.current.open, gapAt.current)
               if (asksToEndCall(last ?? '')) leaving.current.start()
               else leaving.current.cancel()
-            }
+            } else leaving.current.resume()
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
             if (ending.current) return
@@ -922,6 +924,8 @@ export function GptLiveCall({
           answers.current.input(true)
           closeLine('user', event.transcript)
           const final = event.transcript.trim() || words.current.open.trim()
+          // A turn can come whole, with no pieces before it.
+          if (final) leaving.current.cancel()
           const retry = delegatedTurn.current.retry(final)
           const before = handedOver.current.finish()
           if (delegatedTurn.current.userDone()) {
@@ -1088,6 +1092,7 @@ export function GptLiveCall({
       // A reconnect's own session whose connection failed before it started is one more failed attempt.
       if (rejoining.current && !sessionUp.current) return retry(attempting, t('The GPT-Live connection was lost.'))
       closePeer()
+      leaving.current.pause()
       // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
       if (gap.current.begin(mic.current)) {
         playDropCue()

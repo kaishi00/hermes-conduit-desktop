@@ -407,6 +407,7 @@ export function LocalLiveCall({
 
   const teardown = () => {
     gap.current.cancel()
+    leaving.current.cancel()
     save()
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
@@ -477,11 +478,12 @@ export function LocalLiveCall({
   // either mode it's the next turn, so Hermes answers it when it answers each turn.
   const gap = useRef(new CallGap(profile))
   /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
-  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall()))
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const deliverGap = () => {
-    if (!gap.current.pending) return
+    if (!gap.current.pending) return leaving.current.resume()
     void gap.current.finish().then(words => {
-      if (!words || ended.current || ending.current) return
+      if (ended.current || ending.current) return
+      if (!words) return void (ready.current && leaving.current.resume())
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
@@ -970,6 +972,7 @@ export function LocalLiveCall({
         if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
+        leaving.current.modelSpeaks()
         respond()
       }
     }, 200)
@@ -1048,6 +1051,7 @@ export function LocalLiveCall({
         gate.current.replyEnded()
         keepHeard()
         setPhase('reconnecting')
+        leaving.current.pause()
         if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }

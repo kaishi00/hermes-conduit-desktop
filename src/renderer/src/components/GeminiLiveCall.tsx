@@ -375,14 +375,16 @@ export function GeminiLiveCall({
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874).
   const gap = useRef(new CallGap(profile))
   /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
-  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall()))
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const dropped = () => {
+    leaving.current.pause()
     if (gap.current.begin(mic.current)) playDropCue()
   }
   const deliverGap = () => {
-    if (!gap.current.pending) return
+    if (!gap.current.pending) return leaving.current.resume()
     void gap.current.finish().then(words => {
-      if (!words || ended.current || ending.current) return
+      if (ended.current || ending.current) return
+      if (!words) return void (ready.current && leaving.current.resume())
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current || !socket.current) return gap.current.carry(words)
       keep('user', words)
@@ -438,6 +440,7 @@ export function GeminiLiveCall({
   const teardown = () => {
     save()
     gap.current.cancel()
+    leaving.current.cancel()
     // Every connection the call owns closes, as on the phone: the live one and a GoAway's next one, open or in setup.
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
@@ -781,6 +784,7 @@ export function GeminiLiveCall({
         if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
+        leaving.current.modelSpeaks()
       }
     }, 200)
     return () => window.clearInterval(timer)

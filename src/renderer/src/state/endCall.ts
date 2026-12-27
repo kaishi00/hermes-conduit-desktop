@@ -129,18 +129,39 @@ export class LeaveTaking {
   // The handoffs whose answer is still to come: one answered, or cancelled, says nothing of the others.
   private owed = new Set<string>()
 
-  constructor(private readonly end: () => void) {}
+  private paused = false
+
+  /**
+   * `held`: their request is still being put right (the model spoke of work it never handed over), which gets a while
+   * longer.
+   */
+  constructor(private readonly end: () => void, private readonly held: () => boolean = () => false) {}
 
   start(): void {
     this.leaving = true
+    this.paused = false
     this.owed.clear()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
   /** They said something else, or the call is ending already. */
   cancel(): void {
-    this.leaving = false
+    this.leaving = this.paused = false
+    this.owed.clear()
     window.clearTimeout(this.timer)
+  }
+
+  /** The connection dropped again: they may say something else meanwhile. */
+  pause(): void {
+    this.paused = this.leaving
+    window.clearTimeout(this.timer)
+  }
+
+  /** It's back, and they said nothing: the goodbye stands. */
+  resume(): void {
+    if (!this.paused) return
+    this.paused = false
+    this.wait(LeaveTaking.ANSWER_MS)
   }
 
   modelSpeaks(): void {
@@ -164,12 +185,18 @@ export class LeaveTaking {
   }
 
   private wait(ms: number): void {
-    if (!this.leaving) return
+    if (!this.leaving || this.paused) return
     window.clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => {
+    const latest = Date.now() + ms + LeaveTaking.ANSWER_MS
+    const due = () => {
+      if (this.held() && Date.now() < latest) {
+        this.timer = window.setTimeout(due, 200)
+        return
+      }
       this.leaving = false
       this.end()
-    }, ms)
+    }
+    this.timer = window.setTimeout(due, ms)
   }
 }
 

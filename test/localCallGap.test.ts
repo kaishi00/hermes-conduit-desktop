@@ -120,7 +120,7 @@ const mount = async () => {
 }
 
 // The waits of LeaveTaking, short.
-beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 2000 }))
+beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 }))
 const quiet = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 120))))
 
 const hear = async (event: Live) => {
