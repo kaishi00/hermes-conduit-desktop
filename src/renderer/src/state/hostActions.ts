@@ -344,6 +344,7 @@ export async function runUpdate(run: Runner, progress: (s: UpdateState) => void,
         const end = run.now() + GATEWAY_BACK_LIMIT
         await look()
         while (evidence?.comingBack && run.live() && run.now() < end) {
+          progress({ kind: 'updating', step: 'restarting', detail: line })
           await run.sleep(run.pollMs ?? 1500)
           await look()
         }
