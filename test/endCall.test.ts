@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LANGUAGES, setLanguage } from '../src/shared/i18n'
-import { asksToEndCall, LastUtterance, mayGoOnToHangUp, tailEndsCall } from '../src/renderer/src/state/endCall'
+import { asksToEndCall, LastUtterance, LeaveTaking, mayGoOnToHangUp, tailEndsCall } from '../src/renderer/src/state/endCall'
 
 // The phone's lists: ConduitTests/VoiceSpokenControlTests.swift (matchesSpokenCommand, asksToEndCall).
 
@@ -80,5 +81,120 @@ describe('LastUtterance', () => {
     last.heard('Hang up')
     expect(last.ends).toBe(true)
     expect(last.answered()).toBe(true)
+  })
+})
+
+describe('a goodbye said after a request, once the call is back', () => {
+  const start = () => {
+    vi.useFakeTimers()
+    let ends = 0
+    const leave = new LeaveTaking(() => ends++)
+    leave.start()
+    return { leave, ends: () => ends, wait: (ms: number) => vi.advanceTimersByTime(ms) }
+  }
+  afterEach(() => vi.useRealTimers())
+
+  it('ends once the model is done and quiet', () => {
+    const { leave, ends, wait } = start()
+    leave.modelSpeaks()
+    leave.modelFinished()
+    wait(2900)
+    expect(ends()).toBe(0)
+    wait(100)
+    expect(ends()).toBe(1)
+    leave.modelFinished()
+    wait(60_000)
+    expect(ends()).toBe(1)
+  })
+
+  it('waits for the answer to work handed over before or after the first turn ended', () => {
+    for (const before of [true, false]) {
+      const { leave, ends, wait } = start()
+      if (before) leave.handedOver('a')
+      leave.modelFinished()
+      wait(2000)
+      if (!before) leave.handedOver('a')
+      wait(10_000)
+      expect(ends()).toBe(0)
+      leave.told('a')
+      leave.modelSpeaks()
+      leave.modelFinished()
+      wait(3000)
+      expect(ends()).toBe(1)
+    }
+  })
+
+  it('waits for one answer still owed when another request was answered or cancelled', () => {
+    const { leave, ends, wait } = start()
+    leave.handedOver('chat')
+    leave.handedOver('job')
+    leave.told('job')
+    leave.told('job')
+    leave.modelFinished()
+    wait(10_000)
+    expect(ends()).toBe(0)
+    leave.told('chat')
+    leave.modelFinished()
+    wait(3000)
+    expect(ends()).toBe(1)
+  })
+
+  it('waits a while longer while the request is still being put right', () => {
+    vi.useFakeTimers()
+    let ends = 0
+    let held = true
+    const leave = new LeaveTaking(() => ends++, () => held)
+    leave.start()
+    leave.modelFinished()
+    vi.advanceTimersByTime(4000)
+    expect(ends).toBe(0)
+    held = false
+    vi.advanceTimersByTime(200)
+    expect(ends).toBe(1)
+    held = true
+    leave.start()
+    leave.modelFinished()
+    vi.advanceTimersByTime(18_200)
+    expect(ends).toBe(2)
+  })
+
+  it('never ends in another drop: silence leaves the goodbye standing, other words take it back', () => {
+    const { leave, ends, wait } = start()
+    leave.modelFinished()
+    leave.pause()
+    leave.modelFinished()
+    wait(60_000)
+    expect(ends()).toBe(0)
+    leave.resume()
+    wait(14_900)
+    expect(ends()).toBe(0)
+    wait(100)
+    expect(ends()).toBe(1)
+    leave.start()
+    leave.pause()
+    leave.cancel()
+    leave.resume()
+    wait(60_000)
+    expect(ends()).toBe(1)
+  })
+
+  it('never waits long for a model that says nothing or work that takes long', () => {
+    for (const handed of [true, false]) {
+      const { leave, ends, wait } = start()
+      if (handed) leave.handedOver('a')
+      wait(14_900)
+      expect(ends()).toBe(0)
+      wait(100)
+      expect(ends()).toBe(1)
+    }
+  })
+
+  it('stays on when they say something else, and does nothing on any other call', () => {
+    const { leave, ends, wait } = start()
+    leave.cancel()
+    leave.modelFinished()
+    leave.told('a')
+    wait(60_000)
+    expect(ends()).toBe(0)
   })
 })

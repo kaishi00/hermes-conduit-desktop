@@ -349,6 +349,15 @@ describe('a message with files into a running turn', () => {
     expect(hook.result().queue.map(row => [row.text, row.starting === true])).toEqual([['see this', false]])
   })
 
+  it('one whose answer was lost shows as waiting when Hermes has it after all, its words being back in the composer', async () => {
+    const hook = await runningChat()
+    answers['prompt.submit'] = { ok: false, error: 'request timed out: prompt.submit' }
+    expect(await say(hook)).toBe(false)
+    const input_id = sent('prompt.submit')[0]?.params.submission_id
+    act(() => listeners.forEach(l => l({ type: 'session.info', session_id: 'live-a', payload: { running: true, pending: [RUNNING, { admission_id: 'adm-1', input_id, text: 'see this', status: 'queued', sequence: 2 }] } })))
+    expect(hook.result().queue.filter(row => row.status === 'queued').map(row => [row.text, row.starting === true])).toEqual([['see this', false]])
+  })
+
   it('two sent quickly are both held back while Hermes ends the reply, the first not shown as queued', async () => {
     const hook = await runningChat()
     const inputs: unknown[] = []

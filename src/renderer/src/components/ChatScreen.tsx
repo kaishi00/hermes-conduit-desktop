@@ -230,9 +230,6 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const roster = useBots(connected, host, { withSessions: false })
   const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   const profile = currentBotProfile(request.profile, rosterAll)
-  // Hermes titles every Bot Chat "Bot Chat": a compacted chat opened by an older id is still the bot's own
-  // (desktop#2586 leftovers), so the window marks it read as its Bot Chat.
-  const botChat = request.botChat === true || isBotChatTitle(request.title)
   const docked = request.docked === true
   useDashboardProfiles(status.phase, status.url)
   // A chat in a window of its own shows its bot's own background, if it has one (desktop#1265); a docked one is the main window's pane.
@@ -287,7 +284,10 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     removeNote,
     setFolder,
     compressing
-  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, botChat, undefined, host, undefined, undefined, undefined, request.profile)
+  } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, request.botChat === true, undefined, host, undefined, undefined, undefined, request.profile)
+  // Hermes titles every Bot Chat "Bot Chat": a compacted one opened by an older id is still the bot's own (desktop#2586
+  // leftovers). By the title Hermes gives as it opens, never the request's, which can be the chat's first message.
+  const botChat = request.botChat === true || isBotChatTitle(chat.title)
   // A chat drawn in a window's side panel notifies from its own screen; the main window's notifier asks
   // state/panelChat.ts and stays quiet for it, so the same question isn't shown twice.
   useEffect(() => {

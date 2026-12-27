@@ -84,6 +84,7 @@ import { forwardedRow, type LiveWork } from './liveWork'
 import { discardTurnSurface, pluginServes, reportTurnSurface, stillShown, turnSurfaceNotSent, turnSurfaceSent, turnSurfaceToHandOver, type TurnSend } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
+import { REPLACED_PATH, tellReplacedChat } from './newChatReset'
 import { authorityModelPick, moveChat } from './chatActions'
 import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressedSession, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
@@ -977,6 +978,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    */
   const sendRpc = useMemo(() => pinnedRpc(host || undefined), [host])
   const sendHttp = useMemo(() => pinnedHttp(host || undefined), [host])
+  /** The new chat's draft (`draft` in makeSession is its picks). */
+  const draftId = draft
   /** A new chat's session, made on its first send or command. */
   const makeSession = useCallback(async (): Promise<{ sid: string; storedId: string | null }> => {
     const params: Record<string, unknown> = sessionAuthority ? { source: 'gui' } : { cols: 96, source: 'desktop' }
@@ -1031,8 +1034,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
       if (liveId.current !== sid) throw new ChatMovedOn()
     }
+    // Before the first message, so what a plugin puts in the chat /new opened comes ahead of it.
+    await tellReplacedChat(sendHttp, dashboardProfilePath(REPLACED_PATH, profile), draftId, sid)
+    if (liveId.current !== sid) throw new ChatMovedOn()
     return { sid, storedId }
-  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc])
+  }, [profile, sessionAuthority, botChat, folder, dispatch, sendRpc, sendHttp, draftId])
   /**
    * A new chat's session, made on its first send or command. A create still out is the chat's own
    * first message being made: a second send waits for the same session rather than making one of
@@ -1401,6 +1407,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       let held: string[] = []
       // What the turn-surface report took, for the chat it was made in (a reap-resume may change `sid` after).
       let reported: { sid: string; text: string; send: TurnSend | null } | null = null
+      /** This message in `nextUp`, taken out when its words go back to the composer: it stops nothing then. */
+      let stopping: string | null = null
+      const notNext = () => stopping && setNextUp(sends => sends.filter(id => id !== stopping))
       try {
         let createdStoredId: string | null = null
         if (!sid) {
@@ -1518,6 +1527,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (stops) {
           params.interrupt_admission_id = stops
           const mine = params.submission_id as string
+          stopping = mine
           setNextUp(sends => [...sends.slice(-7), mine])
         }
         await continueConnection(sid)
@@ -1664,6 +1674,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!options.takeOver && !takesOverAutomatically()) {
             // The words go back to the composer and the offer says why; Take over sends them.
             setTakeover({ surface, busy: false })
+            notNext()
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             if (held.length) await releaseHeldImages(sendRpc, sid, profile, held)
             dispatch({ type: 'withdrawn', key })
@@ -1679,6 +1690,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           if (!end) {
             // The takeover was left: the message didn't go, and its marks stay on the page. The plugin forgets
             // its report too, as for the offer: Hermes never had these words (#899).
+            notNext()
             discardTurnSurface(reportedFor, reportedText, e, surfaceSend)
             return false
           }
@@ -1693,6 +1705,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         setTakeover(null)
         return createdStoredId
       } catch (e) {
+        notNext()
         // The words go back to the composer; the chat now open gets nothing.
         if (e instanceof ChatMovedOn) return false
         // Under the chat the report was made in, which a reap-resume may have replaced since (#899).

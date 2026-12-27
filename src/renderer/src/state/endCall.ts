@@ -117,6 +117,90 @@ export class HandedOverWords {
 }
 
 /**
+ * They asked for something and then said goodbye, in two drops of the connection: the call ends once the model is
+ * done with the request. Its first finished turn may only be "Sure.", said before it hands the request over, so the
+ * call waits for quiet, and for the answer to what was handed over, but never long: Hermes' later answer is in the chat.
+ */
+export class LeaveTaking {
+  static readonly QUIET_MS = 3000
+  static readonly ANSWER_MS = 15_000
+  private timer = 0
+  private leaving = false
+  // The handoffs whose answer is still to come: one answered, or cancelled, says nothing of the others.
+  private owed = new Set<string>()
+
+  private paused = false
+
+  /**
+   * `held`: their request is still being put right (the model spoke of work it never handed over), which gets a while
+   * longer.
+   */
+  constructor(private readonly end: () => void, private readonly held: () => boolean = () => false) {}
+
+  start(): void {
+    this.leaving = true
+    this.paused = false
+    this.owed.clear()
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** They said something else, or the call is ending already. */
+  cancel(): void {
+    this.leaving = this.paused = false
+    this.owed.clear()
+    window.clearTimeout(this.timer)
+  }
+
+  /** The connection dropped again: they may say something else meanwhile. */
+  pause(): void {
+    this.paused = this.leaving
+    window.clearTimeout(this.timer)
+  }
+
+  /** It's back, and they said nothing: the goodbye stands. */
+  resume(): void {
+    if (!this.paused) return
+    this.paused = false
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  modelSpeaks(): void {
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** The model handed work over: what it says before the answer doesn't end the call. */
+  handedOver(id: string): void {
+    this.owed.add(id)
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  /** The model was given that one's answer. */
+  told(id: string): void {
+    this.owed.delete(id)
+    this.wait(LeaveTaking.ANSWER_MS)
+  }
+
+  modelFinished(): void {
+    this.wait(this.owed.size ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS)
+  }
+
+  private wait(ms: number): void {
+    if (!this.leaving || this.paused) return
+    window.clearTimeout(this.timer)
+    const latest = Date.now() + ms + LeaveTaking.ANSWER_MS
+    const due = () => {
+      if (this.held() && Date.now() < latest) {
+        this.timer = window.setTimeout(due, 200)
+        return
+      }
+      this.leaving = false
+      this.end()
+    }
+    this.timer = window.setTimeout(due, ms)
+  }
+}
+
+/**
  * What the user said last on a call whose transcript comes in pieces, for a goodbye the model doesn't act on.
  * A pause isn't an end ("Hang up… the coat"): the words count once the model answered them, or once they read as
  * finished and it's quiet.

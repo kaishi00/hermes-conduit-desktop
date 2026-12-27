@@ -2,6 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LeaveTaking } from '../src/renderer/src/state/endCall'
+import { ASK_THREAD_CLAIM_NOTE } from '../src/renderer/src/state/liveWorkClaim'
 import { settle } from './hookHarness'
 
 // Issue 3874, desktop#1230: Gemini and Qwen Live keep the words said while the call reconnects, as GPT-Live's
@@ -105,7 +107,9 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers())
 
-const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
+let asked: string[] = []
+beforeEach(() => (asked = []))
+const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: (words: string) => void asked.push(words), running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
 
 const mount = async (provider: 'gemini' | 'qwen' = 'gemini') => {
   const path = '../src/renderer/src/components/GeminiLiveCall.tsx'
@@ -115,6 +119,10 @@ const mount = async (provider: 'gemini' | 'qwen' = 'gemini') => {
   for (let i = 0; i < 6; i++) await settle()
   return { root }
 }
+
+// The waits of LeaveTaking, short.
+beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 }))
+const quiet = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 120))))
 
 const hear = async (event: Live) => {
   act(() => listener?.(event))
@@ -245,11 +253,77 @@ describe('a Gemini Live call that drops (desktop#1230)', () => {
       expect(transcribed).toEqual(['audio/webm', 'audio/webm'])
       expect(sentTo('live-3')).toContain('take the next exit')
       expect(muted).toBe(false)
+      // "Sure." is a turn of its own: the request is handed over after it, and still goes.
       await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
+      await hear(frame({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_thread', args: { request: 'Take the next exit' } }, { id: 'c2', name: 'list_jobs', args: {} }] } }, 'live-3'))
+      await quiet()
+      expect(muted).toBe(false)
+      await act(async () => void (await vi.waitFor(() => expect(asked).toEqual(['Take the next exit']), { timeout: 4000 })))
+      // The other call it made at once is answered already. That says nothing of this one.
+      expect(sentTo('live-3')).toContain('list_jobs')
+      // Hermes is still on it: the call waits for the answer, but not for long.
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
+      await quiet()
+      expect(muted).toBe(false)
+      Object.assign(LeaveTaking, { ANSWER_MS: 60 })
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
+      await quiet()
       expect(muted).toBe(true)
       act(() => root.unmount())
     })
   })
+})
+
+describe('a Gemini Live call leaving after a request and a goodbye in two drops', () => {
+  const drop = async (from: string, to: string) => {
+    await hear({ type: 'close', id: from, code: 1006, reason: '' })
+    await hear({ type: 'open', id: to })
+    await hear(frame({ setupComplete: {} }, to))
+  }
+  const leaving = async (...then: string[]) => {
+    answers = ['take the next exit', 'Goodbye.', ...then]
+    holds = 1
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ setupComplete: {} }, 'live-1'))
+    await drop('live-1', 'live-2')
+    await hear({ type: 'close', id: 'live-2', code: 1006, reason: '' })
+    await act(async () => release?.('take the next exit'))
+    for (let i = 0; i < 6; i++) await settle()
+    await hear({ type: 'open', id: 'live-3' })
+    await hear(frame({ setupComplete: {} }, 'live-3'))
+    expect(sentTo('live-3')).toContain('take the next exit')
+    return root
+  }
+
+  it('stays on when they say something else in a third drop', async () => {
+    await withRecorder(async () => {
+      const root = await leaving('wait, one more thing')
+      Object.assign(LeaveTaking, { QUIET_MS: 400 })
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
+      await hear({ type: 'close', id: 'live-3', code: 1006, reason: '' })
+      await act(async () => void (await new Promise(resolve => setTimeout(resolve, 700))))
+      expect(muted).toBe(false)
+      await hear({ type: 'open', id: 'live-4' })
+      await hear(frame({ setupComplete: {} }, 'live-4'))
+      expect(sentTo('live-4')).toContain('one more thing')
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-4'))
+      await act(async () => void (await new Promise(resolve => setTimeout(resolve, 700))))
+      expect(muted).toBe(false)
+      act(() => root.unmount())
+    })
+  })
+
+  it('has the model told that nothing ran before the call ends, when it only spoke of the work', async () => {
+    await withRecorder(async () => {
+      const root = await leaving()
+      await hear(frame({ serverContent: { outputTranscription: { text: "On it. I'll send that to Hermes now." } } }, 'live-3'))
+      await hear(frame({ serverContent: { turnComplete: true } }, 'live-3'))
+      await act(async () => void (await vi.waitFor(() => expect(sentTo('live-3')).toContain(JSON.stringify(ASK_THREAD_CLAIM_NOTE).slice(1, -1)), { timeout: 8000 })))
+      expect(muted).toBe(false)
+      act(() => root.unmount())
+    })
+  }, 15_000)
 })
 
 describe('a Qwen Live call that drops (desktop#1230)', () => {

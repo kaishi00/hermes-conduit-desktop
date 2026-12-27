@@ -370,11 +370,18 @@ interface HostActions {
   host: string
   update: UpdateState
   restart: RestartState
+  /** When (`restartMark`) the last restart that is back was asked for; 0 for none. What changed on the host before then is loaded. */
+  restartedFrom: number
   /** The host's version from its last check or update, kept when a dismissed row clears the check. */
   version?: string
 }
 
-let current: HostActions = { host: '', update: { kind: 'idle' }, restart: { kind: 'idle' } }
+let current: HostActions = { host: '', update: { kind: 'idle' }, restart: { kind: 'idle' }, restartedFrom: 0 }
+let marks = 0
+
+/** Puts a plugin change and a restart in order, whichever part of the window each came from. */
+export const restartMark = () => ++marks
+
 const listeners = new Set<() => void>()
 let runs = 0
 
@@ -395,7 +402,7 @@ export function useHostActions(host: string): HostActions {
     },
     () => current
   )
-  return shown.host === host ? shown : { host, update: { kind: 'idle' }, restart: { kind: 'idle' } }
+  return shown.host === host ? shown : { host, update: { kind: 'idle' }, restart: { kind: 'idle' }, restartedFrom: 0 }
 }
 
 /** The window's actions as they stand, for tests. */
@@ -432,7 +439,7 @@ function runner(host: string, request: Runner['request'], onScreen: () => string
 }
 
 function claim(host: string) {
-  if (current.host !== host) current = { host, update: { kind: 'idle' }, restart: { kind: 'idle' } }
+  if (current.host !== host) current = { host, update: { kind: 'idle' }, restart: { kind: 'idle' }, restartedFrom: 0 }
 }
 
 /**
@@ -482,8 +489,9 @@ export async function startRestart(host: string, request: Runner['request'], onS
   if (!onScreenFor(host, onScreen) || hostBusy(host)) return
   claim(host)
   const run = runner(host, request, onScreen)
+  const asked = restartMark()
   const outcome = await runRestart(run, state => run.live() && set({ restart: state }))
-  if (run.live()) set({ restart: outcome })
+  if (run.live()) set({ restart: outcome, ...(outcome.kind === 'restarted' ? { restartedFrom: asked } : {}) })
   else if (run.left()) set({ restart: { kind: 'idle' } })
 }
 

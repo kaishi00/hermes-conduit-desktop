@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { pinnedHttp, pinnedRpc } from '../gateway'
 import { scoped } from './capabilities'
+import { restartMark } from './hostActions'
 import { managePlugins, parseUpdate } from './plugins'
 import { waitForAction } from './skillHub'
 import {
@@ -36,7 +37,8 @@ interface State {
   runs: Record<string, PluginRun>
   /** One plugin update at a time: a batch, or one whose lines were accepted, is on its way. */
   pluginsUpdating: boolean
-  restart: boolean
+  /** When an update that waits for the gateway's restart last landed (`restartMark`). */
+  restart: number | null
 }
 
 const EMPTY: State = {
@@ -47,7 +49,7 @@ const EMPTY: State = {
   plugins: { kind: 'idle' },
   runs: {},
   pluginsUpdating: false,
-  restart: false
+  restart: null
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -156,7 +158,7 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
         if (outcome.kind === 'consent') set({ kind: 'approval', lines: outcome.lines })
         else if (outcome.kind === 'upToDate') set({ kind: 'upToDate' })
         else {
-          set({ kind: 'updated' }, outcome.restart ? { restart: true } : {})
+          set({ kind: 'updated' }, outcome.restart ? { restart: restartMark() } : {})
           if (generation.current === mine) changed.current.onPlugins()
         }
       } catch (e) {
@@ -191,12 +193,10 @@ export function useUpdateCheck({ profile, host, onSkills, onPlugins }: { profile
     [runAll]
   )
 
-  const restarted = useCallback(() => put(generation.current, { restart: false }), [put])
-
   const { hub, plugins } = state
   const updating = state.hubUpdating || state.pluginsUpdating
   const checking = hub.kind === 'checking' || plugins.kind === 'checking'
   /** A half of the check failed, or the hub couldn't ask one of its catalogs. */
   const checkFailed = hub.kind === 'failed' || plugins.kind === 'failed' || (hub.kind === 'found' && hub.found.problems.length > 0)
-  return { ...state, updating, checking, checkFailed, check, updateHub, updatePlugins, approve, restarted }
+  return { ...state, updating, checking, checkFailed, check, updateHub, updatePlugins, approve }
 }

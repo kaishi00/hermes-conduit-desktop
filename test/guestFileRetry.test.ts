@@ -18,6 +18,8 @@ let answers: ((outcome: Outcome) => void)[] = []
   cancelViewHostFile: () => undefined
 }
 
+const keysPath = '../src/renderer/src/state/overlayKeys'
+let uninstall: () => void
 const mediaPath = '../src/renderer/src/components/guest/GuestMedia.tsx'
 let GuestFiles: never
 beforeAll(async () => {
@@ -45,15 +47,18 @@ async function draw(kind: string, name: string) {
   await wait()
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   answers = []
+  const { installOverlayKeys } = (await import(/* @vite-ignore */ keysPath)) as { installOverlayKeys: () => () => void }
+  uninstall = installOverlayKeys()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
+  uninstall()
   host.remove()
 })
 
@@ -162,8 +167,12 @@ describe('a guest’s file that failed', () => {
     expect(note()).toBe(null)
     expect(alert()).toBe(null)
     expect(row.isConnected).toBe(true)
-    const viewer = document.querySelector('[role="dialog"][aria-label="plan.pdf"]')!
-    act(() => [...viewer.querySelectorAll('button')].find(button => button.textContent === 'Done')!.click())
+    const viewer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="plan.pdf"]')!
+    expect(document.activeElement).toBe(viewer)
+    const done = [...viewer.querySelectorAll('button')].find(button => button.textContent === 'Done')!
+    done.focus()
+    act(() => done.click())
+    await wait()
     await wait()
     expect(document.querySelector('[role="dialog"]')).toBe(null)
     expect(document.activeElement).toBe(row)

@@ -6,6 +6,7 @@ import type { CallResume } from '../src/renderer/src/state/voiceSave'
 import { gptLiveMemory } from '../src/renderer/src/state/gptLiveMemory'
 import { settle } from './hookHarness'
 import { NOTHING_TO_SEND, REJOIN_NOTE } from '../src/renderer/src/state/gptLive'
+import { LeaveTaking } from '../src/renderer/src/state/endCall'
 
 // Issue 3874: a GPT-Live call whose connection drops opens a new session for the same call, with the call so far.
 
@@ -290,13 +291,19 @@ describe('a GPT-Live call that drops (issue 3874)', () => {
       for (let i = 0; i < 6; i++) await settle()
       expect(said(channels[2]!).join('\n')).toContain('Book a table.')
       expect(peers[2]!.closed).toBe(false)
-      deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'On it. Bye!' } })
-      await act(async () => { await vi.waitFor(() => expect(peers[2]!.closed).toBe(true), { timeout: 3000, interval: 50 }) })
+      Object.assign(LeaveTaking, { QUIET_MS: 60_000 })
+      deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Sure.' } })
+      await act(async () => void (await new Promise(resolve => setTimeout(resolve, 2400))))
+      expect(peers[2]!.closed).toBe(false)
+      Object.assign(LeaveTaking, { QUIET_MS: 60 })
+      deliver(channels[2]!, { type: 'turn.done', turn: { role: 'assistant', transcript: 'Booked. Bye!' } })
+      await act(async () => { await vi.waitFor(() => expect(peers[2]!.closed).toBe(true), { timeout: 6000, interval: 50 }) })
       act(() => root.unmount())
     } finally {
+      Object.assign(LeaveTaking, { QUIET_MS: 3000 })
       delete (globalThis as unknown as { MediaRecorder?: unknown }).MediaRecorder
     }
-  })
+  }, 15_000)
 
   it('records the microphone while it reconnects and gives the new session those words', async () => {
     ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder

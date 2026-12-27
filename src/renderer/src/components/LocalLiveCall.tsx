@@ -31,7 +31,7 @@ import {
   withCard,
   type ScreenCard
 } from '../state/liveCall'
-import { asksToEndCall } from '../state/endCall'
+import { asksToEndCall, LeaveTaking } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   ANSWERED_WITHOUT_HERMES,
@@ -407,6 +407,7 @@ export function LocalLiveCall({
 
   const teardown = () => {
     gap.current.cancel()
+    leaving.current.cancel()
     save()
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
@@ -476,12 +477,13 @@ export function LocalLiveCall({
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874): in
   // either mode it's the next turn, so Hermes answers it when it answers each turn.
   const gap = useRef(new CallGap(profile))
-  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
-  const leaving = useRef(false)
+  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const deliverGap = () => {
-    if (!gap.current.pending) return
+    if (!gap.current.pending) return leaving.current.resume()
     void gap.current.finish().then(words => {
-      if (!words || ended.current || ending.current) return
+      if (ended.current || ending.current) return
+      if (!words) return void (ready.current && leaving.current.resume())
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
@@ -489,7 +491,8 @@ export function LocalLiveCall({
       // They asked to hang up while it was down.
       if (asksToEndCall(words)) return endCall()
       // After a request from an earlier drop: the model answers that first.
-      leaving.current = asksToEndCall(gap.current.last ?? '')
+      if (asksToEndCall(gap.current.last ?? '')) leaving.current.start()
+      else leaving.current.cancel()
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
@@ -500,6 +503,7 @@ export function LocalLiveCall({
   const endCall = (reply = 250) => {
     if (ending.current) return
     ending.current = true
+    leaving.current.cancel()
     mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
     const check = () => {
@@ -529,6 +533,7 @@ export function LocalLiveCall({
     trace.current?.step(`Tool answered: ${result.status ?? 'ok'}`)
     if (speak) answers.current.set(id, { name, result })
     send(toolResult(id, result, speak))
+    leaving.current.told(id)
   }
 
   // A request for the chat: it goes once the chat is free.
@@ -547,6 +552,7 @@ export function LocalLiveCall({
     if (ending.current) return
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
+    leaving.current.handedOver(event.id)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
       const routed = await live.current.sendToCallWorkstream?.(request)
@@ -873,6 +879,7 @@ export function LocalLiveCall({
       case 'responseStarted':
         if (checking.current) return
         responding.current = true
+        leaving.current.modelSpeaks()
         gate.current.replyStarted()
         keep('assistant', reply.current.started())
         return
@@ -890,7 +897,7 @@ export function LocalLiveCall({
         if (wantsResponse.current) {
           wantsResponse.current = false
           respond()
-        } else if (leaving.current) endCall()
+        } else leaving.current.modelFinished()
         return
       case 'speechStarted':
         userSpeaking.current = true
@@ -909,7 +916,7 @@ export function LocalLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
-        leaving.current = false
+        leaving.current.cancel()
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
         if (event.final) {
@@ -965,6 +972,7 @@ export function LocalLiveCall({
         if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
+        leaving.current.modelSpeaks()
         respond()
       }
     }, 200)
@@ -1043,6 +1051,7 @@ export function LocalLiveCall({
         gate.current.replyEnded()
         keepHeard()
         setPhase('reconnecting')
+        leaving.current.pause()
         if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }

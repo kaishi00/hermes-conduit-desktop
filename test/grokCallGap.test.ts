@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LeaveTaking } from '../src/renderer/src/state/endCall'
 import { settle } from './hookHarness'
 
 // Issue 3874, desktop#1230: Grok Live keeps the words said while the call reconnects. The gap itself is tested in
@@ -101,7 +102,9 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers())
 
-const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
+let asked: string[] = []
+beforeEach(() => (asked = []))
+const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: (words: string) => void asked.push(words), running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
 
 const mount = async () => {
   const path = '../src/renderer/src/components/GrokLiveCall.tsx'
@@ -111,6 +114,10 @@ const mount = async () => {
   for (let i = 0; i < 6; i++) await settle()
   return { root }
 }
+
+// The waits of LeaveTaking, short.
+beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 }))
+const quiet = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 120))))
 
 const hear = async (event: Live) => {
   act(() => listener?.(event))
@@ -238,7 +245,15 @@ describe('a Grok Live call that drops (desktop#1230)', () => {
       await hear(readyFrame('live-3'))
       expect(sentTo('live-3')).toContain('take the next exit')
       expect(muted).toBe(false)
+      // "Sure." is a turn of its own: the request is handed over after it, and still goes.
       await hear(frame({ type: 'response.done' }, 'live-3'))
+      await hear(frame({ type: 'response.function_call_arguments.done', call_id: 'c1', name: 'ask_thread', arguments: '{"request":"Take the next exit"}' }, 'live-3'))
+      await quiet()
+      expect(muted).toBe(false)
+      await act(async () => void (await vi.waitFor(() => expect(asked).toEqual(['Take the next exit']), { timeout: 4000 })))
+      expect(muted).toBe(false)
+      await hear(frame({ type: 'response.done' }, 'live-3'))
+      await quiet()
       expect(muted).toBe(true)
       act(() => root.unmount())
     })

@@ -3,7 +3,7 @@ import { keptLarge, largeKeeper } from '../state/keptLarge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway, shownHostHttp, shownHostRpc } from '../gateway'
-import { startRestart } from '../state/hostActions'
+import { restartMark } from '../state/hostActions'
 import {
   browseCatalog,
   CATALOG_PAGE,
@@ -36,6 +36,7 @@ import { settingsRow } from '../state/pluginSettings'
 import { PluginActionsRow, PluginSettingsForm } from './PluginSettingsForm'
 import { ask, tell } from '../state/dialogs'
 import { PageLoading } from './PageLoading'
+import { PluginRestart } from './PluginRestart'
 import { DesktopPluginsSection } from './DesktopPluginsSection'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -94,7 +95,8 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
    */
   const [askOn, setAskOn] = useState<{ name: string } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
-  const [restart, setRestart] = useState(false)
+  // When a change that waits for the gateway's restart last landed.
+  const [changed, setChanged] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
   // Hermes' own plugin list, for each plugin's settings form; none on a Hermes without it.
   const [manage, setManage] = useState<unknown>(null)
@@ -332,7 +334,7 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
       const answer = (await managePlugins(rpc, profile, 'toggle', { key: manageKey(plugin), enable: on })) as { restart_required?: unknown } | null
       // Turning one off waits for a restart; on loads it live when the gateway can. The restart
       // banner is the gateway's, so it shows whichever bot is on screen by then.
-      if (!on || answer?.restart_required === true) setRestart(true)
+      if (!on || answer?.restart_required === true) setChanged(restartMark())
     })
 
   const update = (plugin: InstalledPlugin, accept = false) =>
@@ -347,7 +349,7 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
       }
       if (outcome.kind === 'upToDate') {
         if (shown()) setNote(t('{name} is up to date.', { name: plugin.name }))
-      } else if (outcome.restart) setRestart(true)
+      } else if (outcome.restart) setChanged(restartMark())
     })
 
   const remove = async (plugin: InstalledPlugin) => {
@@ -370,7 +372,7 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
       // Gone from the list at once: the dashboard's own list still holds it for a few seconds. Not
       // from another bot's list drawn since, which may have a plugin of the same name.
       if (shown()) setInstalled(list => list && list.filter(p => p.name !== plugin.name))
-      setRestart(true)
+      setChanged(restartMark())
     })
     setAskOn(current => (current === mine ? null : current))
   }
@@ -380,7 +382,7 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
     if (!(await confirm(t('Install {name}?', { name: entry.title }))) || !stillOn(asked)) return
     void act(entry.name, async shown => {
       const outcome = parseInstall(await managePlugins(rpc, profile, 'install', installParams(entry)), entry)
-      if (outcome.restart) setRestart(true)
+      if (outcome.restart) setChanged(restartMark())
       if (!shown()) return
       setNote(
         outcome.missingEnv.length
@@ -414,23 +416,7 @@ export function PluginsTab({ profile, query, host, updates = 0, updating = false
   const drawn = searching || browsing ? list.slice(0, pages * CATALOG_PAGE) : list
   return (
     <>
-      {restart ? (
-        <div className="cap-restart">
-          <span>{t('Restart the gateway to apply plugin changes.')}</span>
-          {host ? (
-            <button
-              className="secondary"
-              disabled={updating || running > 0}
-              onClick={() => {
-                setRestart(false)
-                void startRestart(host, restartRequest)
-              }}
-            >
-              {t('Restart Hermes')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <PluginRestart host={host} changed={changed} held={updating || running > 0} request={restartRequest} />
       {note ? <p className="meta cap-note">{note}</p> : null}
       <section className="pset-section">
         <h2>{t('Plugins')}</h2>

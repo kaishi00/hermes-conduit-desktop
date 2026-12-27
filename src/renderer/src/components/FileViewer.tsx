@@ -8,6 +8,7 @@ import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugi
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
+import { HeldButton } from './HeldButton'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
 import { inSelectMenu } from './Select'
@@ -334,15 +335,16 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         />
       )
     if (shown === null) return <p className="meta file-viewer-note">{t('Loading…')}</p>
-    if ('error' in shown) return <p className="meta file-viewer-note">{shown.error}</p>
+    if ('error' in shown) return <p className="meta file-viewer-note" role="alert">{shown.error}</p>
     if ('text' in shown)
       return kind === 'markdown' ? (
-        <div className="file-viewer-text file-viewer-markdown">
+        <div className="file-viewer-text file-viewer-markdown" role="region" aria-label={name} tabIndex={0}>
           <Markdown text={shown.text} />
         </div>
       ) : (
         <DelimitedPreview path={staged?.name ?? path} text={shown.text} truncated={shown.truncated} kept={table}>
-          <pre className={isPastedTextName(staged?.name ?? path) ? 'file-viewer-text file-viewer-paste' : 'ws-code file-viewer-text'}>{shown.text}</pre>
+          {/* A stop for Tab, so the arrows scroll it. */}
+          <pre className={isPastedTextName(staged?.name ?? path) ? 'file-viewer-text file-viewer-paste' : 'ws-code file-viewer-text'} role="region" aria-label={name} tabIndex={0}>{shown.text}</pre>
         </DelimitedPreview>
       )
     switch (kind) {
@@ -357,13 +359,13 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
       case 'audio':
         return (
           <div className="file-viewer-media">
-            <audio controls autoPlay src={shown.url} onError={unplayable} />
+            <audio controls autoPlay aria-label={name} src={shown.url} onError={unplayable} />
           </div>
         )
       case 'video':
         return (
           <div className="file-viewer-media">
-            <video controls autoPlay src={shown.url} onError={unplayable} />
+            <video controls autoPlay aria-label={name} src={shown.url} onError={unplayable} />
           </div>
         )
       default:
@@ -371,18 +373,19 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     }
   }
   // `assistant`: drawn on the page now, it keeps the reply's text styles (Markdown, code) it had inside the reply.
+  // It takes the focus itself, not its first button: a held Enter would press that.
   return (
     <OverWindow>
-      <div className="page-full file-viewer assistant" role="dialog" aria-label={name}>
+      <div className="page-full file-viewer assistant" role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}>
         <div className="page-full-head">
           <span className="page-preview-name" title={path || name}>
             {name}
           </span>
           {draft !== null ? (
             <>
-              <button
+              <HeldButton
                 className="secondary"
-                disabled={saving}
+                held={saving}
                 onClick={async () => {
                   if (dropsWords() && !(await askOnce(t('Discard unsaved changes?')))) return
                   unsettledSave.current = null
@@ -391,10 +394,10 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
                 }}
               >
                 {t('Cancel')}
-              </button>
-              <button className="primary" disabled={saving} onClick={() => void save()}>
+              </HeldButton>
+              <HeldButton className="primary" held={saving} onClick={() => void save()}>
                 {saving ? t('Saving…') : t('Save')}
-              </button>
+              </HeldButton>
             </>
           ) : (
             <>
@@ -404,14 +407,14 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
                 </button>
               ) : null}
               {'path' in file ? (
-                <button className="secondary" disabled={file.saving} onClick={file.onDownload}>
+                <HeldButton className="secondary" held={!!file.saving} onClick={file.onDownload}>
                   {t('Download')}
-                </button>
+                </HeldButton>
               ) : null}
               {editHere && savesFiles ? (
-                <button className="secondary" disabled={opening} onClick={() => void startEdit()}>
+                <HeldButton className="secondary" held={opening} onClick={() => void startEdit()}>
                   {t('Edit')}
-                </button>
+                </HeldButton>
               ) : null}
             </>
           )}
@@ -419,7 +422,7 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
             {t('Done')}
           </button>
         </div>
-        {note ? <p className="meta file-viewer-note">{note}</p> : null}
+        {note ? <p className="meta file-viewer-note" role="alert">{note}</p> : null}
         {body()}
       </div>
     </OverWindow>

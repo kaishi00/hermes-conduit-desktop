@@ -85,6 +85,12 @@ function Status({ row, onDismiss }: { row: Row; onDismiss?: () => void }) {
   )
 }
 
+/** How the gateway's restart goes, or how it ended. */
+export function RestartStatus({ state }: { state: RestartState }) {
+  const row = restartRow(state)
+  return row ? <Status row={row} /> : null
+}
+
 const available = (check: UpdateCheck) =>
   check.sourceVersion ? t('Hermes {version} is available', { version: check.sourceVersion }) : t('An update is available')
 

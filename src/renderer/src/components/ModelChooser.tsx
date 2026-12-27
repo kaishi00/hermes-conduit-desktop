@@ -205,7 +205,7 @@ function ModelChooserPage({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="model-picker model-sheet model-chooser" role="dialog" aria-label={label}>
+      <div className="model-picker model-sheet model-chooser" role="dialog" aria-modal="true" aria-label={label}>
         {editing ? (
           <ModelVisibilityEditor providers={providers} openProvider={current?.provider} onDone={() => setEditing(false)} />
         ) : (

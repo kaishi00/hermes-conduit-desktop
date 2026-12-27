@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LeaveTaking } from '../src/renderer/src/state/endCall'
 import { settle } from './hookHarness'
 
 // Issue 3874, desktop#1230: Local Live keeps the words said while the call reconnects, in either mode. The gap
@@ -117,6 +118,10 @@ const mount = async () => {
   for (let i = 0; i < 6; i++) await settle()
   return { root }
 }
+
+// The waits of LeaveTaking, short.
+beforeEach(() => void Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 }))
+const quiet = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 120))))
 
 const hear = async (event: Live) => {
   act(() => listener?.(event))
@@ -261,6 +266,8 @@ describe('a Local Live call that drops (desktop#1230)', () => {
       await hear(frame({ type: 'response.done' }, 'live-3')) // the setup check's own
       expect(muted).toBe(false)
       await hear(frame({ type: 'response.done' }, 'live-3'))
+      expect(muted).toBe(false)
+      await quiet()
       expect(muted).toBe(true)
       act(() => root.unmount())
     })

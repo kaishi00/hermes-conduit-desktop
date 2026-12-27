@@ -8,6 +8,12 @@
  * goes round inside. A sheet keeps Tab inside. Either gives the keyboard back
  * to what opened it once it's gone, unless something else took it. A menu
  * opened with the mouse leaves the focus where it was until an arrow key.
+ * A sheet with a `tabindex` of its own takes the focus itself: one that opens
+ * on something to read, whose first button would do something at a held Enter.
+ *
+ * A page's frame, a video and a sound have their own stops inside, so Tab is
+ * theirs there. The window can't see it leave a frame, and Electron then goes
+ * on to the first button behind the sheet: that one sends it back.
  *
  * One with keys of its own (the Work panel's, the rail's, the update sheet's)
  * keeps them: a key it already handled is left alone, and so is a focus it
@@ -17,7 +23,9 @@
 const MENU = '[role="menu"]'
 const MODAL = '[aria-modal="true"]'
 const ITEM = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
-const STOPS = 'a[href], button, input, select, textarea, summary, iframe, [contenteditable="true"], [tabindex]'
+const STOPS = 'a[href], button, input, select, textarea, summary, iframe, video[controls], audio[controls], [contenteditable="true"], [tabindex]'
+/** Stops with stops of their own inside, which Tab goes through by itself. */
+const DEEP = 'iframe, video, audio'
 /** Menus drawn over a sheet that belong to neither: Conduit's own select, and Radix's. */
 const APART = '.conduit-select-menu, [data-radix-popper-content-wrapper]'
 
@@ -51,6 +59,12 @@ export function installOverlayKeys(win: Window = window): () => void {
   /** Whether the last thing with the keyboard was in the front menu or sheet. */
   let inFront = false
   let byPointer = false
+  /** A press is putting the focus where it is. */
+  let pressing = false
+  /** The front sheet's frame, video or sound that has the keyboard, or had it last. */
+  let deep: HTMLElement | null = null
+  /** Sheets with nothing to press, given a `tabindex` here to hold the focus. */
+  const lent = new WeakSet<HTMLElement>()
   /** The letters typed just now, to find a line by. */
   let typed = ''
   let typedAt = 0
@@ -71,9 +85,12 @@ export function installOverlayKeys(win: Window = window): () => void {
     const { el, menu } = overlay
     if ((menu ? boxOf(el) : el).contains(doc.activeElement)) return
     if (menu) return void linesOf(el)[0]?.focus({ preventScroll: true })
-    const first = stopsOf(el)[0]
+    const first = el.hasAttribute('tabindex') && !lent.has(el) ? undefined : stopsOf(el)[0]
     if (first) return first.focus({ preventScroll: true })
-    if (!el.hasAttribute('tabindex')) el.tabIndex = -1
+    if (!el.hasAttribute('tabindex')) {
+      el.tabIndex = -1
+      lent.add(el)
+    }
     el.focus({ preventScroll: true })
   }
 
@@ -108,14 +125,38 @@ export function installOverlayKeys(win: Window = window): () => void {
     else if (nowhere() && open.length && trail.length && !trail[trail.length - 1]!.isConnected && inFront) enter(open[open.length - 1]!)
   }
 
-  const onFocus = (event: FocusEvent) => {
-    const el = event.target
-    if (!(el instanceof (win as unknown as typeof globalThis).HTMLElement)) return
-    trail = [...trail.filter(was => was !== el), el].slice(-12)
+  const took = (el: HTMLElement) => {
     const front = open[open.length - 1]
-    inFront = !!front && boxOf(front.el).contains(el)
+    const inside = !!front && boxOf(front.el).contains(el)
+    // Tab went past the end of what's deep, to what's behind the sheet. Not a press there (a notice over it), nor a
+    // sheet that just opened over this one.
+    if (deep && front && !front.menu && !inside && !pressing && !closed(front.el) && front.el.contains(deep) && !el.closest(`${MODAL}, ${MENU}, ${APART}`)) {
+      const stops = stopsOf(front.el)
+      const back = (stops[0] === deep ? stops[stops.length - 1] : stops[0]) ?? front.el
+      deep = null
+      // Unless it's what closes the sheet that put the focus there (Escape in a video): the sheet has gone by then.
+      return void win.setTimeout(() => {
+        if (doc.activeElement !== el) return
+        if (closed(front.el) || open[open.length - 1] !== front) took(el)
+        else back.focus()
+      }, 0)
+    }
+    deep = inside && el.matches(DEEP) ? el : null
+    trail = [...trail.filter(was => was !== el), el].slice(-12)
+    inFront = inside
   }
-  const onPointer = () => void (byPointer = true)
+  const onFocus = (event: FocusEvent) => {
+    if (event.target instanceof (win as unknown as typeof globalThis).HTMLElement) took(event.target)
+  }
+  // A frame that takes the keyboard says so only by the window losing it.
+  const onBlur = () => {
+    const at = doc.activeElement as HTMLElement | null
+    if (at?.matches(DEEP) && open[open.length - 1]?.el.contains(at)) deep = at
+  }
+  const onPointer = () => {
+    byPointer = pressing = true
+    win.setTimeout(() => (pressing = false), 0)
+  }
   const onAnyKey = () => void (byPointer = false)
   // A screen reader's press is a click with no pointer behind it.
   const onClick = (event: MouseEvent) => {
@@ -133,7 +174,8 @@ export function installOverlayKeys(win: Window = window): () => void {
       to.focus()
     }
     if (!front.menu) {
-      if (event.key !== 'Tab') return
+      // In a video or a sound, Tab goes through its own controls.
+      if (event.key !== 'Tab' || (at?.matches(DEEP) && front.el.contains(at))) return
       const stops = stopsOf(front.el)
       const first = stops[0]
       const end = stops[stops.length - 1]
@@ -175,6 +217,7 @@ export function installOverlayKeys(win: Window = window): () => void {
   const watch = new (win as unknown as typeof globalThis).MutationObserver(changed)
   watch.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert'] })
   doc.addEventListener('focusin', onFocus, true)
+  win.addEventListener('blur', onBlur)
   win.addEventListener('pointerdown', onPointer, true)
   win.addEventListener('keydown', onAnyKey, true)
   win.addEventListener('click', onClick, true)
@@ -183,6 +226,7 @@ export function installOverlayKeys(win: Window = window): () => void {
   return () => {
     watch.disconnect()
     doc.removeEventListener('focusin', onFocus, true)
+    win.removeEventListener('blur', onBlur)
     win.removeEventListener('pointerdown', onPointer, true)
     win.removeEventListener('keydown', onAnyKey, true)
     win.removeEventListener('click', onClick, true)

@@ -81,8 +81,11 @@ step when you add a way through the app.
   Never take it out of a draft. A focused button that turns `disabled` loses
   it: use `HeldButton` while something is sent.
 - **Menus and sheets.** Give a menu `role="menu"` and a sheet
-  `aria-modal="true"`: `state/overlayKeys.ts` does the arrows, Tab, Escape's way
-  back and the rest. Don't write another one.
+  `aria-modal="true"`, and so what covers the window (a file, a page):
+  `state/overlayKeys.ts` does the arrows, Tab, Escape's way back and the rest.
+  Don't write another one. It keeps Tab to the stops it knows, so text that
+  scrolls needs `tabIndex={0}` and a name, or no key reaches it. One that opens
+  on something to read has `tabIndex={-1}` and takes the focus itself.
 - **Said out loud.** The transcript is no live region. `state/replyAnnouncer.ts`
   says a finished reply once; a card that waits on the user says itself
   (`state/requestArrival.ts`); an error has `role="alert"`. Never announce what

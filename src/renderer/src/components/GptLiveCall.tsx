@@ -69,7 +69,7 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { asksToEndCall, HandedOverWords, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -383,6 +383,8 @@ export function GptLiveCall({
     // A reply to a delegation an earlier session made goes without its id: this session never had it.
     const id = delegationId !== null && delegations.current.has(delegationId) ? delegationId : null
     for (const message of appendMessages(text, channelName, id, dialect.current)) dc.send(JSON.stringify(message))
+    // The quiet ones only say where the work is; the answer is spoken.
+    if (delegationId !== null && channelName === 'speakable') leaving.current.told(delegationId)
     return true
   }
   // Reports stay with ChatCall through mode switches until the answer is spoken.
@@ -416,7 +418,8 @@ export function GptLiveCall({
         } catch {
           // The peer closed: it's due again on the next session.
         }
-        if (!sent) claim.current.notSent()
+        if (sent) leaving.current.modelSpeaks()
+        else claim.current.notSent()
       }
     }, 250)
     return () => window.clearInterval(timer)
@@ -440,6 +443,7 @@ export function GptLiveCall({
   const teardown = () => {
     memory.current?.stop()
     gap.current.cancel()
+    leaving.current.cancel()
     clearEarly()
     clearHeld()
     held.current = []
@@ -494,6 +498,7 @@ export function GptLiveCall({
     trace.current?.step('Asked to end the call')
     memory.current?.stop()
     ending.current = true
+    leaving.current.cancel()
     setPhase('ending')
     mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     clearEarly()
@@ -505,8 +510,8 @@ export function GptLiveCall({
   // Handoffs made while the user's words so far would end the call: only the whole utterance says whether they do
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
-  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
-  const leaving = useRef(false)
+  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const heldTimer = useRef(0)
   const clearHeld = () => {
     window.clearTimeout(heldTimer.current)
@@ -770,7 +775,7 @@ export function GptLiveCall({
           if (result.status === 'started' && result.job_id) {
             jobDelegations.current.set(result.job_id, id)
             append(JOB_STARTED, 'commentary', id)
-          } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
+          } else append(`[${result.error ?? result.message ?? 'The job could not start.'}]`, 'speakable', id)
         })
         return
       }
@@ -867,8 +872,9 @@ export function GptLiveCall({
             if (said) {
               closeLine('user', said)
               userFinished(said, words.current.open, gapAt.current)
-              leaving.current = asksToEndCall(last ?? '')
-            }
+              if (asksToEndCall(last ?? '')) leaving.current.start()
+              else leaving.current.cancel()
+            } else leaving.current.resume()
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
             if (ending.current) return
@@ -894,7 +900,7 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
-        leaving.current = false
+        leaving.current.cancel()
         handedOver.current.heard()
         // The delegated turn's late words went with it: shown and saved, never the next request's.
         if (!delegatedTurn.current.input(dialect.current)) {
@@ -908,6 +914,7 @@ export function GptLiveCall({
         heard.current = true
         delegatedTurn.current.output(dialect.current)
         modelTurn.current = true
+        leaving.current.modelSpeaks()
         if (!ending.current) setPhase('speaking')
         addLine('assistant', event.text)
         return
@@ -917,6 +924,8 @@ export function GptLiveCall({
           answers.current.input(true)
           closeLine('user', event.transcript)
           const final = event.transcript.trim() || words.current.open.trim()
+          // A turn can come whole, with no pieces before it.
+          if (final) leaving.current.cancel()
           const retry = delegatedTurn.current.retry(final)
           const before = handedOver.current.finish()
           if (delegatedTurn.current.userDone()) {
@@ -938,7 +947,7 @@ export function GptLiveCall({
           keep('assistant', event.transcript)
           claim.current.said(event.transcript)
           askFirst.current.modelFinishedTurn()
-          if (leaving.current) endCall()
+          leaving.current.modelFinished()
           if (ending.current) endSoon(END_GRACE_MS)
           else setPhase('listening')
         }
@@ -946,6 +955,7 @@ export function GptLiveCall({
       case 'delegation':
         trace.current?.step('Model delegation received')
         delegations.current.add(event.id)
+        leaving.current.handedOver(event.id)
         delegate(event.id, event.text)
         return
       case 'error':
@@ -1082,6 +1092,7 @@ export function GptLiveCall({
       // A reconnect's own session whose connection failed before it started is one more failed attempt.
       if (rejoining.current && !sessionUp.current) return retry(attempting, t('The GPT-Live connection was lost.'))
       closePeer()
+      leaving.current.pause()
       // The microphone stays open: what's said until the call is back is kept, and a cue says it dropped.
       if (gap.current.begin(mic.current)) {
         playDropCue()

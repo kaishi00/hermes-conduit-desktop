@@ -11,7 +11,6 @@
  * light every bot up; a room is read up to what it held when first listed.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isBotChatTitle } from './botChatTitle'
 
 export interface BotsSeen {
   /** Bot Chat activity at or before this (ms) counts as read. */
@@ -110,7 +109,7 @@ export function markBotSeen(host: string, profile: string, at: number): void {
  */
 export function useShownBot<B extends { name: string; botChatId?: string }>(
   bots: readonly B[] | null | undefined,
-  selected: { id: string | null; profile?: string; title?: string; botChat?: boolean },
+  selected: { id: string | null; profile?: string; botChat?: boolean },
   host = ''
 ): B | undefined {
   const matched = useRef<{ host: string; id: string; name: string } | null>(null)
@@ -121,9 +120,7 @@ export function useShownBot<B extends { name: string; botChatId?: string }>(
     return byId
   }
   const remembered = matched.current?.host === host && matched.current.id === selected.id ? matched.current.name : undefined
-  // Hermes titles every Bot Chat "Bot Chat"; a row picked from the Chats list carries that title even when its id
-  // is an older segment the roster no longer names (desktop#2586 leftovers).
-  const name = selected.botChat || isBotChatTitle(selected.title) ? (selected.profile ?? 'default') : remembered
+  const name = selected.botChat ? (selected.profile ?? 'default') : remembered
   return name === undefined ? undefined : bots?.find(bot => bot.name.toLowerCase() === name.toLowerCase())
 }
 

@@ -66,8 +66,9 @@ a:hover {
   user-select: none;
 }
 
-/* A section or a guide given the keyboard so a screen reader says its name: nothing to press, so no ring around it all. */
+/* A section, a sheet or a guide given the keyboard so a screen reader says its name: nothing to press, so no ring around it all. */
 main[tabindex='-1']:focus-visible,
+[role='dialog'][tabindex='-1']:focus-visible,
 .discovery:focus-visible {
   outline: none;
 }
@@ -4114,7 +4115,7 @@ html[data-window='quick'] body {
   right: 28px;
 }
 
-.picture-viewer-step:disabled {
+.picture-viewer-step[aria-disabled='true'] {
   opacity: 0.3;
   cursor: default;
 }
@@ -4146,7 +4147,7 @@ html[data-window='quick'] body {
   cursor: default;
 }
 
-.picture-viewer-step:hover:not(:disabled),
+.picture-viewer-step:hover:not([aria-disabled='true']),
 .picture-viewer-all:hover {
   background: rgba(255, 255, 255, 0.26);
 }
@@ -4339,7 +4340,8 @@ html[data-window='quick'] body {
   margin-bottom: -10px;
 }
 
-.message-action.active {
+.message-action.active,
+.feed-reports-head .round.active {
   color: var(--accent);
 }
 
@@ -11534,6 +11536,12 @@ div.agent-tool {
   font-size: 12px;
   color: var(--text-2);
 }
+.cron-report-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .cron-report-body {
   font-size: 14px;
   min-width: 0;
@@ -18295,6 +18303,11 @@ main.docked-pulse.pulse-page {
   padding: 16px 20px;
   /* On the page, outside the transcript: the body's user-select: none would make it uncopyable. */
   user-select: text;
+}
+
+/* The viewer cuts what's outside its edge. */
+.file-viewer-text:focus-visible {
+  outline-offset: -3px;
 }
 
 .file-viewer-markdown {

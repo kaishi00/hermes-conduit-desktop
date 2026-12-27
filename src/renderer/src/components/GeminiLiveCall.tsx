@@ -29,7 +29,7 @@ import {
   joinSpoken,
   type ScreenCard
 } from '../state/liveCall'
-import { asksToEndCall, LastUtterance } from '../state/endCall'
+import { asksToEndCall, LastUtterance, LeaveTaking } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   DEFAULT_MODEL,
@@ -374,15 +374,17 @@ export function GeminiLiveCall({
 
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874).
   const gap = useRef(new CallGap(profile))
-  /** They said goodbye after a request, in a later drop: the call ends once the model has answered the request. */
-  const leaving = useRef(false)
+  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const dropped = () => {
+    leaving.current.pause()
     if (gap.current.begin(mic.current)) playDropCue()
   }
   const deliverGap = () => {
-    if (!gap.current.pending) return
+    if (!gap.current.pending) return leaving.current.resume()
     void gap.current.finish().then(words => {
-      if (!words || ended.current || ending.current) return
+      if (ended.current || ending.current) return
+      if (!words) return void (ready.current && leaving.current.resume())
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current || !socket.current) return gap.current.carry(words)
       keep('user', words)
@@ -391,7 +393,8 @@ export function GeminiLiveCall({
       // They asked to hang up while it was down.
       if (asksToEndCall(words)) return endCall()
       // After a request from an earlier drop: the model answers that first.
-      leaving.current = asksToEndCall(gap.current.last ?? '')
+      if (asksToEndCall(gap.current.last ?? '')) leaving.current.start()
+      else leaving.current.cancel()
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
     })
@@ -437,6 +440,7 @@ export function GeminiLiveCall({
   const teardown = () => {
     save()
     gap.current.cancel()
+    leaving.current.cancel()
     // Every connection the call owns closes, as on the phone: the live one and a GoAway's next one, open or in setup.
     if (socket.current) window.conduit.liveClose(socket.current)
     socket.current = null
@@ -479,6 +483,7 @@ export function GeminiLiveCall({
   const endCall = () => {
     if (ending.current) return
     ending.current = true
+    leaving.current.cancel()
     setPhase('ending')
     mic.current?.getAudioTracks().forEach(track => (track.enabled = false))
     const started = Date.now()
@@ -517,6 +522,7 @@ export function GeminiLiveCall({
   // A request's outcome: on its call while it's open, otherwise as a message once the conversation is quiet.
   const deliver = (call: string, text: string) => {
     claim.current.told()
+    leaving.current.told(call)
     if (openCalls.current.delete(call)) send(toolResponse(call, callNames.current.get(call) ?? ASK_THREAD, { status: 'done', result: text }, 'WHEN_IDLE'))
     else updates.current.push(text)
   }
@@ -536,9 +542,11 @@ export function GeminiLiveCall({
     if (event.name === ASK_THREAD && lastWords.current.ends) return endCall()
     trace.current?.step(`Tool call: ${event.name}`)
     claim.current.acted(event.name)
+    leaving.current.handedOver(event.id)
     const answer = (result: Record<string, string>) => {
       trace.current?.step(`Tool answered: ${result.status ?? 'ok'}`)
       send(toolResponse(event.id, event.name, result, 'WHEN_IDLE'))
+      leaving.current.told(event.id)
     }
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
@@ -681,11 +689,12 @@ export function GeminiLiveCall({
       case 'audio':
         if (ended.current) return
         modelTurn.current = true
+        leaving.current.modelSpeaks()
         if (gate.current.audio()) play(event.pcm)
         return
       case 'input':
         userSpokeAt.current = Date.now()
-        leaving.current = false
+        leaving.current.cancel()
         askFirst.current.heard(event.text)
         heard.current += event.text
         lastWords.current.heard(event.text)
@@ -727,7 +736,8 @@ export function GeminiLiveCall({
         spoken.current = ''
         judged.current = 0
         closeLines()
-        if (lastWords.current.answered() || leaving.current) endCall()
+        if (lastWords.current.answered()) endCall()
+        else leaving.current.modelFinished()
         return
       case 'toolCall':
         // A function call before the fresh session took over: it wasn't a stall, so the call stays on this session.
@@ -774,6 +784,7 @@ export function GeminiLiveCall({
         if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
+        leaving.current.modelSpeaks()
       }
     }, 200)
     return () => window.clearInterval(timer)
