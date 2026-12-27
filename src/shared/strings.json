@@ -33854,6 +33854,21 @@
     "zh-Hans": "停止进程",
     "zh-Hant": "停止程序"
   },
+  "Stop reading aloud": {
+    "de": "Vorlesen beenden",
+    "es": "Detener la lectura en voz alta",
+    "fr": "Arrêter la lecture à voix haute",
+    "id": "Hentikan pembacaan",
+    "it": "Interrompi la lettura ad alta voce",
+    "ja": "読み上げを停止",
+    "ko": "소리 내어 읽기 중지",
+    "pl": "Zatrzymaj czytanie na głos",
+    "pt-BR": "Parar leitura em voz alta",
+    "ru": "Остановить чтение вслух",
+    "tr": "Sesli okumayı durdur",
+    "zh-Hans": "停止朗读",
+    "zh-Hant": "停止朗讀"
+  },
   "Stop reading response": {
     "de": "Vorlesen der Antwort beenden",
     "es": "Detener lectura de la respuesta",
