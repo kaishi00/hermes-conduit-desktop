@@ -102,8 +102,20 @@ describe('background jobs from a call', () => {
       tell(withdrawn('adm-1'))
       return { status: 'queued', admission_id: 'adm-1' }
     })
-    await early.jobs.start('Estimate the route')
+    const said = await early.jobs.start('Estimate the route')
     expect(early.jobs.jobs[0]!.status).toBe('cancelled')
+    // It never ran: the voice isn't told it started, and Work doesn't list it.
+    expect(said).toMatchObject({ status: 'cancelled', job_id: 'job-1' })
+    expect(said.message).toMatch(/was cancelled before it ran/)
+    expect(early.adopted).toEqual([])
+    // Another message's notice in that moment changes nothing: the job started, and Work lists it.
+    const other = setup(false, 'redirected', undefined, false, tell => {
+      tell(withdrawn('adm-update'))
+      return { status: 'queued', admission_id: 'adm-1' }
+    })
+    expect(await other.jobs.start('Estimate the route')).toMatchObject({ status: 'started', job_id: 'job-1' })
+    expect(other.jobs.jobs[0]!.status).toBe('running')
+    expect(other.adopted).toHaveLength(1)
   })
 
   it('starts a job in a chat of its own and tells its reply', async () => {

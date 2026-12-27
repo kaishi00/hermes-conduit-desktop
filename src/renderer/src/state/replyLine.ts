@@ -12,7 +12,7 @@ import { t } from '../../../shared/i18n'
 const CACHED = /^(?:img|audio|video|doc)_[0-9a-f]{12}(?:_(.+)|\.[^.]*)?$/i
 const HASH = /^[0-9a-f-]{16,}$/i
 
-/** A sent file: a paperclip and its name, or its type when the name is only a hash. */
+/** A sent file: a paperclip and its name, or its type when the name is only a hash (the hash itself when it has no type). */
 export function fileSaid(path: string): string {
   const name = fileName(path)
   const dot = name.lastIndexOf('.')

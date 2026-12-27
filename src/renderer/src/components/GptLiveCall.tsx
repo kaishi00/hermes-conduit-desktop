@@ -770,7 +770,7 @@ export function GptLiveCall({
           if (result.status === 'started' && result.job_id) {
             jobDelegations.current.set(result.job_id, id)
             append(JOB_STARTED, 'commentary', id)
-          } else append(`[${result.error ?? 'The job could not start.'}]`, 'speakable', id)
+          } else append(`[${result.error ?? result.message ?? 'The job could not start.'}]`, 'speakable', id)
         })
         return
       }

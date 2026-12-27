@@ -571,7 +571,12 @@ export class VoiceJobs {
       try {
         const receipt = (await this.rpc('prompt.submit', submit)) as Row | null
         const admission = str(receipt?.admission_id)
-        if (admission) this.update(id, { admission, ...(this.withdrawn.has(admission) ? { status: 'cancelled' as const } : {}) })
+        if (admission && this.withdrawn.delete(admission)) {
+          // Taken back from its chat's queue before this answer came: it never ran, so it isn't Work and didn't start.
+          this.update(id, { admission, status: 'cancelled' })
+          return { status: 'cancelled', job_id: id, message: `${job.title} was cancelled before it ran. Tell the user in a few words, and don't start it again unless they ask.` }
+        }
+        if (admission) this.update(id, { admission })
       } catch (e) {
         this.surface.discard(sid, text, e, surfaceSend)
         // No answer back (a timeout, a dropped connection): Hermes may have it.
