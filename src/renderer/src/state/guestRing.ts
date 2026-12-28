@@ -37,7 +37,7 @@ export function ringOverText(outcome: string): string {
 }
 
 /** The owner's Hermes answered, and won't say otherwise. */
-const REFUSED = ['taken', 'over', 'gone', 'revoked', 'not_yours']
+const REFUSED = ['taken', 'over', 'withdrawn', 'gone', 'revoked', 'not_yours']
 /** Between two tries of a decline it didn't hear. */
 const DECLINE_AGAIN_MS = 3000
 
@@ -107,9 +107,17 @@ export class GuestRings {
 
   over(over: GuestRingOver): void {
     const view = this.view
-    if (!view || view.ring.id !== over.id || view.ring.owner !== over.owner || view.phase !== 'ringing') return
+    if (!view || view.ring.id !== over.id || view.ring.owner !== over.owner) return
+    const withdrawn = over.outcome === 'withdrawn'
+    // Its answer is on the way: should that fail, its words don't come back.
+    if (withdrawn && view.phase === 'answering') {
+      void this.api().dismissReminder(over.owner, over.id).catch(() => undefined)
+      return this.set({ ...view, ring: { ...view.ring, text: '' } })
+    }
+    // One that wasn't read keeps its words up, until they're taken back.
+    if (view.phase !== 'ringing' && !(withdrawn && view.phase === 'over')) return
     if (over.outcome === 'missed') this.miss()
-    else this.end(ringOverText(over.outcome), over.outcome === 'withdrawn')
+    else this.end(ringOverText(over.outcome), withdrawn)
   }
 
   /** Left, revoked, or the bot taken back or shared anew: nothing of it stays up. */

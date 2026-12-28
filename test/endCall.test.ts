@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LANGUAGES, setLanguage } from '../src/shared/i18n'
-import { asksToEndCall, LastUtterance, LeaveTaking, mayBeGoodbye, mayGoOnToHangUp, tailEndsCall, withoutGoodbye } from '../src/renderer/src/state/endCall'
+import { asksToEndCall, LastUtterance, LeaveTaking, mayBeGoodbye, mayGoOnToHangUp, saysGoodbye, tailEndsCall, withoutGoodbye } from '../src/renderer/src/state/endCall'
 
 // The phone's lists: ConduitTests/VoiceSpokenControlTests.swift (matchesSpokenCommand, asksToEndCall).
 
@@ -189,6 +189,7 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(after(leave => (leave.heard('Goo'), leave.finished('Goo')))).toBe(false)
     expect(after(leave => (vi.advanceTimersByTime(1500), leave.heard('Goodbye')))).toBe(false)
     for (const words of ['Good', 'Okay', 'Hang', "That's"]) expect(mayBeGoodbye(words)).toBe(true)
+    expect(saysGoodbye('She said "goodbye"')).toBe(false)
     for (const words of ['Good idea', 'Hang the coat', 'Byers']) expect(mayBeGoodbye(words)).toBe(false)
   })
 

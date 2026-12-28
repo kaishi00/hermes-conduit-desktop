@@ -58,6 +58,24 @@ describe('a reminder that calls', () => {
     expect(r.api.dismissReminder).toHaveBeenCalledTimes(shown ? 0 : 1)
   })
 
+  it('drops the words of one taken back after a failed answer, or while it is on the way', async () => {
+    const over = { owner: 'i_eric', id: ID, outcome: 'withdrawn' } as never
+    const failed = rig(() => ({ ok: false, code: 'unreachable' }))
+    failed.rings.offer(event(), owner(), true)
+    await failed.rings.answer()
+    expect(failed.rings.snapshot()?.ring.text).toBe('Pick up the kids')
+    failed.rings.over(over)
+    expect(failed.rings.snapshot()).toMatchObject({ phase: 'over', why: 'This reminder was taken back.', ring: { text: '' } })
+    const asked = rig(() => ({ ok: false, code: 'unreachable' }))
+    asked.rings.offer(event(), owner(), true)
+    const answered = asked.rings.answer()
+    asked.rings.over(over)
+    expect(asked.rings.snapshot()).toMatchObject({ phase: 'answering', ring: { text: '' } })
+    await answered
+    expect(asked.rings.snapshot()).toMatchObject({ phase: 'over', ring: { text: '' } })
+    for (const r of [failed, asked]) expect(r.api.dismissReminder).toHaveBeenCalledTimes(1)
+  })
+
   it('says a decline again until the owner hears it, its minute is over or the bot is taken back', async () => {
     let tries = 0
     const r = rig(() => (++tries < 4 ? { ok: false, code: 'unreachable' } : { ok: true, value: { text: '', busy: false } }))

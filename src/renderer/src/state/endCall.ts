@@ -65,6 +65,7 @@ const plain = (text: string): string => text.toLowerCase().replaceAll('’', "'"
 /** Whether words say goodbye, also inside a longer sentence ("Okay, goodbye then, talk to you soon."). Asking to hang up
  * has to be all they say: "Goodbye. Wait, don't hang up" is no goodbye. */
 export function saysGoodbye(words: string): boolean {
+  if (QUOTED.test(words)) return false
   if (asksToEndCall(words)) return true
   const text = plain(words)
   if (HANG_UP_PHRASES.some(phrase => ` ${text} `.includes(` ${plain(phrase)} `))) return false
