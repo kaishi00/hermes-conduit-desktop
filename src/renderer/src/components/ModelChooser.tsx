@@ -61,6 +61,8 @@ export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLa
   const [open, setOpen] = useState(!!onStartsOpen)
   useEffect(() => onStartsOpen?.(), [])
   const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
+  // The tooltip keeps the model's id, whatever name the row shows.
+  const id = chooserPick(value).model
   const detail = [lines.detail, reasoningLabel(reasoning?.value)].filter(Boolean).join(' · ')
   return (
     <>
@@ -72,7 +74,7 @@ export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLa
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        <span className="model-chooser-title" title={lines.title}>
+        <span className="model-chooser-title" title={id || lines.title}>
           {lines.title}
         </span>
         {detail ? (
@@ -212,7 +214,7 @@ function ModelChooserPage({
           <>
             <ModelCard
               title={label}
-              model={lines.title}
+              model={current?.model || lines.title}
               provider={current?.model ? current.provider : null}
               providers={providers}
               note={value && !chooserListed(value, listed) ? t('Saved') : current?.model && modelHidden(visibility, current.provider, current.model) ? t('Hidden') : undefined}

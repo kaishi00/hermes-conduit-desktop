@@ -4,7 +4,7 @@
  * page. They stay on this computer, per host, and never change Hermes'
  * configuration.
  */
-import { modelName, runnableModels, type ModelProviderRow } from './models'
+import { runnableModels, sentModelName, type ModelProviderRow } from './models'
 
 export { runnableModels }
 
@@ -77,7 +77,7 @@ export function editorMatches(providers: ModelProviderRow[], query: string): { p
     // A provider with nothing it can run isn't in Edit, as in every other list (desktop#307).
     if (!models.length) return []
     if (!q || `${provider.slug} ${provider.name}`.toLowerCase().includes(q)) return [{ provider, models }]
-    const matching = models.filter(model => model.toLowerCase().includes(q) || modelName(provider, model).toLowerCase().includes(q))
+    const matching = models.filter(model => model.toLowerCase().includes(q) || sentModelName(provider, model).toLowerCase().includes(q))
     return matching.length ? [{ provider, models: matching }] : []
   })
 }

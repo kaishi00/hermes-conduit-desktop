@@ -198,10 +198,17 @@ export function runnableModels(provider: ModelProviderRow): string[] {
   return (provider.models ?? []).filter(model => !unavailable.has(model))
 }
 
-/** A model's name on its provider's row: the one Hermes sent, or its id. */
-export function modelName(provider: ModelProviderRow | undefined, model: string): string {
+/** The name Hermes sent for a model of its provider's row, or ''. */
+export function sentModelName(provider: ModelProviderRow | undefined, model: string): string {
   const label = provider?.model_displays?.[model]
-  return (typeof label === 'string' && label.trim()) || model
+  return typeof label === 'string' ? label.trim() : ''
+}
+
+/** What a model is shown as on its provider's row: the name Hermes sent, or its id where there is none or another model there has the same one. */
+export function modelName(provider: ModelProviderRow | undefined, model: string): string {
+  const name = sentModelName(provider, model)
+  const shared = !!name && !!provider?.models?.some(other => other !== model && sentModelName(provider, other) === name)
+  return name && !shared ? name : model
 }
 
 export function groupModels(providers: ModelProviderRow[], query: string): { slug: string; name: string; models: string[] }[] {
@@ -210,7 +217,7 @@ export function groupModels(providers: ModelProviderRow[], query: string): { slu
   for (const provider of providers) {
     const models = runnableModels(provider)
     const label = `${provider.name} ${provider.slug}`.toLowerCase()
-    const matches = words.length ? models.filter(m => words.every(w => label.includes(w) || m.toLowerCase().includes(w) || modelName(provider, m).toLowerCase().includes(w))) : models
+    const matches = words.length ? models.filter(m => words.every(w => label.includes(w) || m.toLowerCase().includes(w) || sentModelName(provider, m).toLowerCase().includes(w))) : models
     if (matches.length) groups.push({ slug: provider.slug, name: provider.name || provider.slug, models: matches })
   }
   return groups

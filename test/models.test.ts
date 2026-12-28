@@ -32,6 +32,13 @@ describe('the Model panel', () => {
     expect(chooserLines('home\ncloud-gpt', [home], 'Default')).toEqual({ title: 'GPT-6.1 Sol', detail: 'Home Models' })
   })
 
+  it('shows the ids of two models Hermes gives one name, and still finds both by it', () => {
+    const home = { slug: 'home', name: 'Home Models', models: ['cloud-gpt', 'cloud-gpt-fast', 'other'], model_displays: { 'cloud-gpt': 'GPT-6.1 Sol', 'cloud-gpt-fast': 'GPT-6.1 Sol ', other: 'Other' } }
+    expect(home.models.map(model => modelName(home, model))).toEqual(['cloud-gpt', 'cloud-gpt-fast', 'Other'])
+    expect(groupModels([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
+    expect(editorMatches([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
+  })
+
   it('names reasoning levels, and a word it doesn’t know readably', () => {
     expect(reasoningTitle('none')).toBe('Off')
     expect(reasoningTitle('xhigh')).toBe('Extra High')
