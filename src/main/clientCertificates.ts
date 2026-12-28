@@ -9,6 +9,9 @@
  *
  * Node's fetch and `ws` take the identity on their TLS options: fetch
  * through an undici Agent made for it, `ws` straight on its options.
+ * Loading undici also puts it behind every other fetch in this process,
+ * unless something used fetch first: its fixes reach the requests without a
+ * certificate too (desktop#2653).
  */
 import tls from 'node:tls'
 import { X509Certificate, createPrivateKey } from 'node:crypto'
