@@ -5743,7 +5743,7 @@ function Shell({
                     </button>
                   </div>
                 ) : null}
-                {takeover ? null : <ChatCheckLine check={check} store={transcriptStore} connected={connected} onRetry={checkAgain} />}
+                {takeover ? null : <ChatCheckLine check={check} store={transcriptStore} connected={connected} elsewhere={liveWork?.running === true} onRetry={checkAgain} />}
                 {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
                 <LiveWorkDock work={liveWork} running={running} />
                 <ChatQueueDock

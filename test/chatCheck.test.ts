@@ -324,7 +324,8 @@ describe('where it shows', () => {
     const store = new TranscriptStore({ running: false, items: [row] })
     const check = new ChatCheck()
     const onRetry = vi.fn()
-    const show = (connected: boolean) => act(() => root!.render(createElement(ChatCheckLine as never, { store, check, connected, onRetry })))
+    const show = (connected: boolean, elsewhere = false) =>
+      act(() => root!.render(createElement(ChatCheckLine as never, { store, check, connected, elsewhere, onRetry })))
     show(true)
     expect(host.innerHTML).toBe('')
     act(() => {
@@ -340,7 +341,35 @@ describe('where it shows', () => {
     act(() => store.set({ running: true, items: [row] }))
     expect(host.innerHTML).toBe('')
     act(() => store.set({ running: false, items: [row] }))
+    show(true, true)
+    expect(host.innerHTML).toBe('')
     show(false)
     expect(host.innerHTML).toBe('')
+  })
+
+  it('holds Retry while a message is on its way, and leaves the keyboard in the message box once it works', async () => {
+    const ChatCheckLine = await load('../src/renderer/src/components/ChatCheckLine.tsx', 'ChatCheckLine')
+    const store = new TranscriptStore({ running: false, items: [{ ...row, pending: true } as TranscriptItem] })
+    const check = new ChatCheck()
+    const onRetry = vi.fn()
+    document.body.append(host)
+    act(() =>
+      root!.render(
+        createElement('div', null, createElement(ChatCheckLine as never, { store, check, connected: true, elsewhere: false, onRetry }), createElement('div', { className: 'composer' }, createElement('textarea', { 'aria-label': 'Message' })))
+      )
+    )
+    act(() => {
+      check.fail()
+      vi.advanceTimersByTime(CHECK_BRIDGE_MS)
+    })
+    act(() => host.querySelector('button')!.click())
+    expect(onRetry).not.toHaveBeenCalled()
+    expect(host.querySelector('button')!.getAttribute('aria-disabled')).toBe('true')
+    act(() => store.set({ running: false, items: [row] }))
+    host.querySelector('button')!.focus()
+    act(() => check.pass())
+    expect(host.querySelector('.chat-check-line')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('textarea'))
+    host.remove()
   })
 })
