@@ -259,3 +259,155 @@ describe('a Grok Live call that drops (desktop#1230)', () => {
     })
   })
 })
+
+// hermes-conduit#5552: the call is back, but what they said in the drop is still being written when they say goodbye.
+describe('a Grok Live call told goodbye while the words from a drop are still on their way', () => {
+  let said = 0
+  const setUp = (id: string) => hear(readyFrame(id))
+  const drop = async (from: string, to: string) => {
+    await hear({ type: 'close', id: from, code: 1006, reason: '' })
+    await hear({ type: 'open', id: to })
+    await setUp(to)
+  }
+  const back = async () => {
+    holds = 1
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await setUp('live-1')
+    await drop('live-1', 'live-2')
+    expect(transcribed).toEqual(['audio/webm'])
+    return root
+  }
+  const wrote = async (words: string) => {
+    await act(async () => release?.(words))
+    for (let i = 0; i < 6; i++) await settle()
+  }
+  const says = (words: string, id = 'live-2') => hear(frame({ type: 'conversation.item.input_audio_transcription.completed', item_id: `u-${++said}`, transcript: words }, id))
+  const modelDone = (id = 'live-2') => hear(frame({ type: 'response.done' }, id))
+  const notes = (id = 'live-2') => sentTo(id).split('While the connection was down').length - 1
+
+  it('gives the model the request once, then ends the call', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(false)
+      await wrote('Book a table.')
+      expect(sentTo('live-2')).toContain('Book a table.')
+      expect(notes()).toBe(1)
+      expect(muted).toBe(false)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      expect(notes()).toBe(1)
+      act(() => root.unmount())
+    })
+  })
+
+  it('still waits for the request when they say goodbye again', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await wrote('Book a table.')
+      await says('Goodbye.')
+      await quiet()
+      expect(muted).toBe(false)
+      expect(notes()).toBe(1)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('keeps the request and the goodbye over another drop', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      const first = release
+      // Nothing more is said in the second drop.
+      answers = ['']
+      await hear({ type: 'close', id: 'live-2', code: 1006, reason: '' })
+      await act(async () => first?.('Book a table.'))
+      for (let i = 0; i < 6; i++) await settle()
+      await hear({ type: 'open', id: 'live-3' })
+      await setUp('live-3')
+      expect(notes('live-2')).toBe(0)
+      expect(sentTo('live-3')).toContain('Book a table.')
+      expect(notes('live-3')).toBe(1)
+      expect(muted).toBe(false)
+      await modelDone('live-3')
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('ends the call at once when no words came of it, and when nothing was on its way', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await modelDone()
+      expect(muted).toBe(false)
+      await wrote('')
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+    muted = false
+    opens = 0
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await setUp('live-1')
+    await says('Goodbye.', 'live-1')
+    await modelDone('live-1')
+    expect(muted).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('stays on when they go on talking after the goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await says('Wait, one more thing.')
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(false)
+      act(() => root.unmount())
+    })
+  })
+
+  it("holds the model's own end_conversation until it has the request", async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Okay, goodbye then, talk to you soon.')
+      await hear(frame({ type: 'response.function_call_arguments.done', call_id: 'e1', name: 'end_conversation', arguments: '{}' }, 'live-2'))
+      await quiet()
+      expect(muted).toBe(false)
+      expect(sentTo('live-2')).toContain('not_ended')
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      await modelDone() // the held call's own answer
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('lets the model hand the request over after the goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await wrote('Book a table.')
+      await hear(frame({ type: 'response.function_call_arguments.done', call_id: 'a1', name: 'ask_thread', arguments: '{"request":"Book a table"}' }, 'live-2'))
+      await act(async () => void (await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 4000 })))
+      // Hermes reads the user's own words beside the model's: the ones from the drop too, not just the goodbye.
+      expect(asked[0]).toMatch(/^Book a table\n[^]*\nBook a table\.\nGoodbye\.$/)
+      expect(muted).toBe(false)
+      act(() => root.unmount())
+    })
+  })
+})

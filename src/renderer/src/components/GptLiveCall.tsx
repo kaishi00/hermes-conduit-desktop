@@ -69,7 +69,7 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, NOT_ENDED, startsAHangUp, tailEndsCall } from '../state/endCall'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -510,7 +510,7 @@ export function GptLiveCall({
   // Handoffs made while the user's words so far would end the call: only the whole utterance says whether they do
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
-  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  /** They said goodbye after a request made in a drop: the call ends once the model is done with the request. */
   const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const heldTimer = useRef(0)
   const clearHeld = () => {
@@ -522,6 +522,17 @@ export function GptLiveCall({
     clearHeld()
     for (const { id, text } of waiting) delegate(id, text, true, undefined, true)
   }
+  /** Said goodbye: at once, or once the model is done with what they asked for in a drop (hermes-conduit#5552). */
+  const sayGoodbye = () => {
+    if (!leaving.current.goodbye()) return endCall()
+    // Handed over as the goodbye was said: none of it is a request.
+    for (const { id } of heldHandoffs.current) holdEnd(id)
+    clearHeld()
+  }
+  const holdEnd = (id: string) => {
+    append(NOT_ENDED.message, 'commentary', id)
+    leaving.current.told(id)
+  }
   const holdForWords = (id: string, text: string) => {
     // Another handoff in the same turn joins the wait, never extends it.
     if (heldHandoffs.current.push({ id, text }) > 1) return
@@ -530,7 +541,7 @@ export function GptLiveCall({
       const said = words.current.open.trim()
       if (!asksToEndCall(said)) return passHeld()
       keep('user', said)
-      endCall()
+      sayGoodbye()
     }, REST_OF_WORDS_MS)
   }
 
@@ -614,7 +625,9 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true, reserved?: string, whole = false) => {
     // The call is closing, or the model closes it: neither is a request, whatever the user's words were taken by.
     if (ending.current) return
-    if (isEndCall(text)) return endCall()
+    if (isEndCall(text)) return leaving.current.modelEnds(id) ? holdEnd(id) : endCall()
+    // The goodbye itself, handed over while the call stays for what they asked for in a drop.
+    if (leaving.current.stays && asksToEndCall(text)) return holdEnd(id)
     const open = words.current.open.trim()
     // The GA events close the user's turn before a handoff, so its words are all in.
     const unfinished = !whole && !reserved && open && dialect.current !== 'ga'
@@ -840,7 +853,7 @@ export function GptLiveCall({
     // Ahead of everything the words could answer or ask for.
     if (before !== null ? tailEndsCall(text, before) : asksToEndCall(text)) {
       words.current = { done: '', open: '' }
-      return endCall()
+      return at ? endCall() : sayGoodbye()
     }
     claim.current.heard(text, { answering: live.current.requests.length > 0 })
     // With a request held, these words may be the answer: then they're spent on it.
@@ -867,21 +880,25 @@ export function GptLiveCall({
           const rejoin = (said: string | null, last: string | null = said) => {
             if (ended.current) return
             // Dropped again while Hermes transcribed: the words go with the next rejoin.
-            if (pc.current !== session) return void (said && gap.current.carry(said))
+            if (pc.current !== session) {
+              leaving.current.dropped()
+              return void (said && gap.current.carry(said))
+            }
             // The words said meanwhile are the user's finished turn: a request, a goodbye or an answer, as if heard live.
             if (said) {
               closeLine('user', said)
               userFinished(said, words.current.open, gapAt.current)
-              if (asksToEndCall(last ?? '')) leaving.current.start()
-              else leaving.current.cancel()
-            } else leaving.current.resume()
+              leaving.current.came(last, asksToEndCall(last ?? ''))
+            } else leaving.current.nothing()
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
             if (ending.current) return
             const told = append(said ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
+            if (told && said) leaving.current.gave()
             trace.current?.step(told ? `Reconnected: rejoin note sent${said ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
+          leaving.current.written()
           // Nothing was recorded: the note goes now, without waiting on a transcription.
           if (gap.current.pending) void gap.current.finish().then(said => rejoin(said, gap.current.last))
           else rejoin(null)
@@ -931,7 +948,7 @@ export function GptLiveCall({
           if (delegatedTurn.current.userDone()) {
             keepDelegated(event.transcript)
             // The handoff took only the start of a goodbye, or the user said one right after it.
-            if (before !== null ? tailEndsCall(event.transcript, before) : asksToEndCall(lastHeard.current?.raw ?? '')) endCall()
+            if (before !== null ? tailEndsCall(event.transcript, before) : asksToEndCall(lastHeard.current?.raw ?? '')) sayGoodbye()
           } else {
             userFinished(final, '', null, before)
             passHeld()
