@@ -173,8 +173,9 @@ export class LeaveTaking {
   private outLoud = false
   // When the model closed the call itself, while the call stays.
   private modelEndedAt = 0
-  // What they said since.
+  // What they said since, and the word it may have cut in two.
   private late = ''
+  private begun = ''
 
   /**
    * `held`: their request is still being put right (the model spoke of work it never handed over), which gets a while
@@ -270,12 +271,14 @@ export class LeaveTaking {
     return this.leaving
   }
 
-  /** The model closes the call itself: not before it was given what they said in a drop. */
-  modelEnds(call: string): boolean {
+  /** The model closes the call itself: not before it was given what they said in a drop.
+   * `open` is what they're saying so far, when it comes in pieces: a word cut in two ("Goodb" … "ye") is read whole. */
+  modelEnds(call: string, open = ''): boolean {
     if (!this.writing) return false
     this.goodbye()
     this.modelEndedAt = Date.now()
     this.late = ''
+    this.begun = /\p{L}*$/u.exec(open)![0]
     this.told(call)
     return true
   }
@@ -295,6 +298,7 @@ export class LeaveTaking {
    */
   heard(words: string, line = false): void {
     if (this.isTail) {
+      if (!line && !this.late && /^\p{L}/u.test(words)) this.late = this.begun
       this.late = line ? words : this.late + words
       if (mayBeGoodbye(this.late)) return
     }

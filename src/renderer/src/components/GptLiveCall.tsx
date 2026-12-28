@@ -624,7 +624,7 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true, reserved?: string, whole = false) => {
     // The call is closing, or the model closes it: neither is a request, whatever the user's words were taken by.
     if (ending.current) return
-    if (isEndCall(text)) return leaving.current.modelEnds(id) ? holdEnd(id) : endCall()
+    if (isEndCall(text)) return leaving.current.modelEnds(id, words.current.open) ? holdEnd(id) : endCall()
     // The goodbye itself, handed over while the call stays for what they asked for in a drop.
     if (leaving.current.stays && asksToEndCall(text)) return holdEnd(id)
     const open = words.current.open.trim()

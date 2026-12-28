@@ -670,7 +670,7 @@ export function GeminiLiveCall({
       }
       case END_CONVERSATION:
         // Left unanswered: the call closes once the goodbye has played. Not before the words of a drop.
-        return leaving.current.modelEnds(event.id) ? holdEnd(event.id, event.name) : endCall()
+        return leaving.current.modelEnds(event.id, heard.current) ? holdEnd(event.id, event.name) : endCall()
       default: {
         // One of Conduit's own: the phone's reads the user lets this mode make, and the browser beside the chat.
         const tool = phoneTool(phoneRef.current, event.name)
