@@ -902,19 +902,20 @@ export function ChatList({
       (filterOpen && key === 'unread' ? groupsUnder(facetOf(active, key), '').length : 0)
   })
   // Filter › Dashboards' counts: this one's chats under the other filters; another's while nothing else narrows, as
-  // only then does the list show them.
+  // only then does the list show them. Its group chats too.
   const dashboardChoice = ({ host, name }: { host: string; name: string }): FilterChoice => ({
     key: `host:${host}`,
     label: name,
     count: !filterOpen
       ? 0
-      : host === searchScope
+      : groupsUnder([...narrowing, `host:${host}`], '').length +
+        (host === searchScope
         ? filterContext && narrowing.length
           ? selectRows(inShown, narrowing, filterContext).length
           : inShown.length
         : narrowing.length
           ? 0
-          : otherRows.filter(r => r.host === host).length
+          : otherRows.filter(r => r.host === host).length)
   })
   // The empty list's words: the phone's emptyStateFilter, Starred first, then In progress or Done, then a status.
   const emptyFilter =

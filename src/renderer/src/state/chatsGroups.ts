@@ -1,4 +1,4 @@
-import { isHostKey, type ChatFilterKey } from './chatMarks'
+import { isHostKey, STATUS_KEYS, type ChatFilterKey } from './chatMarks'
 import type { Room } from './groups'
 import type { OtherRoom } from './keptHosts'
 import { copyRoom, type RoomCopy } from './roomCopies'
@@ -57,7 +57,7 @@ export function listedGroups(
 /**
  * The group chats the list as it stands is about. A room belongs to its dashboard, not to one profile, so every face
  * of this dashboard lists them; another dashboard's show in All, or on that dashboard's own faces. Unread narrows
- * them as it does chats, and any other filter is about chats alone. A search finds them by name.
+ * them as it does chats, beside another status too, and any other filter is about chats alone. A search finds them by name.
  */
 export function groupsInView(
   groups: readonly ListedGroup[],
@@ -65,7 +65,7 @@ export function groupsInView(
 ): ListedGroup[] {
   const hosts = new Set(view.filters.filter(isHostKey).map(key => key.slice(5)))
   const narrowing = view.filters.filter(key => !isHostKey(key))
-  if (narrowing.some(key => key !== 'unread')) return []
+  if (narrowing.length && !(narrowing.includes('unread') && narrowing.every(key => STATUS_KEYS.includes(key)))) return []
   const words = searchFold(view.query.trim())
   return groups.filter(
     group =>

@@ -38,6 +38,8 @@ describe('which group chats Chats lists (desktop#2649)', () => {
   it('narrows with Unread and Dashboards, and leaves the other filters to the chats', () => {
     expect(names(groupsInView(all(['two']), { ...view, filters: ['unread'] }))).toEqual(['two'])
     expect(names(groupsInView(all(), { ...view, filters: [`host:${FAR}`] }))).toEqual(['far'])
+    expect(names(groupsInView(all(['two']), { ...view, filters: ['unread', 'running'] }))).toEqual(['two'])
+    expect(groupsInView(all(['two']), { ...view, filters: ['running'] })).toEqual([])
     expect(groupsInView(all(['two']), { ...view, filters: ['starred'] })).toEqual([])
     expect(groupsInView(all(['two']), { ...view, filters: ['unread', 'source:cli'] })).toEqual([])
   })
