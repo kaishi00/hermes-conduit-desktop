@@ -80,7 +80,7 @@ export function saysGoodbye(words: string): boolean {
 export function mayBeGoodbye(open: string): boolean {
   if (saysGoodbye(open) || startsAHangUp(open)) return true
   const key = spoken(open)
-  return !key || BEFORE.some(each => each.join('') === key) || endPhrases().some(phrase => spoken(phrase).startsWith(key))
+  return !key || BEFORE.some(each => each.join('').startsWith(key)) || endPhrases().some(phrase => spoken(phrase).startsWith(key))
 }
 
 /** The words of several drops, without the goodbye the `last` of them was: no part of what they asked for. */
