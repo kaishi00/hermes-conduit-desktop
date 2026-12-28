@@ -75,10 +75,10 @@ interface Props {
 }
 
 /** What a card just did for the user, shown on it for a moment. */
-type WorkDone = 'sent' | 'copied'
+type WorkDone = 'sent' | 'copied' | 'notified'
 const DONE_MS = 2500
 
-type WorkCardAction = WorkAction | WorkManage | 'approve' | 'deny'
+type WorkCardAction = WorkAction | WorkManage | 'approve' | 'deny' | 'retry_notification'
 const nativeMenuTarget = 'input, textarea, a[href]'
 
 /** A link, a field or text selected in the card keeps the system's own menu, by mouse or keyboard. */
@@ -153,6 +153,12 @@ function WorkCard({
   const act = async (action: WorkCardAction, body: Record<string, unknown> = {}) => {
     const ok = await onAct(item.ref, action, body)
     if (ok && action === 'send') setReply('')
+  }
+  // The button goes once the notice is out: the keyboard stays on its card.
+  const retryNotice = async () => {
+    const head = cardRef.current?.querySelector<HTMLButtonElement>('.work-card-head')
+    const had = !!cardRef.current?.querySelector('.work-notice')?.contains(document.activeElement)
+    if ((await onAct(item.ref, 'retry_notification', { notification_id: item.retryNotice })) && had) head?.focus()
   }
 
   // A workstream with a chat opens it on one click (Eric 2026-11-21); the chevron opens the card in place.
@@ -276,6 +282,14 @@ function WorkCard({
           </div>
         </div>
       ) : null}
+      {item.retryNotice && !item.closed ? (
+        <div className="work-notice">
+          <span className="meta">{t('Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again.')}</span>
+          <HeldButton className="secondary" held={busy} aria-label={`${t('Retry notification')}, ${item.ref} ${shownTitle(item)}`} onClick={() => void retryNotice()}>
+            {t('Retry notification')}
+          </HeldButton>
+        </div>
+      ) : null}
       <Unfold open={expanded} gap={10}>
         <div id={`work-details-${item.ref}`} className="work-details">
           {detailActivity ? (
@@ -368,7 +382,7 @@ function WorkCard({
         </div>
       </Unfold>
       <span className="sr-only" role="status">
-        {done === 'sent' ? t('Sent') : done === 'copied' ? t('Copied') : ''}
+        {done === 'sent' || done === 'notified' ? t('Sent') : done === 'copied' ? t('Copied') : ''}
       </span>
       {file ? (
         <HeldButton className="secondary work-file" held={busy} onClick={() => void act(file)}>
@@ -676,11 +690,14 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
       await gateway.http('POST', workPath(`${WORK}/${encodeURIComponent(ref)}/${action}`, profile), body)
       changed()
       if (action === 'send') showDone(ref, 'sent')
+      if (action === 'retry_notification') showDone(ref, 'notified')
       // One that needed the user isn't waiting on them any more, or is again.
       if (action === 'resolve' || action === 'reopen') onAnswered?.()
       return true
     } catch (e) {
       refuse(ref, e, stamp)
+      // Each try spends the notice's id, sent or not: the card needs the next one, or no button.
+      if (action === 'retry_notification') changed()
       return false
     } finally {
       busyRefs.current.delete(ref)
