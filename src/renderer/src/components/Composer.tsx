@@ -1,4 +1,5 @@
 import type { PlanAlert } from '../state/planLimits'
+import { chatScaleNow } from '../state/chatScale'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
@@ -32,6 +33,7 @@ import { gatewaySource, usePicture } from './Picture'
 import { appendWorkspacePaths, droppedWorkspaceReference, isWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { ScreenshotButton } from './ScreenshotButton'
 import { Spinner } from './Spinner'
 import { glyphs, sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
 import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
@@ -487,12 +489,28 @@ export function Composer({
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
 
-  useEffect(() => {
+  // Tall enough for its lines, up to 240 px of the window at any text size. Chromium gives scrollHeight and
+  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
+  const fitField = useRef(() => {
     const el = area.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
-  }, [text])
+    el.style.height = `${Math.min(el.scrollHeight, 240 / chatScaleNow())}px`
+  })
+  useEffect(() => fitField.current(), [text])
+  // Another text size, or a pane of another width, wraps the lines anew.
+  useEffect(() => {
+    const el = area.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitField.current()
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
 
   async function stage(files: File[]) {
     if (!files.length) return
@@ -567,6 +585,21 @@ export function Composer({
     window.addEventListener('dragend', clear)
     return () => window.removeEventListener('dragend', clear)
   }, [draggingReference])
+
+  /** Where a screenshot started now goes: this draft, wherever it is by the time the picture is taken. */
+  function screenshotForDraft() {
+    const asked = storeKey
+    return (picture: File) => {
+      const key = followKey(asked)
+      if (held.current.mounted && held.current.storeKey === key) return void stageRef.current([picture])
+      // Another chat is on screen by now: the picture waits in the draft it was taken for.
+      if (picture.size > attachmentLimitBytes()) return setNotice(tooLargeMessage([picture.name]))
+      void stageFile(picture, crypto.randomUUID()).then(
+        staged => composerDrafts.giveBack(key, { text: '', attachments: [staged], quotes: [] }),
+        () => setNotice(t("Couldn't read {names}.", { names: picture.name }))
+      )
+    }
+  }
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
@@ -1659,7 +1692,11 @@ export function Composer({
             <span>{t('Compressing…')}</span>
           </div>
         ) : null}
-        {notice ? <div className="composer-notice">{notice}</div> : null}
+        {notice ? (
+          <div className="composer-notice" role="alert">
+            {notice}
+          </div>
+        ) : null}
         {pausesGoal ? (
           <div className="composer-notice dictation-clip" role="status">
             <span>{t('Sent now, this message can pause the goal. Queue it to keep the goal going.')}</span>
@@ -1789,7 +1826,9 @@ export function Composer({
                 >
                   {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
-              ) : null}
+              ) : (
+                <ScreenshotButton className="attach" disabled={disabled} onStart={screenshotForDraft} onFailed={setNotice} />
+              )}
             </>
           ) : null}
           <PluginAttachButtons

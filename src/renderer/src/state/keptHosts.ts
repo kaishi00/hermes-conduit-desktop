@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HostSummary, KeptHost, KeptHostState, OpenChatRequest, RpcOutcome } from '../../../shared/ipc'
+import type { PulseDue } from './appBadge'
 import { isMissingMethod } from './missingMethod'
 import { t } from '../../../shared/i18n'
 import { badgeLetters } from '../../../shared/hostNames'
@@ -1029,14 +1030,17 @@ export function takeEditProfileAfterSwitch(host: string, bots: readonly Bot[] | 
   return bots.find(b => b.name.toLowerCase() === name) ?? null
 }
 
+type KeptPulse = PulseDue & { unseen: number }
+
 /**
  * How many Pulse cards are new on each live kept host, read with the page's
  * minute read while Pulse is on screen. A host whose Pulse doesn't answer has
- * no count (and no chip).
+ * no count (and no chip). `due`: what each has urgent or due, for the app
+ * icon's number, read with the window hidden too under `forBadge`.
  */
-export function useKeptPulse(kept: readonly KeptHost[], on: boolean): Map<string, number> {
-  const [counts, setCounts] = useState<Map<string, number>>(() => new Map())
-  const live = on
+export function useKeptPulse(kept: readonly KeptHost[], on: boolean, forBadge = false): { unseen: Map<string, number>; due: readonly PulseDue[] } {
+  const [counts, setCounts] = useState<Map<string, KeptPulse>>(() => new Map())
+  const live = on || forBadge
     ? kept
         .filter(h => h.state === 'live')
         .map(h => h.url)
@@ -1048,15 +1052,16 @@ export function useKeptPulse(kept: readonly KeptHost[], on: boolean): Map<string
     if (!urls.length) return
     let stopped = false
     const read = async () => {
-      if (document.hidden) return
+      if (document.hidden && !forBadge) return
       const read = await Promise.all(
         urls.map(async url => {
           const outcome = await window.conduit.keptHttp(url, `${PULSE}/feed`)
-          return [url, outcome.ok ? parseFeed(outcome.result).unseen : null] as const
+          const feed = outcome.ok ? parseFeed(outcome.result) : null
+          return [url, feed && { unseen: feed.unseen, due: feed.due, homeChatId: feed.homeChatId }] as const
         })
       )
       if (stopped) return
-      setCounts(new Map(read.filter((entry): entry is readonly [string, number] => entry[1] !== null)))
+      setCounts(new Map(read.filter((entry): entry is readonly [string, KeptPulse] => entry[1] !== null)))
     }
     void read()
     const timer = setInterval(() => void read(), KEPT_CHATS_POLL_MS)
@@ -1064,8 +1069,14 @@ export function useKeptPulse(kept: readonly KeptHost[], on: boolean): Map<string
       stopped = true
       clearInterval(timer)
     }
-  }, [live])
-  return counts
+  }, [live, forBadge])
+  return useMemo(
+    () => ({
+      unseen: new Map([...counts].map(([url, count]) => [url, count.unseen])),
+      due: [...counts.values()]
+    }),
+    [counts]
+  )
 }
 
 export interface PulseChip {

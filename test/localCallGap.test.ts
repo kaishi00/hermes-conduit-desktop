@@ -113,10 +113,11 @@ const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}
 const mount = async () => {
   const path = '../src/renderer/src/components/LocalLiveCall.tsx'
   const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
-  const root = createRoot(document.createElement('div'))
+  const host = document.createElement('div')
+  const root = createRoot(host)
   act(() => root.render(createElement(mod.LocalLiveCall as never, { ...baseProps })))
   for (let i = 0; i < 6; i++) await settle()
-  return { root }
+  return { root, host }
 }
 
 // The waits of LeaveTaking, short.
@@ -271,5 +272,90 @@ describe('a Local Live call that drops (desktop#1230)', () => {
       expect(muted).toBe(true)
       act(() => root.unmount())
     })
+  })
+})
+
+// Notifier issue 2085: a server that says a line of its own as the call connects.
+describe("a Local Live call's readiness check", () => {
+  const phase = (host: HTMLElement) => host.querySelector('.voice-call')?.className.match(/phase-(\w+)/)?.[1]
+
+  it("waits for the server's ask past a line of its own, and plays the first reply though the check's never ended", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ type: 'session.updated' }, 'live-1'))
+    const marker = markerOf('live-1')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'response.done' }, 'live-1'))
+    expect(phase(host)).toBe('starting')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'conduit.turn', turn_id: 't1', text: marker }, 'live-1'))
+    expect(phase(host)).toBe('listening')
+    await hear(frame({ type: 'response.output_audio_transcript.delta', delta: 'stray' }, 'live-1'))
+    expect(host.textContent).not.toContain('stray')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'response.output_audio_transcript.delta', delta: 'Hello there' }, 'live-1'))
+    expect(host.textContent).toContain('Hello there')
+    act(() => root.unmount())
+  })
+
+  it('fails when no ask comes soon after the server answered by itself', async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-1')))
+    act(() => void vi.advanceTimersByTime(2_900))
+    expect(phase(host)).toBe('starting')
+    act(() => void vi.advanceTimersByTime(200))
+    expect(phase(host)).toBe('failed')
+    expect(host.textContent).toContain('answered without asking Hermes')
+    act(() => root.unmount())
+  })
+
+  it("gives the check's own response longer than that to ask, as a cold server needs", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.created' }, 'live-1')))
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(phase(host)).toBe('starting')
+    act(() => root.unmount())
+  })
+
+  it("doesn't fail on the pause before it tries again, though the drop came as it waited for the ask", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await bringUp('live-1')
+    await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+    await hear({ type: 'open', id: 'live-2' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-2')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-2')))
+    act(() => void vi.advanceTimersByTime(2_500))
+    act(() => listener?.({ type: 'close', id: 'live-2', code: 1006, reason: '' }))
+    act(() => void vi.advanceTimersByTime(800))
+    expect(phase(host)).toBe('reconnecting')
+    act(() => root.unmount())
+  })
+
+  it("keeps a new connection's check unheard when the old one's was answered seconds before", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'conduit.turn', turn_id: 't1', text: markerOf('live-1') }, 'live-1')))
+    expect(phase(host)).toBe('listening')
+    act(() => listener?.({ type: 'close', id: 'live-1', code: 1006, reason: '' }))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_500)))
+    act(() => listener?.({ type: 'open', id: 'live-2' }))
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-2')))
+    expect(markerOf('live-2')).toBeTruthy()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4_000)))
+    act(() => listener?.(frame({ type: 'response.created' }, 'live-2')))
+    act(() => listener?.(frame({ type: 'response.output_audio_transcript.delta', delta: 'stray' }, 'live-2')))
+    expect(host.textContent).not.toContain('stray')
+    act(() => root.unmount())
   })
 })
