@@ -540,7 +540,7 @@ function commentEnd(html: string, start: number): number | null {
  * prelude put before it would turn a standards-mode page into a quirks-mode one (phone issue 4903). The
  * doctype ends at its first `>`, as the parser ends it even inside a quoted identifier.
  */
-function doctypeEnd(html: string): number | null {
+export function doctypeEnd(html: string): number | null {
   let at = html.startsWith('\uFEFF') ? 1 : 0
   while (at < html.length) {
     if (SPACE.test(html[at])) {

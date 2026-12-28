@@ -1,17 +1,18 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { parsePreview, readTextPath } from '../state/workspace'
 import { PictureProfile } from './Picture'
 import { inSelectMenu } from './Select'
 import { OverWindow } from './OverWindow'
-import { openPageInBrowser } from '../state/saveMedia'
+import { FileViewer } from './FileViewer'
+import { openPageInBrowser, saveFromUrl } from '../state/saveMedia'
 import { isPagePath } from '@shared/viewFileRules'
 import { pictureHost, refused } from '../state/gatewayPictures'
 import { notePage, pageCacheKey, prunePages, rememberedPage, type PageCache } from '../state/pagePreviewCache'
 import { usePageTheme } from '../state/pageTheme'
 import { themedPageUrl } from '@shared/pageTheme'
-import type { PageStorage } from '../state/livePages'
+import type { PageData, PageStorage } from '../state/livePages'
 
 const PLACEHOLDER = 280
 const MIN_HEIGHT = 60
@@ -153,16 +154,88 @@ export function PageFrame({
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
   }, [onHeight, onEscape, storage])
+  const src = themedPageUrl(url, presenting ? initialTheme : theme, inline)
   return (
-    <iframe
-      ref={frame}
-      className="page-frame"
-      title={title}
-      src={themedPageUrl(url, presenting ? initialTheme : theme, inline)}
-      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-      style={height === undefined ? undefined : { height }}
-    />
+    <Fragment key={storage ? src : undefined}>
+      <iframe
+        ref={frame}
+        className="page-frame"
+        title={title}
+        src={src}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        style={height === undefined ? undefined : { height }}
+      />
+      {storage && <PageFiles frame={frame} page={storage.data} />}
+    </Fragment>
   )
+}
+
+// One lookup or viewer across all the cards in this window.
+let opening: MessagePort | null = null
+
+function PageFiles({ frame, page }: { frame: React.RefObject<HTMLIFrameElement | null>; page: PageData }) {
+  type Offer = Awaited<ReturnType<PageData['file']>> & { offered: () => void }
+  const [file, setFile] = useState<Offer | null>(null)
+  const [error, setError] = useState('')
+  useLayoutEffect(() => {
+    let port: MessagePort | null = null
+    const host = pictureHost()
+    const connect = (event: MessageEvent) => {
+      const el = frame.current
+      // Only the prelude's first port. A direct postMessage can claim anything about a click.
+      if (!el?.contentWindow || event.source !== el.contentWindow || !event.data?.conduitPageFiles || port || !event.ports[0]) return
+      const channel = event.ports[0]
+      port = channel
+      const current = () => port === channel && frame.current === el && pictureHost() === host
+      channel.onmessage = async ({ data: { id, path } }) => {
+        const refuse = (error: string) => channel.postMessage({ id, error })
+        if (!current()) return
+        if (opening) return refuse('Another file is already open')
+        if (document.activeElement !== el) return refuse('Tap to open a file')
+        opening = channel
+        // A key's private port message can arrive before Chromium activates the parent.
+        if (!navigator.userActivation?.isActive) await new Promise(resolve => setTimeout(resolve, 50))
+        if (!current()) return
+        if (!navigator.userActivation?.isActive || document.activeElement !== el) {
+          opening = null
+          return refuse('Tap to open a file')
+        }
+        setError('')
+        try {
+          const read = await page.file(path, current)
+          if (!current()) return
+          if (document.activeElement !== el) {
+            opening = null
+            return refuse('Tap to open a file')
+          }
+          setFile({ ...read, offered: () => current() && channel.postMessage({ id }) })
+        } catch (cause) {
+          if (!current()) return
+          opening = null
+          const message = cause instanceof Error ? cause.message : t("Couldn't open this file.")
+          setError(message)
+          refuse(message)
+        }
+      }
+    }
+    window.addEventListener('message', connect)
+    return () => {
+      window.removeEventListener('message', connect)
+      if (opening === port) opening = null
+      port?.close()
+      port = null
+    }
+  }, [frame, page])
+  useLayoutEffect(() => {
+    file?.offered()
+  }, [file])
+  if (!file) return error ? <p className="meta file-viewer-note" role="alert">{error}</p> : null
+  const close = () => {
+    opening = null
+    setFile(null)
+    frame.current?.focus({ preventScroll: true })
+  }
+  return <FileViewer name={file.staged.name} file={{ staged: file.staged, onDownload: () => void saveFromUrl(file.url, file.staged.name) }} onClose={close} />
 }
 
 /** Hermes' `::preview{file="…"}` in a reply, after the phone's HTMLPreviewBlock; `fallback` when it can't be drawn. */
@@ -228,7 +301,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 export function PageFull({ live, url, name, onClose, children, storage, note, presenting }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; presenting?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !inSelectMenu(event)) {
+      if (event.key === 'Escape' && !inSelectMenu(event) && !(event.target instanceof Element && event.target.closest('.file-viewer'))) {
         event.preventDefault()
         event.stopPropagation()
         onClose()

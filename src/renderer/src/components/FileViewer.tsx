@@ -56,7 +56,7 @@ export function stagedText(base64: string): string | null {
 /** Where the viewer's file is: on the Hermes host, which Download saves, or staged in the composer, not sent yet. */
 export type ViewedFile =
   | { path: string; profile?: string; saving: boolean; onDownload: () => void }
-  | { staged: ViewedBytes }
+  | { staged: ViewedBytes; onDownload?: () => void }
   | { reading: 'now' | 'failed' }
 
 /** What the viewer needs of a file whose bytes are here: a staged file, or one read back for a sent message. */
@@ -406,8 +406,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
                   {t('Open in Browser')}
                 </button>
               ) : null}
-              {'path' in file ? (
-                <HeldButton className="secondary" held={!!file.saving} onClick={file.onDownload}>
+              {'onDownload' in file && file.onDownload ? (
+                <HeldButton className="secondary" held={'saving' in file && file.saving} onClick={file.onDownload}>
                   {t('Download')}
                 </HeldButton>
               ) : null}

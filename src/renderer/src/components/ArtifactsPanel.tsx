@@ -5,6 +5,7 @@ import { answerKeeper, answerOut, keptAnswer, keptAnswersHost } from '../state/k
 import { focusIfNowhere } from '../state/sectionFocus'
 import {
   VIDEO_AUDIO_CAPABILITY,
+  artifactUrl,
   days,
   filterTitle,
   filtersFor,
@@ -333,8 +334,7 @@ function PreviewThumb({
           setSrc(already)
           return
         }
-        const r = (raw ?? {}) as { data_url?: unknown; dataUrl?: unknown }
-        const url = typeof r.data_url === 'string' ? r.data_url : typeof r.dataUrl === 'string' ? r.dataUrl : null
+        const url = artifactUrl(raw)
         if (!url) return
         const frame = await drawRef.current(url, stop.signal)
         if (!live || !frame) return
@@ -1055,8 +1055,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const shown = shownNow.current
     const stillShown = () => shownNow.current === shown
     try {
-      const raw = (await fileData(item, path)) as { data_url?: unknown; dataUrl?: unknown } | null
-      const url = typeof raw?.data_url === 'string' ? raw.data_url : typeof raw?.dataUrl === 'string' ? raw.dataUrl : null
+      const url = artifactUrl(await fileData(item, path))
       if (!url) throw new Error(t("Couldn't save the file. Try again."))
       const a = document.createElement('a')
       a.href = url
@@ -1176,8 +1175,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
         return
       }
       if (item.kind === 'image') {
-        const raw = (await fileData(item, path)) as { data_url?: unknown; dataUrl?: unknown } | null
-        const url = typeof raw?.data_url === 'string' ? raw.data_url : typeof raw?.dataUrl === 'string' ? raw.dataUrl : null
+        const url = artifactUrl(await fileData(item, path))
         setViewer(current =>
           run !== openRun.current || current?.item.id !== item.id ? current : url ? { item, image: url } : { item, error: t("Couldn't open this file.") }
         )

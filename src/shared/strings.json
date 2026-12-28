@@ -85520,5 +85520,20 @@
     "tr": "Seçilecek başka pencere yok.",
     "zh-Hans": "没有其他窗口可选。",
     "zh-Hant": "沒有其他視窗可選。"
+  },
+  "This file isn't listed in Artifacts.": {
+    "de": "Diese Datei ist nicht unter „Artefakte“ aufgeführt.",
+    "es": "Este archivo no figura en Artefactos.",
+    "fr": "Ce fichier ne figure pas dans Artefacts.",
+    "id": "File ini tidak tercantum di Artefak.",
+    "it": "Questo file non è elencato in Artefatti.",
+    "ja": "このファイルはアーティファクトにありません。",
+    "ko": "이 파일은 아티팩트 목록에 없습니다.",
+    "pl": "Tego pliku nie ma na liście Artefakty.",
+    "pt-BR": "Este arquivo não está listado em Artefatos.",
+    "ru": "Этого файла нет в разделе «Артефакты».",
+    "tr": "Bu dosya Yapıtlar listesinde yok.",
+    "zh-Hans": "此文件未列在“产物”中。",
+    "zh-Hant": "此檔案未列在「產物」中。"
   }
 }

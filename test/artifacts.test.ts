@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanNote, days, feedItems, filtersFor, includes, listPath, matches, merged, nextStore, parseItem, parsePage, parsePins, pinBody, unpinPath } from '../src/renderer/src/state/artifacts'
+import { cleanNote, days, feedItems, filtersFor, includes, listedFile, listPath, matches, merged, nextStore, parseItem, parsePage, parsePins, pinBody, unpinPath } from '../src/renderer/src/state/artifacts'
 
 const row = (over: Record<string, unknown> = {}) => ({
   kind: 'image',
@@ -112,5 +112,49 @@ describe('artifacts', () => {
       stores[0] = { read: [at('/new', 500)], cursor: null }
       expect(names(feedItems(stores))).toEqual(['/new', '/old'])
     })
+  })
+})
+
+describe('a file a Live Page asks for', () => {
+  const path = '/fern/leaf 1.txt'
+  const url = 'data:text/plain;base64,SGk='
+
+  it('searches by name, follows the cursor and opens only the exact path, including a newer edit', async () => {
+    const asked: string[] = []
+    const replies = [
+      { ok: true, items: [row({ path: '/other/leaf 1.txt' })], next_before: 7 },
+      { ok: true, items: [row({ path, source: 'written' })] },
+      { data_url: url }
+    ]
+    expect(await listedFile(path, 'fern', async route => {
+      asked.push(route)
+      return replies.shift()
+    })).toEqual({ url, staged: { name: 'leaf 1.txt', mime: 'text/plain', base64: 'SGk=' } })
+    expect(asked).toEqual([
+      '/api/plugins/conduit_push/artifacts?limit=60&q=leaf%201.txt&profile=fern',
+      '/api/plugins/conduit_push/artifacts?limit=60&q=leaf%201.txt&before=7&profile=fern',
+      '/api/fs/read-data-url?path=%2Ffern%2Fleaf%201.txt&profile=fern'
+    ])
+  })
+
+  it('never asks a file route for a near match, link, removed file or missing row', async () => {
+    for (const items of [[], [row({ path: path.toUpperCase() })], [row({ path, kind: 'link', source: 'link', url: 'https://example.org' })], [row({ path, removed: true })]]) {
+      const asked: string[] = []
+      await expect(listedFile(path, undefined, async route => {
+        asked.push(route)
+        return { ok: true, items }
+      })).rejects.toThrow("This file isn't listed in Artifacts.")
+      expect(asked).toEqual(['/api/plugins/conduit_push/artifacts?limit=60&q=leaf%201.txt'])
+    }
+  })
+
+  it('distinguishes an old plugin from a file gone before or after listing', async () => {
+    const missing = async () => { throw { code: 404 } }
+    await expect(listedFile(path, undefined, missing)).rejects.toThrow('Update the Conduit plugin')
+    for (const exists of [false, true]) {
+      let calls = 0
+      await expect(listedFile(path, undefined, async () => ++calls === 1 ? { ok: true, items: [row({ path, exists })] } : missing())).rejects.toThrow('no longer on your Hermes host')
+      expect(calls).toBe(exists ? 2 : 1)
+    }
   })
 })

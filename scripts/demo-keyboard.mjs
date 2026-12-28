@@ -326,6 +326,25 @@ await check('a file opened over the window takes the keyboard, keeps Tab in it w
   }
 })
 
+await check('a Live Page opens a file by keyboard and Escape returns to the page', async () => {
+  await page.goto(`${demo.url}?pages`)
+  await page.locator('nav button[aria-label^="Live Pages"]').first().focus()
+  await press('Enter')
+  await page.locator('.page-entry').first().focus()
+  await press('Enter')
+  const frame = page.locator('.page-full iframe')
+  await frame.contentFrame().getByRole('button', { name: 'Leaf' }).focus()
+  await press('Enter')
+  const viewer = page.getByRole('dialog', { name: 'leaf.txt' })
+  await viewer.waitFor()
+  expect(await viewer.evaluate(el => el === document.activeElement && el.getAttribute('aria-modal') === 'true'), 'the file did not take focus')
+  await press('Tab')
+  expect((await focus()).includes('Download'), 'Download was unreachable')
+  await press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+  expect(await frame.evaluate(el => document.activeElement === el), 'focus did not return to the Live Page')
+})
+
 await browser.close()
 demo.close()
 if (problems.length) {

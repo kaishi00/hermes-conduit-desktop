@@ -12,7 +12,8 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { KeptHost } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { presentationPrelude, presentsAsSlides } from '@shared/livePresentation'
-import { dashboardHttp, gateway } from '../gateway'
+import { pictureHost } from '../state/gatewayPictures'
+import { dashboardHttp, gateway, pinnedHttp } from '../gateway'
 import { ask, tell } from '../state/dialogs'
 import { hostName } from '../state/hostNames'
 import { KEPT_PROFILES_MAX_AGE_MS, profileNames } from '../state/keptHosts'
@@ -230,13 +231,16 @@ type PageFound = { url: string; html: string } | { gone: true } | { failed: stri
 /** What a page's read found, and the page (`page`) it found it for: a card handed another page never reads this as its own. */
 type Loaded = PageFound & { page: string }
 
+const addressKey = (store: PageStore, id: string, version: number | null) =>
+  `${pictureHost()}\u0000${storeKey(store)}\u0000${id}\u0000${version ?? ''}`
+
 /**
  * A version's HTML read from its store and handed to the page scheme with
  * its storage; `reads` counts Reload. Undefined while it's read.
  */
 function usePageAddress(store: PageStore, id: string, version: number | null, reads: number, viewerData?: PageData, skip = false): Loaded | undefined {
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
-  const page = `${storeKey(store)}\u0000${id}\u0000${version ?? ''}`
+  const page = addressKey(store, id, version)
   const key = `${page}\u0000${reads}`
   useEffect(() => {
     let live = true
@@ -265,7 +269,7 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, viewerData, skip])
-  return loaded
+  return loaded?.page === page ? loaded : undefined
 }
 
 /** One storage per page shown, kept while its view lives, so a redraw doesn't hand the frame a new one. */
@@ -275,9 +279,10 @@ function usePageStorage(data: PageData, readOnly: boolean): PageStorage {
 
 /** A page's data for the views of one card or one opened row: they share it, so each shows what the other saved. */
 function usePageData(store: PageStore, id: string): PageData {
+  const host = pictureHost()
   const key = `${storeKey(store)}\u0000${id}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => new PageData(id, store.profile, httpFor(store)), [key])
+  return useMemo(() => new PageData(id, store.profile, store.host ? httpFor(store) : pinnedHttp(host)), [key, host])
 }
 
 // --- A page that is a card ------------------------------------------------------------
@@ -639,9 +644,8 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   // Whether the page is a card, once its read says; until then its frame waits, so a card's words for an older
   // Conduit never show first.
   const [isCard, setIsCard] = useState<boolean | null>(null)
-  const loaded = usePageAddress(store, page.id, page.version, reads, data, isCard === true)
-  const pageKey = `${storeKey(store)}\u0000${page.id}\u0000${page.version ?? ''}`
-  const mine = loaded && loaded.page === pageKey ? loaded : undefined
+  const mine = usePageAddress(store, page.id, page.version, reads, data, isCard === true)
+  const pageKey = addressKey(store, page.id, page.version)
   // The frame the card drew last for this page, kept for a read again that failed (the host didn't answer for a
   // moment) and cleared when another page or store arrives.
   const lastUrl = useRef<{ page: string; url: string } | null>(null)

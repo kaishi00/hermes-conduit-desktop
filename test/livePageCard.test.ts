@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { FunctionComponent } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { presentationPrelude } from '../src/shared/livePresentation'
 import { settle } from './hookHarness'
 
@@ -458,5 +458,95 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     expect(create).toContain('newChat()')
     expect(create).toContain('setQuote(quoteRequest({ draft: PRESENTATION_PROMPT }))')
     expect(create).not.toContain('setSelected({ id: null, profile: newChatBot()')
+  })
+})
+
+describe('a Live Page opening an artifact', () => {
+  it('accepts only its own first port, needs focus and activation, and frees a failed request', async () => {
+    const { setPictureHost } = await import('../src/renderer/src/state/gatewayPictures')
+    const m = hostWith({ html: () => '<p>fern</p>' })
+    const Card = await livePageCard()
+    await act(async () => m.root.render(renderer(Card, { id: 'fern', version: 1 })))
+    await settle()
+    const frame = m.host.querySelector('iframe')!
+    const source = {}
+    Object.defineProperty(frame, 'contentWindow', { configurable: true, value: source })
+    const answers: unknown[] = []
+    const connect = (from: object) => {
+      const port = { close() {}, postMessage: (answer: unknown) => answers.push(answer), onmessage: null as null | ((event: { data: object }) => Promise<void>) }
+      const event = new MessageEvent('message', { source: from as never, data: { conduitPageFiles: true } })
+      Object.defineProperty(event, 'ports', { value: [port] })
+      window.dispatchEvent(event)
+      return port
+    }
+    expect(connect({}).onmessage).toBeNull()
+    const port = connect(source)
+    expect(connect(source).onmessage).toBeNull()
+    const ask = (id: number) => port.onmessage!({ data: { id, path: '/leaf.txt' } })
+    const activation = { isActive: true }
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: activation })
+    let reads = 0
+    let answer!: (result: unknown) => void
+    const item = { path: '/leaf.txt', kind: 'file', source: 'written', message_id: 1, session_id: 'fern', timestamp: 100 }
+    Object.assign(window.conduit, {
+      httpOutcome: (_method: string, route: string) => {
+        reads++
+        if (route.startsWith('/api/fs/')) return Promise.resolve({ ok: true, result: { dataUrl: 'data:text/plain;base64,SGk=' } })
+        return new Promise(resolve => { answer = resolve })
+      }
+    })
+    try {
+      m.host.querySelector('button')!.focus()
+      await ask(1)
+      frame.focus()
+      activation.isActive = false
+      await ask(2)
+      expect(reads).toBe(0)
+      activation.isActive = true
+      await act(async () => {
+        const pending = ask(3)
+        await ask(4)
+        answer({ ok: true, result: { ok: true, items: [] } })
+        await pending
+      })
+      expect(reads).toBe(1)
+      expect(answers).toEqual([
+        { id: 1, error: 'Tap to open a file' },
+        { id: 2, error: 'Tap to open a file' },
+        { id: 4, error: 'Another file is already open' },
+        { id: 3, error: "This file isn't listed in Artifacts." }
+      ])
+      expect(m.host.querySelector('[role="alert"]')?.textContent).toBe("This file isn't listed in Artifacts.")
+      await act(async () => {
+        activation.isActive = false
+        const retry = ask(5)
+        activation.isActive = true
+        await vi.waitFor(() => expect(reads).toBe(2))
+        answer({ ok: true, result: { ok: true, items: [item] } })
+        await retry
+      })
+      expect(answers.at(-1)).toEqual({ id: 5 })
+      const viewer = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"][aria-label="leaf.txt"]')!
+      expect(viewer.textContent).toContain('Download')
+      expect(viewer.textContent).toContain('Hi')
+      await act(async () => {
+        viewer.focus()
+        viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      expect(document.activeElement).toBe(frame)
+      await act(async () => {
+        const retry = ask(6)
+        setPictureHost('https://cedar.example')
+        answer({ ok: true, result: { ok: true, items: [], next_before: 7 } })
+        await retry
+      })
+      expect(reads).toBe(4)
+      expect(answers).toHaveLength(5)
+      expect(document.querySelector('[role="alert"], .file-viewer')).toBeNull()
+    } finally {
+      act(() => m.root.unmount())
+      setPictureHost('')
+      Reflect.deleteProperty(navigator, 'userActivation')
+    }
   })
 })

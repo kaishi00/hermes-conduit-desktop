@@ -9,6 +9,7 @@
 import { protocol, type Session } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { drawnPageAddress } from '../shared/sharedBrowser'
+import { withStorage } from '../shared/pageStorage'
 import { pagePrelude, withPrelude } from '../shared/pageTheme'
 
 export const PAGE_SCHEME = 'conduit-page'
@@ -50,24 +51,6 @@ const LINK_SCRIPT =
 const ESCAPE_SCRIPT =
   '<script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!e.isComposing)setTimeout(()=>{if(!e.defaultPrevented)parent.postMessage({conduitPageEscape:true},"*")},0)})</script>'
 
-/**
- * `window.hermes` for a Live Page opened by its id (hermes-conduit: Pages),
- * after the phone's PageStorageBridge: `storage.get`, `set`, `remove` and
- * `keys`, each a Promise, asked of the view that shows the frame, which keeps
- * the page's data on the host. A value crosses as JSON text, so what the page
- * gets back is what it saved. `send` answers `undelivered`: a page sends no
- * prompt. It goes in before the page's own scripts; a `::preview` page or one
- * written in a reply is never given it.
- */
-export const STORAGE_SCRIPT =
-  '<script>(()=>{let n=0;const w=new Map();addEventListener("message",e=>{if(e.source!==parent)return;const r=e.data&&e.data.conduitPageStorageReply;' +
-  'if(!r)return;const p=w.get(r.id);if(!p)return;w.delete(r.id);if(r.ok)p[0](r.value==null?null:JSON.parse(r.value));else p[1](new Error(String(r.error||"unavailable")))});' +
-  'const call=(op,key,value)=>new Promise((res,rej)=>{const id=++n;w.set(id,[res,rej]);const m={id,op};if(key!==undefined)m.key=String(key);if(value!==undefined)m.value=value;' +
-  'parent.postMessage({conduitPageStorage:m},"*")});' +
-  'window.hermes={maxLength:500,send:()=>Promise.resolve({ok:false,error:"undelivered"}),storage:{get:k=>call("get",k),' +
-  'set:(k,v)=>{let t;try{t=JSON.stringify(v)}catch(e){return Promise.reject(e)}if(t===undefined)return Promise.reject(new TypeError("not_json"));return call("set",k,t).then(()=>{})},' +
-  'remove:k=>call("remove",k).then(()=>{}),keys:()=>call("keys")}}})()</script>'
-
 const pages = new Map<string, { html: string; storage: boolean }>()
 
 /** Before the app is ready, with the other schemes Conduit serves: Electron keeps only the last call's list. */
@@ -82,7 +65,8 @@ export function servePages(): void {
     const kept = pages.get(asked.hostname)
     // The look the chat asked for (light or dark, Conduit's colors) goes in before the page's own styles.
     // A Live Page's storage goes in with it: before the page's own scripts, look or none.
-    const html = kept === undefined ? undefined : withPrelude(kept.html, pagePrelude(asked.searchParams) + (kept.storage ? STORAGE_SCRIPT : ''))
+    const themed = kept && withPrelude(kept.html, pagePrelude(asked.searchParams))
+    const html = themed && kept?.storage ? withStorage(themed) : themed
     return new Response(html ?? 'Not found', {
       status: html === undefined ? 404 : 200,
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_POLICY, 'Cache-Control': 'no-store' }

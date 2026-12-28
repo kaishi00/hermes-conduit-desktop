@@ -5,6 +5,7 @@
  * drew, files the user attached and links in replies. Saved ones (pins) are
  * the profile's, shared with every device, and keep a copy of their file.
  */
+import { dataUrlPath } from './workspace'
 import { t } from '../../../shared/i18n'
 
 export const ARTIFACTS_PATH = '/api/plugins/conduit_push/artifacts'
@@ -155,6 +156,45 @@ export function listPath(options: {
   if (options.showRemoved) params.push('removed=show')
   if (options.before !== undefined && options.before !== null) params.push(`before=${options.before}`)
   return withProfile(`${ARTIFACTS_PATH}?${params.join('&')}`, options.profile)
+}
+
+export function artifactUrl(raw: unknown): string | null {
+  const row = raw as Row | null
+  return typeof row?.data_url === 'string' ? row.data_url : typeof row?.dataUrl === 'string' ? row.dataUrl : null
+}
+
+/** Only the page's own list can authorize a read. The newest mention may be an edit. */
+export async function listedFile(path: string, profile: string | undefined, get: (route: string) => Promise<unknown>) {
+  const query = path.split(/[\\/]/).pop()?.trim()
+  const unlisted = t("This file isn't listed in Artifacts.")
+  if (!query) throw new Error(unlisted)
+  const gone = t('This file is no longer on your Hermes host.')
+  let before: number | null = null
+  for (;;) {
+    let page: ArtifactPage
+    try {
+      page = parsePage(await get(listPath({ profile, query, before })))
+    } catch (error) {
+      const code = (error as { code?: number })?.code
+      throw new Error(code === 404 || code === 405 ? t('Update the Conduit plugin on your Hermes host to see artifacts here. Settings › Conduit plugin can update it.') : t("Artifacts couldn't load"))
+    }
+    const item = page.items.find(row => row.path === path && row.kind !== 'link' && row.source !== 'link')
+    if (item) {
+      if (!item.exists) throw new Error(gone)
+      try {
+        const url = artifactUrl(await get(dataUrlPath(path, profile)))
+        const match = url && /^data:([^;,]*)(?:;[^,]*)?;base64,([a-z0-9+/=]*)$/i.exec(url)
+        if (match) return { url, staged: { name: item.name, mime: match[1]!, base64: match[2]! } }
+      } catch (error) {
+        const code = (error as { code?: number })?.code
+        if (code === 404 || code === 410) throw new Error(gone)
+      }
+      throw new Error(t("Couldn't open this file."))
+    }
+    if (page.nextBefore === null) throw new Error(unlisted)
+    if (before !== null && page.nextBefore >= before) throw new Error(t("Artifacts couldn't load"))
+    before = page.nextBefore
+  }
 }
 
 export const pinsPath = (profile?: string | null) => withProfile(PINS_PATH, profile)

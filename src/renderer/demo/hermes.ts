@@ -201,7 +201,18 @@ export class DemoHermes {
       return { ok: true }
     }
     // The plugin, for what it keeps here: a chat's checklist ticks, by its key (the demo's chats go by one id).
-    if (route === '/api/plugins/conduit_push/capabilities') return { managed_by: 'demo', capabilities: ['board-checklists'] }
+    const pages = new URLSearchParams(globalThis.location?.search).has('pages')
+    if (route === '/api/plugins/conduit_push/capabilities') return { managed_by: 'demo', capabilities: pages ? ['board-checklists', 'pages', 'artifacts'] : ['board-checklists'] }
+    if (pages) {
+      const page = { id: 'grove', title: 'Grove', current: 1 }
+      if (route === '/api/plugins/conduit_push/pages') return { ok: true, pages: q.has('profile') ? [] : [page] }
+      if (route === '/api/plugins/conduit_push/pages/grove') return { ok: true, page }
+      if (route === '/api/plugins/conduit_push/pages/grove/html') return `<button onclick="hermes.openFile('/leaf.txt').then(value=>this.textContent=value)">Leaf</button>`
+      if (route === '/api/plugins/conduit_push/artifacts' && q.get('q') === 'leaf.txt') {
+        return { ok: true, items: [{ path: '/leaf.txt', kind: 'file', source: 'written', session_id: 'grove', message_id: 1, timestamp: secs(now()) }] }
+      }
+      if (route === '/api/fs/read-data-url' && q.get('path') === '/leaf.txt') return { dataUrl: 'data:text/plain;base64,' + btoa('Silver maple') }
+    }
     if (route === '/api/plugins/conduit_push/boards/checklists') {
       const change = given.change as { item: string; ticked: boolean } | undefined
       const chat = (Array.isArray(given.sessions) ? given.sessions.map(String) : q.getAll('session')).find(id => this.chats.has(id)) ?? ''

@@ -11,6 +11,7 @@
  * (updates is the exception: Settings > Updates has a pretend state to show).
  */
 import type { ConduitApi, ConnectionStatus, GatewayEventMessage, RpcOutcome } from '../../shared/ipc'
+import { withStorage } from '../../shared/pageStorage'
 import type { UpdateState } from '../../shared/updates'
 import { demoAsks, installDemoAsks } from './asks'
 import { DemoHermes, demoUpdate } from './hermes'
@@ -113,6 +114,8 @@ export function createDemoBridge(): ConduitApi {
     httpOutcome: (method, path, body) => outcome(() => hermes.http(method, path, body)),
     keptRpc: () => Promise.resolve({ ok: false, error: 'Not in the demo', code: 404 }),
     keptHttp: () => Promise.resolve({ ok: false, error: 'Not in the demo', code: 404 }),
+    // The theme query would be visible text at the end of a data URL.
+    pageUrl: async (html, storage) => storage ? `data:text/html;charset=utf-8,${encodeURIComponent(withStorage(html + '<!--'))}` : null,
     // A file attached in the message box opens from its chip, from its own bytes.
     viewStagedFile: async (_name, mime, base64) => ({ url: `data:${mime};base64,${base64}` }),
     // A web page can't step aside and capture the screen, so the message box has no Screenshot.

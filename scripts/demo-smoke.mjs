@@ -345,6 +345,25 @@ await check("a pane whose plugin is turned off closes, and stays closed when the
   if (await panel.count()) throw new Error('the pane came back unasked when its plugin was turned on again')
 })
 
+await check('a Live Page needs a real click even while the parent is active', async () => {
+  await page.goto(`${url}?pages`)
+  await rail('Live Pages')
+  await page.locator('.page-entry').first().click()
+  const frame = page.frameLocator('.page-full iframe')
+  const leaf = frame.getByRole('button', { name: 'Leaf' })
+  const reason = await leaf.evaluate(button => new Promise(resolve => {
+    button.focus()
+    const fake = new MessageChannel()
+    parent.postMessage({ conduitPageFiles: true }, '*', [fake.port2])
+    fake.port1.postMessage({ id: 1, path: '/leaf.txt' })
+    setTimeout(() => window.hermes.openFile('/leaf.txt').then(resolve, error => resolve(error.message)), 0)
+  }))
+  if (reason !== 'Tap to open a file') throw new Error('a timer could open a file')
+  await leaf.click()
+  await page.getByRole('dialog', { name: 'leaf.txt' }).getByText('Silver maple').waitFor()
+  await frame.getByRole('button', { name: 'true' }).waitFor()
+})
+
 await browser.close()
 close()
 if (problems.length) {

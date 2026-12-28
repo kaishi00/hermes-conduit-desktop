@@ -329,20 +329,34 @@ describe('a Live Page’s storage', () => {
 describe('window.hermes.storage in a Live Page’s frame', () => {
   it('is given only to a page opened by its id', async () => {
     servePages()
-    expect(await serve!({ url: pageUrl('<p>page</p>')! }).text()).not.toContain('conduitPageStorage')
+    const preview = await serve!({ url: pageUrl('<p>page</p>')! }).text()
+    expect(preview).not.toContain('conduitPageStorage')
+    expect(preview).not.toContain('openFile')
     expect(await serve!({ url: pageUrl('<p>page</p>', true)! }).text()).toContain('conduitPageStorage')
+  })
+
+  it('goes in after the doctype, whatever stands before it, so the page keeps its layout mode', async () => {
+    servePages()
+    for (const lead of ['<!doctype html>', '<!-- fern -->\n<!DOCTYPE html>', '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">']) {
+      const html = await serve!({ url: pageUrl(`${lead}<script>early()</script><head></head>`, true)! }).text()
+      expect(html.startsWith(`${lead}<script>(()=>`)).toBe(true)
+      expect(html.indexOf('conduitPageFiles')).toBeLessThan(html.indexOf('early()'))
+    }
   })
 
   it('asks the view that shows the frame and hands back what it saved', async () => {
     const asked: { id: number; op: string; key?: string; value?: string }[] = []
-    Object.defineProperty(window, 'parent', { value: { postMessage: (message: { conduitPageStorage: (typeof asked)[number] }) => asked.push(message.conduitPageStorage) }, configurable: true })
+    Object.defineProperty(window, 'parent', { value: { postMessage: (message: { conduitPageStorage: (typeof asked)[number] }) => message.conduitPageStorage && asked.push(message.conduitPageStorage) }, configurable: true })
     servePages()
     const html = await serve!({ url: pageUrl('<p>page</p>', true)! }).text()
     for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
       if (code!.includes('conduitPageStorage')) (0, eval)(code!)
     }
-    const hermes = (window as unknown as { hermes: { send(text: string): Promise<unknown>; storage: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; keys(): Promise<string[]> } } }).hermes
+    const hermes = (window as unknown as { hermes: { openFile(path: string): Promise<true>; send(text: string): Promise<unknown>; storage: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; keys(): Promise<string[]> } } }).hermes
     const reply = (id: number, answer: object) => window.dispatchEvent(new MessageEvent('message', { source: window.parent as never, data: { conduitPageStorageReply: { id, ...answer } } }))
+    await expect(hermes.openFile('/fern/leaf.txt')).rejects.toThrow('Tap')
+    window.dispatchEvent(new MouseEvent('click'))
+    await expect(hermes.openFile('/fern/leaf.txt')).rejects.toThrow('Tap')
     const saved = hermes.storage.set('count', { n: 1 })
     expect(asked[0]).toEqual({ id: 1, op: 'set', key: 'count', value: '{"n":1}' })
     reply(1, { ok: true, value: null })

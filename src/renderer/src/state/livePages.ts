@@ -7,6 +7,7 @@
  * (capability `pages`); a reply shows one with `::page{id="…"}`.
  */
 
+import { listedFile } from './artifacts'
 import type { Card } from './boards'
 import { searchFold } from './searchFold'
 
@@ -283,6 +284,13 @@ export class PageData {
     private readonly http: PageHttp
   ) {}
 
+  file(path: string, current: () => boolean) {
+    return listedFile(path, this.profile, route => {
+      if (!current()) throw new Error('gone')
+      return this.http('GET', route)
+    })
+  }
+
   /** The next frame reads afresh, still waiting for any saves from the last one. */
   invalidate(): void {
     this.data = null
@@ -336,7 +344,7 @@ export class PageData {
  * reply named, reads the data but can't change it.
  */
 export class PageStorage {
-  private readonly data: PageData
+  readonly data: PageData
 
   constructor(pageId: string, profile: string | undefined, http: PageHttp, readOnly?: boolean)
   constructor(data: PageData, readOnly?: boolean)
