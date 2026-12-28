@@ -24,11 +24,17 @@ export function GuestReminderCall() {
   useEffect(() => {
     if (!missed || (!document.hidden && document.hasFocus()) || typeof Notification === 'undefined') return
     const notice = showSpec({ title: missed.botName, body: plainLine(missed.text), tag: `guest-reminder:${missed.owner}:${missed.id}` })
-    notice.onclick = () => window.conduit.window.show()
+    notice.onclick = () => {
+      window.conduit.window.show()
+      focusBanner()
+    }
   }, [missed?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!view) return null
   return <Banner key={view.ring.id} view={view} />
 }
+
+/** The way in was the system's notification: the keyboard goes to the banner, unless it's in use. */
+const focusBanner = () => focusIfNowhere(() => document.querySelector<HTMLElement>('.guest-ring button'))
 
 function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
   const heading = t('Reminder from {bot}', { bot: ring.botName })
@@ -45,7 +51,7 @@ function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
       <div className="incoming-call-text">
         <strong>{heading}</strong>
         <span className="incoming-call-chat">{ownerLabel(ring.ownerName)}</span>
-        {ring.text ? <span className="guest-ring-words">{ring.text}</span> : null}
+        {ring.text ? <span className="guest-ring-words" role="group" aria-label={heading} tabIndex={0}>{ring.text}</span> : null}
         <span className="meta" role="status">{status}</span>
       </div>
       {phase === 'ringing' ? <>
@@ -61,7 +67,7 @@ function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
 /** The sound and the notification, while it rings. */
 function Ringing({ id, heading, owner, text }: { id: string; heading: string; owner: string; text: string }) {
   useCallNotice({ id: `guest-ring:${id}`, heading, about: text }, owner, {
-    answer: () => { window.conduit.window.show(); void guestRings.answer() },
+    answer: () => { window.conduit.window.show(); void guestRings.answer(); focusBanner() },
     decline: () => guestRings.decline(),
   })
   useEffect(() => startTone(), [id])
