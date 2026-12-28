@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import type { ModelProviderRow } from '../state/models'
+import { modelName, type ModelProviderRow } from '../state/models'
 import { editorMatches, runnableModels, modelKey, providerHidden, setAllModels, shownCount, toggleModel, toggleProvider } from '../state/modelVisibility'
 import { useModelVisibility } from './ModelOptions'
 import { ProviderLogo } from './ProviderLogo'
@@ -79,10 +79,10 @@ export function ModelVisibilityEditor({ providers, openProvider, onDone }: { pro
                         key={model}
                         className={`visibility-model${off ? ' hidden' : ''}`}
                         aria-pressed={!off}
-                        aria-label={`${model}, ${off ? t('Hidden') : t('Visible')}`}
+                        aria-label={`${modelName(provider, model)}, ${off ? t('Hidden') : t('Visible')}`}
                         onClick={() => change(v => toggleModel(v, provider.slug, model))}
                       >
-                        <span className="pick-row-name">{model}</span>
+                        <span className="pick-row-name" title={model}>{modelName(provider, model)}</span>
                         <span className="visibility-state">{off ? t('Hidden') : t('Visible')}</span>
                       </button>
                     )

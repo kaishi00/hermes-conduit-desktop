@@ -1,4 +1,4 @@
-import type { ModelProviderRow } from './models'
+import { modelName, type ModelProviderRow } from './models'
 
 /**
  * A model setting's value, as each setting keeps it: "provider\nmodel", or ''
@@ -17,8 +17,9 @@ export function chooserPick(value: string): { provider: string; model: string } 
 export function chooserLines(value: string, providers: ModelProviderRow[] | null, defaultLabel: string): { title: string; detail: string } {
   if (!value) return { title: defaultLabel, detail: '' }
   const { provider, model } = chooserPick(value)
-  const name = providers?.find(p => p.slug === provider)?.name || provider
-  return { title: model || name, detail: model ? name : '' }
+  const row = providers?.find(p => p.slug === provider)
+  const name = row?.name || provider
+  return { title: model ? modelName(row, model) : name, detail: model ? name : '' }
 }
 
 /** Whether a pick is one the catalog lists; one it doesn't stays on top as saved. */

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { REASONING_LEVELS, reasoningLabel, reasoningShortTitle, reasoningTitle, steppedIndex, type ModelProviderRow } from '../state/models'
+import { REASONING_LEVELS, modelName, reasoningLabel, reasoningShortTitle, reasoningTitle, steppedIndex, type ModelProviderRow } from '../state/models'
 import { providerQuotaLine } from '../state/usage'
 import { ProviderLogo } from './ProviderLogo'
 import { Icon } from './icons'
@@ -15,6 +15,8 @@ import { Spinner } from './Spinner'
  */
 
 const providerRow = (providers: ModelProviderRow[] | null, slug: string) => providers?.find(p => p.slug === slug)
+/** A model's name as its provider's row says it, or its id. */
+export const shownModel = (providers: ModelProviderRow[] | null, slug: string, model: string) => modelName(providerRow(providers, slug), model)
 export const providerName = (providers: ModelProviderRow[] | null, slug: string) => providerRow(providers, slug)?.name || slug
 
 /**
@@ -45,6 +47,7 @@ export function ModelCard({
   children?: ReactNode
 }) {
   const name = provider ? providerName(providers, provider) : ''
+  const shown = provider ? shownModel(providers, provider, model) : model
   const providerLine = [name, note].filter(Boolean).join(' · ')
   return (
     <div className="model-card">
@@ -59,7 +62,7 @@ export function ModelCard({
         </span>
         <span className="model-card-text">
           <span className="model-card-name" title={model}>
-            {model}
+            {shown}
           </span>
           {providerLine ? (
             <span className="model-card-provider" title={providerLine}>
@@ -189,7 +192,8 @@ export function PickRow({
 }) {
   const name = providerName(providers, provider)
   // Several providers serve one model, so Pin names both.
-  const label = withProvider ? `${model}, ${name}` : model
+  const title = shownModel(providers, provider, model)
+  const label = withProvider ? `${title}, ${name}` : title
   const pin = (
     <button
       className={`pick-row-pin${pinned ? ' pinned' : ''}`}
@@ -209,7 +213,7 @@ export function PickRow({
             <ProviderLogo slug={provider} title={name} size={16} />
           </span>
           <span className="pick-tile-name" title={model}>
-            {model}
+            {title}
           </span>
           <span className="pick-tile-provider" title={name}>
             {name}
@@ -232,7 +236,7 @@ export function PickRow({
         ) : null}
         <span className="pick-row-text">
           <span className="pick-row-name" title={model}>
-            {model}
+            {title}
           </span>
           {withProvider || hidden ? (
             <span className="pick-row-provider" title={withProvider ? name : undefined}>

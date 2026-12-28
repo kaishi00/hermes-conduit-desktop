@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { REASONING_LEVELS, groupModels, listedProviderRow, offeredLevels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, steppedIndex, typedModelProviders } from '../src/renderer/src/state/models'
+import { REASONING_LEVELS, groupModels, modelName, listedProviderRow, offeredLevels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, steppedIndex, typedModelProviders } from '../src/renderer/src/state/models'
+import { chooserLines } from '../src/renderer/src/state/modelChooser'
+import { editorMatches } from '../src/renderer/src/state/modelVisibility'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -16,6 +18,18 @@ describe('the Model panel', () => {
     ])
     expect(groupModels(providers, 'zai flash')).toEqual([{ slug: 'zai', name: 'Z.AI', models: ['glm-5.3-flash'] }])
     expect(groupModels(providers, 'nothing')).toEqual([])
+  })
+
+  it('shows the names Hermes sends for its models, and finds a model by its name or its id', () => {
+    const home = { slug: 'home', name: 'Home Models', models: ['cloud-gpt', 'plain'], model_displays: { 'cloud-gpt': 'GPT-6.1 Sol', plain: ' ' } }
+    expect(modelName(home, 'cloud-gpt')).toBe('GPT-6.1 Sol')
+    expect(modelName(home, 'plain')).toBe('plain')
+    expect(modelName(undefined, 'cloud-gpt')).toBe('cloud-gpt')
+    // What a match holds, and so what is picked, stays the id.
+    expect(groupModels([home], 'sol')).toEqual([{ slug: 'home', name: 'Home Models', models: ['cloud-gpt'] }])
+    expect(groupModels([home], 'cloud')).toEqual([{ slug: 'home', name: 'Home Models', models: ['cloud-gpt'] }])
+    expect(editorMatches([home], '6.1 sol')).toEqual([{ provider: home, models: ['cloud-gpt'] }])
+    expect(chooserLines('home\ncloud-gpt', [home], 'Default')).toEqual({ title: 'GPT-6.1 Sol', detail: 'Home Models' })
   })
 
   it('names reasoning levels, and a word it doesn’t know readably', () => {
