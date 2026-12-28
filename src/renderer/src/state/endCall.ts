@@ -127,6 +127,9 @@ export class LeaveTaking {
   static readonly TAIL_MS = 2000
   static readonly ANSWER_MS = 15_000
   private timer = 0
+  private dueAt = 0
+  // When the call would have ended, had they not begun to talk again: a goodbye said twice doesn't start the wait over.
+  private takenBackDue = 0
   private leaving = false
   // The handoffs whose answer is still to come: one answered, or cancelled, says nothing of the others.
   private owed = new Set<string>()
@@ -154,7 +157,9 @@ export class LeaveTaking {
     this.leaving = true
     this.paused = false
     // The model answered already: only quiet is waited for.
-    this.wait(this.given && this.doneAt && !this.writing && !this.owed.size ? LeaveTaking.QUIET_MS : LeaveTaking.ANSWER_MS)
+    const ms = this.given && this.doneAt && !this.writing && !this.owed.size ? LeaveTaking.QUIET_MS : LeaveTaking.ANSWER_MS
+    this.wait(this.takenBackDue ? Math.min(ms, Math.max(0, this.takenBackDue - Date.now())) : ms)
+    this.takenBackDue = 0
   }
 
   /** What they said in a drop is being written, for the model to get. */
@@ -180,10 +185,12 @@ export class LeaveTaking {
 
   /** The model is given the words of a drop now. */
   gave(): void {
+    this.settle()
+    // What was handed over for an earlier drop's request is still owed; other work never holds the call.
+    if (!this.given) this.owed.clear()
     this.given = true
     this.doneAt = 0
     this.cutOff = false
-    this.owed.clear()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
@@ -194,14 +201,19 @@ export class LeaveTaking {
     else this.resume()
   }
 
+  /** How long the model has to be quiet to be done with the request: longer while something it handed over has no answer. */
+  private get stillness(): number {
+    return this.owed.size ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS
+  }
+
   /** The model is done with what it was given once it has been quiet since. */
   private settle(): void {
-    if (this.doneAt && !this.cutOff && Date.now() - this.doneAt > LeaveTaking.QUIET_MS) this.given = false
+    if (this.doneAt && !this.cutOff && Date.now() - this.doneAt > this.stillness) this.given = false
   }
 
   /** Something they asked for in a drop is still to reach the model, or it isn't done with it. */
   private get unsettled(): boolean {
-    return this.writing > 0 || (this.given && (this.cutOff || !(this.doneAt && Date.now() - this.doneAt > LeaveTaking.QUIET_MS)))
+    return this.writing > 0 || (this.given && (this.cutOff || !(this.doneAt && Date.now() - this.doneAt > this.stillness)))
   }
 
   /**
@@ -245,6 +257,7 @@ export class LeaveTaking {
 
   /** They said something else, or the call is ending already. */
   cancel(): void {
+    if (this.leaving) this.takenBackDue = this.paused ? 0 : this.dueAt
     this.leaving = this.paused = this.outLoud = false
     this.modelEndedAt = 0
     window.clearTimeout(this.timer)
@@ -253,6 +266,7 @@ export class LeaveTaking {
   /** The connection dropped again: they may say something else meanwhile. */
   pause(): void {
     this.paused = this.leaving
+    this.takenBackDue = 0
     this.outLoud = false
     this.settle()
     this.cutOff = this.given
@@ -281,7 +295,10 @@ export class LeaveTaking {
 
   /** The model was given that one's answer. */
   told(id: string): void {
+    this.settle()
     this.owed.delete(id)
+    // It has yet to say that answer.
+    if (this.given && this.doneAt) this.doneAt = Date.now()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
@@ -293,8 +310,10 @@ export class LeaveTaking {
   }
 
   private wait(ms: number): void {
+    if (!this.leaving) this.takenBackDue = 0
     if (!this.leaving || this.paused) return
     window.clearTimeout(this.timer)
+    this.dueAt = Date.now() + ms
     const latest = Date.now() + ms + LeaveTaking.ANSWER_MS
     const due = () => {
       if (this.held() && Date.now() < latest) {
