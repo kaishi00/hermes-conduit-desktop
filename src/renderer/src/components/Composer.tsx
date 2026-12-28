@@ -489,7 +489,8 @@ export function Composer({
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
 
-  // Tall enough for its lines, up to 240 px of the window at any text size (the field's own pixels zoom with it).
+  // Tall enough for its lines, up to 240 px of the window at any text size. Chromium gives scrollHeight and
+  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
   const fitField = useRef(() => {
     const el = area.current
     if (!el) return

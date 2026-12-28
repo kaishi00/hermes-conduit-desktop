@@ -15,16 +15,15 @@ let root: Root
 let onDelete: ReturnType<typeof vi.fn<(item: InboxItem) => Promise<boolean>>>
 const nothing = () => {}
 const feeds = { rows: [], stores: [], offered: false, loading: false, reload: nothing }
-const draw = async (items: InboxItem[]) =>
-  act(async () =>
-    root.render([
-      createElement(Inbox, {
-        key: 'inbox', connected: true, available: true, unsupported: false, loaded: true, loadError: null, items, refreshing: false,
-        onRefresh: nothing, onOpenItem: nothing, onToggleRead: nothing, deleting: (item: InboxItem) => () => onDelete(item), feeds, dashboardUrl: null, onAskFeed: nothing
-      }),
-      createElement(DialogHost, { key: 'dialogs' })
-    ] as ReactNode)
-  )
+const show = (items: InboxItem[]) =>
+  root.render([
+    createElement(Inbox, {
+      key: 'inbox', connected: true, available: true, unsupported: false, loaded: true, loadError: null, items, refreshing: false,
+      onRefresh: nothing, onOpenItem: nothing, onToggleRead: nothing, deleting: (item: InboxItem) => () => onDelete(item), feeds, dashboardUrl: null, onAskFeed: nothing
+    }),
+    createElement(DialogHost, { key: 'dialogs' })
+  ] as ReactNode)
+const draw = (items: InboxItem[]) => act(async () => show(items))
 const settle = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 60))))
 const button = (words: string) => [...document.querySelectorAll('button')].find(b => b.textContent === words)
 const menuOf = async (name: string) => {
@@ -78,6 +77,22 @@ describe('Delete Report', () => {
     await draw([run('c', 'Weather'), run('a', 'Backup check'), run('b', 'Morning brief')])
     expect(document.activeElement).toBe(row)
     expect(row.isConnected).toBe(true)
+  })
+
+  it('leaves the keyboard on the run after it, a newer report having come in meanwhile', async () => {
+    const [a, b, c, d] = [run('a', 'Backup check'), run('b', 'Morning brief'), run('c', 'Weather'), run('d', 'Disk space')]
+    onDelete = vi.fn(async () => {
+      show([d, b, c])
+      return true
+    })
+    await draw([a, b, c])
+    await menuOf('Backup check')
+    await act(async () => button('Delete Report')!.click())
+    await settle()
+    await draw([d, a, b, c])
+    await act(async () => button('Delete Report')!.click())
+    await settle()
+    expect(document.activeElement?.textContent).toContain('Morning brief')
   })
 
   it('takes its question along when the page goes', async () => {

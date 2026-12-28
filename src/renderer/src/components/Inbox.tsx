@@ -99,6 +99,9 @@ export function Inbox({
       window.removeEventListener('blur', close)
     }
   }, [menu])
+  // The list as it is now: a newer report can come in while the question is open.
+  const latest = useRef(items)
+  useEffect(() => void (latest.current = items), [items])
   const remove = async (item: InboxItem) => {
     const erase = deleting(item)
     const sure = await ask(
@@ -106,7 +109,7 @@ export function Inbox({
       { confirm: t('Delete Report'), destructive: true, signal: left.current.signal }
     )
     if (!sure) return
-    const at = items.findIndex(other => other.sessionId === item.sessionId)
+    const at = latest.current.findIndex(other => other.sessionId === item.sessionId)
     if (!(await erase())) return
     // Its row goes with the keyboard in it: the next run's has it, or Refresh's place in the page's head.
     requestAnimationFrame(() => {
