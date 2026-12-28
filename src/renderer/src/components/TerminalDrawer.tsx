@@ -592,7 +592,8 @@ export function TerminalView({
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
   onLive: (live: boolean) => void
 }) {
-  const [pasteRefused, setPasteRefused] = useState(false)
+  /** Which refused paste the notice is about, 0 for none. As its key, a second one in a row is announced too. */
+  const [pasteRefused, setPasteRefused] = useState(0)
   const [connection, setConnection] = useState<'connecting' | 'live' | 'disconnected' | 'ended'>('connecting')
   const paneAway = useContext(PaneAway)
   // A background tab keeps reading, but must not resize the host to xterm's
@@ -651,10 +652,11 @@ export function TerminalView({
     // earlier frames, so keep xterm read-only and never queue input for a retry.
     let writable = false
     let refusalTimer: number | undefined
+    let refusals = 0
     const clearRefusal = () => {
       window.clearTimeout(refusalTimer)
       refusalTimer = undefined
-      setPasteRefused(false)
+      setPasteRefused(0)
     }
     const status = (next: typeof connection) => {
       clearRefusal()
@@ -789,9 +791,12 @@ export function TerminalView({
     const typed = term.onData(data => {
       if (exited || disposed || !writable || !socket) return
       const frame = inputFrame(data)
-      if (refusalTimer !== undefined) clearRefusal()
+      // A program's own reports (cursor, focus, mouse) come through here too, and
+      // must not take the notice away. Keys that start with Escape leave it to its timer.
+      const report = data.startsWith('\x1b') && !data.startsWith('\x1b[200~')
+      if (refusalTimer !== undefined && (frame === null || !report)) clearRefusal()
       if (frame === null) {
-        setPasteRefused(true)
+        setPasteRefused(++refusals)
         refusalTimer = window.setTimeout(clearRefusal, 5000)
         return
       }
@@ -863,7 +868,7 @@ export function TerminalView({
   return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
     style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
     ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus}>
-    {pasteRefused && <div className="terminal-connection" role="alert">{t('Paste too large. Try a smaller selection.')}</div>}
+    {pasteRefused > 0 && <div key={pasteRefused} className="terminal-connection" role="alert">{t('Paste too large. Try a smaller selection.')}</div>}
     {!row.exited && (connection === 'connecting' || (connection === 'disconnected' && !onDisconnected)) && (
       <div className="terminal-connection">
         <span role="status">{connection === 'connecting' ? t('Connecting…') : t('Terminal disconnected.')}</span>
