@@ -32,6 +32,7 @@ import { gatewaySource, usePicture } from './Picture'
 import { appendWorkspacePaths, droppedWorkspaceReference, isWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { ScreenshotButton } from './ScreenshotButton'
 import { Spinner } from './Spinner'
 import { glyphs, sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
 import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
@@ -567,6 +568,21 @@ export function Composer({
     window.addEventListener('dragend', clear)
     return () => window.removeEventListener('dragend', clear)
   }, [draggingReference])
+
+  /** Where a screenshot started now goes: this draft, wherever it is by the time the picture is taken. */
+  function screenshotForDraft() {
+    const asked = storeKey
+    return (picture: File) => {
+      const key = followKey(asked)
+      if (held.current.mounted && held.current.storeKey === key) return void stageRef.current([picture])
+      // Another chat is on screen by now: the picture waits in the draft it was taken for.
+      if (picture.size > attachmentLimitBytes()) return
+      void stageFile(picture, crypto.randomUUID()).then(
+        staged => composerDrafts.giveBack(key, { text: '', attachments: [staged], quotes: [] }),
+        () => undefined
+      )
+    }
+  }
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
@@ -1789,7 +1805,9 @@ export function Composer({
                 >
                   {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
-              ) : null}
+              ) : (
+                <ScreenshotButton className="attach" disabled={disabled} onStart={screenshotForDraft} onFailed={setNotice} />
+              )}
             </>
           ) : null}
           <PluginAttachButtons
