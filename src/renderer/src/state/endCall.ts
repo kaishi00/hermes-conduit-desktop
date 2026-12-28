@@ -63,10 +63,11 @@ const endPhrases = (): string[] => [...END_PHRASES.en.split('|'), ...END_PHRASES
 const plain = (text: string): string => text.toLowerCase().replaceAll('’', "'").split(/(?:(?!')[\p{P}\s])+/u).filter(Boolean).join(' ')
 
 /** Whether words say goodbye, also inside a longer sentence ("Okay, goodbye then, talk to you soon."). Asking to hang up
- * has to be all they say: "Wait, don't hang up" is no goodbye. */
+ * has to be all they say: "Goodbye. Wait, don't hang up" is no goodbye. */
 export function saysGoodbye(words: string): boolean {
   if (asksToEndCall(words)) return true
   const text = plain(words)
+  if (HANG_UP_PHRASES.some(phrase => ` ${text} `.includes(` ${plain(phrase)} `))) return false
   return endPhrases().some(phrase => {
     const key = plain(phrase)
     // Chinese and Japanese are written without spaces.
@@ -309,6 +310,8 @@ export class LeaveTaking {
   finished(turn: string): void {
     if (!this.isTail || (this.late && !saysGoodbye(this.late) && !saysGoodbye(turn))) this.cancel()
     if (!asksToEndCall(turn)) this.wentOn()
+    // The next turn is read by itself.
+    this.late = this.begun = ''
   }
 
   /** What they went on to say was no goodbye said again: the next one starts the wait over. */

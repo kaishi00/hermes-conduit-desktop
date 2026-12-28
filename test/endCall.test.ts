@@ -180,6 +180,8 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(after(leave => leave.heard('Okay, goodbye then.', true))).toBe(true)
     expect(after(leave => leave.finished('I have to go.'))).toBe(true)
     expect(after(leave => leave.heard("Wait, don't hang up."))).toBe(false)
+    expect(after(leave => ['Goodbye.', " Wait, don't hang up."].forEach(piece => leave.heard(piece)))).toBe(false)
+    expect(after(leave => (leave.heard('Goodbye.'), leave.finished('Goodbye.'), leave.heard('Wait, one more thing.')))).toBe(false)
     // A word cut in two by the model's end is read whole; one that was all there isn't joined to the next.
     expect(after(leave => leave.heard('ye then, talk to you soon.'), 'Okay, Goodb')).toBe(true)
     expect(after(leave => leave.heard(" Wait, don't hang up."), 'Okay, goodbye')).toBe(false)
