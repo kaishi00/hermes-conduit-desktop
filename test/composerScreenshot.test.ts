@@ -72,7 +72,7 @@ describe('the composer’s Screenshot button', () => {
     expect(host.querySelector('.staged-chip, .composer-notice')).toBeNull()
     act(() => button()!.click())
     await finish({ kind: 'failed' })
-    expect(host.querySelector('.composer-notice')?.textContent).toContain('Screen Recording')
+    expect(host.querySelector('.composer-notice[role="alert"]')?.textContent).toContain('Screen Recording')
   })
 
   it('goes to the draft it was taken for when another chat is on screen by then', async () => {
@@ -83,6 +83,16 @@ describe('the composer’s Screenshot button', () => {
     expect(host.querySelector('.staged-chip')).toBeNull()
     await show(first)
     expect(host.querySelector('.staged-chip')?.textContent).toContain('Screenshot.png')
+  })
+
+  it('says so when a picture for a chat you left is too large to keep', async () => {
+    localStorage.setItem('conduit.attachmentSizeLimitMB', '8')
+    const { host, show, button } = await draw()
+    act(() => button()!.click())
+    await show('another-2')
+    await finish({ kind: 'taken', url: `data:image/png;base64,${'AAAA'.repeat(3 * 1024 * 1024)}` })
+    expect(host.querySelector('.staged-chip')).toBeNull()
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Screenshot.png')
   })
 
   it('isn’t offered where files can’t go, beside Quick Ask’s own, or without a screen to capture', async () => {

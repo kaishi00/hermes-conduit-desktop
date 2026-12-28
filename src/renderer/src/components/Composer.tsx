@@ -576,10 +576,10 @@ export function Composer({
       const key = followKey(asked)
       if (held.current.mounted && held.current.storeKey === key) return void stageRef.current([picture])
       // Another chat is on screen by now: the picture waits in the draft it was taken for.
-      if (picture.size > attachmentLimitBytes()) return
+      if (picture.size > attachmentLimitBytes()) return setNotice(tooLargeMessage([picture.name]))
       void stageFile(picture, crypto.randomUUID()).then(
         staged => composerDrafts.giveBack(key, { text: '', attachments: [staged], quotes: [] }),
-        () => undefined
+        () => setNotice(t("Couldn't read {names}.", { names: picture.name }))
       )
     }
   }
@@ -1675,7 +1675,11 @@ export function Composer({
             <span>{t('Compressing…')}</span>
           </div>
         ) : null}
-        {notice ? <div className="composer-notice">{notice}</div> : null}
+        {notice ? (
+          <div className="composer-notice" role="alert">
+            {notice}
+          </div>
+        ) : null}
         {pausesGoal ? (
           <div className="composer-notice dictation-clip" role="status">
             <span>{t('Sent now, this message can pause the goal. Queue it to keep the goal going.')}</span>
