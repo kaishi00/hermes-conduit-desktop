@@ -184,12 +184,17 @@ export class AskFirst {
     if (this.on && saysSendToHermes(this.line, whole)) this.sendNowAt = this.now()
   }
 
+  /** The connection dropped: what they said until now was said before the drop's words. */
+  dropped(): void {
+    this.words.dropped()
+  }
+
   /**
    * What they said in a drop of the connection, now the model gets it. Ahead of what was heard since it was back: a
    * goodbye alone beside the request would have Hermes take it for something they never asked.
    */
   heardInDrop(words: string): void {
-    if (this.words.pending().length) this.words.giveBack([words])
+    if (this.words.pending().length) this.words.heardInDrop(words)
   }
 
   /** The model spoke: the user's next words start a new line. */

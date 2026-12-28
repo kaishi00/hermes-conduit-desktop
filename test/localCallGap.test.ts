@@ -484,6 +484,23 @@ describe('a Local Live call told goodbye while the words from a drop are still o
     baseProps.onEnd = () => {}
   })
 
+  it('keeps a request it was given when the next drop holds only a goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      // Cut off before it answered. "Goodbye." is all they say in the next drop.
+      answers = ['Goodbye.']
+      await drop('live-2', 'live-3')
+      expect(muted).toBe(false)
+      expect(sentTo('live-3')).not.toContain('Goodbye')
+      await modelDone('live-3')
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
   it('stays on when they go on talking after the goodbye', async () => {
     await withRecorder(async () => {
       const root = await back()

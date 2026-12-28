@@ -124,6 +124,7 @@ export class HandedOverWords {
  */
 export class LeaveTaking {
   static readonly QUIET_MS = 3000
+  static readonly TAIL_MS = 2000
   static readonly ANSWER_MS = 15_000
   private timer = 0
   private leaving = false
@@ -140,6 +141,8 @@ export class LeaveTaking {
   private cutOff = false
   // The goodbye was said out loud since the last drop, so after everything the recording holds.
   private outLoud = false
+  // When the model closed the call itself, while the call stays.
+  private modelEndedAt = 0
 
   /**
    * `held`: their request is still being put right (the model spoke of work it never handed over), which gets a while
@@ -150,7 +153,8 @@ export class LeaveTaking {
   start(): void {
     this.leaving = true
     this.paused = false
-    this.wait(LeaveTaking.ANSWER_MS)
+    // The model answered already: only quiet is waited for.
+    this.wait(this.given && this.doneAt && !this.writing && !this.owed.size ? LeaveTaking.QUIET_MS : LeaveTaking.ANSWER_MS)
   }
 
   /** What they said in a drop is being written, for the model to get. */
@@ -209,7 +213,14 @@ export class LeaveTaking {
     if (!this.unsettled) return false
     this.start()
     this.outLoud = true
-    if (!this.writing && this.doneAt) this.modelFinished()
+    return true
+  }
+
+  /** A drop held nothing but a goodbye. False: nothing they asked for before it is still open, so the call ends now. */
+  goodbyeInDrop(): boolean {
+    this.writing -= 1
+    if (!this.unsettled) return false
+    this.start()
     return true
   }
 
@@ -222,13 +233,20 @@ export class LeaveTaking {
   modelEnds(call: string): boolean {
     if (!this.writing) return false
     this.goodbye()
+    this.modelEndedAt = Date.now()
     this.told(call)
     return true
+  }
+
+  /** Words of theirs: they go on talking. Right after the model closed the call they're the goodbye it heard, written late. */
+  heard(): void {
+    if (Date.now() - this.modelEndedAt > LeaveTaking.TAIL_MS) this.cancel()
   }
 
   /** They said something else, or the call is ending already. */
   cancel(): void {
     this.leaving = this.paused = this.outLoud = false
+    this.modelEndedAt = 0
     window.clearTimeout(this.timer)
   }
 
@@ -249,6 +267,9 @@ export class LeaveTaking {
   }
 
   modelSpeaks(): void {
+    // Going on before it was quiet for long: that turn wasn't its last about the request.
+    this.settle()
+    this.doneAt = 0
     this.wait(LeaveTaking.ANSWER_MS)
   }
 

@@ -521,6 +521,23 @@ describe('a Gemini Live call told goodbye while the words from a drop are still 
     baseProps.onEnd = () => {}
   })
 
+  it('keeps a request it was given when the next drop holds only a goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      // Cut off before it answered. "Goodbye." is all they say in the next drop.
+      answers = ['Goodbye.']
+      await drop('live-2', 'live-3')
+      expect(muted).toBe(false)
+      expect(sentTo('live-3')).not.toContain('Goodbye')
+      await modelDone('live-3')
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
   it('stays on when they go on talking after the goodbye', async () => {
     await withRecorder(async () => {
       const root = await back()
@@ -540,6 +557,24 @@ describe('a Gemini Live call told goodbye while the words from a drop are still 
       const root = await back()
       await says('Okay, goodbye then, talk to you soon.')
       await hear(frame({ toolCall: { functionCalls: [{ id: 'e1', name: 'end_conversation', args: {} }] } }, 'live-2'))
+      await quiet()
+      expect(muted).toBe(false)
+      expect(sentTo('live-2')).toContain('not_ended')
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it("ends after the model's own end_conversation when the goodbye is written behind it", async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await hear(frame({ toolCall: { functionCalls: [{ id: 'e1', name: 'end_conversation', args: {} }] } }, 'live-2'))
+      // Their goodbye is written after the model acted on it.
+      await says('Okay, goodbye then, talk to you soon.')
       await quiet()
       expect(muted).toBe(false)
       expect(sentTo('live-2')).toContain('not_ended')

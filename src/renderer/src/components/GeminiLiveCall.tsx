@@ -378,6 +378,7 @@ export function GeminiLiveCall({
   const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const dropped = () => {
     leaving.current.pause()
+    askFirst.current.dropped()
     if (gap.current.begin(mic.current)) playDropCue()
   }
   const deliverGap = () => {
@@ -395,7 +396,7 @@ export function GeminiLiveCall({
       addLine('user', words)
       closeLines()
       // They asked to hang up while it was down.
-      if (asksToEndCall(words)) return endCall()
+      if (asksToEndCall(words)) return leaving.current.goodbyeInDrop() ? undefined : endCall()
       // A goodbye after a request, in a later drop or out loud since: the model answers the request first.
       leaving.current.came(gap.current.last, asksToEndCall(gap.current.last ?? ''))
       askFirst.current.heardInDrop(words)
@@ -714,7 +715,7 @@ export function GeminiLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
-        leaving.current.cancel()
+        leaving.current.heard()
         askFirst.current.heard(event.text)
         heard.current += event.text
         lastWords.current.heard(event.text)

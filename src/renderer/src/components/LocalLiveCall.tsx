@@ -499,7 +499,7 @@ export function LocalLiveCall({
       keep('user', words)
       userLine(null, words, true)
       // They asked to hang up while it was down.
-      if (asksToEndCall(words)) return endCall()
+      if (asksToEndCall(words)) return leaving.current.goodbyeInDrop() ? undefined : endCall()
       // A goodbye after a request, in a later drop or out loud since: the model answers the request first.
       leaving.current.came(gap.current.last, asksToEndCall(gap.current.last ?? ''))
       askFirst.current.heardInDrop(words)
@@ -961,7 +961,7 @@ export function LocalLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
-        leaving.current.cancel()
+        leaving.current.heard()
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
         if (event.final) {
@@ -1099,6 +1099,7 @@ export function LocalLiveCall({
         keepHeard()
         setPhase('reconnecting')
         leaving.current.pause()
+        askFirst.current.dropped()
         if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }

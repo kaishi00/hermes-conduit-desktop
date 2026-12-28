@@ -1248,7 +1248,7 @@ describe('a GPT-Live call told goodbye while the words from a drop are still on 
   const rest = async () => { for (let i = 0; i < 6; i++) await settle() }
   const waits = (ms: number) => act(async () => void (await new Promise(resolve => setTimeout(resolve, ms))))
   const says = async (channel: Channel, words: string) => {
-    deliver(channel, { type: 'input_transcript.added', text: words })
+    deliver(channel, { type: 'input_transcript.added', item: { text: words } })
     deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: words } })
     await rest()
   }
@@ -1335,7 +1335,7 @@ describe('a GPT-Live call told goodbye while the words from a drop are still on 
 
   it('sends Hermes the request handed over after the goodbye, never the goodbye', () =>
     inCall(async () => {
-      deliver(channels[1]!, { type: 'input_transcript.added', text: 'Goodbye' })
+      deliver(channels[1]!, { type: 'input_transcript.added', item: { text: 'Goodbye' } })
       deliver(channels[1]!, { type: 'delegation.created', item: { id: 'd0', type: 'delegation', target: 'client', content: [{ type: 'input_text', text: 'Goodbye' }] } })
       deliver(channels[1]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Goodbye.' } })
       await rest()
@@ -1354,6 +1354,86 @@ describe('a GPT-Live call told goodbye while the words from a drop are still on 
       const before = endedByHand
       await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="End call"]')!.click())
       expect(endedByHand).toBe(before + 1)
+    }), 15_000)
+
+  const hands = async (channel: Channel, id: string, text: string) => {
+    deliver(channel, { type: 'delegation.created', item: { id, type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } })
+    await rest()
+  }
+
+  it('still sends Hermes a request it was given before the goodbye', () =>
+    inCall(async () => {
+      release!('Book a table.')
+      await rest()
+      await says(channels[1]!, 'Goodbye.')
+      await hands(channels[1]!, 'd1', 'Book a table')
+      expect(onSay.join(' ')).toContain('Book a table')
+      expect(onSay.join(' ')).not.toMatch(/goodbye/i)
+      expect(onSay).toHaveLength(1)
+      expect(peers[1]!.closed).toBe(false)
+    }), 15_000)
+
+  it('sends a request handed over in the middle of the goodbye, and only once', () =>
+    inCall(async () => {
+      release!('Book a table.')
+      await rest()
+      deliver(channels[1]!, { type: 'input_transcript.added', item: { text: 'Goodbye' } })
+      await hands(channels[1]!, 'd0', 'Goodbye')
+      await hands(channels[1]!, 'd1', 'Book a table')
+      expect(onSay).toEqual([])
+      deliver(channels[1]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Goodbye.' } })
+      await rest()
+      expect(onSay).toHaveLength(1)
+      expect(onSay[0]).toContain('Book a table')
+      expect(onSay[0]).not.toMatch(/goodbye/i)
+      expect(peers[1]!.closed).toBe(false)
+    }), 15_000)
+
+  it('keeps a request it was given when the next drop holds only a goodbye', () =>
+    inCall(async () => {
+      release!('Book a table.')
+      await rest()
+      holds = 1
+      fail(peers[1]!)
+      await act(async () => { await vi.waitFor(() => expect(channels).toHaveLength(3), { interval: 5 }) })
+      deliver(channels[2]!, { type: 'session.started' })
+      await rest()
+      release!('Goodbye.')
+      await rest()
+      expect(peers[2]!.closed).toBe(false)
+      expect(notes(channels[2]!)).toBe(0)
+      await hands(channels[2]!, 'd1', 'Book a table')
+      expect(onSay).toHaveLength(1)
+      expect(onSay[0]).not.toMatch(/goodbye/i)
+    }), 15_000)
+
+  it("closes after the model's own end, though the goodbye it answers is finished later", () =>
+    inCall(async () => {
+      deliver(channels[1]!, { type: 'input_transcript.added', item: { text: 'Okay, goodbye then, talk to you soon' } })
+      await hands(channels[1]!, 'd0', 'End call: they said goodbye')
+      expect(peers[1]!.closed).toBe(false)
+      expect(said(channels[1]!).join(' ')).toContain("The call isn't closed yet")
+      deliver(channels[1]!, { type: 'turn.done', turn: { role: 'user', transcript: 'Okay, goodbye then, talk to you soon.' } })
+      await rest()
+      release!('Book a table.')
+      await rest()
+      await modelSays(channels[1]!, 'Booked. Bye!')
+      await closes(peers[1]!)
+    }), 15_000)
+
+  it.each([['Okay, goodbye then, talk to you soon.', 0], ['Wait, one more thing.', 2100]])("after the model's own end, takes %j as the goodbye or as new words", (again, later) =>
+    inCall(async () => {
+      await says(channels[1]!, 'Okay, goodbye then, talk to you soon')
+      await hands(channels[1]!, 'd0', 'End call: they said goodbye')
+      await waits(later)
+      deliver(channels[1]!, { type: 'turn.done', turn: { role: 'user', transcript: again } })
+      await rest()
+      release!('Book a table.')
+      await rest()
+      await modelSays(channels[1]!, 'Booked. Bye!')
+      if (!later) return closes(peers[1]!)
+      await waits(2400)
+      expect(peers[1]!.closed).toBe(false)
     }), 15_000)
 
   it('stays on when they go on talking after the goodbye', () =>
