@@ -311,4 +311,16 @@ describe("a Local Live call's readiness check", () => {
     expect(host.textContent).toContain('answered without asking Hermes')
     act(() => root.unmount())
   })
+
+  it("gives the check's own response longer than that to ask, as a cold server needs", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.created' }, 'live-1')))
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(phase(host)).toBe('starting')
+    act(() => root.unmount())
+  })
 })

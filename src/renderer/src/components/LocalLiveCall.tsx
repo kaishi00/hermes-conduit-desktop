@@ -891,6 +891,9 @@ export function LocalLiveCall({
           // Once the check is answered, a response after its own is the call's: it plays though the server never
           // ended the check's (notifier issue 2085).
           if (!ready.current || !checkStarted.current) {
+            // It may be the check's own, whose ask can take a cold server longer than the grace.
+            window.clearTimeout(askTimer.current)
+            askTimer.current = undefined
             checkStarted.current = true
             return
           }
@@ -1086,6 +1089,8 @@ export function LocalLiveCall({
     }
     const retryAfter = (failed: number) => {
       window.clearTimeout(readyTimer)
+      window.clearTimeout(askTimer.current)
+      askTimer.current = undefined
       trace.current?.step(`Setup failed: trying again in ${reconnectDelayMs(failed) / 1000} s`)
       window.setTimeout(() => !over() && reopen(failed + 1), reconnectDelayMs(failed))
     }
