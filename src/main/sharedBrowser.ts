@@ -82,6 +82,8 @@ interface Tab {
   /** The page that didn't open over its certificate, for the user's Open Anyway. */
   untrusted?: UntrustedPage
   byBot: boolean
+  /** The live page that opened this popup for the bot this turn. */
+  botOpener?: number
   /** Where the bot's pointer was left on this tab's page. */
   pointer?: { x: number; y: number; placed: boolean }
   /** The bot's own input is going in now: it isn't the user's. */
@@ -575,7 +577,9 @@ export class SharedBrowser {
   /** The bot's turns in this browser are over: its next one starts from the tab on screen, and its tab drawn under it goes. */
   release(key: string): void {
     const space = this.spaces.get(key)
-    if (!space || (!space.botTabId && !space.botTabsNext?.length)) return
+    if (!space) return
+    for (const tab of space.tabs) delete tab.botOpener
+    if (!space.botTabId && !space.botTabsNext?.length) return
     space.botTabId = null
     space.botTabsNext = []
     this.place(space)
@@ -607,7 +611,7 @@ export class SharedBrowser {
     const under = space.beneath?.tabId === tab.id && space.beneath.shown
     if (!onTop && !under) return null
     const contents = view.webContents
-    if (contents.isDestroyed()) return null
+    if (!contents || contents.isDestroyed()) return null
     const window = (onTop ? space.attached : space.beneath)!.window
     const document = tab.document
     const loadsAtOpen = tab.loads ?? 0
@@ -992,7 +996,7 @@ export class SharedBrowser {
     if (space.botTabId === tab.id) space.botTabId = null
     if (space.botTabsNext?.includes(tab.id)) space.botTabsNext = space.botTabsNext.filter(id => id !== tab.id)
     const contents = view.webContents
-    if (!contents.isDestroyed()) contents.close()
+    if (contents && !contents.isDestroyed()) contents.close()
   }
 
   /**
@@ -1021,7 +1025,7 @@ export class SharedBrowser {
   }
 
   private ensureView(space: Workspace, tab: Tab): WebContentsView {
-    if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view
+    if (tab.view?.webContents && !tab.view.webContents.isDestroyed()) return tab.view
     const view = new WebContentsView({
       webPreferences: {
         session: this.session(space.key),
@@ -1083,6 +1087,7 @@ export class SharedBrowser {
           space.tabs.splice(at < 0 ? space.tabs.length : at + 1, 0, opened)
           // A page the bot's tab opens while the user looks at another (desktop issue 1928) is the bot's, under theirs.
           const fromBot = (space.working || !!space.botTabId) && this.drivenId(space) === tab.id
+          if (fromBot) opened.botOpener = contents.id
           if (fromBot && this.drivenId(space) !== space.activeId) {
             // A blank one (a script's popup) stays under the opener until it has a page: the bot keeps its tab meanwhile.
             if (opened.url) space.botTabId = opened.id
@@ -1242,11 +1247,22 @@ export class SharedBrowser {
       })
     })
     const contentsId = contents.id
+    const ownerView = tab.view
     contents.on('destroyed', () => {
       this.traffic.forget(contentsId)
       this.googlePages.gone(contentsId)
-      // A page that closed itself (window.close) takes its tab with it.
-      if (alive()) this.close(space.key, tab.id)
+      // Electron can clear view.webContents before this event (#2651). Match the view
+      // itself so a self-closing page takes its tab with it, never a replacement's.
+      if (!ownerView || tab.view !== ownerView || !space.tabs.includes(tab)) return
+      // A popup under the user's tab gives the bot back its own page, if still there.
+      if (space.botTabId === tab.id && tab.botOpener !== undefined) {
+        const opener = space.tabs.find(other => {
+          const page = other.view?.webContents
+          return page && !page.isDestroyed() && page.id === tab.botOpener
+        })
+        if (opener) space.botTabId = opener.id
+      }
+      this.close(space.key, tab.id)
     })
     contents.on('before-input-event', (event, input) => {
       // The bot's own keys aren't the user's, and aren't the browser's shortcuts.
@@ -1478,7 +1494,8 @@ export class SharedBrowser {
     if (!beneath) return
     const view = this.tab(space, beneath.tabId)?.view
     // Back to a browser's own rule once it's no longer the bot's page under another.
-    if (view && !view.webContents.isDestroyed()) view.webContents.setBackgroundThrottling(true)
+    const contents = view?.webContents
+    if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(true)
     if (view && !beneath.window.isDestroyed()) {
       try {
         beneath.window.contentView.removeChildView(view)
@@ -1587,7 +1604,8 @@ export class SharedBrowser {
     }
     view.setBounds(bounds)
     const covered = presenter.place.covered || screen!.frame?.covered === true
-    if (space.beneath && under?.view) {
+    const underPage = under?.view?.webContents
+    if (space.beneath && under?.view && underPage && !underPage.isDestroyed()) {
       under.view.setBounds(bounds)
       under.view.setBorderRadius(Math.round(PAGE_CORNER * screen!.pageZoom))
       this.applyZoom(space, under)
@@ -1595,7 +1613,7 @@ export class SharedBrowser {
       under.view.setVisible(!covered)
       // Windows counts a page wholly under another as hidden and stops its frames, and the bot's steps wait for one
       // (seen on the Windows check of desktop#1969): the bot's page keeps drawing while it's under the user's.
-      under.view.webContents.setBackgroundThrottling(false)
+      underPage.setBackgroundThrottling(false)
       space.beneath.shown = !covered
     }
     // Fit Width: the size that fits this page area, which the panel's chip says while it's on (desktop issue 1154).

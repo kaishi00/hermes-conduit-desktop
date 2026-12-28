@@ -6,7 +6,10 @@ const electron = vi.hoisted(() => ({ windows: [] as unknown[], session: null as 
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => electron.windows, fromWebContents: (page: unknown) => electron.windows.find(w => (w as { webContents: unknown }).webContents === page) ?? null },
   Menu: { buildFromTemplate: () => ({ popup: () => undefined }) },
-  WebContentsView: class {},
+  WebContentsView: class {
+    constructor(options: object) { Object.assign(this, options) }
+    setBackgroundColor = vi.fn()
+  },
   app: { getPath: () => '/tmp/conduit-2007-page', getName: () => 'Conduit' },
   clipboard: {},
   session: { fromPartition: () => electron.session },
@@ -58,10 +61,11 @@ function setup() {
   const browser = new SharedBrowser({ onState: vi.fn(), onHere: vi.fn(), onStill: vi.fn(), onTurnedDown: turnedDown })
   const tab = { id: 't', view, url: 'https://a.example/', title: '', loading: false, byBot: true, ready: true }
   const space = { key, tabs: [tab], activeId: 't', botTabId: 't', presenters: new Map(), windowContents: null, attached: null, working: true, paused: false, still: null, holder: null }
-  const inside = browser as unknown as { spaces: Map<string, unknown>; wire(space: unknown, tab: unknown, contents: unknown): void }
+  const inside = browser as unknown as { saveSoon(): void; spaces: Map<string, unknown>; wire(space: unknown, tab: unknown, contents: unknown): void }
+  inside.saveSoon = vi.fn()
   inside.spaces.set(key, space)
   inside.wire(space, tab, contents)
-  return { app, browser, children, contents, view, window, turnedDown }
+  return { app, browser, children, contents, view, window, turnedDown, space, tab }
 }
 const at = (view: { setBounds: ReturnType<typeof vi.fn> }) => view.setBounds.mock.calls.at(-1)![0] as { x: number; width: number; height: number }
 
@@ -75,6 +79,81 @@ describe('the page of a browser task whose chat is off screen', () => {
     it2.browser.setAway(key, it2.window as never)
     it2.browser.present(it2.app as never, key, null)
   }
+
+  // Electron removes the view from the window and can clear its webContents
+  // before notifying the page's destroyed listeners (#2651).
+  function gone(view: typeof it2.view, clear = true) {
+    const page = view.webContents
+    const index = it2.children.indexOf(view)
+    if (index !== -1) it2.children.splice(index, 1)
+    page.dead = true
+    if (clear) Reflect.deleteProperty(view, 'webContents')
+    page.emit('destroyed')
+  }
+
+  for (const clear of [true, false]) {
+    it(`a self-closing page leaves no tab to reload on a chat switch (contents cleared: ${clear})`, () => {
+      gone(it2.view, clear)
+      leave()
+      expect(it2.browser.state(key).tabs).toEqual([])
+      expect(it2.browser.hands(key)).toBeNull()
+    })
+  }
+
+  it('ignores destruction of the page a replacement already took over from', () => {
+    const replacement = { ...it2.view, webContents: new Page(9) }
+    it2.tab.view = replacement
+    gone(it2.view)
+    leave()
+    expect(it2.browser.hands(key)?.contents).toBe(replacement.webContents)
+  })
+
+  function popupUnderUser() {
+    const user = { ...it2.tab, id: 'user', byBot: false, view: { ...it2.view, webContents: new Page(8) } }
+    it2.space.tabs.push(user)
+    it2.browser.activate(key, user.id)
+    const open = it2.contents.setWindowOpenHandler.mock.calls[0][0]
+    open({ url: 'https://a.example/popup' }).createWindow({ ...it2.view, webContents: new Page(9) })
+    const popup = it2.space.tabs.find(tab => tab.view.webContents.id === 9)!
+    expect(it2.browser.hands(key)?.tabId).toBe(popup.id)
+    return { user, popup }
+  }
+
+  it('keeps the bot on its opener and the user on their tab after a popup closes underneath', () => {
+    const { user, popup } = popupUnderUser()
+    gone(popup.view)
+    for (let i = 0; i < 2; i++) {
+      leave()
+      expect(it2.browser.hands(key)?.contents).toBe(it2.contents)
+      it2.browser.setAway(key, null)
+      it2.browser.present(it2.app as never, key, place)
+      expect(it2.children).toEqual([it2.view, user.view])
+      expect(it2.browser.state(key).activeId).toBe(user.id)
+    }
+    it2.browser.release(key)
+    expect(it2.children).toEqual([user.view])
+  })
+
+  it('can stop drawing a popup even before its destroyed listener runs', () => {
+    const { user, popup } = popupUnderUser()
+    const page = popup.view.webContents
+    page.dead = true
+    Reflect.deleteProperty(popup.view, 'webContents')
+    it2.browser.setAway(key, it2.window as never)
+    expect(it2.browser.hands(key)).toBeNull()
+    it2.browser.release(key)
+    page.emit('destroyed')
+    expect(it2.children).toEqual([user.view])
+    expect(it2.browser.state(key).botTabId).toBeUndefined()
+  })
+
+  it('does not inherit a previous turn’s opener when its popup closes later', () => {
+    const { popup } = popupUnderUser()
+    it2.browser.release(key)
+    it2.browser.drives(key, popup.id)
+    gone(popup.view)
+    expect(it2.browser.state(key).botTabId).toBeUndefined()
+  })
 
   it('goes on past the window’s edge at the size it had, drawing', () => {
     expect(at(it2.view)).toMatchObject({ x: 300, width: 640 })
