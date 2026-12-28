@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../src/shared/i18n'
 import { settle } from './hookHarness'
 
-// `a` is named after another model's id, which must not be named again.
+// `a` is named after another model's id, so it shows its own.
 const home = { slug: 'home', name: 'Home Models', is_current: true, models: ['cloud-gpt', 'a', 'b'], model_displays: { 'cloud-gpt': 'GPT-6.1 Sol', a: 'b', b: 'B' } }
 
 beforeEach(() => {
@@ -64,11 +64,11 @@ describe('the names Hermes sends for its models', () => {
   it('are on a setting’s row and its page’s card, each resolved once from the id its tooltip keeps', async () => {
     const picked: string[] = []
     const props = { providers: [home], defaultLabel: 'Default', label: 'Model', onChange: (value: string) => void picked.push(value) }
-    const unmount = await mount('ModelChooser', { ...props, value: 'home\na' })
-    expect(named('.model-chooser-title')).toEqual([['b', 'a']])
+    const unmount = await mount('ModelChooser', { ...props, value: 'home\nb' })
+    expect(named('.model-chooser-title')).toEqual([['B', 'b']])
     act(() => document.querySelector<HTMLButtonElement>('.model-chooser-row')!.click())
     await settle()
-    expect(named('.model-card-name')).toEqual([['b', 'a']])
+    expect(named('.model-card-name')).toEqual([['B', 'b']])
     await type('sol')
     act(() => document.querySelector<HTMLElement>('.pick-row-name')!.click())
     await settle()
@@ -78,8 +78,8 @@ describe('the names Hermes sends for its models', () => {
 
   it('are in Edit, with whether each is shown', async () => {
     const unmount = await mount('ModelVisibilityEditor', { providers: [home], openProvider: 'home', onDone: () => undefined })
-    expect(named('.visibility-model .pick-row-name')).toEqual([['GPT-6.1 Sol', 'cloud-gpt'], ['b', 'a'], ['B', 'b']])
-    expect([...document.querySelectorAll('.visibility-model')].map(e => e.getAttribute('aria-label'))).toEqual(['GPT-6.1 Sol, Visible', 'b, Visible', 'B, Visible'])
+    expect(named('.visibility-model .pick-row-name')).toEqual([['GPT-6.1 Sol', 'cloud-gpt'], ['a', 'a'], ['B', 'b']])
+    expect([...document.querySelectorAll('.visibility-model')].map(e => e.getAttribute('aria-label'))).toEqual(['GPT-6.1 Sol, Visible', 'a, Visible', 'B, Visible'])
     unmount()
   })
 })

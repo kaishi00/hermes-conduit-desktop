@@ -35,6 +35,10 @@ describe('the Model panel', () => {
   it('shows the ids of two models Hermes gives one name, and still finds both by it', () => {
     const home = { slug: 'home', name: 'Home Models', models: ['cloud-gpt', 'cloud-gpt-fast', 'other'], model_displays: { 'cloud-gpt': 'GPT-6.1 Sol', 'cloud-gpt-fast': 'GPT-6.1 Sol ', other: 'Other' } }
     expect(home.models.map(model => modelName(home, model))).toEqual(['cloud-gpt', 'cloud-gpt-fast', 'Other'])
+    // One the lists leave out takes no name from another.
+    expect(modelName({ ...home, unavailable_models: ['cloud-gpt-fast'] }, 'cloud-gpt')).toBe('GPT-6.1 Sol')
+    // Nor is a model called by another's id.
+    expect(modelName({ ...home, model_displays: { 'cloud-gpt': 'other' } }, 'cloud-gpt')).toBe('cloud-gpt')
     expect(groupModels([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
     expect(editorMatches([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
   })
