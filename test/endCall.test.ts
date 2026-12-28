@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LANGUAGES, setLanguage } from '../src/shared/i18n'
-import { asksToEndCall, LastUtterance, LeaveTaking, mayBeGoodbye, mayGoOnToHangUp, tailEndsCall } from '../src/renderer/src/state/endCall'
+import { asksToEndCall, LastUtterance, LeaveTaking, mayBeGoodbye, mayGoOnToHangUp, tailEndsCall, withoutGoodbye } from '../src/renderer/src/state/endCall'
 
 // The phone's lists: ConduitTests/VoiceSpokenControlTests.swift (matchesSpokenCommand, asksToEndCall).
 
@@ -190,6 +190,13 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(after(leave => (vi.advanceTimersByTime(1500), leave.heard('Goodbye')))).toBe(false)
     for (const words of ['Good', 'Okay', 'Hang', "That's"]) expect(mayBeGoodbye(words)).toBe(true)
     for (const words of ['Good idea', 'Hang the coat', 'Byers']) expect(mayBeGoodbye(words)).toBe(false)
+  })
+
+  it('leaves the goodbye a drop ended on out of what they asked for', () => {
+    expect(withoutGoodbye('Book a table. Goodbye.', 'Goodbye.')).toBe('Book a table.')
+    expect(withoutGoodbye('Say goodbye to Ann for me.', 'Say goodbye to Ann for me.')).toBe('Say goodbye to Ann for me.')
+    expect(withoutGoodbye('Goodbye. Wait, book a table.', 'Wait, book a table.')).toBe('Goodbye. Wait, book a table.')
+    expect(withoutGoodbye('Book a table.', null)).toBe('Book a table.')
   })
 
   it('waits a while longer while the request is still being put right', () => {

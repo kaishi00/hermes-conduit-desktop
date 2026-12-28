@@ -33,20 +33,27 @@ export function GuestReminderCall() {
   return <Banner key={view.ring.id} view={view} />
 }
 
-/** The way in was the system's notification: the keyboard goes to the banner, unless it's in use. */
-const focusBanner = () => focusIfNowhere(() => document.querySelector<HTMLElement>('.guest-ring button'))
+/** The way in was the system's notification: the keyboard goes to the banner, or the page once that's gone, unless it's in use. */
+const focusBanner = () => focusIfNowhere(() => document.querySelector<HTMLElement>('.guest-ring button') ?? sectionStart())
 
 function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
   const heading = t('Reminder from {bot}', { bot: ring.botName })
   const status = phase === 'answering' ? t('Connecting…') : phase === 'speaking' ? t('Speaking') : why
   const banner = useRef<HTMLDivElement>(null)
-  // The button pressed goes with the press: the keyboard stays on the banner, and leaves it for the page once it closes.
+  // Its buttons change as it's answered, here or elsewhere, runs out or closes: a keyboard that was on it stays on it, and
+  // goes to the page once it's gone.
+  const focused = useRef(false)
+  useEffect(() => {
+    const kept = banner
+    return () => { if (focused.current) focusIfNowhere(() => kept.current?.querySelector('button') ?? sectionStart()) }
+  }, [phase])
   const press = (act: () => void) => () => {
+    focused.current = true
     act()
-    focusIfNowhere(() => banner.current?.querySelector('button') ?? sectionStart())
   }
   return (
-    <div ref={banner} className="incoming-call guest-ring" role="alertdialog" aria-label={heading}>
+    <div ref={banner} className="incoming-call guest-ring" role="alertdialog" aria-label={heading}
+      onFocus={() => { focused.current = true }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focused.current = false }}>
       {phase === 'ringing' ? <Ringing id={ring.id} heading={heading} owner={ownerLabel(ring.ownerName)} text={ring.text} /> : null}
       <div className="incoming-call-text">
         <strong>{heading}</strong>
