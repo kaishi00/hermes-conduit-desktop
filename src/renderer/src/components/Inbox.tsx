@@ -32,8 +32,11 @@ interface InboxProps {
   onRefresh: () => void
   onOpenItem: (item: InboxItem) => void
   onToggleRead: (item: InboxItem) => void
-  /** Deletes a finished run's conversation; true once Hermes has. */
-  onDelete: (item: InboxItem) => Promise<boolean>
+  /**
+   * Called as the question opens, for the list it's asked over; what it returns deletes the finished run's
+   * conversation, true once Hermes has.
+   */
+  deleting: (item: InboxItem) => () => Promise<boolean>
   feeds: FeedsHandle
   /** This dashboard's address, for a feed's address. */
   dashboardUrl: string | null
@@ -55,7 +58,7 @@ export function Inbox({
   onRefresh,
   onOpenItem,
   onToggleRead,
-  onDelete,
+  deleting,
   feeds,
   dashboardUrl,
   onAskFeed
@@ -97,13 +100,14 @@ export function Inbox({
     }
   }, [menu])
   const remove = async (item: InboxItem) => {
+    const erase = deleting(item)
     const sure = await ask(
       `${t('Delete this report?')}\n\n${item.jobName}\n\n${t('This permanently deletes the conversation from this run, with any replies in it. The scheduled job and its other reports stay.')}`,
       { confirm: t('Delete Report'), destructive: true, signal: left.current.signal }
     )
     if (!sure) return
     const at = items.findIndex(other => other.sessionId === item.sessionId)
-    if (!(await onDelete(item))) return
+    if (!(await erase())) return
     // Its row goes with the keyboard in it: the next run's has it, or Refresh's place in the page's head.
     requestAnimationFrame(() => {
       if (left.current.signal.aborted || (document.activeElement && document.activeElement !== document.body)) return
@@ -207,8 +211,8 @@ export function Inbox({
           </div>
         ) : (
           <div ref={runs}>
-            {inboxDays(items, now).map(({ day, items: runsOfDay }) => (
-              <section key={runsOfDay[0].sessionId} aria-label={day ?? undefined}>
+            {inboxDays(items, now).map(({ key, day, items: runsOfDay }) => (
+              <section key={key} aria-label={day ?? undefined}>
                 {day ? <h3 className="inbox-day">{day}</h3> : null}
                 <ul className="inbox-list" role="list">
                   {runsOfDay.map(run)}

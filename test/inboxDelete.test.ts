@@ -20,7 +20,7 @@ const draw = async (items: InboxItem[]) =>
     root.render([
       createElement(Inbox, {
         key: 'inbox', connected: true, available: true, unsupported: false, loaded: true, loadError: null, items, refreshing: false,
-        onRefresh: nothing, onOpenItem: nothing, onToggleRead: nothing, onDelete, feeds, dashboardUrl: null, onAskFeed: nothing
+        onRefresh: nothing, onOpenItem: nothing, onToggleRead: nothing, deleting: (item: InboxItem) => () => onDelete(item), feeds, dashboardUrl: null, onAskFeed: nothing
       }),
       createElement(DialogHost, { key: 'dialogs' })
     ] as ReactNode)
@@ -69,6 +69,15 @@ describe('Delete Report', () => {
     await menuOf('Backup check')
     expect(button('Open')).toBeTruthy()
     expect(button('Delete Report')).toBeUndefined()
+  })
+
+  it('keeps the keyboard where it is when a newer report arrives', async () => {
+    await draw([run('a', 'Backup check'), run('b', 'Morning brief')])
+    const row = [...document.querySelectorAll<HTMLElement>('.inbox-row-main')].find(b => b.textContent!.includes('Morning brief'))!
+    row.focus()
+    await draw([run('c', 'Weather'), run('a', 'Backup check'), run('b', 'Morning brief')])
+    expect(document.activeElement).toBe(row)
+    expect(row.isConnected).toBe(true)
   })
 
   it('takes its question along when the page goes', async () => {

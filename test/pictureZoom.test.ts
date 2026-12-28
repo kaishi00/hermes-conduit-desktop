@@ -82,6 +82,22 @@ describe('The viewer', () => {
     expect(behind).not.toHaveBeenCalled()
   })
 
+  it("keeps a pinch from the chat's text size while a picture hasn't loaded", () => {
+    const slow = { key: 'slow', name: 'slow.png', kept: () => undefined, read: () => new Promise(() => {}) }
+    const pictures = [pictureFrom('data:image/png;base64,AA==', 'one.png'), slow]
+    act(() => root.unmount())
+    root = createRoot(document.getElementById('at')!)
+    act(() => root.render(createElement(PictureViewerHost, null, createElement(PictureMosaic, { pictures }))))
+    act(() => document.querySelector<HTMLButtonElement>('.picture-tile')!.click())
+    act(() => document.querySelector<HTMLButtonElement>('.picture-viewer-step.next')!.click())
+    const note = document.querySelector('.picture-viewer-note')!
+    const event = new WheelEvent('wheel', { deltaY: -20, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'ctrlKey', { value: true })
+    act(() => void note.dispatchEvent(event))
+    expect(event.defaultPrevented).toBe(true)
+    expect(behind).not.toHaveBeenCalled()
+  })
+
   it('moves on a drag without closing, and a double-click fits it again', () => {
     wheel(-100)
     pointer('pointerdown', 100, 100)

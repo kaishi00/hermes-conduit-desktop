@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { keptPicture, keptSentPicture, pictureHost, readGatewayPicture, readSentPicture, type PicturePlace } from '../state/gatewayPictures'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { t } from '@shared/i18n'
@@ -249,6 +249,20 @@ export function PictureViewerHost({ children }: { children: ReactNode }) {
   )
 }
 
+/** A pinch over the pictures, one still loading included, never changes the chat's text size behind them. */
+function usePinchKept(over: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const element = over.current
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    element?.addEventListener('wheel', onWheel, { passive: false })
+    return () => element?.removeEventListener('wheel', onWheel)
+  }, [over])
+}
+
 /**
  * The picture large over the window: its name and "2 of 6", the arrows and a
  * strip of the group's pictures to move between them, Copy, Download and All
@@ -262,12 +276,14 @@ function PictureViewer({ shown, zoomKey, onPick, onGrid, onClose }: { shown: Sho
   const src = usePicture(picture)
   const count = pictures.length
   const many = count > 1
+  const viewer = useRef<HTMLDivElement>(null)
+  usePinchKept(viewer)
   const keep = (act: () => void) => (event: React.MouseEvent) => {
     event.stopPropagation()
     act()
   }
   return (
-    <div className="picture-viewer" role="dialog" aria-modal="true" aria-label={picture.name} tabIndex={-1} inert={shown.grid || undefined} onClick={onClose}>
+    <div ref={viewer} className="picture-viewer" role="dialog" aria-modal="true" aria-label={picture.name} tabIndex={-1} inert={shown.grid || undefined} onClick={onClose}>
       {src ? (
         // Another picture starts fitted.
         <ZoomedPicture key={`${index}\0${picture.key}`} src={src} name={picture.name} zoomKey={zoomKey} />
@@ -448,17 +464,7 @@ function PictureGrid({ pictures, current, onPick, onClose }: { pictures: readonl
   const title = t('{count} pictures', { count: String(pictures.length) })
   const first = useRef<HTMLButtonElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
-  // A pinch over the grid doesn't change the chat's text size behind it either.
-  useEffect(() => {
-    const grid = backdrop.current
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    grid?.addEventListener('wheel', onWheel, { passive: false })
-    return () => grid?.removeEventListener('wheel', onWheel)
-  }, [])
+  usePinchKept(backdrop)
   useEffect(() => {
     first.current?.focus()
     first.current?.scrollIntoView?.({ block: 'nearest' })

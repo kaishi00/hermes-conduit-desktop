@@ -369,14 +369,24 @@ export function forgetInboxItem(state: InboxState, sessionId: string, targetScop
   }
 }
 
-/** The runs by the day they arrived, in the list's order (hermes-conduit issue 5309); `day` is null for a run with no time. */
-export function inboxDays(items: readonly InboxItem[], now: number): { day: string | null; items: InboxItem[] }[] {
-  const days: { day: string | null; items: InboxItem[] }[] = []
+export interface InboxDay {
+  /** The date's own, whatever its label says at midnight and whichever run is first, so its rows stay as they are. */
+  key: string
+  /** Null for runs with no time. */
+  day: string | null
+  items: InboxItem[]
+}
+
+/** The runs by the day they arrived, in the list's order (hermes-conduit issue 5309). */
+export function inboxDays(items: readonly InboxItem[], now: number): InboxDay[] {
+  const days: (InboxDay & { date: string })[] = []
   for (const item of items) {
-    const day = item.deliveredAt > 0 ? dayLabel(item.deliveredAt * 1000, now) : null
+    const at = item.deliveredAt * 1000
+    const date = at > 0 ? new Date(at).toDateString() : ''
     const last = days.at(-1)
-    if (last && last.day === day) last.items.push(item)
-    else days.push({ day, items: [item] })
+    if (last && last.date === date) last.items.push(item)
+    // A list out of order can come back to a day.
+    else days.push({ key: `${date}#${days.filter(other => other.date === date).length}`, date, day: date ? dayLabel(at, now) : null, items: [item] })
   }
   return days
 }

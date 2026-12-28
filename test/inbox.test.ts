@@ -501,5 +501,9 @@ describe('The Inbox by day (hermes-conduit issue 5309)', () => {
       ['Dec 2', ['d']],
       [null, ['e']]
     ])
+    // A day keeps its key when its first run goes and past midnight; one the list comes back to is told apart.
+    const again = inboxDays([run('b', at(28, 1)), run('c', at(27, 23)), run('f', at(28, 2))], now + 86_400_000)
+    expect(again.slice(0, 2).map(d => d.key)).toEqual(days.slice(0, 2).map(d => d.key))
+    expect(new Set(again.map(d => d.key)).size).toBe(3)
   })
 })
