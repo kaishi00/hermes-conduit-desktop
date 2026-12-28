@@ -101,6 +101,33 @@ function WorkingMark({ profile }: { profile?: string }) {
   return pet ? <PetSprite info={pet} state="run" height={22} /> : <Orb state="working" />
 }
 
+/** Tells the Bot Chat again of a saved report whose notice it refused. */
+function RetryNotice({ name, notice, busy, onRetry }: { name: string; notice: string; busy: boolean; onRetry: (id: string) => Promise<boolean> }) {
+  // The one that went out: until the list is read again its button is still here, and does nothing.
+  const [sent, setSent] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  // It goes when no notice is left to send, after a refusal too: the keyboard stays on its card.
+  useLayoutEffect(() => {
+    const here = box.current
+    return () => {
+      if (here?.contains(document.activeElement)) here.closest('.work-card')?.querySelector<HTMLElement>('.work-card-head')?.focus()
+    }
+  }, [])
+  return (
+    <div className="work-notice" ref={box}>
+      <span className="meta">{t('Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again.')}</span>
+      <HeldButton
+        className="secondary"
+        held={busy || sent === notice}
+        aria-label={`${t('Retry notification')}, ${name}`}
+        onClick={() => void onRetry(notice).then(ok => ok && setSent(notice))}
+      >
+        {t('Retry notification')}
+      </HeldButton>
+    </div>
+  )
+}
+
 function WorkCard({
   item,
   movingFocus,
@@ -153,12 +180,6 @@ function WorkCard({
   const act = async (action: WorkCardAction, body: Record<string, unknown> = {}) => {
     const ok = await onAct(item.ref, action, body)
     if (ok && action === 'send') setReply('')
-  }
-  // The button goes once the notice is out: the keyboard stays on its card.
-  const retryNotice = async () => {
-    const head = cardRef.current?.querySelector<HTMLButtonElement>('.work-card-head')
-    const had = !!cardRef.current?.querySelector('.work-notice')?.contains(document.activeElement)
-    if ((await onAct(item.ref, 'retry_notification', { notification_id: item.retryNotice })) && had) head?.focus()
   }
 
   // A workstream with a chat opens it on one click (Eric 2026-11-21); the chevron opens the card in place.
@@ -283,12 +304,7 @@ function WorkCard({
         </div>
       ) : null}
       {item.retryNotice && !item.closed ? (
-        <div className="work-notice">
-          <span className="meta">{t('Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again.')}</span>
-          <HeldButton className="secondary" held={busy} aria-label={`${t('Retry notification')}, ${item.ref} ${shownTitle(item)}`} onClick={() => void retryNotice()}>
-            {t('Retry notification')}
-          </HeldButton>
-        </div>
+        <RetryNotice name={`${item.ref} ${shownTitle(item)}`} busy={busy} notice={item.retryNotice} onRetry={id => onAct(item.ref, 'retry_notification', { notification_id: id })} />
       ) : null}
       <Unfold open={expanded} gap={10}>
         <div id={`work-details-${item.ref}`} className="work-details">
