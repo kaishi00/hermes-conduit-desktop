@@ -183,12 +183,13 @@ const said = (channel: Channel) => channel.sent.map(text => JSON.stringify(JSON.
 
 const GptLiveCallRef: { current: unknown } = { current: null }
 
+let endedByHand = 0
 async function startCall(onSay: (text: string) => void = () => {}, dashboard = '', profile = 'default', resume?: CallResume) {
   const path = '../src/renderer/src/components/GptLiveCall'
   const mod = (await import(/* @vite-ignore */ path)) as { GptLiveCall: unknown }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const props = { resume, host: dashboard, memoryGrant: gptLiveMemory(dashboard, profile).capture(), profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => {} }
+  const props = { resume, host: dashboard, memoryGrant: gptLiveMemory(dashboard, profile).capture(), profile, chatId: 'c1', items: [], onSay, running: false, turnsDone: 0, lastReply: '', onEnd: () => void (endedByHand += 1) }
   GptLiveCallRef.current = mod.GptLiveCall
   act(() => root.render(createElement(mod.GptLiveCall as never, props)))
   for (let i = 0; i < 6; i++) await settle()
@@ -1257,19 +1258,19 @@ describe('a GPT-Live call told goodbye while the words from a drop are still on 
   }
   const notes = (channel: Channel) => said(channel).join('\n').split('While the connection was down').length - 1
   const closes = (peer: Peer) => act(async () => { await vi.waitFor(() => expect(peer.closed).toBe(true), { timeout: 6000, interval: 50 }) })
-  const inCall = async (run: (root: { unmount: () => void }) => Promise<void>) => {
+  const inCall = async (run: (host: HTMLElement) => Promise<void>) => {
     ;(globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeMediaRecorder
     Object.assign(LeaveTaking, { QUIET_MS: 60, ANSWER_MS: 20_000 })
     holds = 1
     try {
       onSay = []
-      const { root } = await startCall(text => onSay.push(text))
+      const { root, host } = await startCall(text => onSay.push(text))
       deliver(channels[0]!, { type: 'session.started' })
       fail(peers[0]!)
       await nextSession()
       deliver(channels[1]!, { type: 'session.started' })
       await rest()
-      await run(root)
+      await run(host)
       act(() => root.unmount())
     } finally {
       Object.assign(LeaveTaking, { QUIET_MS: 3000, ANSWER_MS: 15_000 })
@@ -1345,6 +1346,14 @@ describe('a GPT-Live call told goodbye while the words from a drop are still on 
       expect(onSay.join(' ')).toContain('Book a table')
       expect(onSay.join(' ')).not.toMatch(/goodbye/i)
       expect(peers[1]!.closed).toBe(false)
+    }), 15_000)
+
+  it('ends at once on the End button', () =>
+    inCall(async host => {
+      await says(channels[1]!, 'Goodbye.')
+      const before = endedByHand
+      await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="End call"]')!.click())
+      expect(endedByHand).toBe(before + 1)
     }), 15_000)
 
   it('stays on when they go on talking after the goodbye', () =>

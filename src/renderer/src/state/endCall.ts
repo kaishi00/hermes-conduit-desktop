@@ -136,6 +136,8 @@ export class LeaveTaking {
   // The model was given what they said in a drop. `doneAt`: when it last finished a turn since.
   private given = false
   private doneAt = 0
+  // Another drop came before it had been quiet long enough: not settled, however long the call is down.
+  private cutOff = false
   // The goodbye was said out loud since the last drop, so after everything the recording holds.
   private outLoud = false
 
@@ -148,7 +150,6 @@ export class LeaveTaking {
   start(): void {
     this.leaving = true
     this.paused = false
-    this.owed.clear()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
@@ -177,6 +178,8 @@ export class LeaveTaking {
   gave(): void {
     this.given = true
     this.doneAt = 0
+    this.cutOff = false
+    this.owed.clear()
     this.wait(LeaveTaking.ANSWER_MS)
   }
 
@@ -187,9 +190,14 @@ export class LeaveTaking {
     else this.resume()
   }
 
+  /** The model is done with what it was given once it has been quiet since. */
+  private settle(): void {
+    if (this.doneAt && !this.cutOff && Date.now() - this.doneAt > LeaveTaking.QUIET_MS) this.given = false
+  }
+
   /** Something they asked for in a drop is still to reach the model, or it isn't done with it. */
   private get unsettled(): boolean {
-    return this.writing > 0 || (this.given && !(this.doneAt && Date.now() - this.doneAt > LeaveTaking.QUIET_MS))
+    return this.writing > 0 || (this.given && (this.cutOff || !(this.doneAt && Date.now() - this.doneAt > LeaveTaking.QUIET_MS)))
   }
 
   /**
@@ -221,7 +229,6 @@ export class LeaveTaking {
   /** They said something else, or the call is ending already. */
   cancel(): void {
     this.leaving = this.paused = this.outLoud = false
-    this.owed.clear()
     window.clearTimeout(this.timer)
   }
 
@@ -229,7 +236,8 @@ export class LeaveTaking {
   pause(): void {
     this.paused = this.leaving
     this.outLoud = false
-    if (this.given && !this.unsettled) this.given = false
+    this.settle()
+    this.cutOff = this.given
     window.clearTimeout(this.timer)
   }
 
@@ -257,8 +265,9 @@ export class LeaveTaking {
   }
 
   modelFinished(): void {
-    if (this.given && !this.unsettled) this.given = false
+    this.settle()
     if (this.given) this.doneAt = Date.now()
+    this.cutOff = false
     this.wait(this.owed.size || this.writing ? LeaveTaking.ANSWER_MS : LeaveTaking.QUIET_MS)
   }
 

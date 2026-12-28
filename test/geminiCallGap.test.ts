@@ -111,10 +111,12 @@ let asked: string[] = []
 beforeEach(() => (asked = []))
 const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: (words: string) => void asked.push(words), running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
 
+let shown: HTMLElement | null = null
 const mount = async (provider: 'gemini' | 'qwen' = 'gemini') => {
   const path = '../src/renderer/src/components/GeminiLiveCall.tsx'
   const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
-  const root = createRoot(document.createElement('div'))
+  shown = document.createElement('div')
+  const root = createRoot(shown)
   act(() => root.render(createElement(mod.GeminiLiveCall as never, { ...baseProps, provider })))
   for (let i = 0; i < 6; i++) await settle()
   return { root }
@@ -503,6 +505,20 @@ describe('a Gemini Live call told goodbye while the words from a drop are still 
     await modelDone('live-1')
     expect(muted).toBe(true)
     act(() => root.unmount())
+  })
+
+  it('ends at once on the End button', async () => {
+    let ended = 0
+    baseProps.onEnd = () => void (ended += 1)
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      expect(ended).toBe(0)
+      await act(async () => shown!.querySelector<HTMLButtonElement>('button[aria-label="End call"]')!.click())
+      expect(ended).toBe(1)
+      act(() => root.unmount())
+    })
+    baseProps.onEnd = () => {}
   })
 
   it('stays on when they go on talking after the goodbye', async () => {

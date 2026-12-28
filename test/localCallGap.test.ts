@@ -110,10 +110,12 @@ afterEach(() => vi.useRealTimers())
 
 const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
 
+let shown: HTMLElement | null = null
 const mount = async () => {
   const path = '../src/renderer/src/components/LocalLiveCall.tsx'
   const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
   const host = document.createElement('div')
+  shown = host
   const root = createRoot(host)
   act(() => root.render(createElement(mod.LocalLiveCall as never, { ...baseProps })))
   for (let i = 0; i < 6; i++) await settle()
@@ -466,6 +468,20 @@ describe('a Local Live call told goodbye while the words from a drop are still o
     await modelDone('live-1')
     expect(muted).toBe(true)
     act(() => root.unmount())
+  })
+
+  it('ends at once on the End button', async () => {
+    let ended = 0
+    baseProps.onEnd = () => void (ended += 1)
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      expect(ended).toBe(0)
+      await act(async () => shown!.querySelector<HTMLButtonElement>('button[aria-label="End call"]')!.click())
+      expect(ended).toBe(1)
+      act(() => root.unmount())
+    })
+    baseProps.onEnd = () => {}
   })
 
   it('stays on when they go on talking after the goodbye', async () => {
