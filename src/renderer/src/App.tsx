@@ -5927,6 +5927,14 @@ function Shell({
                 if (item.unread) void inbox.markRead(item.sessionId, true)
               }}
               onToggleRead={item => void inbox.markRead(item.sessionId, item.unread)}
+              onDelete={async item => {
+                const profile = item.profile ?? chatProfile ?? undefined
+                const row = list.rows?.find(r => r.id === item.sessionId && sameBotProfile(r.profile, profile))
+                const forget = inbox.forgetting(item.sessionId)
+                const deleted = await changeArchived(row ?? { id: item.sessionId, title: item.jobName, profile, pinned: false }, null)
+                if (deleted) forget()
+                return deleted
+              }}
               feeds={feeds}
               dashboardUrl={status.url ?? null}
               onAskFeed={askAboutFeedReport}

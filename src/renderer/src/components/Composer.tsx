@@ -1,4 +1,5 @@
 import type { PlanAlert } from '../state/planLimits'
+import { chatScaleNow } from '../state/chatScale'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
@@ -488,12 +489,27 @@ export function Composer({
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
 
-  useEffect(() => {
+  // Tall enough for its lines, up to 240 px of the window at any text size (the field's own pixels zoom with it).
+  const fitField = useRef(() => {
     const el = area.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
-  }, [text])
+    el.style.height = `${Math.min(el.scrollHeight, 240 / chatScaleNow())}px`
+  })
+  useEffect(() => fitField.current(), [text])
+  // Another text size, or a pane of another width, wraps the lines anew.
+  useEffect(() => {
+    const el = area.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitField.current()
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
 
   async function stage(files: File[]) {
     if (!files.length) return

@@ -1,3 +1,4 @@
+import { dayLabel } from './groups'
 import { includedInAll } from './profileGroups'
 /**
  * Hermes scheduled-job Inbox (`cron/inbox.py`, `gateway/session_inbox.py`):
@@ -348,6 +349,36 @@ export function rollbackOptimisticInboxRead(state: InboxState, sessionId: string
   const chain = state.pendingChains[sessionId]
   if (!chain || chain.token !== token) return state
   return { ...state, ...withUnread(state, sessionId, chain.baseline), ...withoutChain(state, sessionId), readEpoch: state.readEpoch + 1 }
+}
+
+/**
+ * A run Hermes deleted leaves the list, and its unread the count. A list asked for before that is dropped, or it
+ * would bring the row back.
+ */
+export function forgetInboxItem(state: InboxState, sessionId: string, targetScope: string): InboxState {
+  if (state.scope !== targetScope) return state
+  const readEpoch = state.readEpoch + 1
+  const gone = state.items.find(item => item.sessionId === sessionId)
+  if (!gone) return { ...state, readEpoch }
+  return {
+    ...state,
+    ...withoutChain(state, sessionId),
+    items: state.items.filter(item => item !== gone),
+    unreadCount: Math.max(0, state.unreadCount - (gone.unread ? 1 : 0)),
+    readEpoch
+  }
+}
+
+/** The runs by the day they arrived, in the list's order (hermes-conduit issue 5309); `day` is null for a run with no time. */
+export function inboxDays(items: readonly InboxItem[], now: number): { day: string | null; items: InboxItem[] }[] {
+  const days: { day: string | null; items: InboxItem[] }[] = []
+  for (const item of items) {
+    const day = item.deliveredAt > 0 ? dayLabel(item.deliveredAt * 1000, now) : null
+    const last = days.at(-1)
+    if (last && last.day === day) last.items.push(item)
+    else days.push({ day, items: [item] })
+  }
+  return days
 }
 
 export function isRunningInboxSession(state: InboxState, sessionId: string | null | undefined): boolean {
