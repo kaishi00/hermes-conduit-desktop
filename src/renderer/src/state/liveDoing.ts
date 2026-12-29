@@ -1,5 +1,6 @@
 import { t } from '../../../shared/i18n'
 import type { OrbState } from '../vendor/thinking-orbs/engine.js'
+import type { StepLimit } from './stepLimit'
 import type { ToolItem, TranscriptItem } from './transcript'
 
 /** "terminal" → "Ran a command", the way the phone names its tool steps. */
@@ -59,6 +60,17 @@ export function liveDoing(items: readonly TranscriptItem[], status?: string | nu
     if (item.kind === 'tool' && item.status === 'running' && !item.board) return toolItemTitle(item)
     if (item.kind === 'thinking' && item.streaming) return t('Thinking…')
     if (item.kind === 'assistant' && item.streaming) return null
+  }
+  return null
+}
+
+/** The running step that line names, when it says how long it can last: the line draws its bar. */
+export function liveLimit(items: readonly TranscriptItem[], status?: string | null): { since: number; limit: StepLimit } | null {
+  if (status) return null
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind === 'tool' && item.status === 'running' && !item.board) return item.limit && item.at != null ? { since: item.at, limit: item.limit } : null
+    if (item.kind === 'user' || ((item.kind === 'thinking' || item.kind === 'assistant') && item.streaming)) return null
   }
   return null
 }

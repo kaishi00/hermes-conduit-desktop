@@ -47,6 +47,15 @@ const SCRIPTS: Script[] = [
     match: /\b(thanks|thank you|that's all|bye)\b/i,
     steps: () => [{ kind: 'say', text: "You're welcome. Talk soon!" }]
   },
+  // A command that moves on by itself, then a wait with a known length: the step's label and its bar (issue 2690).
+  {
+    match: /\b(wait|keep an eye|check back)\b/i,
+    steps: () => [
+      { kind: 'tool', name: 'terminal', context: 'pnpm build', args: { command: 'pnpm build', timeout: 300 }, result: { status: 'yielded_to_background', session_id: 'proc_demo', exit_code: null, output: '' }, ms: 900 },
+      { kind: 'tool', name: 'process_manage', context: 'wait proc_demo', args: { action: 'wait', session_id: 'proc_demo', timeout: 20 }, result: { status: 'exited', exit_code: 0, output: 'Built in 12s' }, ms: 12000 },
+      { kind: 'say', text: 'The build finished in 12 seconds, with no errors.' }
+    ]
+  },
   // Before the trip: "Compare three laptops for travel" is a comparison.
   {
     match: /\b(compare|laptop|which|best|buy|vs|versus|review)\b/i,

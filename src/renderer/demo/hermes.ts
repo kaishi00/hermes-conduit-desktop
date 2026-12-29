@@ -329,7 +329,7 @@ export class DemoHermes {
       if (stopped()) break
       if (step.kind === 'tool') {
         const toolId = `call-${++this.rowId}`
-        emit('tool.start', { tool_id: toolId, name: step.name, context: step.context })
+        emit('tool.start', { tool_id: toolId, name: step.name, context: step.context, args: step.args })
         await wait(step.ms ?? 900)
         if (stopped()) break
         emit('tool.complete', { tool_id: toolId, name: step.name, args: step.args, result: step.result, summary: step.summary, duration_s: (step.ms ?? 900) / 1000 })

@@ -1205,6 +1205,58 @@ main[tabindex='-1']:focus-visible,
   font-size: 14px;
 }
 
+/* How far a running step is toward the longest it can last (StepLimitBar). */
+.step-limit {
+  display: block;
+  height: 4px;
+  max-width: 320px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.step-limit > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--working);
+  transition: width 1s linear;
+}
+
+/* A command's limit is only the most it may take: quieter than a wait's. */
+.step-limit.command {
+  height: 2px;
+}
+
+.step-limit.command > span {
+  background: var(--text-3);
+}
+
+.status-line .step-limit {
+  width: 96px;
+  margin-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-limit > span {
+    transition: none;
+  }
+}
+
+/* Contrast themes drop the fills: the track needs an edge and the bar a system color. */
+@media (forced-colors: active) {
+  .step-limit {
+    height: 6px;
+    border: 1px solid CanvasText;
+  }
+
+  .step-limit > span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 /* A step Hermes ran on this computer (Run on this computer, device="user"). */
 .card-place {
   font-size: 11px;
@@ -1214,7 +1266,8 @@ main[tabindex='-1']:focus-visible,
 }
 
 /* Asked to run here and refused: nothing ran on this computer. */
-.card-place.not-run {
+.card-place.not-run,
+.card-place.moved {
   color: var(--text-3);
 }
 

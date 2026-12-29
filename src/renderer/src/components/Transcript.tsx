@@ -44,7 +44,7 @@ import { ReplyCardView } from './ReplyCard'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
-import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
+import { liveDoing, liveLimit, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { reportSpoken, stopReadingOf, useReadAloud } from '../state/readAloud'
 import { ReadProblem, ReportReadButton } from './ReportReadButton'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
@@ -52,6 +52,7 @@ import { liveLine, useLiveActivity } from '../state/liveLine'
 import { LiveLineRow, type Waiting } from './LiveLineRow'
 import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
+import { StepLimitBar, StepLimitText } from './StepLimitBar'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
 import { followedUpKeys } from '../state/predictive'
@@ -1501,12 +1502,17 @@ const Item = memo(function Item({
             <span className="card-title">
               {sentTo ? (done ? t('Messaged {name}', { name: sentTo }) : t('Messaging {name}…', { name: sentTo })) : toolItemTitle(item)}{' '}
               {item.notRun ? <span className="card-place not-run">{t('Not run on this computer')}</span> : item.onUser ? <span className="card-place">{t('On this computer')}</span> : null}{' '}
+              {item.moved ? <span className="card-place moved">{t('Moved to background')}</span> : null}{' '}
               {item.durationS != null ? (
                 <span className="time">{item.durationS.toFixed(1)}s</span>
               ) : !done && item.at != null ? (
-                <Elapsed since={item.at} />
+                <>
+                  <Elapsed since={item.at} />
+                  {item.limit ? <StepLimitText since={item.at} limit={item.limit} /> : null}
+                </>
               ) : null}
             </span>
+            {!done && item.limit && item.at != null ? <StepLimitBar since={item.at} limit={item.limit} /> : null}
             {sent?.message ? (
               <span className="card-detail">{sent.message}</span>
             ) : item.context || item.summary ? (
@@ -2104,6 +2110,7 @@ export function Transcript({
   const drawn = drawnWindow.start > 0 ? rows.slice(drawnWindow.start, drawnWindow.end) : rows
   // The running turn's start, for the status line's timer: its own start when it began while the chat was open.
   const turnStarted = state.running ? (state.turnAt ?? turnStart(state.items)) : null
+  const lineLimit = state.running ? liveLimit(state.items, state.status) : null
   // What the scroll listener reads: the rows and the window as this frame has them.
   liveRows.current.rows = rows
   liveRows.current.start = drawnWindow.start
@@ -2646,6 +2653,7 @@ export function Transcript({
               <Orb state={orbForDoing(liveDoing(state.items, state.status))} />
               {liveDoing(state.items, state.status) ?? t('Working…')}
               {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}
+              {lineLimit ? <StepLimitBar since={lineLimit.since} limit={lineLimit.limit} /> : null}
             </div>
           ) : null}
         </div>

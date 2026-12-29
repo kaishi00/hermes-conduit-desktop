@@ -16,6 +16,7 @@ import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
+import { movedToBackground, stepLimit, type StepLimit } from './stepLimit'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
@@ -175,6 +176,10 @@ export interface ToolItem {
   picture?: string
   /** The call is known to have taken no arguments (an envelope that names its tool and gives none), unlike arguments not read yet. */
   noArgs?: true
+  /** The longest it can last, when its arguments say (stepLimit.ts). */
+  limit?: StepLimit
+  /** A command that went on in the background instead of finishing in its step. */
+  moved?: true
 }
 
 /** A tool's arguments or result as the card's details show them: JSON indented, long text cut. */
@@ -1020,6 +1025,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           board,
           args,
           result: toolDetail(rowText(row)),
+          ...(movedToBackground(shownName, rowText(row)) ? { moved: true as const } : {}),
           ...withPicture(lookedAt(shownName, given)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
         })
@@ -1256,10 +1262,12 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
           ...(name ? { name } : {}),
           // A start that names the tool drops an earlier blank start's alias (#1895's review).
           ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
-          context: str(payload.context) ?? str(payload.preview) ?? prior.context
+          context: str(payload.context) ?? str(payload.preview) ?? prior.context,
+          limit: stepLimit(name ?? prior.name, payload.args) ?? prior.limit
         }
         return { ...state, running: true, items }
       }
+      const limit = stepLimit(name, payload.args)
       const item: ToolItem = {
         kind: 'tool',
         key,
@@ -1269,7 +1277,8 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         context: str(payload.context) ?? str(payload.preview),
         status: 'running',
         at: Date.now(),
-        ...(onUserComputer(payload.args) ? { onUser: true as const } : {})
+        ...(onUserComputer(payload.args) ? { onUser: true as const } : {}),
+        ...(limit ? { limit } : {})
       }
       return { ...state, running: true, items: [...seal(state.items), item] }
     }
@@ -1291,6 +1300,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               args: toolDetail(payload.args) ?? item.args,
               ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(refusedOnUser(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
+              ...(movedToBackground(shownToolName(item), payload.result) ? { moved: true as const } : {}),
               ...withPicture(lookedAt(shownToolName(item), payload.args)),
               // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
               durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))
