@@ -13,14 +13,17 @@ import { withPulseAddedSaid, withoutPulseAddedLines } from './pulseAdded'
 // A list preview can end inside it, before its closing bracket.
 const VOICE_JOB_PREFIX = /^\s*\[(?:Background job started from a|The next request from the same) Conduit voice conversation\.(?:[^\]]*\]\s*|[^\]]*$)/
 
+/** The same before a message Hermes joined to another in one row. */
+const VOICE_JOINED_BRIEF = /\n\n\[(?:Background job started from a|The next request from the same) Conduit voice conversation\.[^\]]*\]\s*/g
+
 /**
  * The line each block a call adds for Hermes opens with, after a blank one, as the phone's VoicePromptText reads it.
  * Group 1 is the user's words beside a request the voice model wrote (`REQUEST_WORDS_MARKER`), a line for each thing they
- * said; the others hold speakers' lines: the call's recent ones (GPTLive's `delegationContextMarker`), or the latest turns
- * of the chat a side chat's call started in (`sideChatContextBlock`).
+ * said; the others hold speakers' lines: the call's recent ones (GPTLive's `delegationContextMarker`), or, in group 2, the
+ * latest turns of the chat a side chat's call started in (`sideChatContextBlock`).
  */
 const VOICE_BLOCK =
-  /\n\n\[(?:(The user's own words on the call since their last request, as transcribed\.[^\]\n]*)|Recent voice conversation, for context only\.[^\]\n]*|This call (?:started in|was placed by) [^\n]*, for context only:)\](?:\n|$)/
+  /\n\n\[(?:(The user's own words on the call since their last request, as transcribed\.[^\]\n]*)|Recent voice conversation, for context only\.[^\]\n]*|(This call (?:started in|was placed by) [^\n]*, for context only:))\](?:\n|$)/
 const VOICE_SPEAKER = /^(?:User|User \(handled separately\)|Assistant): /
 const VOICE_SPEAKER_LINE = new RegExp(VOICE_SPEAKER.source, 'm')
 
@@ -58,10 +61,12 @@ export interface Attachment {
 export const namesHostFile = (value: string) => /[\\/]/.test(value)
 
 /** Where the speakers' lines `rest` opens with end: at the first blank line no speaker's line follows (their words can hold
- *  blank lines too), and always before another block or another of the call's messages. */
-function voiceContextEnd(rest: string): number {
+ *  blank lines too), and always before another block or another of the call's messages. A chat's latest turns run to one of
+ *  those: nothing of the call's is said after them, and a written reply's paragraphs would read as the user's. */
+function voiceContextEnd(rest: string, chatTurns: boolean): number {
   const stops = [rest.indexOf('\n\n(voice) '), rest.search(VOICE_BLOCK)].filter(at => at >= 0)
   const lines = rest.slice(0, Math.min(rest.length, ...stops))
+  if (chatTurns) return lines.length
   for (let blank = lines.indexOf('\n\n'); blank >= 0; blank = lines.indexOf('\n\n', blank + 2)) {
     if (!VOICE_SPEAKER_LINE.test(lines.slice(blank + 2))) return blank
   }
@@ -72,17 +77,17 @@ function voiceContextEnd(rest: string): number {
  *  waited, another message Hermes joined to it) stay, and text without any of it comes back as it is. */
 export function removeVoiceText(text: string): string {
   if (!text.includes('Conduit voice conversation.') && !text.includes('\n\n[')) return text
-  let visible = text.replace(VOICE_JOB_PREFIX, '')
+  let visible = text.replace(VOICE_JOB_PREFIX, '').replace(VOICE_JOINED_BRIEF, '\n\n')
   let from = 0
   for (let match = VOICE_BLOCK.exec(visible); match; match = VOICE_BLOCK.exec(visible.slice(from))) {
     const start = from + match.index
     const after = start + match[0].length
     const rest = visible.slice(after)
     let length: number
-    if (match[1] !== undefined) {
+    if (match[1] !== undefined && rest) {
       const blank = rest.indexOf('\n\n')
       length = blank < 0 ? rest.length : blank
-    } else if (!rest || VOICE_SPEAKER.test(rest)) length = voiceContextEnd(rest)
+    } else if (VOICE_SPEAKER.test(rest)) length = voiceContextEnd(rest, match[2] !== undefined)
     else {
       // Not a block Conduit wrote: somebody quoting its first line.
       from = after

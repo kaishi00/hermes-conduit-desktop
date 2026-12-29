@@ -212,8 +212,18 @@ describe('what a live call adds for Hermes', () => {
     expect(cleanUserText(`(voice) one${RECENT}${lines}\n\ntyped\n\n(voice) two${RECENT}${lines}`).text).toBe('(voice) one\n\ntyped\n\n(voice) two')
   })
 
+  it('takes a chat’s last reply whole, its paragraphs too', () => {
+    const block = SIDE + '\n\nA second paragraph.'
+    expect(cleanUserText(`Book it${block}`).text).toBe('Book it')
+    expect(cleanUserText(`Book it${block}\n\n(voice) and hurry`).text).toBe('Book it\n\n(voice) and hurry')
+  })
+
+  it('shows no brief in requests Hermes joined', () => {
+    expect(cleanUserText(`${VOICE_BRIEF}\n\none${RECENT}${lines}\n\n${NEXT}two${RECENT}${lines}`).text).toBe('one\n\ntwo')
+  })
+
   it('leaves ordinary messages, and a quoted first line, as written', () => {
-    for (const text of ['Hello', '  padded\n\n[a note]\nUser: x ', '', `What is this?${RECENT}It shows in my chat`, `${RECENT.trim()}\nUser: hi`, `${VOICE_BRIEF}\n\n`]) {
+    for (const text of ['Hello', '  padded\n\n[a note]\nUser: x ', '', `What is this?${RECENT}It shows in my chat`, `${RECENT.trim()}\nUser: hi`, `What is this?${RECENT.trimEnd()}`, `${VOICE_BRIEF}\n\n`]) {
       expect(removeVoiceText(text)).toBe(text)
     }
   })
