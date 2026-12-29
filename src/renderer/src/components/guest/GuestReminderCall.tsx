@@ -40,13 +40,13 @@ function Banner({ view: { ring, phase, why } }: { view: GuestRingView }) {
   const heading = t('Reminder from {bot}', { bot: ring.botName })
   const status = phase === 'answering' ? t('Connecting…') : phase === 'speaking' ? t('Speaking') : why
   const banner = useRef<HTMLDivElement>(null)
-  // Its buttons change as it's answered, here or elsewhere, runs out or closes: a keyboard that was on it stays on it, and
+  // Its buttons change as it's answered, here or elsewhere, runs out or closes, and its words go when it's taken back: a keyboard that was on it stays on it, and
   // goes to the page once it's gone.
   const focused = useRef(false)
   useEffect(() => {
     const kept = banner
     return () => { if (focused.current) focusIfNowhere(() => kept.current?.querySelector('button') ?? sectionStart()) }
-  }, [phase])
+  }, [phase, ring.text])
   const press = (act: () => void) => () => {
     focused.current = true
     act()
