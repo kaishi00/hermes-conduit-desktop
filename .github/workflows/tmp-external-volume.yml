@@ -1,0 +1,51 @@
+name: Temporary external volume probe
+on:
+  push:
+    branches: [claude/project-thread-tl8x7v]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          sw_vers; csrutil status || true
+          mkdir -p /tmp/p && cd /tmp/p
+          gh release download v1.2.5 -R "$GITHUB_REPOSITORY" -p Conduit-mac.zip
+          mkdir x && ditto -xk Conduit-mac.zip x
+          S="$HOME/Library/Caches/dev.conduit.desktop.ShipIt"
+          ver() { /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$1/Contents/Info.plist" 2>&1; }
+          round() { # name, app path, install?
+            echo "######## ROUND $1 at $2"
+            if [ "$3" = install ]; then rm -rf "$2"; ditto x/Conduit.app "$2"; fi
+            ver "$2"
+            open "$2" || true
+            for i in $(seq 1 36); do sleep 5; [ -f "$S/ShipItState.plist" ] && break; done
+            sleep 20
+            pgrep -lf 'Conduit|ShipIt' | head; ls -la "$S"; plutil -p "$S/ShipItState.plist" 2>/dev/null || cat "$S/ShipItState.plist"
+            pkill -TERM -x Conduit; 
+            for i in $(seq 1 12); do sleep 10; echo "t=$((i*10)) $(ver "$2") running=$(pgrep -x Conduit | wc -l) shipit=$(pgrep -x ShipIt | wc -l)"; done
+            ls -la "$(dirname "$2")"; codesign --verify --deep --strict "$2"; 
+            tail -n 60 "$S"/ShipIt_std*.log
+            ls -d "$TMPDIR"dev.conduit* 2>/dev/null; ls "$TMPDIR"dev.conduit* 2>/dev/null
+            defaults -currentHost read dev.conduit.desktop.ShipIt 2>/dev/null | head -5
+            launchctl list | grep -i conduit
+            pkill -x Conduit; pkill -x ShipIt; sleep 3
+          }
+          clean() { launchctl remove dev.conduit.desktop.ShipIt; rm -rf "$S" "$HOME/Library/Caches/conduit-updater" "$HOME/Library/Caches/hermes-conduit-desktop-updater"; }
+          mkdir -p "$HOME/Applications"
+          round control "$HOME/Applications/Conduit.app" install; clean
+          for o in on off; do
+            hdiutil create -size 4g -fs APFS -volname "Ext$o" "e$o.dmg" >/dev/null
+            hdiutil attach -owners $o "e$o.dmg"
+            mkdir -p "/Volumes/Ext$o/Applications"
+            round "external-owners-$o" "/Volumes/Ext$o/Applications/Conduit.app" install
+            round "external-owners-$o-again" "/Volumes/Ext$o/Applications/Conduit.app" install
+            clean
+          done
+          log show --last 20m --style compact --predicate 'process == "ShipIt" OR (process == "tccd" AND eventMessage CONTAINS "conduit")' | tail -150
