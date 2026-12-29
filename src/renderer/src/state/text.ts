@@ -15,6 +15,8 @@ const VOICE_JOB_PREFIX = /^\s*\[(?:Background job started from a|The next reques
 
 /** The same before a message Hermes joined to another in one row. */
 const VOICE_JOINED_BRIEF = /\n\n\[(?:Background job started from a|The next request from the same) Conduit voice conversation\.[^\]]*\]\s*/g
+/** And folded onto a list line, where a cut can leave it open. */
+const VOICE_JOINED_BRIEF_IN_LINE = / \[(?:Background job started from a|The next request from the same) Conduit voice conversation\.[^\]]*(?:\]|$)/g
 
 /**
  * The line each block a call adds for Hermes opens with, after a blank one, as the phone's VoicePromptText reads it.
@@ -27,14 +29,21 @@ const VOICE_BLOCK =
 const VOICE_SPEAKER = /^(?:User|User \(handled separately\)|Assistant): /
 const VOICE_SPEAKER_LINE = new RegExp(VOICE_SPEAKER.source, 'm')
 
+/** The user's answer to "send this?" beside the request (`ASKED_ANSWER_LEAD`), up to the quote that ends the text or a paragraph. */
+const VOICE_ASKED_LEAD = 'When asked whether to send this, the user said: "'
+const VOICE_ASKED = new RegExp(`\\n\\n${VOICE_ASKED_LEAD}[\\s\\S]*?"(?=\\n\\n|$)`, 'g')
+
 /** The first words of each of those, for a line that can be cut anywhere. */
-const VOICE_OPENINGS = [
-  '[Background job started from a Conduit voice conversation.',
-  '[The next request from the same Conduit voice conversation.',
+const VOICE_BLOCK_OPENINGS = [
   '[Recent voice conversation, for context only.',
   "[The user's own words on the call since their last request, as transcribed.",
   '[This call started in the chat',
   '[This call was placed by '
+]
+const VOICE_OPENINGS = [
+  '[Background job started from a Conduit voice conversation.',
+  '[The next request from the same Conduit voice conversation.',
+  ...VOICE_BLOCK_OPENINGS
 ]
 /** Fewer letters than this of an opening at a cut line's end are left: they could be anything the user wrote. */
 const VOICE_OPENING_MINIMUM = 7
@@ -76,8 +85,8 @@ function voiceContextEnd(rest: string, chatTurns: boolean): number {
 /** A sent message without what a live call added to it for Hermes. Words after a block (a follow-up said while the request
  *  waited, another message Hermes joined to it) stay, and text without any of it comes back as it is. */
 export function removeVoiceText(text: string): string {
-  if (!text.includes('Conduit voice conversation.') && !text.includes('\n\n[')) return text
-  let visible = text.replace(VOICE_JOB_PREFIX, '').replace(VOICE_JOINED_BRIEF, '\n\n')
+  if (!text.includes('Conduit voice conversation.') && !text.includes('\n\n[') && !text.includes(VOICE_ASKED_LEAD)) return text
+  let visible = text.replace(VOICE_JOB_PREFIX, '').replace(VOICE_JOINED_BRIEF, '\n\n').replace(VOICE_ASKED, '')
   let from = 0
   for (let match = VOICE_BLOCK.exec(visible); match; match = VOICE_BLOCK.exec(visible.slice(from))) {
     const start = from + match.index
@@ -102,9 +111,9 @@ export function removeVoiceText(text: string): string {
 /** A chat list's line or a chat's title, which Hermes folds onto one line and cuts anywhere, without the same text. Empty
  *  when all of it was a job's brief. */
 export function removeVoiceTextInLine(line: string): string {
-  if (!line.includes('[')) return line
-  let visible = line.replace(VOICE_JOB_PREFIX, '')
-  for (const opening of VOICE_OPENINGS.slice(2)) {
+  if (!line.includes('[') && !line.includes(VOICE_ASKED_LEAD)) return line
+  let visible = line.replace(VOICE_JOB_PREFIX, '').replace(VOICE_JOINED_BRIEF_IN_LINE, '')
+  for (const opening of [...VOICE_BLOCK_OPENINGS, VOICE_ASKED_LEAD]) {
     for (const space of [' ', '\n']) {
       const at = visible.indexOf(space + opening)
       if (at >= 0) visible = visible.slice(0, at)

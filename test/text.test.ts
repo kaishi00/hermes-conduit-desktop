@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { queuedWords, resendWords } from '../src/renderer/src/state/chatQueue'
+import { adding } from '../src/renderer/src/state/askFirst'
 import { cleanTitle, cleanUserText, previewText, removeVoiceText } from '../src/renderer/src/state/text'
 import { REQUEST_WORDS_MARKER } from '../src/renderer/src/state/requestWords'
 import { applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
@@ -199,6 +200,12 @@ describe('what a live call adds for Hermes', () => {
   it('leaves the request alone in the bubble', () => {
     expect(cleanUserText(`(voice) แคปเฉพาะแอปนี้นะ${RECENT}${lines}`).text).toBe('(voice) แคปเฉพาะแอปนี้นะ')
     expect(cleanUserText(`(voice) Post them.${REQUEST_WORDS_MARKER}Brand only.\nThe new ones`).text).toBe('(voice) Post them.')
+    // Their answer to "send this?", before the blocks or alone.
+    const answered = adding('Yes, make it "four"', 'Book a table')
+    expect(cleanUserText(answered).text).toBe('Book a table')
+    expect(cleanUserText(`${answered}${REQUEST_WORDS_MARKER}a table`).text).toBe('Book a table')
+    expect(cleanUserText(`${answered}${RECENT}${lines}\n\nby the window`).text).toBe('Book a table\n\nby the window')
+    expect(cleanTitle(answered.split(/\s+/).join(' '))).toBe('Book a table')
     expect(cleanUserText(`${VOICE_BRIEF}\n\nBook the dentist${RECENT}${lines}${SIDE}`).text).toBe('Book the dentist')
     expect(cleanUserText(`${NEXT}And the NAS${RECENT}${lines}`).text).toBe('And the NAS')
     expect(cleanUserText(`What failed?${RUN}`).text).toBe('What failed?')
@@ -236,6 +243,8 @@ describe('what a live call adds for Hermes', () => {
     }
     expect(cleanTitle("Post them. [The user's own words on the call since…")).toBe('Post them.')
     expect(cleanTitle(`${NEXT}And the NAS`)).toBe('And the NAS')
+    expect(cleanTitle(`First ${NEXT.trim()} and the NAS`)).toBe('First and the NAS')
+    expect(cleanTitle('First [Background job started from a Conduit voice conversation. Nob…')).toBe('First')
     for (const title of ['see [1]', '[SILENT] The build', 'a [draft…', 'a [Rec…']) expect(cleanTitle(title)).toBe(title)
   })
 
