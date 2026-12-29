@@ -334,7 +334,13 @@ export async function conformVideo(tools: Tools, src: string, out: string, size:
   const vf = conformFilter(p.w, p.h, fps, await averageRate(tools, src))
   let used: VideoEncoder
   try {
-    used = await ffVideo(tools, e => ['-i', src, '-map', '0:v:0', '-vf', vf, ...encodeArgs(fps, e), ...(until ? ['-frames:v', String(until)] : []), '-an', '-movflags', '+faststart', tmp], enc)
+    const args = (e: VideoEncoder) => ['-i', src, '-map', '0:v:0', '-vf', vf, ...encodeArgs(fps, e), ...(until ? ['-frames:v', String(until)] : []), '-an', '-movflags', '+faststart', tmp]
+    // A card that encodes also decodes: the same pictures for about a tenth of the CPU's work (#2680, measured on
+    // NVENC). They are scaled here all the same, since the card scales to other pixels. FFmpeg itself decodes on the
+    // CPU what the card can't; a run that fails for any other reason goes again without the card's decoder, so the
+    // encoder is only blamed for what it did.
+    const onCard = enc === HARDWARE_ENCODER && (await ff(tools, ['-hwaccel', 'cuda', ...args(enc)]).then(() => true, () => false))
+    used = onCard ? enc : await ffVideo(tools, args, enc)
     renameSync(tmp, out)
   } catch (e) {
     rmSync(tmp, { force: true })

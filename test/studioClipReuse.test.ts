@@ -91,6 +91,30 @@ describe.skipIf(!ok)('conforming a clip', () => {
     expect((await conformVideo(tools, src, join(dir, 'first.mp4'), size, 30, true, 'libx264', 31)).frames).toBe(31)
   })
 
+  it('decodes on the card that encodes, and keeps NVENC when only its decoder fails', async () => {
+    const src = join(dir, 'card.mp4')
+    make(src, '60', 1)
+    const size = { w: 160, h: 90 }
+    for (const decodes of [true, false]) {
+      const log = join(dir, `card-${decodes}.log`)
+      const bin = join(dir, `ff-card-${decodes}`)
+      // stands in for a card: NVENC's arguments make the file with x264, and the decoder fails when told to
+      writeFileSync(bin, `#!/bin/sh\necho "$*" >> "${log}"\n${decodes ? '' : 'case "$*" in *"-hwaccel cuda"*) echo "no decoder" >&2; exit 1;; esac\n'}for a; do out="$a"; done\nexec ffmpeg -v error -y -i "${src}" -vf fps=30 "$out"\n`)
+      chmodSync(bin, 0o755)
+      const tools: Tools = { ffmpeg: bin, ffprobe: 'ffprobe', video: { preference: 'auto', encoder: 'h264_nvenc', reason: null } }
+      expect(await conformVideo(tools, src, join(dir, `card-${decodes}.mp4`), size, 30)).toEqual({ frames: 30, encoder: 'h264_nvenc' })
+      const runs = readFileSync(log, 'utf8').trim().split('\n')
+      expect(runs).toHaveLength(decodes ? 1 : 2)
+      expect(runs[0]).toMatch(/-hwaccel cuda -i .*h264_nvenc/)
+      if (!decodes) expect(runs[1]).not.toContain('-hwaccel')
+      expect(tools.video?.encoder).toBe('h264_nvenc')
+    }
+    // the CPU encoder never asks for a card
+    const { tools, conforms } = logged('ff-cpu')
+    await conformVideo(tools, src, join(dir, 'cpu.mp4'), size, 30)
+    expect(conforms()[0]).not.toContain('-hwaccel')
+  })
+
   it('a shared file outlives the name it was shared from', async () => {
     const a = join(dir, 'a.bin')
     const b = join(dir, 'b.bin')
