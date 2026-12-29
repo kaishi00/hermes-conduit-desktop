@@ -97,4 +97,15 @@ describe('the names Hermes sends for its models', () => {
     expect([...document.querySelectorAll('.visibility-model')].map(e => e.getAttribute('aria-label'))).toEqual(['GPT-6.1 Sol, Visible', 'a, Visible', 'B, Visible'])
     unmount()
   })
+
+  it('read in Edit as they do in the lists once a model of the same name is hidden', async () => {
+    const twins = { ...home, model_displays: { ...home.model_displays, b: 'GPT-6.1 Sol' } }
+    const visibility = await import('../src/renderer/src/state/modelVisibility')
+    const unmount = await mount('ModelVisibilityEditor', { providers: [twins], openProvider: 'home', onDone: () => undefined })
+    const names = () => [...document.querySelectorAll('.visibility-model')].map(e => e.getAttribute('aria-label'))
+    expect(names()).toEqual(['cloud-gpt, Visible', 'a, Visible', 'b, Visible'])
+    act(() => visibility.saveVisibility('', { ...visibility.NOTHING_HIDDEN, hiddenModels: [visibility.modelKey('home', 'b')] }))
+    expect(names()).toEqual(['GPT-6.1 Sol, Visible', 'a, Visible', 'b, Hidden'])
+    unmount()
+  })
 })

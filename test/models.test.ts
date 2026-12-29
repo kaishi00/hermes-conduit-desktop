@@ -52,6 +52,9 @@ describe('the Model panel', () => {
     expect(chooserLines('home\ncloud-gpt', [home], 'Default', visibility).title).toBe('GPT-6.1 Sol')
     // The hidden one, still found by a setting's search or held as a pick, shows its id.
     expect(modelName(home, 'cloud-gpt-fast', hidden)).toBe('cloud-gpt-fast')
+    // Its id does take a name: it still shows as that where it's in use.
+    const idNamed = { ...home, model_displays: { 'cloud-gpt': 'cloud-gpt-fast' } }
+    expect(modelName(idNamed, 'cloud-gpt', hidden)).toBe('cloud-gpt')
     // With the whole provider hidden, two of one name are still told apart.
     expect(modelName(home, 'cloud-gpt', () => true)).toBe('cloud-gpt')
   })
