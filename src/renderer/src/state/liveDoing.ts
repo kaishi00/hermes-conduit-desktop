@@ -64,12 +64,25 @@ export function liveDoing(items: readonly TranscriptItem[], status?: string | nu
   return null
 }
 
-/** The running step that line names, when it says how long it can last: the line draws its bar. */
-export function liveLimit(items: readonly TranscriptItem[], status?: string | null): { since: number; limit: StepLimit } | null {
+/** What the bar of a running step is drawn from: its own word on how far it is, else the longest it can last. */
+export interface LiveBar {
+  since?: number
+  limit?: StepLimit
+  fraction?: number
+}
+
+export const stepBar = (item: ToolItem): LiveBar | null =>
+  item.status !== 'running' ? null
+  : item.progress?.fraction !== undefined ? { fraction: item.progress.fraction }
+  : item.limit && item.at != null ? { since: item.at, limit: item.limit }
+  : null
+
+/** The bar of the running step that line names, for the line to draw too. */
+export function liveBar(items: readonly TranscriptItem[], status?: string | null): LiveBar | null {
   if (status) return null
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.kind === 'tool' && item.status === 'running' && !item.board) return item.limit && item.at != null ? { since: item.at, limit: item.limit } : null
+    if (item.kind === 'tool' && item.status === 'running' && !item.board) return stepBar(item)
     if (item.kind === 'user' || ((item.kind === 'thinking' || item.kind === 'assistant') && item.streaming)) return null
   }
   return null

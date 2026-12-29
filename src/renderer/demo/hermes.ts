@@ -330,7 +330,13 @@ export class DemoHermes {
       if (step.kind === 'tool') {
         const toolId = `call-${++this.rowId}`
         emit('tool.start', { tool_id: toolId, name: step.name, context: step.context, args: step.args })
-        await wait(step.ms ?? 900)
+        const reports = step.progress ?? []
+        for (const [i, message] of reports.entries()) {
+          await wait((step.ms ?? 900) / reports.length)
+          if (stopped()) break
+          emit('tool.progress', { tool_id: toolId, name: step.name, progress: i + 1, total: reports.length, percent: ((i + 1) / reports.length) * 100, message })
+        }
+        if (!reports.length) await wait(step.ms ?? 900)
         if (stopped()) break
         emit('tool.complete', { tool_id: toolId, name: step.name, args: step.args, result: step.result, summary: step.summary, duration_s: (step.ms ?? 900) / 1000 })
         chat.rows.push({

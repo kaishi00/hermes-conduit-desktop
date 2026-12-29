@@ -1205,8 +1205,8 @@ main[tabindex='-1']:focus-visible,
   font-size: 14px;
 }
 
-/* How far a running step is toward the longest it can last (StepLimitBar). */
-.step-limit {
+/* How far a running step is by its own word or toward the longest it can last (StepBar). */
+.step-bar {
   display: block;
   height: 4px;
   max-width: 320px;
@@ -1216,7 +1216,7 @@ main[tabindex='-1']:focus-visible,
   overflow: hidden;
 }
 
-.step-limit > span {
+.step-bar > span {
   display: block;
   height: 100%;
   border-radius: 2px;
@@ -1225,35 +1225,35 @@ main[tabindex='-1']:focus-visible,
 }
 
 /* A command's limit is only the most it may take: quieter than a wait's. */
-.step-limit.command {
+.step-bar.command {
   height: 2px;
 }
 
-.step-limit.command > span {
+.step-bar.command > span {
   background: var(--text-3);
 }
 
-.status-line .step-limit,
-.live-line .step-limit {
+.status-line .step-bar,
+.live-line .step-bar {
   flex: none;
   width: 96px;
   margin-top: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-limit > span {
+  .step-bar > span {
     transition: none;
   }
 }
 
 /* Contrast themes drop the fills: the track needs an edge and the bar a system color. */
 @media (forced-colors: active) {
-  .step-limit {
+  .step-bar {
     height: 6px;
     border: 1px solid CanvasText;
   }
 
-  .step-limit > span {
+  .step-bar > span {
     background: Highlight;
     forced-color-adjust: none;
   }

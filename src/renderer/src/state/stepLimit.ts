@@ -24,11 +24,14 @@ const record = (value: unknown): Record<string, unknown> | null => {
 const positive = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
 
 /**
- * The limit a call's arguments give, or undefined: with none given Hermes uses its host's TERMINAL_TIMEOUT,
- * which the app isn't told, so nothing is guessed.
+ * The limit of a call: the one the host says applies (`deadline_s` in tool.start, from a Hermes that sends it),
+ * else the one its arguments give, or undefined. With neither, Hermes uses its host's TERMINAL_TIMEOUT, which
+ * the app isn't told, so nothing is guessed.
  */
-export function stepLimit(name: string | undefined, args: unknown): StepLimit | undefined {
+export function stepLimit(name: string | undefined, args: unknown, deadline?: unknown): StepLimit | undefined {
   const given = record(args)
+  const applies = positive(deadline)
+  if (applies) return name === 'wait' || given?.action === 'wait' ? { seconds: applies, wait: true } : { seconds: applies }
   if (!given) return undefined
   switch (name) {
     // Hermes' process tool, and the name older hosts have for it.
@@ -49,6 +52,23 @@ export function stepLimit(name: string | undefined, args: unknown): StepLimit | 
     default:
       return undefined
   }
+}
+
+/** How far a running call says it is (`tool.progress`, an MCP server's own progress notifications). */
+export interface StepProgress {
+  /** 0 to 1; none when the tool gave no total. */
+  fraction?: number
+  message?: string
+}
+
+/** What a `tool.progress` event says, or null when it's nothing to draw. */
+export function stepProgress(payload: Record<string, unknown>): StepProgress | null {
+  const { progress, total, percent } = payload
+  const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+  const share = number(percent) ? percent / 100 : number(progress) && number(total) && total > 0 ? progress / total : undefined
+  const message = typeof payload.message === 'string' ? payload.message.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+  if (share === undefined && !message) return null
+  return { ...(share === undefined ? {} : { fraction: Math.min(1, Math.max(0, share)) }), ...(message ? { message } : {}) }
 }
 
 /**

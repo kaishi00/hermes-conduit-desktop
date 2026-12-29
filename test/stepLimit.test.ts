@@ -1,8 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { liveLimit } from '../src/renderer/src/state/liveDoing'
-import { movedToBackground, stepLimit } from '../src/renderer/src/state/stepLimit'
+import { liveBar } from '../src/renderer/src/state/liveDoing'
+import { movedToBackground, stepLimit, stepProgress } from '../src/renderer/src/state/stepLimit'
 import { liveLine } from '../src/renderer/src/state/liveLine'
 import { applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
 
@@ -17,6 +17,14 @@ describe('the limit a call gives', () => {
     expect(stepLimit('process', '{"action":"wait","timeout":30}')).toEqual({ seconds: 30, wait: true })
     expect(stepLimit('wait', { seconds: 90 })).toEqual({ seconds: 90, wait: true })
     expect(stepLimit('terminal', { command: 'x', timeout: 300 })).toEqual({ seconds: 300 })
+  })
+  it('is the host’s own word when it sends one', () => {
+    expect(stepLimit('wait', {}, 30)).toEqual({ seconds: 30, wait: true })
+    expect(stepLimit('process_manage', { action: 'wait', timeout: 900 }, 180)).toEqual({ seconds: 180, wait: true })
+    expect(stepLimit('terminal', { command: 'x' }, 60)).toEqual({ seconds: 60 })
+    expect(stepLimit('wait', { seconds: 90 }, null)).toEqual({ seconds: 90, wait: true })
+    const state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 'a', name: 'wait', args: {}, deadline_s: 240 } })
+    expect(state.items.at(-1)).toMatchObject({ limit: { seconds: 240, wait: true } })
   })
   it('guesses none', () => {
     for (const [name, args] of [
@@ -68,8 +76,30 @@ describe('a kept row', () => {
 describe('the one-line row', () => {
   it('has the running step’s limit, as it hides the cards and the status line', () => {
     const state = applyEvent(applyEvent(emptyTranscript, { type: 'message.start' }), start('wait', { seconds: 90 }))
-    expect(liveLine(state.items as never)).toMatchObject({ limit: { limit: { seconds: 90, wait: true } } })
-    expect(liveLine(applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a' } }).items as never)).not.toHaveProperty('limit')
+    expect(liveLine(state.items as never)).toMatchObject({ bar: { limit: { seconds: 90, wait: true } } })
+    expect(liveLine(applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a' } }).items as never)).not.toHaveProperty('bar')
+  })
+})
+
+describe('a tool that says how far it is', () => {
+  const said = (payload: object) => ({ type: 'tool.progress', payload: { tool_id: 'a', name: 'mcp_x', ...payload } })
+  it('is read with a percent, a total, or words alone', () => {
+    expect(stepProgress({ progress: 2, total: 5, percent: 40, message: ' Page 2\n of 5 ' })).toEqual({ fraction: 0.4, message: 'Page 2 of 5' })
+    expect(stepProgress({ progress: 1, total: 4 })).toEqual({ fraction: 0.25 })
+    expect(stepProgress({ progress: 9, total: 4 })).toEqual({ fraction: 1 })
+    expect(stepProgress({ progress: 7, total: null, percent: null, message: 'Reading' })).toEqual({ message: 'Reading' })
+    expect(stepProgress({ progress: 7 })).toBeNull()
+  })
+  it('draws on its running step, ahead of its limit, and not once it ended', () => {
+    let state = applyEvent(applyEvent(emptyTranscript, { type: 'message.start' }), { type: 'tool.start', payload: { tool_id: 'a', name: 'mcp_x', deadline_s: 60 } })
+    state = applyEvent(state, said({ progress: 1, total: 2, percent: 50, message: 'Half' }))
+    expect(liveBar(state.items)).toEqual({ fraction: 0.5 })
+    expect(liveLine(state.items as never)).toMatchObject({ detail: 'Half', bar: { fraction: 0.5 } })
+    expect(applyEvent(state, said({ tool_id: 'other', percent: 90 }))).toBe(state)
+    expect(applyEvent(state, said({ tool_id: '', percent: 90 }))).toBe(state)
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a', name: 'mcp_x', result: 'ok' } })
+    expect(liveBar(state.items)).toBeNull()
+    expect(applyEvent(state, said({ percent: 90 }))).toBe(state)
   })
 })
 
@@ -78,14 +108,14 @@ describe('the status line', () => {
     vi.useFakeTimers()
     vi.setSystemTime(10_000)
     let state = applyEvent(applyEvent(emptyTranscript, { type: 'message.start' }), start('wait', { seconds: 90 }))
-    expect(liveLimit(state.items)).toEqual({ since: 10_000, limit: { seconds: 90, wait: true } })
-    expect(liveLimit(state.items, 'Retrying')).toBeNull()
+    expect(liveBar(state.items)).toEqual({ since: 10_000, limit: { seconds: 90, wait: true } })
+    expect(liveBar(state.items, 'Retrying')).toBeNull()
     // Sent again without its arguments (a resync): the limit it gave stays.
     state = applyEvent(state, start('wait'))
-    expect(liveLimit(state.items)).toMatchObject({ limit: { seconds: 90 } })
+    expect(liveBar(state.items)).toMatchObject({ limit: { seconds: 90 } })
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a', name: 'wait', result: {} } })
-    expect(liveLimit(state.items)).toBeNull()
-    expect(liveLimit(applyEvent(state, start('wait', {}, 'b')).items)).toBeNull()
+    expect(liveBar(state.items)).toBeNull()
+    expect(liveBar(applyEvent(state, start('wait', {}, 'b')).items)).toBeNull()
   })
 })
 
@@ -93,11 +123,11 @@ describe('what is drawn', () => {
   let bar: (since: number, limit: object) => string
   let words: (since: number, limit: object) => string
   beforeAll(async () => {
-    const path = '../src/renderer/src/components/StepLimitBar.tsx'
+    const path = '../src/renderer/src/components/StepBar.tsx'
     const parts = (await import(/* @vite-ignore */ path)) as Record<string, never>
-    const draw = (name: string) => (since: number, limit: object) => renderToStaticMarkup(createElement(parts[name] as unknown as string, { since, limit } as never))
-    bar = draw('StepLimitBar')
-    words = draw('StepLimitText')
+    const draw = (name: string) => (since: number, limit: object) => renderToStaticMarkup(createElement(parts[name] as unknown as string, { bar: { since, limit } } as never))
+    bar = draw('StepBar')
+    words = draw('StepBarText')
   })
   it('fills toward the limit and stays full past it', () => {
     vi.useFakeTimers()

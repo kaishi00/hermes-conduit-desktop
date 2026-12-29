@@ -4,7 +4,7 @@ import type { LiveLine, StepKind } from '../state/liveLine'
 import { spanText } from '../state/runs'
 import { useElapsed } from './Elapsed'
 import { Icon, type IconName } from './icons'
-import { StepLimitBar } from './StepLimitBar'
+import { StepBar } from './StepBar'
 
 const ICONS: Record<StepKind, IconName> = {
   thinking: 'chats',
@@ -63,7 +63,7 @@ export function LiveLineRow({ line, since, waiting, onClick, ...run }: { line: L
           {!waiting && line.detail ? <span className="live-line-detail"> {line.detail}</span> : null}
           {line.notRun ? <span className="live-line-failed"> · {t('Not run on this computer')}</span> : null}
         </span>
-        {!waiting && line.limit ? <StepLimitBar since={line.limit.since} limit={line.limit.limit} /> : null}
+        {!waiting && line.bar ? <StepBar bar={line.bar} /> : null}
         <Count count={line.count} since={since} />
         {waiting ? null : <Icon name="chevron" className="step-run-chevron" />}
       </button>

@@ -6,9 +6,8 @@
  */
 import { useSyncExternalStore } from 'react'
 import { t } from '../../../shared/i18n'
-import { liveDoing, liveLimit } from './liveDoing'
+import { liveBar, liveDoing, type LiveBar } from './liveDoing'
 import { isStep, type StepItem, type WorkItem } from './runs'
-import type { StepLimit } from './stepLimit'
 
 export type LiveActivity = 'cards' | 'line'
 
@@ -78,8 +77,8 @@ export interface LiveLine {
   count: number
   /** The newest step is one Hermes asked to run on this computer and was refused: a failure the cards would have shown. */
   notRun: boolean
-  /** The longest the running step can last and when it began, for the row's bar. */
-  limit?: { since: number; limit: StepLimit }
+  /** The running step's bar. */
+  bar?: LiveBar
 }
 
 /** What the one-line row says of a running run, or null when it has no step to speak of (the cards draw it). */
@@ -87,13 +86,13 @@ export function liveLine(items: readonly WorkItem[]): LiveLine | null {
   const steps = items.filter(isStep)
   const latest = steps[steps.length - 1]
   if (!latest) return null
-  const limit = liveLimit(items)
+  const bar = liveBar(items)
   return {
     kind: stepKind(latest),
     label: liveDoing(items) ?? t('Working…'),
-    ...(latest.kind === 'tool' && latest.status === 'running' && (latest.summary || latest.context) ? { detail: latest.summary || latest.context } : {}),
+    ...(latest.kind === 'tool' && latest.status === 'running' && (latest.progress?.message || latest.summary || latest.context) ? { detail: latest.progress?.message || latest.summary || latest.context } : {}),
     count: steps.length,
     notRun: latest.kind === 'tool' && !!latest.notRun,
-    ...(limit ? { limit } : {})
+    ...(bar ? { bar } : {})
   }
 }

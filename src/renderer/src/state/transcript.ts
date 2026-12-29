@@ -16,7 +16,7 @@ import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
-import { movedToBackground, stepLimit, type StepLimit } from './stepLimit'
+import { movedToBackground, stepLimit, stepProgress, type StepLimit, type StepProgress } from './stepLimit'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
@@ -178,6 +178,8 @@ export interface ToolItem {
   noArgs?: true
   /** The longest it can last, when its arguments say (stepLimit.ts). */
   limit?: StepLimit
+  /** How far it last said it is, while it runs (`tool.progress`). */
+  progress?: StepProgress
   /** A command that went on in the background instead of finishing in its step. */
   moved?: true
 }
@@ -1263,11 +1265,11 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
           // A start that names the tool drops an earlier blank start's alias (#1895's review).
           ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
           context: str(payload.context) ?? str(payload.preview) ?? prior.context,
-          limit: stepLimit(name ?? prior.name, payload.args) ?? prior.limit
+          limit: stepLimit(name ?? prior.name, payload.args, payload.deadline_s) ?? prior.limit
         }
         return { ...state, running: true, items }
       }
-      const limit = stepLimit(name, payload.args)
+      const limit = stepLimit(name, payload.args, payload.deadline_s)
       const item: ToolItem = {
         kind: 'tool',
         key,
@@ -1281,6 +1283,14 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         ...(limit ? { limit } : {})
       }
       return { ...state, running: true, items: [...seal(state.items), item] }
+    }
+    case 'tool.progress': {
+      const toolId = str(payload.tool_id)
+      const at = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
+      const progress = stepProgress(payload)
+      // One that lands after its call ended has nothing left to say.
+      if (at < 0 || !progress || (state.items[at] as ToolItem).status !== 'running') return state
+      return { ...state, items: state.items.map((item, i) => (i === at ? { ...(item as ToolItem), progress } : item)) }
     }
     case 'tool.complete': {
       const toolId = str(payload.tool_id)
