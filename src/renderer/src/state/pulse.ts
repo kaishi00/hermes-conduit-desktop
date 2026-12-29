@@ -11,6 +11,7 @@ import { t } from '../../../shared/i18n'
 export const PULSE = '/api/plugins/conduit_push/pulse'
 
 export interface PulseCard {
+  background?: { profile: string; revision: string }
   id: number
   /** "followup", "noticed" (one of a report's items), "report" or "brief". */
   kind: string
@@ -183,8 +184,11 @@ export function parseCard(raw: unknown): PulseCard | null {
   const row = raw as Record<string, unknown>
   const id = int(row.id)
   if (id === undefined) return null
+  const offer = row.background as Record<string, unknown> | null
   return {
     id,
+    ...(offer && typeof offer.profile === 'string' && offer.profile.trim() && typeof offer.revision === 'string'
+      && /^[a-f0-9]{64}$/.test(offer.revision) ? { background: { profile: offer.profile, revision: offer.revision } } : {}),
     kind: str(row.kind),
     level: str(row.level),
     title: str(row.title),

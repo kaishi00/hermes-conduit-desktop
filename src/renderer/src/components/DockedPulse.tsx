@@ -25,7 +25,7 @@ export function DockedPulse() {
   const host = status?.url ?? ''
   // This frame's dashboard, for what's kept per dashboard: its kept answers and Do it's saved bot (issue 3827).
   setKeptAnswersHost(host)
-  const pulse = usePulse(status?.phase === 'open', true)
+  const pulse = usePulse(status?.phase === 'open', true, false, JSON.stringify([status?.url, status?.username, status?.method]))
   // That dashboard's bots, hidden ones too, so its Pulse settings name the profile Pulse runs in by its bot's title.
   // With sessions: Do it's menu and saved bot need each bot's Bot Chat id (issue 3827).
   const roster = useBots(status?.phase === 'open', host)

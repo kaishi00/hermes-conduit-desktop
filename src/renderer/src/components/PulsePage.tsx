@@ -61,6 +61,7 @@ import { Markdown } from './Markdown'
 import { PulseLearnedView, PulseLeftOutView } from './PulseLearned'
 import { PulseSettings } from './PulseSettings'
 import { ask } from '../state/dialogs'
+import { PulseBackground } from './PulseBackground'
 import { PulseAsk } from './PulseAsk'
 import { ASKS_CAPABILITY, PULSE, askUndoNote, lostAccessLine } from '../state/pulse'
 import { gateway } from '../gateway'
@@ -90,7 +91,7 @@ interface Props {
   onAskReport?: (store: FeedStore, text: string) => void
 }
 
-type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: number; ask?: LookAction }
+type Menu = { kind: 'down' | 'later' | 'doit'; card: PulseCard; x: number; y: number; ask?: LookAction; background?: HTMLButtonElement | null }
 
 /**
  * The Pulse screen, after the phone's: what's new since the last look, the
@@ -212,7 +213,7 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   const menuBots = useMemo(() => doItBots(bots), [bots])
   // Settings > Pulse's bot, read once a render for every card's like-last-time line.
   const savedBot = savedDoItBot()
-  const hasDoItMenu = (card: PulseCard) => canDoItInOwnChat(card) || menuBots.length > 0
+  const hasDoItMenu = (card: PulseCard) => canDoItInOwnChat(card) || menuBots.length > 0 || !!(card.background && pulse.backgroundOwner)
 
   const doIt = (card: PulseCard, ask?: LookAction, pick?: DoItTarget) => {
     setNote(null)
@@ -425,7 +426,9 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                 onContextMenu={e => {
                   if (!hasDoItMenu(card)) return
                   e.preventDefault()
-                  setMenu({ kind: 'doit', card, ask, x: e.clientX, y: e.clientY })
+                  // Keep this exact mounted trigger, never another dashboard's card with the same id.
+                  const background = e.currentTarget.closest('article')?.querySelector<HTMLButtonElement>('[data-pulse-background]')
+                  setMenu({ kind: 'doit', card, ask, background, x: e.clientX, y: e.clientY })
                 }}
               >
                 {ask ? ask.label : t('Do it')}
@@ -478,6 +481,12 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
             ) : null}
           </div>
         )}
+        {!cleared && (ask || canAct(card)) && card.background && pulse.backgroundOwner &&
+          card.background.profile === (card.profile || feed?.profile) && (
+            <PulseBackground key={JSON.stringify([pulse.backgroundOwner, card.id, card.background.revision])}
+              card={card.id} {...card.background} owner={pulse.backgroundOwner} disabled={isBusy}
+              label={ask?.label ?? t('Do it')} />
+          )}
         {card.rating === 'down' && card.reason && !cleared ? <span className="meta pulse-reason">{reasonTitle(card.reason)}</span> : null}
       </article>
     )
@@ -807,6 +816,12 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
                 >
                   {t('New chat')}
                 </button>
+                {menu.background?.isConnected && (
+                  <button role="menuitem" onClick={() => {
+                    setMenu(null)
+                    if (menu.background?.isConnected) menu.background.click()
+                  }}>{t('Background task…')}</button>
+                )}
                 {menuBots.map(bot => (
                   <button
                     key={bot.name}
