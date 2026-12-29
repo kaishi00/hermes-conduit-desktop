@@ -7,44 +7,48 @@ permissions:
 jobs:
   probe:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - name: Probe
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
-          sw_vers; csrutil status || true
+          sw_vers; csrutil status
           mkdir -p /tmp/p && cd /tmp/p
-          gh release download v1.2.5 -R "$GITHUB_REPOSITORY" -p Conduit-mac.zip
-          mkdir x && ditto -xk Conduit-mac.zip x
-          S="$HOME/Library/Caches/dev.conduit.desktop.ShipIt"
-          ver() { /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$1/Contents/Info.plist" 2>&1; }
-          round() { # name, app path, install?
-            echo "######## ROUND $1 at $2"
-            if [ "$3" = install ]; then rm -rf "$2"; ditto x/Conduit.app "$2"; fi
-            ver "$2"
-            open "$2" || true
-            for i in $(seq 1 36); do sleep 5; [ -f "$S/ShipItState.plist" ] && break; done
-            sleep 20
-            pgrep -lf 'Conduit|ShipIt' | head; ls -la "$S"; plutil -p "$S/ShipItState.plist" 2>/dev/null || cat "$S/ShipItState.plist"
-            pkill -TERM -x Conduit; 
-            for i in $(seq 1 18); do sleep 5; echo "t=$((i*5)) $(ver "$2") running=$(pgrep -x Conduit | wc -l) shipit=$(pgrep -x ShipIt | wc -l)"; done
-            ls -la "$(dirname "$2")"; codesign --verify --deep --strict "$2"; 
-            tail -n 60 "$S"/ShipIt_std*.log
-            ls -d "$TMPDIR"dev.conduit* 2>/dev/null; ls "$TMPDIR"dev.conduit* 2>/dev/null
-            defaults -currentHost read dev.conduit.desktop.ShipIt 2>/dev/null | head -5
-            launchctl list | grep -i conduit
-            pkill -x Conduit; pkill -x ShipIt; sleep 3
+          gh release download v1.2.5 -R "$GITHUB_REPOSITORY" -p Conduit-mac.zip -O old.zip &
+          gh release download v1.2.6 -R "$GITHUB_REPOSITORY" -p Conduit-mac.zip -O new.zip & wait
+          mkdir old new; ditto -xk old.zip old & ditto -xk new.zip new & wait
+          L=dev.conduit.desktop.ShipIt; S="$HOME/Library/Caches/$L"
+          DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          sqlite3 "$DB" ".schema access" "select service,client,client_type,auth_value from access where service like '%Removable%' or service like '%AppBundles%'"
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,client_type,auth_value from access"
+          ver() { [ -e "$1" ] || { echo MISSING; return; }; plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" 2>/dev/null || echo PARTIAL; }
+          setup() { # vol
+            launchctl remove $L 2>/dev/null; rm -rf "$S" "$TMPDIR"$L.*; defaults -currentHost delete $L 2>/dev/null; mkdir -p "$S/update.AAAAAAA" "$1/Applications"
+            rm -rf "$1/Applications/Conduit.app"; ditto old/Conduit.app "$1/Applications/Conduit.app"; ditto new/Conduit.app "$S/update.AAAAAAA/Conduit.app"
+            echo "{\"bundleIdentifier\":\"dev.conduit.desktop\",\"launchAfterInstallation\":false,\"targetBundleURL\":\"file://$1/Applications/Conduit.app/\",\"updateBundleURL\":\"file://$S/update.AAAAAAA/Conduit.app/\",\"useUpdateBundleName\":true}" > "$S/ShipItState.plist"
           }
-          clean() { launchctl remove dev.conduit.desktop.ShipIt; rm -rf "$S" "$HOME/Library/Caches/conduit-updater" "$HOME/Library/Caches/hermes-conduit-desktop-updater"; }
-          mkdir -p "$HOME/Applications"
-          for o in on off; do
-            hdiutil create -size 4g -fs APFS -volname "Ext$o" "e$o.dmg" >/dev/null
-            hdiutil attach -owners $o "e$o.dmg"
-            mkdir -p "/Volumes/Ext$o/Applications"
-            round "external-owners-$o" "/Volumes/Ext$o/Applications/Conduit.app" install
-            round "external-owners-$o-again" "/Volumes/Ext$o/Applications/Conduit.app" install
-            clean
+          start() { cat > /tmp/p/j.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>$L</string><key>ProgramArguments</key><array><string>$1/Applications/Conduit.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt</string><string>$L</string><string>$S/ShipItState.plist</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>2</integer><key>StandardErrorPath</key><string>$S/ShipIt_stderr.log</string><key>StandardOutPath</key><string>$S/ShipIt_stdout.log</string></dict></plist>
+          P
+          sed -i '' 's/^ *//' /tmp/p/j.plist; launchctl load /tmp/p/j.plist; }
+          report() { echo "RESULT $1: $(ver "$2/Applications/Conduit.app")"; codesign --verify --strict "$2/Applications/Conduit.app" 2>&1 | head -2; grep -v 'ERROR: Unrec' "$S/ShipIt_stderr.log" | cut -c1-600 | tail -25; launchctl list | grep $L; ls -d "$TMPDIR"$L.*/* 2>/dev/null; }
+          waitdone() { for i in $(seq 1 25); do sleep 1; grep -q quitting "$S/ShipIt_stderr.log" && break; done; sleep 4; }
+          vol() { hdiutil create -size 3g -fs "$2" -volname "$1" "$1.dmg" >/dev/null; hdiutil attach -owners on "$1.dmg" >/dev/null; }
+          for f in "ap:APFS" "hf:HFS+J" "ex:ExFAT"; do
+            v=${f%%:*}; vol $v "${f#*:}"; echo "######## plain $f"; setup /Volumes/$v; start /Volumes/$v; waitdone; report "$f" /Volumes/$v
           done
-          log show --last 20m --style compact --predicate 'process == "ShipIt" OR (process == "tccd" AND eventMessage CONTAINS "conduit")' | tail -150
+          echo "######## killed while the app is off its volume"
+          for try in 1 2 3; do
+            setup /Volumes/ap; start /Volumes/ap
+            for i in $(seq 1 3000); do if [ ! -e /Volumes/ap/Applications/Conduit.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt ]; then pkill -9 -x ShipIt; echo killed; break; fi; done
+            sleep 12; report "interrupted $try" /Volumes/ap
+          done
+          echo "######## removable volumes denied"
+          for c in "ShipIt:0" "/Volumes/ap/Applications/Conduit.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt:1" "dev.conduit.desktop:0"; do
+            sqlite3 "$DB" "insert or replace into access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) values('kTCCServiceSystemPolicyRemovableVolumes','${c%:*}',${c##*:},0,2,1,'UNUSED',0)"
+          done
+          killall tccd; sudo killall tccd; sleep 1
+          B=$(date '+%Y-%m-%d %H:%M:%S'); setup /Volumes/ap; start /Volumes/ap; waitdone; report denied /Volumes/ap
+          log show --start "$B" --style compact --predicate 'process == "tccd" OR (process == "kernel" AND eventMessage CONTAINS "deny")' | grep -i 'shipit\|conduit\|Removable' | cut -c1-400 | head -40
