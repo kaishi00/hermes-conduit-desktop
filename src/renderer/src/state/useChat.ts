@@ -2251,7 +2251,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     async (row: QueuedPrompt, text: string) => {
       const words = text.trim()
       // Emptied is no edit: Remove from queue withdraws it.
-      if (!words || words === row.text.trim()) return
+      if (!words || words === removeVoiceText(row.text).trim()) return
       const receipt = await queueVerb<{ admission_id?: unknown }>('prompt.replace_queued', row, { submission_id: uuid(), text: words })
       if (typeof receipt?.admission_id === 'string' && receipt.admission_id) {
         dispatch({ type: 'edited', admission: row.admissionId, edited: receipt.admission_id, text: words })

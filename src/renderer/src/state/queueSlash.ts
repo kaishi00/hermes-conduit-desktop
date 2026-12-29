@@ -10,6 +10,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { queuedWords, queueRefusal, waitingRows, type QueuedPrompt } from './chatQueue'
+import { removeVoiceText } from './text'
 
 export type QueuePlan =
   | { kind: 'enqueue'; text: string }
@@ -141,7 +142,7 @@ export async function applyQueuePlan(plan: Exclude<QueuePlan, { kind: 'enqueue' 
       if (!row.canEdit) return t('Hermes can’t edit queue item {index}. Remove it and queue the new words instead.', { index: String(plan.index) })
       // The same words again change nothing; the dock's Edit sends nothing for them either.
       const unchanged = surface.sends
-        ? surface.sends(plan.text).trim() === row.text.trim()
+        ? surface.sends(plan.text).trim() === removeVoiceText(row.text).trim()
         : plan.text.trim() === queuedWords(row).trim()
       if (unchanged) return t('Queue item {index} already says that.', { index: String(plan.index) })
       try {
