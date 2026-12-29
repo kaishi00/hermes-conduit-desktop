@@ -109,13 +109,8 @@ export class GuestRings {
     const view = this.view
     if (!view || view.ring.id !== over.id || view.ring.owner !== over.owner) return
     const withdrawn = over.outcome === 'withdrawn'
-    // Its answer is on the way: should that fail, its words don't come back.
-    if (withdrawn && view.phase === 'answering') {
-      void this.api().dismissReminder(over.owner, over.id).catch(() => undefined)
-      return this.set({ ...view, ring: { ...view.ring, text: '' } })
-    }
-    // One that wasn't read keeps its words up, until they're taken back.
-    if (view.phase !== 'ringing' && !(withdrawn && view.phase === 'over')) return
+    // One that wasn't read keeps its words up, until they're taken back. With its answer still on the way, it isn't read.
+    if (view.phase !== 'ringing' && !(withdrawn && (view.phase === 'over' || view.phase === 'answering'))) return
     if (over.outcome === 'missed') this.miss()
     else this.end(ringOverText(over.outcome), withdrawn)
   }
