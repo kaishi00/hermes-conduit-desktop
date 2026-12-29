@@ -68,7 +68,27 @@ export function saysGoodbye(words: string): boolean {
   if (QUOTED.test(words)) return false
   if (asksToEndCall(words)) return true
   const text = plain(words)
-  if (HANG_UP_PHRASES.some(phrase => ` ${text} `.includes(` ${plain(phrase)} `))) return false
+  if (HANG_UP_PHRASES.some(phrase => ` ${text} `.includes(` ${plain(phrase)} `)) || asksToStay(words)) return false
+  return hasGoodbye(text)
+}
+
+/** One clause that asks for the call to go on: "No wait", "Hold on a second", "Please don't hang up yet". */
+const STAY = new RegExp(
+  `^(?:(?:no|oh|okay|ok|please|actually) )*(?:wait|hold on)(?: (?:a|one) \\w+)?$|\\b(?:don't|dont|do not|not|never) (?:(?:say|saying) (?:goodbye|bye)|(?:${HANG_UP_PHRASES.join('|')}))\\b`
+)
+
+/** "Wait, don't hang up", "Don't say goodbye yet": they ask for the call to go on (English), and say no goodbye after it. */
+export function asksToStay(words: string): boolean {
+  for (const clause of words.split(/[.!?,;:…—。！？，、]/).reverse()) {
+    const said = plain(clause)
+    if (STAY.test(said)) return true
+    if (asksToEndCall(clause) || hasGoodbye(said)) return false
+  }
+  return false
+}
+
+/** A goodbye anywhere in `text`, words parted by one space. */
+function hasGoodbye(text: string): boolean {
   return endPhrases().some(phrase => {
     const key = plain(phrase)
     // Chinese and Japanese are written without spaces.
@@ -307,9 +327,10 @@ export class LeaveTaking {
     this.cancel()
   }
 
-  /** Their turn is written out. One whose words were all there before the model closed the call is what it closed it on. */
+  /** Their turn is written out. One whose words were all there before the model closed the call is what it closed it on,
+   * and so is one that came whole, with no pieces, unless it asks to stay. */
   finished(turn: string): void {
-    if (!this.isTail || (this.late && !saysGoodbye(this.late) && !saysGoodbye(turn))) this.cancel()
+    if (!this.isTail || asksToStay(turn) || (this.late && !saysGoodbye(this.late) && !saysGoodbye(turn))) this.cancel()
     if (!asksToEndCall(turn)) this.wentOn()
     // The next turn is read by itself.
     this.late = this.begun = ''

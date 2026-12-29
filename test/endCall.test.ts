@@ -179,6 +179,11 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(after(leave => ['Okay,', ' good', 'bye', ' then, talk to you soon.'].forEach(piece => leave.heard(piece)))).toBe(true)
     expect(after(leave => leave.heard('Okay, goodbye then.', true))).toBe(true)
     expect(after(leave => leave.finished('I have to go.'))).toBe(true)
+    // Whole, with no pieces before it: one that asks to stay keeps the call.
+    for (const turn of ["Wait, don't hang up.", 'Goodbye. No, wait!', "Please don't say goodbye yet.", 'Hold on a second.'])
+      expect(after(leave => leave.finished(turn))).toBe(false)
+    for (const turn of ['Goodbye.', 'Wait, never mind. Goodbye.', "No, I don't. Hang up.", "I don't, bye!"])
+      expect(after(leave => leave.finished(turn))).toBe(true)
     expect(after(leave => leave.heard("Wait, don't hang up."))).toBe(false)
     expect(after(leave => ['Goodbye.', " Wait, don't hang up."].forEach(piece => leave.heard(piece)))).toBe(false)
     expect(after(leave => (leave.heard('Goodbye.'), leave.finished('Goodbye.'), leave.heard('Wait, one more thing.')))).toBe(false)
@@ -190,7 +195,7 @@ describe('a goodbye said after a request, once the call is back', () => {
     expect(after(leave => (vi.advanceTimersByTime(1500), leave.heard('Goodbye')))).toBe(false)
     for (const words of ['Good', 'Okay', 'Thank', 'All', 'Hang', "That's"]) expect(mayBeGoodbye(words)).toBe(true)
     expect(saysGoodbye('She said "goodbye"')).toBe(false)
-    for (const words of ['Good idea', 'Hang the coat', 'Byers']) expect(mayBeGoodbye(words)).toBe(false)
+    for (const words of ["Don't say goodbye yet", 'Good idea', 'Hang the coat', 'Byers']) expect(mayBeGoodbye(words)).toBe(false)
   })
 
   it('leaves the goodbye a drop ended on out of what they asked for', () => {
