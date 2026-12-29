@@ -76,6 +76,21 @@ describe('the names Hermes sends for its models', () => {
     unmount()
   })
 
+  it('stay on a setting’s row, card and matches when the other model of that name is hidden with Edit', async () => {
+    const twins = { ...home, model_displays: { ...home.model_displays, b: 'GPT-6.1 Sol' } }
+    const visibility = await import('../src/renderer/src/state/modelVisibility')
+    const unmount = await mount('ModelChooser', { providers: [twins], defaultLabel: 'Default', label: 'Model', onChange: () => undefined, value: 'home\ncloud-gpt' })
+    expect(named('.model-chooser-title')).toEqual([['cloud-gpt', 'cloud-gpt']])
+    act(() => visibility.saveVisibility('', { ...visibility.NOTHING_HIDDEN, hiddenModels: [visibility.modelKey('home', 'b')] }))
+    expect(named('.model-chooser-title')).toEqual([['GPT-6.1 Sol', 'cloud-gpt']])
+    act(() => document.querySelector<HTMLButtonElement>('.model-chooser-row')!.click())
+    await settle()
+    expect(named('.model-card-name')).toEqual([['GPT-6.1 Sol', 'cloud-gpt']])
+    await type('sol')
+    expect(named('.pick-row-name')).toEqual([['GPT-6.1 Sol', 'cloud-gpt'], ['b', 'b']])
+    unmount()
+  })
+
   it('are in Edit, with whether each is shown', async () => {
     const unmount = await mount('ModelVisibilityEditor', { providers: [home], openProvider: 'home', onDone: () => undefined })
     expect(named('.visibility-model .pick-row-name')).toEqual([['GPT-6.1 Sol', 'cloud-gpt'], ['a', 'a'], ['B', 'b']])

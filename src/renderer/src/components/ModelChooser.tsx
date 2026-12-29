@@ -59,8 +59,9 @@ export interface ChooserReasoning {
  */
 export function ModelChooser({ value, onChange, providers, defaultLabel, emptyLabel, label, disabled, className, reasoning, recommended, onStartsOpen }: Props) {
   const [open, setOpen] = useState(!!onStartsOpen)
+  const { visibility } = useModelVisibility()
   useEffect(() => onStartsOpen?.(), [])
-  const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
+  const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'), visibility)
   // The tooltip keeps the model's id, whatever name the row shows.
   const id = chooserPick(value).model
   const detail = [lines.detail, reasoningLabel(reasoning?.value)].filter(Boolean).join(' · ')
@@ -173,7 +174,7 @@ function ModelChooserPage({
   const recent = searching ? [] : recentRows(quick.picks, shownProviders, current)
   const typedId = typedModelId(query)
   const typedProviders = typedId && providers ? typedModelProviders(providers, typedId, current?.provider) : []
-  const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'))
+  const lines = chooserLines(value, providers, defaultLabel ?? emptyLabel ?? t('Not set'), visibility)
 
   function row(model: string, provider: string, withProvider: boolean, index?: number, tile?: boolean) {
     const v = chooserValue(provider, model)
@@ -184,6 +185,7 @@ function ModelChooserPage({
         model={model}
         provider={provider}
         providers={providers}
+        visibility={visibility}
         withProvider={withProvider}
         on={v === value}
         highlighted={lit}
@@ -217,6 +219,7 @@ function ModelChooserPage({
               model={current?.model || lines.title}
               provider={current?.model ? current.provider : null}
               providers={providers}
+              visibility={visibility}
               note={value && !chooserListed(value, listed) ? t('Saved') : current?.model && modelHidden(visibility, current.provider, current.model) ? t('Hidden') : undefined}
               actions={
                 <>

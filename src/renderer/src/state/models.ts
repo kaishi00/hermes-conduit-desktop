@@ -204,10 +204,10 @@ export function sentModelName(provider: ModelProviderRow | undefined, model: str
   return typeof label === 'string' ? label.trim() : ''
 }
 
-/** What a model is shown as on its provider's row: the name Hermes sent, or its id where there is none or it is also the name or id of another model the lists show. */
-export function modelName(provider: ModelProviderRow | undefined, model: string): string {
+/** What a model is shown as on its provider's row: the name Hermes sent, or its id where there is none or it is also the name or id of another model the lists show. A model `hidden` with Edit takes no name from one that's shown. */
+export function modelName(provider: ModelProviderRow | undefined, model: string, hidden: (model: string) => boolean = () => false): string {
   const name = sentModelName(provider, model)
-  const shared = !!name && !!provider && runnableModels(provider).some(other => other !== model && (other === name || sentModelName(provider, other) === name))
+  const shared = !!name && !!provider && runnableModels(provider).some(other => other !== model && (other === name || sentModelName(provider, other) === name) && (!hidden(other) || hidden(model)))
   return name && !shared ? name : model
 }
 

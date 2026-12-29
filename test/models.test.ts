@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { REASONING_LEVELS, groupModels, modelName, listedProviderRow, offeredLevels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, steppedIndex, typedModelProviders } from '../src/renderer/src/state/models'
 import { chooserLines } from '../src/renderer/src/state/modelChooser'
-import { editorMatches } from '../src/renderer/src/state/modelVisibility'
+import { NOTHING_HIDDEN, editorMatches, modelHidden, modelKey, visibleProviders } from '../src/renderer/src/state/modelVisibility'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -41,6 +41,19 @@ describe('the Model panel', () => {
     expect(modelName({ ...home, model_displays: { 'cloud-gpt': 'other' } }, 'cloud-gpt')).toBe('cloud-gpt')
     expect(groupModels([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
     expect(editorMatches([home], 'sol')[0]?.models).toEqual(['cloud-gpt', 'cloud-gpt-fast'])
+  })
+
+  it('takes no name from a shown model for one hidden with Edit, whichever list is asked', () => {
+    const home = { slug: 'home', name: 'Home Models', models: ['cloud-gpt', 'cloud-gpt-fast'], model_displays: { 'cloud-gpt': 'GPT-6.1 Sol', 'cloud-gpt-fast': 'GPT-6.1 Sol' } }
+    const visibility = { ...NOTHING_HIDDEN, hiddenModels: [modelKey('home', 'cloud-gpt-fast')] }
+    const hidden = (model: string) => modelHidden(visibility, 'home', model)
+    expect(modelName(visibleProviders(visibility, [home])[0], 'cloud-gpt')).toBe('GPT-6.1 Sol')
+    expect(modelName(home, 'cloud-gpt', hidden)).toBe('GPT-6.1 Sol')
+    expect(chooserLines('home\ncloud-gpt', [home], 'Default', visibility).title).toBe('GPT-6.1 Sol')
+    // The hidden one, still found by a setting's search or held as a pick, shows its id.
+    expect(modelName(home, 'cloud-gpt-fast', hidden)).toBe('cloud-gpt-fast')
+    // With the whole provider hidden, two of one name are still told apart.
+    expect(modelName(home, 'cloud-gpt', () => true)).toBe('cloud-gpt')
   })
 
   it('names reasoning levels, and a word it doesn’t know readably', () => {

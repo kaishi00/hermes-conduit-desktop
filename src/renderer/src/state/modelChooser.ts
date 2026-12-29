@@ -1,4 +1,5 @@
 import { modelName, type ModelProviderRow } from './models'
+import { NOTHING_HIDDEN, modelHidden, type ModelVisibility } from './modelVisibility'
 
 /**
  * A model setting's value, as each setting keeps it: "provider\nmodel", or ''
@@ -14,12 +15,12 @@ export function chooserPick(value: string): { provider: string; model: string } 
 }
 
 /** The row's two lines: the model, and its provider's name (the phone's ModelChooserLinkRow.lines). */
-export function chooserLines(value: string, providers: ModelProviderRow[] | null, defaultLabel: string): { title: string; detail: string } {
+export function chooserLines(value: string, providers: ModelProviderRow[] | null, defaultLabel: string, visibility: ModelVisibility = NOTHING_HIDDEN): { title: string; detail: string } {
   if (!value) return { title: defaultLabel, detail: '' }
   const { provider, model } = chooserPick(value)
   const row = providers?.find(p => p.slug === provider)
   const name = row?.name || provider
-  return { title: model ? modelName(row, model) : name, detail: model ? name : '' }
+  return { title: model ? modelName(row, model, other => modelHidden(visibility, provider, other)) : name, detail: model ? name : '' }
 }
 
 /** Whether a pick is one the catalog lists; one it doesn't stays on top as saved. */
