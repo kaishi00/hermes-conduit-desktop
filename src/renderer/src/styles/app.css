@@ -608,6 +608,8 @@ main[tabindex='-1']:focus-visible,
   position: sticky;
   bottom: 14px;
   height: 0;
+  /* A chat shorter than its pane: at the pane's bottom still, not under the last message. */
+  top: calc(100% - 14px);
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -631,6 +633,71 @@ main[tabindex='-1']:focus-visible,
 
 .jump-latest:hover {
   background: var(--accent-soft);
+}
+
+/* A slow read of the chat (JumpToLatest.tsx). */
+.chat-check-dot {
+  position: absolute;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  animation: chat-check-in 0.2s ease-out both;
+}
+
+.chat-check-dot::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  animation: chat-check-breathe 1.2s steps(18) infinite;
+}
+
+.chat-check-arc {
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  animation: chat-check-in 0.2s ease-out both;
+}
+
+.chat-check-arc::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid transparent;
+  border-top-color: var(--text-3);
+  border-radius: 50%;
+  animation: chat-check-turn 1.4s steps(42) infinite;
+}
+
+.chat-check-dot.going,
+.chat-check-arc.going {
+  animation: chat-check-out 0.2s ease-in both;
+}
+
+@keyframes chat-check-in {
+  from { opacity: 0; }
+}
+
+@keyframes chat-check-out {
+  to { opacity: 0; }
+}
+
+@keyframes chat-check-breathe {
+  0%, 100% { opacity: 0.45; transform: scale(0.6); }
+  50% { opacity: 1; transform: none; }
+}
+
+@keyframes chat-check-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-check-dot::after,
+  .chat-check-arc::after { animation: none; }
 }
 
 .transcript-inner {
@@ -1323,7 +1390,10 @@ main[tabindex='-1']:focus-visible,
   outline: none;
   font-size: 15px;
   line-height: 21px;
-  max-height: 240px;
+  /* What's typed is the size of what's sent (desktop#2528); the field takes no more of the window for it, and less of a
+     short one as the words grow, so the queue and the chat above keep their room. */
+  zoom: var(--chat-scale, 1);
+  max-height: calc(min(240px, 50vh / var(--chat-scale, 1)) / var(--chat-scale, 1));
   min-height: 24px;
   padding: 2px 0;
   user-select: text;
@@ -1476,6 +1546,10 @@ main[tabindex='-1']:focus-visible,
   right: 0;
   width: max-content;
   min-width: 120px;
+}
+
+.composer-busy-menu small {
+  color: var(--text-2);
 }
 
 .send {
@@ -1890,6 +1964,10 @@ main[tabindex='-1']:focus-visible,
   padding: 13px 14px 13px 0;
   color: var(--text-3);
   min-width: 0;
+}
+
+.settings-link-detail .setting-scope {
+  display: block;
 }
 
 .settings-link-detail svg {
@@ -2482,6 +2560,35 @@ body.resizing-columns {
   box-shadow: 0 0 0 2px var(--rail);
 }
 
+/* Something there waits on you: Tasks with a blocked task. */
+.rail-dot.needs {
+  background: var(--warning);
+}
+
+/* The same, on a button or picker that leads to it. */
+.wait-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  vertical-align: 1px;
+}
+
+@media (forced-colors: active) {
+  .rail-dot,
+  .wait-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .rail-dot.needs {
+    background: Highlight;
+  }
+}
+
 /* The line that points at Updates: one line in a row, with no paragraph margins under it. */
 .updates-notice {
   margin: 0;
@@ -2991,6 +3098,10 @@ html[data-window='quick'] body {
   padding: 8px 12px 16px;
 }
 
+.quick .composer textarea {
+  /* This window grows with its field, so the field's cap can't follow the window. */
+  max-height: 240px;
+}
 .quick .composer {
   margin: 0;
   max-width: none;
@@ -3991,6 +4102,7 @@ html[data-window='quick'] body {
   justify-content: center;
   padding: 48px;
   cursor: zoom-out;
+  overflow: hidden;
 }
 
 /* The picture itself, in the room the controls leave around it. */
@@ -4015,6 +4127,19 @@ html[data-window='quick'] body {
   border-radius: 8px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   pointer-events: auto;
+}
+
+/* Zoomed in (desktop#2549), it runs under the controls and a drag moves it. */
+.picture-viewer-stage img.zoomed {
+  border-radius: 0;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.picture-viewer-stage img.zoomed:active {
+  cursor: grabbing;
 }
 
 .picture-viewer-note {
@@ -4614,6 +4739,7 @@ html[data-window='quick'] body {
   font: inherit;
   font-size: 13px;
   line-height: 18px;
+  zoom: var(--chat-scale, 1);
 }
 
 .quote-editor-actions {
@@ -8936,6 +9062,23 @@ a.code-link code {
   overflow: visible;
 }
 
+/* Who a setting is for (SettingsScope.tsx). */
+.settings .setting-scope {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.page-scope {
+  display: grid;
+  gap: 2px;
+}
+
+.page-scope > p {
+  margin: 0;
+}
+
 .pset-row > .meta {
   text-align: right;
 }
@@ -9951,6 +10094,13 @@ a.code-link code {
   background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
 
+.work-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .work-approval-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -10508,6 +10658,31 @@ button.cap-row-text {
   min-width: 0;
 }
 .takeover-offer > button {
+  flex: none;
+}
+
+/* The open chat couldn't be read (ChatCheckLine.tsx). */
+.chat-check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 6px;
+  max-width: calc(100% - 24px);
+  padding: 4px 6px 4px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.chat-check-line > svg {
+  flex: none;
+  color: var(--warning, var(--text-3));
+}
+.chat-check-line > span {
+  min-width: 0;
+}
+.chat-check-line > button {
   flex: none;
 }
 .plan-line {
@@ -14120,6 +14295,18 @@ a.ask-btn[aria-disabled='true'] {
   -webkit-box-orient: vertical;
   white-space: pre-wrap;
   margin: 0;
+}
+.queue-text,
+.queue-row.editing textarea {
+  zoom: var(--chat-scale, 1);
+}
+/* A queued message open for editing shows its lines, up to the message box's cap. */
+.queue-row.editing textarea {
+  height: auto;
+  min-height: 34px;
+  max-height: calc(min(240px, 50vh / var(--chat-scale, 1)) / var(--chat-scale, 1));
+  field-sizing: content;
+  font-size: 15px;
 }
 .queue-lost p {
   margin: 4px 0;
@@ -18407,6 +18594,16 @@ main.docked-pulse.pulse-page {
   border-radius: 2px;
 }
 
+/* A group chat opened from the chat list (desktop#2649), in the place of the chat and its panels, which stay mounted under it. */
+.chats-section > .group-pane {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+.chats-section > .group-pane ~ * {
+  display: none;
+}
+
 .chats-section .chat {
   background: transparent;
 }
@@ -21473,21 +21670,48 @@ button.rail-brand-button:hover {
 .inbox-row-title {
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text-3);
+  /* Up to two lines, so long names that start alike can be told apart (hermes-conduit issue 5309). */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .inbox-row.unread .inbox-row-title {
   font-weight: 650;
-  color: var(--text, var(--fg));
+}
+
+/* A day's runs (hermes-conduit issue 5309). */
+.inbox-day {
+  margin: 0;
+  padding: 14px 12px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.inbox-day:first-child {
+  padding-top: 0;
+}
+
+/* A run's ⋯, beside its read toggle. */
+.inbox-row .row-more {
+  position: static;
+  flex-shrink: 0;
+  margin: 6px 6px 0 0;
+}
+
+.inbox-row:hover .row-more,
+.inbox-row:focus-within .row-more {
+  opacity: 1;
 }
 
 /* A run's profile while the list reads All's (hermes-conduit issue 4615). */
 .inbox-row-profile {
-  flex-shrink: 1;
-  min-width: 0;
+  /* The job's name wraps before this gives up room. */
+  flex-shrink: 0;
+  max-width: 40%;
   font-size: 11.5px;
   color: var(--text-3);
   overflow: hidden;

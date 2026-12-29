@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { COMPRESS_TIMEOUT_MS } from '../shared/compressTimeout'
 import {
   ANSWERED_REQUEST_METHODS,
+  SPEAK_STREAM_SOCKET_PATH,
   TRANSCRIBE_SOCKET_PATH,
   type AnsweredRequestMethod,
   type ConnectionStatus,
@@ -275,7 +276,7 @@ const dashboardReads = new Set([
   '/api/config', '/api/config/schema', '/api/fs/list', '/api/fs/read-text', '/api/fs/read-data-url',
   '/api/analytics/models', '/api/analytics/usage', '/api/cron/jobs', '/api/skills', '/api/skills/content',
   ...[
-    'capabilities', 'profiles/avatars', 'workstreams', 'workstreams/settings', 'waiting', 'guests', 'guests/chat-authors', 'chats/sync', 'chats/done',
+    'capabilities', 'profiles/avatars', 'workstreams', 'workstreams/settings', 'waiting', 'guests', 'guests/chat-authors', 'chats/sync', 'chats/done', 'bots/read',
     'sessions/usage', 'sessions/live-work', 'sessions/kanban-tasks', 'sessions/reply-speeds',
     'memory/context', 'personality', 'web-search/status', 'conduit-prefs', 'project-pins', 'pages', 'feeds'
   ].map(route => `/api/plugins/conduit_push/${route}`)
@@ -1364,8 +1365,8 @@ export class Connection {
   async openSocket(path: string, query: Record<string, string> = {}): Promise<WebSocketLike> {
     const saved = this.saved
     if (!saved) throw new Error(t('Not signed in.'))
-    // Plugin routes, a bot's screen stream (Hermes' Bot Screen) and live dictation, which a single-use ticket admits.
-    if (!path.startsWith('/api/plugins/') && path !== DISPLAY_SOCKET_PATH && path !== TRANSCRIBE_SOCKET_PATH) throw new Error('Only plugin sockets can be opened.')
+    // Plugin routes, a bot's screen stream (Hermes' Bot Screen), live dictation and streamed speech, which a single-use ticket admits.
+    if (!path.startsWith('/api/plugins/') && path !== DISPLAY_SOCKET_PATH && path !== TRANSCRIBE_SOCKET_PATH && path !== SPEAK_STREAM_SOCKET_PATH) throw new Error('Only plugin sockets can be opened.')
     const url = new URL(await this.socketUrl(saved, path))
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value)
     const headers: Record<string, string> = { ...CONDUIT_HEADERS }
@@ -1451,7 +1452,22 @@ export class Connection {
       if (generation !== this.generation) return 'Cancelled.'
     }
     const client: JsonRpcGatewayClient = new DeviceGatewayClient({
-      socketFactory: url => this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers), certificateSocketOptions(url, saved.url, saved.certificate)),
+      socketFactory: url => {
+        const socket = this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers),
+          certificateSocketOptions(url, saved.url, saved.certificate))
+        // On timeout the gateway client removes its error listener before closing. Node's ws
+        // emits the handshake abort on the next tick and throws without a listener (#2668).
+        // Keep one through the handshake only. The client still handles normal dial errors.
+        const handshakeDone = () => {
+          socket.removeEventListener('error', handshakeDone)
+          socket.removeEventListener('open', handshakeDone)
+          socket.removeEventListener('close', handshakeDone)
+        }
+        socket.addEventListener('error', handshakeDone)
+        socket.addEventListener('open', handshakeDone)
+        socket.addEventListener('close', handshakeDone)
+        return socket
+      },
       requestIdPrefix: 'c',
       // Hermes 1.0's client probes a socket that has gone quiet under a waiting request, and closes it
       // on the first unanswered probe unless work is in flight. This process can't see which chats are

@@ -31,7 +31,7 @@ import {
   withCard,
   type ScreenCard
 } from '../state/liveCall'
-import { asksToEndCall, LeaveTaking } from '../state/endCall'
+import { asksToEndCall, LeaveTaking, NOT_ENDED, withoutGoodbye } from '../state/endCall'
 import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   ANSWERED_WITHOUT_HERMES,
@@ -45,6 +45,8 @@ import {
   PLUGIN_MISSING,
   RESPONSE_CANCEL,
   READY_TIMED_OUT,
+  READY_ASK_GRACE_MS,
+  READY_UNMUTE_FALLBACK_MS,
   READY_TIMEOUT_MS,
   SAMPLE_RATE,
   SOCKET_PATH,
@@ -314,6 +316,10 @@ export function LocalLiveCall({
   // The readiness check: its marker, and whether its (unspoken) response is still going.
   const marker = useRef<string | null>(null)
   const checking = useRef(false)
+  // A response started since the check was asked (the check's own, once its ask came): the next one is the call's.
+  const checkStarted = useRef(false)
+  // A response ended with the check's ask not here yet: how long the ask may still take.
+  const askTimer = useRef<number | undefined>(undefined)
   // The plugin's open turn, and the Hermes reply it speaks.
   const turn = useRef<{ id: string; spoke: boolean } | null>(null)
   const follow = useRef<Follow | null>(null)
@@ -477,25 +483,30 @@ export function LocalLiveCall({
   // What the user says while the call reconnects reaches the model once it's back, as on the phone (issue 3874): in
   // either mode it's the next turn, so Hermes answers it when it answers each turn.
   const gap = useRef(new CallGap(profile))
-  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  /** They said goodbye after a request made in a drop: the call ends once the model is done with the request. */
   const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const deliverGap = () => {
     if (!gap.current.pending) return leaving.current.resume()
+    leaving.current.written()
     void gap.current.finish().then(words => {
       if (ended.current || ending.current) return
-      if (!words) return void (ready.current && leaving.current.resume())
+      if (!words) return ready.current ? leaving.current.nothing() : leaving.current.dropped()
       // Dropped again while Hermes transcribed: the words go once the call is back.
-      if (!ready.current) return gap.current.carry(words)
+      if (!ready.current) {
+        leaving.current.dropped()
+        return gap.current.carry(words)
+      }
       keep('user', words)
       userLine(null, words, true)
       // They asked to hang up while it was down.
-      if (asksToEndCall(words)) return endCall()
-      // After a request from an earlier drop: the model answers that first.
-      if (asksToEndCall(gap.current.last ?? '')) leaving.current.start()
-      else leaving.current.cancel()
+      if (asksToEndCall(words)) return leaving.current.goodbyeInDrop() ? undefined : endCall()
+      // A goodbye after a request, in a later drop or out loud since: the model answers the request first.
+      leaving.current.came(gap.current.last, asksToEndCall(gap.current.last ?? ''))
+      askFirst.current.heardInDrop(withoutGoodbye(words, gap.current.last))
       claim.current.heard(words)
       send(textTurn(gapNote(words)))
       respond()
+      leaving.current.gave()
     })
   }
 
@@ -515,6 +526,11 @@ export function LocalLiveCall({
       window.setTimeout(check, 250)
     }
     window.setTimeout(check, reply)
+  }
+
+  /** Said goodbye: at once, or once the model is done with what they asked for in a drop (hermes-conduit#5552). */
+  const sayGoodbye = (reply?: number) => {
+    if (!leaving.current.goodbye()) endCall(reply)
   }
 
   // The next request goes to the chat once it's free.
@@ -638,6 +654,8 @@ export function LocalLiveCall({
         void answerQuestion(live.current.requests, event.args.answer ?? '').then(result => !ended.current && answer(event.id, event.name, result, true))
         return
       case END_CONVERSATION:
+        // Not before the words of a drop.
+        if (leaving.current.modelEnds(event.id)) return answer(event.id, event.name, NOT_ENDED)
         answer(event.id, event.name, { status: 'ending' })
         return endCall()
       default: {
@@ -813,7 +831,7 @@ export function LocalLiveCall({
     // Words that end the call are no turn for Hermes, whether the server sends them as a turn or a transcript first.
     if (ending.current || asksToEndCall(words)) {
       send(turnDone(id))
-      return endCall()
+      return sayGoodbye()
     }
     // The plugin cancels a turn before sending the next: whatever was open has nobody waiting.
     turn.current = { id, spoke: false }
@@ -828,6 +846,9 @@ export function LocalLiveCall({
     const words = readinessMarker()
     marker.current = words
     checking.current = true
+    checkStarted.current = false
+    window.clearTimeout(askTimer.current)
+    askTimer.current = undefined
     send(readinessCheck(words))
   }
 
@@ -835,11 +856,17 @@ export function LocalLiveCall({
     attempt.current = 0
     if (ready.current) return
     ready.current = true
+    window.clearTimeout(askTimer.current)
+    askTimer.current = undefined
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
     setPhase('listening')
     deliverGap()
     // A server that never ends the check's response mustn't hide the call's own replies.
-    window.setTimeout(() => (checking.current = false), 5000)
+    // Not a later connection's: that one has a check of its own.
+    const id = connection.current
+    window.setTimeout(() => {
+      if (connection.current === id) checking.current = false
+    }, READY_UNMUTE_FALLBACK_MS)
   }
 
   // MARK: The server's frames
@@ -877,7 +904,18 @@ export function LocalLiveCall({
         }
         return
       case 'responseStarted':
-        if (checking.current) return
+        if (checking.current) {
+          // Once the check is answered, a response after its own is the call's: it plays though the server never
+          // ended the check's (notifier issue 2085).
+          if (!ready.current || !checkStarted.current) {
+            // It may be the check's own, whose ask can take a cold server longer than the grace.
+            window.clearTimeout(askTimer.current)
+            askTimer.current = undefined
+            checkStarted.current = true
+            return
+          }
+          checking.current = false
+        }
         responding.current = true
         leaving.current.modelSpeaks()
         gate.current.replyStarted()
@@ -885,9 +923,16 @@ export function LocalLiveCall({
         return
       case 'responseDone':
         if (checking.current) {
-          checking.current = false
-          // The check's response ended without its ask reaching this call: the server's model isn't Hermes here.
-          if (!ready.current) fail(ANSWERED_WITHOUT_HERMES())
+          if (ready.current) {
+            checking.current = false
+            return
+          }
+          // Not the check's, if its ask is still coming: one the server started by itself (a line of its own as the
+          // call connects). No ask soon after means the server's model isn't Hermes here.
+          checkStarted.current = false
+          askTimer.current ??= window.setTimeout(() => {
+            if (!ready.current) fail(ANSWERED_WITHOUT_HERMES())
+          }, READY_ASK_GRACE_MS)
           return
         }
         responding.current = false
@@ -916,7 +961,8 @@ export function LocalLiveCall({
         return
       case 'input':
         userSpokeAt.current = Date.now()
-        leaving.current.cancel()
+        leaving.current.heard(event.text, true)
+        if (event.final && !asksToEndCall(event.text)) leaving.current.wentOn()
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
         if (event.final) {
@@ -924,7 +970,7 @@ export function LocalLiveCall({
           // The transcript can come after the call it asked for.
           claim.current.heard(event.text, { saidAt: userStoppedAt.current || undefined })
           // The model may not call end_conversation, or hand the words over instead.
-          if (asksToEndCall(event.text)) endCall(END_REPLY_MS)
+          if (asksToEndCall(event.text)) sayGoodbye(END_REPLY_MS)
         }
         return
       case 'audio':
@@ -1044,6 +1090,8 @@ export function LocalLiveCall({
       connection.current += 1
       marker.current = null
       checking.current = false
+      window.clearTimeout(askTimer.current)
+      askTimer.current = undefined
       if (ready.current) {
         ready.current = false
         responding.current = false
@@ -1052,6 +1100,7 @@ export function LocalLiveCall({
         keepHeard()
         setPhase('reconnecting')
         leaving.current.pause()
+        askFirst.current.dropped()
         if (gap.current.begin(mic.current)) playDropCue()
         trace.current?.step('Connection lost: opening a new session')
       }
@@ -1059,6 +1108,8 @@ export function LocalLiveCall({
     }
     const retryAfter = (failed: number) => {
       window.clearTimeout(readyTimer)
+      window.clearTimeout(askTimer.current)
+      askTimer.current = undefined
       trace.current?.step(`Setup failed: trying again in ${reconnectDelayMs(failed) / 1000} s`)
       window.setTimeout(() => !over() && reopen(failed + 1), reconnectDelayMs(failed))
     }
@@ -1133,6 +1184,7 @@ export function LocalLiveCall({
     void connect()
     return () => {
       window.clearTimeout(readyTimer)
+      window.clearTimeout(askTimer.current)
       window.clearInterval(keepalive)
       stopListening()
       gone = true

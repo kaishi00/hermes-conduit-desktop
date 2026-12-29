@@ -16,6 +16,7 @@ phone does.
 
 Your chats, bots, group chats and Needs you (approvals and questions), in a
 window of their own. Send pictures and files (attach, paste or drop them,
+or take a screenshot of part of the screen or a window from the message box,
 and click one to preview it before it goes); several pictures in a message
 show as one mosaic, and open full screen with arrows, a strip of thumbnails
 and a grid of all of them,
@@ -26,8 +27,9 @@ with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
 on the Mac, where Settings > Windows & startup can hide its icon), so approvals and finished replies still reach you as
 notifications, and its icon (the taskbar button on Windows, the Dock on the
-Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, as
-Settings > Notifications > App icon badge picks. Settings > Windows & startup > Open at Sign-In starts it there with your
+Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, with or without what Pulse has that's urgent or due, as
+Settings > Notifications > App icon badge picks. In the rail, Bots and Chats wear a dot while something there is unread, and
+Tasks an amber one while a task is blocked and waits on you. Settings > Windows & startup > Open at Sign-In starts it there with your
 computer, with no window (the Microsoft Store's copy is turned on in Windows'
 Startup apps). It speaks the iPhone app's thirteen languages.
 
@@ -283,6 +285,12 @@ shows while an update waits for that restart. Settings > Updates also shows
 the version you have and the one available, for Conduit and for Hermes, and
 has **Check for Updates**; turn off **Install updates automatically** to
 download each update yourself.
+
+On a Mac, a copy kept on another drive than macOS (an external one, say)
+checks for updates but doesn't install them: there macOS's updater deletes
+the app before it copies the new one, and could leave you with none.
+Settings > Updates links the new version to download; quit Conduit and drag
+it over the old copy.
 
 The Microsoft Store's copy is updated by the Store.
 

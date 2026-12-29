@@ -39,6 +39,9 @@ export interface WorkItem {
   kind: WorkKind
   status: string
   assignmentState?: string
+  reportDeliveryUnconfirmed?: boolean
+  /** The refused notice of its saved report, which the user can send again once (notifier issue 2081): the id its tap names. */
+  retryNotice?: string
   coordinatorRows?: import('./transcript').CoordinatorReceipt[]
   title: string
   goal: string
@@ -192,6 +195,8 @@ export function parseItem(row: Row): WorkItem | null {
     kind: KINDS.includes(row.kind as WorkKind) ? (row.kind as WorkKind) : 'workstream',
     status: str(row.status),
     ...(row.kind === 'workstream' && str(row.assignment_state) ? { assignmentState: str(row.assignment_state) } : {}),
+    ...(row.kind === 'workstream' && row.report_delivery_unconfirmed === true ? { reportDeliveryUnconfirmed: true } : {}),
+    ...retryNotice(row),
     title: str(row.title).trim(),
     goal: str(row.goal).trim(),
     sessionId: str(row.session_id),
@@ -227,6 +232,13 @@ export function parseItem(row: Row): WorkItem | null {
     updatedAt: num(row.updated_at) * 1000,
     ...(['phone', 'watch'].includes(str(row.from_call)) ? { fromCall: true } : {})
   }
+}
+
+/** Apart from `actions`: it needs the id of the notice shown, so the card's menu can't offer it without one. */
+function retryNotice(row: Record<string, unknown>): { retryNotice?: string } {
+  const id = str((row.notification as { id?: unknown } | null | undefined)?.id)
+  const offered = row.kind === 'workstream' && Array.isArray(row.actions) && row.actions.includes('retry_notification')
+  return offered && id ? { retryNotice: id } : {}
 }
 
 const QUESTION_ACTIONS = ['approve', 'decline', 'answer', 'words', 'dismiss'] as const
@@ -518,7 +530,7 @@ export function statusText(item: WorkItem): string {
   if (item.closed && ['needs_you', 'interrupted', 'starting', 'running', 'waiting'].includes(item.status)) return t('Resolved')
   if (item.kind === 'workstream' && !item.closed && item.screenAsk) return t('Needs you')
   if (isHeldUp(item)) return statusWord('waiting')
-  if (isForItsBot(item)) return t('Bot will check')
+  if (isForItsBot(item)) return item.reportDeliveryUnconfirmed ? t('Delivery unconfirmed') : t('Bot will check')
   const other = item.bot || t('Another bot')
   if (item.kind === 'ask_out') {
     if (item.status === 'waiting') return item.delivered ? t('Waiting on {bot}', { bot: other }) : t('Not delivered to {bot} yet', { bot: other })

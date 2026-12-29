@@ -344,6 +344,9 @@ export interface HotkeyState {
   registered: boolean
 }
 
+/** What the composer's Screenshot came to: a PNG data URL, called off, or a screen that can't be captured (no permission). */
+export type ScreenshotPick = { kind: 'taken'; url: string } | { kind: 'cancelled' } | { kind: 'failed' }
+
 export interface ConduitApi {
   platform: Platform
   /** The OS's own version ("27.0.0" on macOS 27): its window buttons' size follows it. */
@@ -404,6 +407,11 @@ export interface ConduitApi {
   graphics(): Promise<GraphicsState>
   setGraphics(on: boolean): Promise<GraphicsState>
   restartApp(): void
+  /** Settings › Appearance › Interface size (desktop issue 2664): one of INTERFACE_SIZES, for every window; null where there's no window to size (the website's demo). */
+  interfaceSize(): Promise<number | null>
+  setInterfaceSize(size: number): Promise<number | null>
+  /** The size picked in another window's Settings. */
+  onInterfaceSize(listener: (size: number) => void): () => void
   /** Asks for Touch ID or Windows Hello and, once given, opens the saved hosts. */
   unlock(): Promise<boolean>
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
@@ -667,6 +675,8 @@ export interface ConduitApi {
   pageServed(url: string): Promise<boolean>
   /** The screen Conduit's window is on, as a PNG data URL, with the window out of the way; null when it can't be captured (no permission). */
   screenshot(): Promise<string | null>
+  /** The composer's Screenshot: Conduit's window steps aside while the user takes part of the screen or a window. */
+  pickScreenshot(): Promise<ScreenshotPick>
   liveOpenMinted(path: string): Promise<{ ok: true; id: string; model: string | null; voice: string | null; tokenPlan?: boolean } | { ok: false; error: string; code?: number }>
   liveSend(id: string, data: string | Uint8Array): void
   /** A bot's screen stream (`/api/display/ws`) on this sign-in, admitted by its `display.observe` ticket; its frames come binary on `onLive`. */
@@ -1223,6 +1233,9 @@ export const IPC = {
   graphics: 'conduit:graphics',
   setGraphics: 'conduit:set-graphics',
   restartApp: 'conduit:restart-app',
+  interfaceSize: 'conduit:interface-size',
+  setInterfaceSize: 'conduit:set-interface-size',
+  interfaceSizeChanged: 'conduit:interface-size-changed',
   unlock: 'conduit:unlock',
   wakeModels: 'conduit:wake-models',
   wakeDownload: 'conduit:wake-download',
@@ -1275,6 +1288,7 @@ export const IPC = {
   hostPageKey: 'conduit:host-page-key',
   pageServed: 'conduit:page-served',
   screenshot: 'conduit:screenshot',
+  pickScreenshot: 'conduit:pickScreenshot',
   liveSend: 'conduit:live-send',
   screenOpen: 'conduit:screen-open',
   liveClose: 'conduit:live-close',
@@ -1285,13 +1299,16 @@ export const IPC = {
 export type LiveSocketEvent =
   | { id: string; type: 'open' }
   | { id: string; type: 'message'; data: string }
-  /** A binary socket's frame (a bot's screen stream). */
+  /** A binary socket's frame (a bot's screen stream, Hermes' speech). */
   | { id: string; type: 'binary'; data: Uint8Array }
   | { id: string; type: 'close'; code: number; reason: string }
   | { id: string; type: 'error'; message: string }
 
 /** Hermes' live speech to text, which every dictation streams to while it records (liveDictation.ts). */
 export const TRANSCRIBE_SOCKET_PATH = '/api/audio/transcribe-stream'
+
+/** Hermes' streamed speech, text in and PCM out, which speaks a Classic call's reply as it's written (hermesSpeechStream.ts). */
+export const SPEAK_STREAM_SOCKET_PATH = '/api/audio/speak-stream'
 
 /** The token routes whose minted socket the main process opens (Gemini Live's). */
 export const LIVE_TOKEN_PATHS = ['/api/plugins/conduit_push/gemini-live/token', '/api/plugins/conduit_push/qwen-live/token']

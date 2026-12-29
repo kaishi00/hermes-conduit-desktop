@@ -32,6 +32,7 @@ import { gatewaySource, usePicture } from './Picture'
 import { appendWorkspacePaths, droppedWorkspaceReference, isWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { ScreenshotButton } from './ScreenshotButton'
 import { Spinner } from './Spinner'
 import { glyphs, sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
 import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
@@ -57,6 +58,8 @@ function folderName(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean)
   return parts[parts.length - 1] ?? path
 }
+
+const busyModeName = (mode: BusyMode) => (mode === 'steer' ? t('Steer') : mode === 'queue' ? t('Queue') : t('Interrupt'))
 
 /** Whether a drag carries files (not words or a link). */
 function carriesFiles(event: DragEvent | globalThis.DragEvent): boolean {
@@ -84,6 +87,10 @@ interface Props {
   chooseBusyMode?: boolean
   /** This Hermes lets a message with files stop the reply (the Webapp's session authority), so those choices stay with files: Queue and Interrupt. */
   filesInterrupt?: boolean
+  /** What a plain send into the running turn does (Settings > Chat > During a response), said beside Send. */
+  busyMode?: BusyMode
+  /** The chat has a goal Hermes is working toward: on the Webapp, a message into its turn pauses it, and a queued one doesn't. */
+  goalActive?: boolean
   /** Sends the message. A promise of false means it didn't go: its words, files and reply come back to the draft. */
   onSend: (text: string, attachments: StagedAttachment[], extras?: SendExtras) => void | Promise<boolean | string | void>
   onStop: () => void
@@ -191,6 +198,8 @@ export function Composer({
   disabled,
   chooseBusyMode,
   filesInterrupt,
+  busyMode,
+  goalActive,
   model,
   cwd,
   project,
@@ -479,12 +488,30 @@ export function Composer({
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
 
-  useEffect(() => {
+  // Tall enough for its lines, up to the most app.css gives it at any text size. Chromium gives scrollHeight and
+  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
+  const fitField = useRef(() => {
     const el = area.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
-  }, [text])
+    el.style.height = `${el.scrollHeight}px`
+  })
+  useEffect(() => fitField.current(), [text])
+  // Another text size, or a pane of another width, wraps the lines anew.
+  useEffect(() => {
+    const el = area.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitField.current()
+      // Someone typing at the end of a draft that outgrew its box still sees where they are.
+      if (document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
 
   async function stage(files: File[]) {
     if (!files.length) return
@@ -559,6 +586,21 @@ export function Composer({
     window.addEventListener('dragend', clear)
     return () => window.removeEventListener('dragend', clear)
   }, [draggingReference])
+
+  /** Where a screenshot started now goes: this draft, wherever it is by the time the picture is taken. */
+  function screenshotForDraft() {
+    const asked = storeKey
+    return (picture: File) => {
+      const key = followKey(asked)
+      if (held.current.mounted && held.current.storeKey === key) return void stageRef.current([picture])
+      // Another chat is on screen by now: the picture waits in the draft it was taken for.
+      if (picture.size > attachmentLimitBytes()) return setNotice(tooLargeMessage([picture.name]))
+      void stageFile(picture, crypto.randomUUID()).then(
+        staged => composerDrafts.giveBack(key, { text: '', attachments: [staged], quotes: [] }),
+        () => setNotice(t("Couldn't read {names}.", { names: picture.name }))
+      )
+    }
+  }
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
@@ -890,6 +932,16 @@ export function Composer({
   const busyOffered = !!chooseBusyMode && running && canSend && (hasFiles ? !!filesInterrupt : !looksLikeSlashCommand(text))
   const busyModes: readonly BusyMode[] = hasFiles ? ['queue', 'interrupt'] : ['steer', 'queue', 'interrupt']
   busyOfferedRef.current = busyOffered
+  // What a plain send does here. Files wait their turn unless they can stop the reply.
+  const plainMode: BusyMode | undefined = busyOffered || (hasFiles && !!chooseBusyMode && running && canSend) ? (hasFiles && !(filesInterrupt && busyMode === 'interrupt') ? 'queue' : busyMode) : undefined
+  const hint = plainMode ? `${t('Sends as {mode}', { mode: busyModeName(plainMode) })} · ${t('Esc stops')}` : running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')
+  // Its words change with the draft while a bot works, and a longer one pushed Send out of the box.
+  useLayoutEffect(fold, [fold, hint])
+  // Hermes pauses the chat's goal for words the running turn takes in, steered or redirected (`pause_interrupted_goal`,
+  // Hermes 1.0.8+; an older one doesn't, hence "can"). Queued words, and files, run as a turn of their own and the goal
+  // goes on after it. `hermes dashboard` (no `filesInterrupt`) never pauses it.
+  const canPauseGoal = (mode: BusyMode | undefined) => !!goalActive && !!filesInterrupt && !hasFiles && (mode === 'steer' || mode === 'interrupt')
+  const pausesGoal = canPauseGoal(plainMode)
   // No longer offered, or another chat's draft: a hold under way, an open menu and a held-open mark all end.
   useEffect(() => {
     if (busyOffered) return
@@ -1644,7 +1696,25 @@ export function Composer({
             <span>{t('Compressing…')}</span>
           </div>
         ) : null}
-        {notice ? <div className="composer-notice">{notice}</div> : null}
+        {notice ? (
+          <div className="composer-notice" role="alert">
+            {notice}
+          </div>
+        ) : null}
+        {pausesGoal ? (
+          <div className="composer-notice dictation-clip" role="status">
+            <span>{t('Sent now, this message can pause the goal. Queue it to keep the goal going.')}</span>
+            <button
+              className="secondary"
+              onClick={() => {
+                area.current?.focus()
+                send('queue')
+              }}
+            >
+              {t('Queue')}
+            </button>
+          </div>
+        ) : null}
         {correctionOffer.length ? (
           <div className="composer-notice dictation-clip" role="status">
             <span>
@@ -1760,7 +1830,9 @@ export function Composer({
                 >
                   {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
-              ) : null}
+              ) : (
+                <ScreenshotButton className="attach" disabled={disabled} onStart={screenshotForDraft} onFailed={setNotice} />
+              )}
             </>
           ) : null}
           <PluginAttachButtons
@@ -1957,7 +2029,7 @@ export function Composer({
             </span>
           ) : null}
           <PluginComposerSlot slot="actions" />
-          <span className="hint">{running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
+          <span className="hint">{hint}</span>
           {running && !hasContent && !dictating ? (
             <button className="send stop" aria-label={t('Stop')} title={t('Stop')} data-tip-keys={stopKeys(onMac()).join(' ')} onClick={onStop}>
               <Icon name="stop" />
@@ -2047,7 +2119,8 @@ export function Composer({
                       // Held, slid onto a choice and let go: that picks it (the release's click would land on the common ancestor).
                       onPointerUp={() => heldOpen.current && pickBusy(mode)}
                     >
-                      {mode === 'steer' ? t('Steer') : mode === 'queue' ? t('Queue') : t('Interrupt')}
+                      {busyModeName(mode)}
+                      {canPauseGoal(mode) ? <small> {t('Can pause the goal')}</small> : null}
                     </button>
                   ))}
                 </div>
