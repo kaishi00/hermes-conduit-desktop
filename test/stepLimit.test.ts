@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { liveLimit } from '../src/renderer/src/state/liveDoing'
 import { movedToBackground, stepLimit } from '../src/renderer/src/state/stepLimit'
-import { applyEvent, emptyTranscript } from '../src/renderer/src/state/transcript'
+import { liveLine } from '../src/renderer/src/state/liveLine'
+import { applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
 
 afterEach(() => vi.useRealTimers())
 
@@ -51,6 +52,24 @@ describe('a command that moved to the background', () => {
     let state = applyEvent(applyEvent(emptyTranscript, { type: 'message.start' }), start('terminal', { timeout: 60 }))
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a', name: 'terminal', result: { status: 'yielded_to_background', session_id: 'p' } } })
     expect(state.items.at(-1)).toMatchObject({ status: 'done', moved: true })
+  })
+})
+
+describe('a kept row', () => {
+  it('that moved says so, also under the name an older gateway kept in tool_name', () => {
+    const text = '{"status":"yielded_to_background","session_id":"p"}'
+    const row = (names: object) => fromHistory([{ role: 'tool', tool_call_id: 'a', text, ...names }] as never)[0]
+    expect(row({ name: 'terminal' })).toMatchObject({ moved: true })
+    expect(row({ name: '', tool_name: 'terminal' })).toMatchObject({ moved: true })
+    expect(row({ name: 'read_file' })).not.toHaveProperty('moved')
+  })
+})
+
+describe('the one-line row', () => {
+  it('has the running step’s limit, as it hides the cards and the status line', () => {
+    const state = applyEvent(applyEvent(emptyTranscript, { type: 'message.start' }), start('wait', { seconds: 90 }))
+    expect(liveLine(state.items as never)).toMatchObject({ limit: { limit: { seconds: 90, wait: true } } })
+    expect(liveLine(applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a' } }).items as never)).not.toHaveProperty('limit')
   })
 })
 

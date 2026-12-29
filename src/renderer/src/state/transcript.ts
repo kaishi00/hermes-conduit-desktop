@@ -1025,7 +1025,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           board,
           args,
           result: toolDetail(rowText(row)),
-          ...(movedToBackground(shownName, rowText(row)) ? { moved: true as const } : {}),
+          ...(movedToBackground(boardName, rowText(row)) ? { moved: true as const } : {}),
           ...withPicture(lookedAt(shownName, given)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
         })
