@@ -35,11 +35,12 @@ export const HARDWARE_ENCODER = 'h264_nvenc' as const
  * whole GOPs copied byte for byte. x264 and NVENC keep that shape with their own options: x264 gets its CRF and
  * keyframe controls, NVENC its constant-quality VBR and forced IDR keyframes, never the x264 flags it would reject.
  */
-export function encodeArgs(fps: number, encoder: VideoEncoder = 'libx264'): string[] {
+export function encodeArgs(fps: number, encoder: VideoEncoder = 'libx264', opts?: { hwFrames?: boolean }): string[] {
   if (encoder === HARDWARE_ENCODER)
     return [
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-      '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '20', '-b:v', '0', '-pix_fmt', 'yuv420p',
+      '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '20', '-b:v', '0',
+      ...(opts?.hwFrames ? [] : ['-pix_fmt', 'yuv420p']),
       '-r', rateArg(fps), '-g', String(GOP), '-bf', '0', '-no-scenecut', '1', '-forced-idr', '1'
     ]
   return [
@@ -70,6 +71,54 @@ function shortReason(e: unknown): string {
 
 const probes = new Map<string, { ok: boolean; reason: string | null }>()
 
+/** Which CUDA decode/filter stages this FFmpeg binary and GPU actually support (probed lazily and cached per binary). */
+export interface HardwarePipeline {
+  /** Zero-copy CUDA decode + fps + scale_cuda + pad_cuda -> h264_nvenc. */
+  cudaConform: boolean
+  /** Zero-copy CUDA decode + scale_cuda -> h264_nvenc (video proxies). */
+  cudaProxy: boolean
+  /** CUDA hardware decode downloading to CPU filters -> h264_nvenc (for rotated streams or FFmpeg without pad_cuda). */
+  cudaDecode: boolean
+}
+
+const pipelineProbes = new Map<string, HardwarePipeline>()
+
+/**
+ * Whether this FFmpeg + GPU can run Studio's CUDA filter graphs end to end (scale_cuda, pad_cuda, hwupload_cuda,
+ * h264_nvenc). Probed lazily on the first hardware conform/proxy and cached per FFmpeg binary.
+ */
+export async function probeHardwarePipeline(tools: Tools): Promise<HardwarePipeline> {
+  const cached = pipelineProbes.get(tools.ffmpeg)
+  if (cached) return cached
+  let res: HardwarePipeline = { cudaConform: false, cudaProxy: false, cudaDecode: false }
+  try {
+    await ffSlot(() =>
+      ffNow(tools, [
+        '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-frames:v', '3',
+        '-vf', 'format=nv12,hwupload_cuda,fps=30,scale_cuda=320:180:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv:format=nv12,pad_cuda=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1',
+        ...encodeArgs(30, HARDWARE_ENCODER, { hwFrames: true }), '-an', '-f', 'null', '-'
+      ])
+    )
+    res = { cudaConform: true, cudaProxy: true, cudaDecode: true }
+  } catch {
+    try {
+      await ffSlot(() =>
+        ffNow(tools, [
+          '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-frames:v', '3',
+          '-vf', "format=nv12,hwupload_cuda,scale_cuda='min(160,iw)':-2:format=nv12",
+          '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '28', '-b:v', '0',
+          '-an', '-f', 'null', '-'
+        ])
+      )
+      res = { cudaConform: false, cudaProxy: true, cudaDecode: true }
+    } catch {
+      res = { cudaConform: false, cudaProxy: false, cudaDecode: false }
+    }
+  }
+  pipelineProbes.set(tools.ffmpeg, res)
+  return res
+}
+
 /**
  * Whether this computer can really encode with NVENC: FFmpeg listing an encoder says nothing about the driver and
  * card, so a tiny actual encode decides it. Cached per FFmpeg binary for this process; a failure is remembered as
@@ -98,7 +147,10 @@ export async function probeHardwareEncoder(tools: Tools): Promise<{ ok: boolean;
 export async function resolveVideoEncoding(tools: Tools, preference: EncoderPreference): Promise<VideoEncoding> {
   if (preference === 'cpu') return { preference, encoder: 'libx264', reason: null }
   // an explicit GPU choice probes again: a driver that failed once may work now, and the choice should not stay stuck
-  if (preference === 'gpu') probes.delete(tools.ffmpeg)
+  if (preference === 'gpu') {
+    probes.delete(tools.ffmpeg)
+    pipelineProbes.delete(tools.ffmpeg)
+  }
   const probe = await probeHardwareEncoder(tools)
   if (probe.ok) return { preference, encoder: HARDWARE_ENCODER, reason: null }
   return { preference, encoder: 'libx264', reason: probe.reason ?? 'NVENC is not available' }
@@ -116,6 +168,7 @@ export function fallBackToCpu(tools: Tools, why: unknown): void {
   const reason = shortReason(why)
   tools.video = { preference: cur.preference, encoder: 'libx264', reason }
   probes.set(tools.ffmpeg, { ok: false, reason })
+  pipelineProbes.delete(tools.ffmpeg)
 }
 
 /**
@@ -292,6 +345,73 @@ export function previewSize(size: { w: number; h: number }, full = false): { w: 
 /** Fits any picture into a w×h frame, letterboxed, keeping its own timing. */
 const fit = (w: number, h: number) => `scale=${w}:${h}:force_original_aspect_ratio=decrease:out_color_matrix=bt709,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
 
+/** Fits a CUDA hardware frame into a w×h BT.709 limited-range NV12 frame on GPU, letterboxed to match `fit`. */
+const fitCuda = (w: number, h: number) =>
+  `scale_cuda=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv:format=nv12,pad_cuda=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
+
+/** Hardware decode/filter mode for FFmpeg video pipelines when NVENC is active. */
+export type HardwarePipelineMode = 'cuda' | 'cuda-decode'
+
+/**
+ * Whether a source video carries non-zero display rotation metadata (displaymatrix or rotate tag).
+ * Zero-copy `-hwaccel_output_format cuda` skips FFmpeg's automatic CPU transpose, so rotated clips use
+ * `cuda-decode` (NVDEC -> CPU autorotate) or CPU filters instead to preserve exact orientation.
+ */
+async function probeRotation(tools: Tools, file: string): Promise<'unrotated' | 'rotated' | 'unknown'> {
+  try {
+    const raw = String(
+      await capture(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream_tags=rotate:stream_side_data=rotation', '-of', 'json', file])
+    )
+    const parsed = JSON.parse(raw) as {
+      streams?: { tags?: { rotate?: string | number }; side_data_list?: { rotation?: string | number }[] }[]
+    }
+    const stream = parsed.streams?.[0]
+    if (!stream) return 'unknown'
+    const vals: unknown[] = [stream.tags?.rotate, ...(stream.side_data_list ?? []).map(d => d.rotation)]
+    for (const v of vals) {
+      if (v === undefined || v === null || v === '') continue
+      const deg = Number(v)
+      if (Number.isFinite(deg) && Math.abs(deg) % 360 !== 0) return 'rotated'
+    }
+    return 'unrotated'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
+ * FFmpeg arguments for conforming a clip to `size` and `fps`. `fps` runs before scaling/padding so high-frame-rate
+ * footage (e.g. 100 fps -> 30 fps) drops unneeded frames before resizing on both GPU and CPU paths.
+ */
+export function conformArgs(
+  src: string,
+  out: string,
+  size: { w: number; h: number },
+  fps: number,
+  encoder: VideoEncoder = 'libx264',
+  hw?: HardwarePipelineMode
+): string[] {
+  if (encoder === HARDWARE_ENCODER && hw === 'cuda') {
+    return [
+      '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
+      '-i', src, '-map', '0:v:0',
+      '-vf', `fps=${rateArg(fps)},${fitCuda(size.w, size.h)}`,
+      ...encodeArgs(fps, HARDWARE_ENCODER, { hwFrames: true }),
+      '-an', '-movflags', '+faststart', out
+    ]
+  }
+  if (encoder === HARDWARE_ENCODER && hw === 'cuda-decode') {
+    return [
+      '-hwaccel', 'cuda',
+      '-i', src, '-map', '0:v:0',
+      '-vf', `fps=${rateArg(fps)},${fit(size.w, size.h)}`,
+      ...encodeArgs(fps, HARDWARE_ENCODER),
+      '-an', '-movflags', '+faststart', out
+    ]
+  }
+  return ['-i', src, '-map', '0:v:0', '-vf', `fps=${rateArg(fps)},${fit(size.w, size.h)}`, ...encodeArgs(fps, encoder), '-an', '-movflags', '+faststart', out]
+}
+
 /**
  * A clip as a Cut can use it: the Cut's frame rate and GOP, the preview size,
  * no sound. The fps filter keeps the clip's timing (a 24 fps shot stays as
@@ -304,14 +424,33 @@ export async function conform(tools: Tools, src: string, out: string, size: { w:
 
 /**
  * Like conform, and says which encoder made the file: `enc` pinned at the start of the run, or x264 when the hardware
- * run fell back to CPU.
+ * run fell back to CPU. When NVENC is pinned and the CUDA filter pipeline is available, decodes and scales on GPU
+ * first; an unsupported source codec/format falls back to CPU decode+filter with NVENC before ever blaming NVENC.
  */
 export async function conformVideo(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number, full = false, enc = videoEncoder(tools)): Promise<{ frames: number; encoder: VideoEncoder }> {
   const p = previewSize(size, full)
   const tmp = out + '.part.mp4'
-  let used: VideoEncoder
+  let used: VideoEncoder | null = null
   try {
-    used = await ffVideo(tools, e => ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps, e), '-an', '-movflags', '+faststart', tmp], enc)
+    if (enc === HARDWARE_ENCODER) {
+      const pipe = await probeHardwarePipeline(tools)
+      if (pipe.cudaConform || pipe.cudaDecode) {
+        const rot = await probeRotation(tools, src)
+        const mode: HardwarePipelineMode | undefined =
+          rot === 'unrotated' && pipe.cudaConform ? 'cuda' : rot !== 'unknown' && pipe.cudaDecode ? 'cuda-decode' : undefined
+        if (mode) {
+          try {
+            await ff(tools, conformArgs(src, tmp, p, fps, HARDWARE_ENCODER, mode))
+            used = HARDWARE_ENCODER
+          } catch {
+            // Per-source fallback (e.g. codec/pix_fmt unsupported by NVDEC or CUDA filters): retry with CPU decode+filter
+            // while keeping NVENC, so one unusual source clip never demotes the session to software encoding.
+            rmSync(tmp, { force: true })
+          }
+        }
+      }
+    }
+    if (!used) used = await ffVideo(tools, e => conformArgs(src, tmp, p, fps, e), enc)
     renameSync(tmp, out)
   } catch (e) {
     rmSync(tmp, { force: true })
@@ -711,22 +850,51 @@ export const PROXY_EXT: Record<ProxyKind, string> = { video: '.mp4', image: '.jp
 export const PROXY_MIME: Record<ProxyKind, string> = { video: 'video/mp4', image: 'image/jpeg', audio: 'audio/mp4' }
 
 /** The FFmpeg arguments for a small copy: clips 960 wide (quality 28, AAC 96k, playable while it loads), stills a 1600-wide JPEG, sounds AAC 96k. */
-export function proxyArgs(kind: ProxyKind, src: string, out: string, encoder: VideoEncoder = 'libx264'): string[] {
+export function proxyArgs(kind: ProxyKind, src: string, out: string, encoder: VideoEncoder = 'libx264', opts?: { hw?: HardwarePipelineMode }): string[] {
   if (kind === 'image') return ['-i', src, '-vf', "scale='min(1600,iw)':-2", '-frames:v', '1', '-q:v', '3', out]
   if (kind === 'audio') return ['-i', src, '-vn', '-c:a', 'aac', '-b:a', '96k', out]
+  if (encoder === HARDWARE_ENCODER && opts?.hw === 'cuda') {
+    return [
+      '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
+      '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
+      '-vf', "scale_cuda='min(960,iw)':-2:format=nv12",
+      '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '28', '-b:v', '0',
+      '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out
+    ]
+  }
   const video =
     encoder === HARDWARE_ENCODER
       ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '28', '-b:v', '0', '-pix_fmt', 'yuv420p']
       : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p']
-  return ['-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='min(960,iw)':-2", ...video, '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]
+  const hwIn = encoder === HARDWARE_ENCODER && opts?.hw === 'cuda-decode' ? ['-hwaccel', 'cuda'] : []
+  return [...hwIn, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='min(960,iw)':-2", ...video, '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]
 }
 
 /** A small copy of a file for the phone (never the master), written beside and then moved in so a reader never sees half of it. */
 export async function proxyOf(tools: Tools, src: string, out: string, kind: ProxyKind): Promise<string> {
   const tmp = `${out}.${process.pid}.${Date.now()}${PROXY_EXT[kind]}`
   try {
-    if (kind === 'video') await ffVideo(tools, enc => proxyArgs(kind, src, tmp, enc))
-    else await ff(tools, proxyArgs(kind, src, tmp))
+    if (kind === 'video') {
+      const enc = videoEncoder(tools)
+      let done = false
+      if (enc === HARDWARE_ENCODER) {
+        const pipe = await probeHardwarePipeline(tools)
+        if (pipe.cudaProxy || pipe.cudaDecode) {
+          const rot = await probeRotation(tools, src)
+          const hw: HardwarePipelineMode | undefined =
+            rot === 'unrotated' && pipe.cudaProxy ? 'cuda' : rot !== 'unknown' && pipe.cudaDecode ? 'cuda-decode' : undefined
+          if (hw) {
+            try {
+              await ff(tools, proxyArgs(kind, src, tmp, HARDWARE_ENCODER, { hw }))
+              done = true
+            } catch {
+              rmSync(tmp, { force: true })
+            }
+          }
+        }
+      }
+      if (!done) await ffVideo(tools, e => proxyArgs(kind, src, tmp, e), enc)
+    } else await ff(tools, proxyArgs(kind, src, tmp))
     renameSync(tmp, out)
   } finally {
     rmSync(tmp, { force: true })

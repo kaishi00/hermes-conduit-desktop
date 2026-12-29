@@ -263,9 +263,10 @@ export interface Render {
   /** The encoder it was made with (libx264 when it records none: every render before NVENC was x264). */
   encoder?: VideoEncoder
   at: number
-  /** For a scene Studio makes from its picture: that picture's version, and its frames. */
+  /** For a scene Studio makes from its picture: that picture's version, its frames, and its shared conformed file when reused. */
   base?: string
   baseFrames?: number
+  baseFile?: string
   /** Its filmstrip (`stripOf(file)`): every `every`th frame from the first, `count` tiles of STRIP_W×STRIP_H in one row. */
   strip?: { every: number; count: number }
 }

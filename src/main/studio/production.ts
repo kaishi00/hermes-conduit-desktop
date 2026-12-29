@@ -2214,14 +2214,35 @@ export class Production extends EventEmitter {
     void this.rebuild('approved').catch(() => {})
   }
 
+  /** Shared path for a conformed source clip (keyed by content/size/rate hash and encoder) so multiple scenes reuse it. */
+  private sharedClipPath(base: string, enc: VideoEncoder): string {
+    return join(this.data, 'renders', `clip-${base}-${enc}.mp4`)
+  }
+
+  /**
+   * An already-recorded conformed clip for `(base, fps, enc)` from any scene in this production, still on disk.
+   * Never adopts an unrecorded orphan file whose encoder cannot be proven.
+   */
+  private findConformedClip(base: string, fps: number, enc: VideoEncoder): { file: string; frames: number; strip?: { every: number; count: number } } | null {
+    for (const s of Object.values(this.s.scenes)) {
+      for (let i = s.renders.length - 1; i >= 0; i--) {
+        const r = s.renders[i]
+        if ((r.fps ?? STUDIO_FPS) !== fps || (r.encoder ?? 'libx264') !== enc) continue
+        if (!r.base && r.hash === base && existsSync(r.file)) return { file: r.file, frames: r.frames, ...(r.strip ? { strip: r.strip } : {}) }
+        if (r.base === base && r.baseFile && r.baseFrames && existsSync(r.baseFile)) return { file: r.baseFile, frames: r.baseFrames }
+      }
+    }
+    return null
+  }
+
   private async kick(): Promise<void> {
     if (this.job || !this.queue.length || this.closed) return
     const tools = this.deps.tools()
     if (!tools) return
     const id = this.queue.shift()!
-    // checked again here: a clip queued before its file was swapped would otherwise render the new footage under
-    // the old version; the read of the new file queues it again with its own version
-    if (!this.s.scenes[id]?.hash || (this.isClip(id) && this.clipNow(id) !== this.baseOf(id))) return void this.kick()
+    // checked again here: a scene dropped from the plan while queued (e.g. during rapid auditions), or a clip whose
+    // file changed while queued, is skipped instead of conforming stale or removed footage
+    if (!this.plan().scenes.some(s => s.id === id) || !this.s.scenes[id]?.hash || (this.isClip(id) && this.clipNow(id) !== this.baseOf(id))) return void this.kick()
     const job = (this.job = { id, progress: 0 })
     const sc = this.s.scenes[id]
     const hash = sc.hash
@@ -2256,10 +2277,19 @@ export class Production extends EventEmitter {
         if (this.isClip(id) && !clip) throw new Error(`no clip file at ${p?.file}`)
         const still = !!clip && STILL.test(clip)
         const spec = this.renderOf(id)
-        // an out file with no record (a pruned render whose file was locked, a crash before the record was saved) is
-        // not adopted: its encoder can't be proven, so it is removed first and made again with this job's encoder.
-        // A file still held by a reader (Windows) can't be replaced: the scene says so until the lock clears.
-        if (existsSync(out) && !this.remove(out)) throw new Error('its earlier render file is still in use and could not be replaced')
+        const sharedClip = !!clip && !still
+        const reusedClip = sharedClip ? this.findConformedClip(base, fps, enc) : null
+        let renderFile = out
+        let sharedBaseFile: string | undefined
+        if (sharedClip) {
+          // Plain clip scenes share the conformed source file; composed clip scenes render their own `out` from it.
+          if (made && existsSync(out) && !this.remove(out)) throw new Error('its earlier render file is still in use and could not be replaced')
+        } else {
+          // an out file with no record (a pruned render whose file was locked, a crash before the record was saved) is
+          // not adopted: its encoder can't be proven, so it is removed first and made again with this job's encoder.
+          // A file still held by a reader (Windows) can't be replaced: the scene says so until the lock clears.
+          if (existsSync(out) && !this.remove(out)) throw new Error('its earlier render file is still in use and could not be replaced')
+        }
         if (spec && !existsSync(out) && !existsSync(baseOut)) {
           const ran = await this.runRender(id, spec, base, job)
           if (ran === 'stale') {
@@ -2274,11 +2304,45 @@ export class Production extends EventEmitter {
         }
         const raw = spec ? this.rawFile(id, base, spec) : null
         let r: { frames: number } | { size: { w: number; h: number } } | { stale: true }
+        let reusedClipStrip: { every: number; count: number } | undefined
         if (still) r = { frames: 1 }
-        else if (existsSync(baseOut)) r = { frames: await probeFrames(tools, baseOut) }
-        else if (clip || raw) {
+        else if (sharedClip && reusedClip) {
+          // Another scene already conformed this exact source clip at this stage size, rate and encoder: reuse it.
+          sharedBaseFile = reusedClip.file
+          if (!made) {
+            renderFile = reusedClip.file
+            reusedClipStrip = reusedClip.strip
+          }
+          r = { frames: reusedClip.frames }
+        } else if (sharedClip) {
+          const target = this.sharedClipPath(base, enc)
+          // Unrecorded file at the shared path is treated as an orphan and replaced cleanly with this job's encoder.
+          if (existsSync(target) && !this.remove(target)) throw new Error('its earlier render file is still in use and could not be replaced')
+          const base0 = await conformVideo(tools, clip!, target, this.s.stage, fps, false, enc)
+          used = base0.encoder
+          let actual = target
+          let actualFrames = base0.frames
+          if (used !== enc) {
+            // Hardware fell back to CPU: store under the actual encoder's name so the filename never misleads.
+            const fallbackPath = this.sharedClipPath(base, used)
+            const existingFallback = this.findConformedClip(base, fps, used)
+            if (existingFallback) {
+              this.remove(target)
+              actual = existingFallback.file
+              actualFrames = existingFallback.frames
+            } else {
+              if (existsSync(fallbackPath) && !this.remove(fallbackPath)) throw new Error('its earlier render file is still in use and could not be replaced')
+              renameSync(target, fallbackPath)
+              actual = fallbackPath
+            }
+          }
+          sharedBaseFile = actual
+          if (!made) renderFile = actual
+          r = { frames: actualFrames }
+        } else if (existsSync(baseOut)) r = { frames: await probeFrames(tools, baseOut) }
+        else if (raw) {
           // the base is conformed with this render's encoder; a hardware run that fell back says it is on x264 now
-          const base0 = await conformVideo(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, false, enc)
+          const base0 = await conformVideo(tools, raw, baseOut, this.s.stage, fps, false, enc)
           used = base0.encoder
           r = { frames: base0.frames }
         } else {
@@ -2306,7 +2370,7 @@ export class Production extends EventEmitter {
           let frames: number | 'stale' = baseFrames
           if (made) {
             frames = await compose(tools, out, {
-              base: still ? clip! : baseOut,
+              base: still ? clip! : (sharedBaseFile ?? baseOut),
               scene: rangeOf(p, spec),
               files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
               stage: this.s.stage,
@@ -2324,9 +2388,24 @@ export class Production extends EventEmitter {
             this.enqueue(id)
           } else {
             // the render this replaces is the same content in another encoder: one file, one record
-            sc.renders = [...sc.renders.filter(r => r.hash !== hash), { hash, version: sc.version, file: out, frames, fps, at: this.now(), encoder: used, ...(made ? { base, baseFrames } : {}) }]
+            sc.renders = [
+              ...sc.renders.filter(r => r.hash !== hash),
+              {
+                hash,
+                version: sc.version,
+                file: renderFile,
+                frames,
+                fps,
+                at: this.now(),
+                encoder: used,
+                ...(reusedClipStrip ? { strip: reusedClipStrip } : {}),
+                ...(made ? { base, baseFrames, ...(sharedBaseFile ? { baseFile: sharedBaseFile } : {}) } : {})
+              }
+            ]
             sc.error = null
-            this.log(`${id} v${sc.version} ${made ? 'made' : clip ? 'prepared' : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`)
+            this.log(
+              `${id} v${sc.version} ${made ? 'made' : clip ? (reusedClip ? 'reused conformed clip' : 'prepared') : spec ? 'rendered by its command' : 'rendered'} in ${((this.now() - t0) / 1000).toFixed(1)} s`
+            )
             this.prune(sc)
             void this.stripRenders()
           }
@@ -2379,19 +2458,26 @@ export class Production extends EventEmitter {
     sc.renders = sc.renders.filter(r => !drop.includes(r))
     // a file another FFmpeg still reads (a filmstrip of an old render) can't be removed on Windows yet: it's tried
     // again at the next prune, and a render that worked never reads as failed because of it
-    const inUse = new Set(Object.values(this.s.scenes).flatMap(x => x.renders.flatMap(r => [r.file, stripOf(r.file)])))
+    const inUse = new Set(
+      Object.values(this.s.scenes).flatMap(x => x.renders.flatMap(r => [r.file, stripOf(r.file), ...(r.baseFile ? [r.baseFile, stripOf(r.baseFile)] : [])]))
+    )
     for (const f of [...this.unremoved]) {
       // a render made again with the same content took that file back: it isn't left over any more
       if (inUse.has(f) || this.remove(f)) this.unremoved.delete(f)
     }
     for (const r of drop) {
-      for (const f of [r.file, stripOf(r.file)]) if (!this.remove(f)) this.unremoved.add(f)
+      // shared conformed clip files stay on disk while any other scene still references them
+      for (const f of [r.file, stripOf(r.file)]) if (!inUse.has(f) && !this.remove(f)) this.unremoved.add(f)
       // what a command wrote for that version, and its log
       for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.hash}.`)) this.remove(join(this.data, 'renders', f))
     }
     // the pictures Studio made scenes from, once no version kept is made from them
     const bases = new Set([...sc.renders.map(r => r.base), this.bases[sc.id]].filter(Boolean))
+    const allBases = new Set([...Object.values(this.s.scenes).flatMap(x => x.renders.map(r => r.base)), ...Object.values(this.bases)].filter(Boolean))
     for (const r of drop) {
+      if (r.baseFile && !inUse.has(r.baseFile) && (!r.base || !allBases.has(r.base))) {
+        for (const f of [r.baseFile, stripOf(r.baseFile)]) if (!inUse.has(f) && !this.remove(f)) this.unremoved.add(f)
+      }
       if (!r.base || bases.has(r.base)) continue
       this.remove(join(this.data, 'renders', `base-${sc.id}-${r.base}.mp4`))
       for (const f of safeList(join(this.data, 'renders'))) if (f.startsWith(`cmd-${sc.id}-${r.base}.`)) this.remove(join(this.data, 'renders', f))
@@ -2696,7 +2782,8 @@ export class Production extends EventEmitter {
       mkdirSync(root, { recursive: true })
       if (!lstatSync(root).isDirectory()) throw new Error('Studio needs an export folder.')
       dir = mkdtempSync(join(root, 'run-'))
-      mkdirSync(join(dir, 'renders'))
+      const exportRendersDir = join(dir, 'renders')
+      mkdirSync(exportRendersDir)
       // Verify before spending time on full-size shots. Keep watching the same source generations through the mix.
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
@@ -2715,6 +2802,8 @@ export class Production extends EventEmitter {
         if (status === 'changed') throw changed()
       }
       const full: (CutItem & { file: string; encoded?: VideoEncoder; render: Render })[] = []
+      // Deduplicate full-size clip conforms across multiple Cut shots that reference the same verified source clip.
+      const conformedClips = new Map<string, { file: string; frames: number }>()
       for (let i = 0; i < out.length; i++) {
         if (stopped()) throw new Error('stopped')
         const item = out[i]
@@ -2722,20 +2811,23 @@ export class Production extends EventEmitter {
           state.progress = Math.min(0.95, (i + Math.max(0, Math.min(1, x))) / out.length) * 0.95
           this.push()
         }
-        const file = join(dir, 'renders', `${item.id}-${item.hash}.mp4`)
+        const file = join(exportRendersDir, `${item.id}-${item.hash}.mp4`)
         step(0)
-        const make = () => this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false as const)
+        const make = () => this.fullShot(tools, item, item.render, file, fps, step, stopped, enc, exportRendersDir, conformedClips).catch(() => false as const)
         let made = await make()
         // one more go, its files read and checked anew; a file still changing after that leaves the shot to its preview
         if (made === 'touched' && !stopped()) made = await make()
         if (stopped()) throw new Error('stopped')
-        if (made !== true) {
+        let shotFile = file
+        if (made && typeof made === 'object') {
+          shotFile = made.file
+        } else if (made !== true) {
           // made from its preview, at the Cut's frames: the timing stays exact, only the picture is softer
           await conform(tools, item.file, file, this.s.stage, fps, true, enc)
           fromPreview.push(item.id)
         }
         step(1)
-        full.push({ ...item, file, encoded: enc })
+        full.push({ ...item, file: shotFile, encoded: enc })
       }
       // a Stop during the last shot's conform: never assembled for nothing
       if (stopped()) throw new Error('stopped')
@@ -2841,7 +2933,18 @@ export class Production extends EventEmitter {
    * (a chmod, a backup's hard link), so it's worth making once more. Comparing the bytes afterwards isn't enough:
    * a file swapped and put back would pass, with the other picture already in the shot.
    */
-  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean | 'touched'> {
+  private async fullShot(
+    tools: Tools,
+    item: CutItem,
+    r: Render,
+    out: string,
+    fps: number,
+    step: (x: number) => void,
+    stopped: () => boolean,
+    enc: VideoEncoder,
+    rendersDir?: string,
+    conformedClips?: Map<string, { file: string; frames: number }>
+  ): Promise<boolean | 'touched' | { file: string }> {
     const sc = this.s.scenes[item.id]
     const plan = this.plan()
     const p = plan.scenes.find(x => x.id === item.id)
@@ -2868,10 +2971,27 @@ export class Production extends EventEmitter {
     const spec = this.renderOf(item.id)
     const raw = spec ? this.rawFile(item.id, base, spec) : null
     if (spec && (!raw || !existsSync(raw))) return false
-    const baseOut = made ? out.replace(/\.mp4$/, '.base.mp4') : out
+    let baseOut = made ? out.replace(/\.mp4$/, '.base.mp4') : out
     let frames: number
     if (still) frames = 1
-    else if (clip || raw) frames = await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, true, enc)
+    else if (clip && !still && rendersDir && conformedClips && clipStamp) {
+      const cacheKey = `${base}:${clipStamp}`
+      const hit = conformedClips.get(cacheKey)
+      if (hit && existsSync(hit.file)) {
+        baseOut = hit.file
+        frames = hit.frames
+      } else {
+        const sharedFull = join(rendersDir, `clip-${base}-${enc}-${conformedClips.size}.mp4`)
+        const fullRes = await conformVideo(tools, clip, sharedFull, this.s.stage, fps, true, enc)
+        frames = fullRes.frames
+        if (this.sourceVersion(clip)?.stamp !== clipStamp) {
+          this.remove(sharedFull)
+          return 'touched'
+        }
+        baseOut = sharedFull
+        if (fullRes.encoder === enc) conformedClips.set(cacheKey, { file: sharedFull, frames })
+      }
+    } else if (clip || raw) frames = await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, true, enc)
     else {
       const res = await this.deps.renderer.render(this.sceneUrl(item.id), baseOut, {
         tools,
@@ -2926,7 +3046,8 @@ export class Production extends EventEmitter {
     // The source may have changed while FFmpeg was reading it.
     if (clip && this.sourceVersion(clip)?.stamp !== clipStamp) return 'touched'
     // the Cut's timing is the render's: a shot that came out another length can't stand in for it
-    return frames === r.frames
+    if (frames !== r.frames) return false
+    return !made && baseOut !== out ? { file: baseOut } : true
   }
 
   /**
