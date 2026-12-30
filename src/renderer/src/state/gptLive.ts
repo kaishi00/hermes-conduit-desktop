@@ -799,15 +799,17 @@ export const GPT_LIVE_UNCONFIRMED =
   '[Conduit could not confirm that this request started. Tell the user that clearly; do not claim completion or resend it.]'
 
 export async function reportGptLiveAdmission(
-  send: () => Promise<boolean>, current: () => boolean, accepted: () => void, refused: () => void
+  send: () => Promise<boolean>, current: () => boolean, accepted: () => void, refused: (notSent: boolean) => void
 ): Promise<void> {
-  let sent = false
+  let sent: boolean | null = null
   try {
     sent = await send()
   } catch {
     // No receipt: do not claim success or replay an ambiguous send.
   }
-  if (current()) (sent ? accepted : refused)()
+  if (!current()) return
+  if (sent) accepted()
+  else refused(sent === false)
 }
 
 /** Sent on a delegation that waits for Hermes' current reply. */

@@ -8,6 +8,7 @@ import { consented, isLive } from '../state/consent'
 import type { CallResume } from '../state/voiceSave'
 import { newCallId } from '../state/voiceSave'
 import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
+import { modelWords } from '../state/requestWords'
 import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
 import { sendWorkstreamRequest, workstreamForChat, workstreamSpokenLine, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
 import type { WorkSnapshot } from '../state/work'
@@ -452,7 +453,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const side = typeof sent === 'string' ? sent : sideIdNow.current
     if ((sent === true || typeof sent === 'string') && side && !own && chatId && sideDecision.current === decision && sideAdopted.current !== side) {
       sideAdopted.current = side
-      void adoptJob(profile, side, jobTitle(words), words, chatId, callId.current)
+      void adoptJob(profile, side, jobTitle(modelWords(words)), words, chatId, callId.current)
         .catch(() => false)
         .then(ok => {
           // A failed adoption (a capability read or POST that never got through) is tried again on the next

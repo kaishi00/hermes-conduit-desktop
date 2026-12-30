@@ -70,6 +70,7 @@ import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type Voic
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
 import { asksToEndCall, GOODBYE_HELD, HandedOverWords, LeaveTaking, mayGoOnToHangUp, NOT_ENDED, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { KeptWords } from '../state/keptWords'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -288,8 +289,10 @@ export function GptLiveCall({
   const lineId = useRef(0)
   // The user's words since the last delegation: finished turns, and the one still being said.
   const words = useRef({ done: '', open: '' })
+  // And those of them Hermes never got, for the next request.
+  const kept = useRef(new KeptWords())
   // Requests for Hermes, one at a time in the chat.
-  const queue = useRef<{ id: string; request: string }[]>([])
+  const queue = useRef<{ id: string; request: string; refused: () => void }[]>([])
   const active = useRef<{ id: string; from: number; at: number; started: boolean } | null>(null)
   /** The finished-turn count while a turn the call didn't start was running: until the count moves past it, that turn's end is still to be counted. */
   const uncounted = useRef<number | null>(null)
@@ -574,7 +577,9 @@ export function GptLiveCall({
     chatRequest.current = chatWork(live.current.requestChatId, next.request, request.at)
     syncWork()
     const current = () => active.current === request && !ended.current && !ending.current
-    const unconfirmed = () => {
+    // `notSent`: Hermes doesn't have it, so if they ask again their words go too.
+    const unconfirmed = (notSent = false) => {
+      if (notSent) next.refused()
       active.current = null
       chatRequest.current = null
       syncWork()
@@ -670,9 +675,12 @@ export function GptLiveCall({
       void answering.then(result => !ended.current && append(result.next_question ?? result.message ?? result.error ?? '', 'speakable', id))
       return
     }
+    // Conduit answers these itself, so Hermes never gets what the user said with them: the next request brings it.
+    const keep = () => kept.current.keep(said)
     // "Mode: ask first" / "Mode: send directly": asking first for this call.
     const mode = askFirst.current.mode(id, text)
     if (mode) {
+      keep()
       setAsking(askFirst.current.on)
       return carryOut(mode)
     }
@@ -692,12 +700,14 @@ export function GptLiveCall({
           .then(result => !ended.current && append(`[${result.message}]`, 'commentary', id))
         return
       }
+      keep()
       void callbacks.current?.request(scope).then(result => !ended.current && append(result.message, 'speakable', id))
       return
     }
     // Finding and reading the user's earlier chats, answered here.
     const lookFor = findChatMarker(text)
     if (lookFor !== null) {
+      keep()
       const turn = delegatedTurn.current.generation
       void finder.current.find(lookFor).then(result => {
         if (ended.current) return
@@ -708,6 +718,7 @@ export function GptLiveCall({
     }
     const number = readChatMarker(text)
     if (number !== null) {
+      keep()
       void finder.current.read(number).then(result => !ended.current && append(delegatedRead(result), 'speakable', id))
       return
     }
@@ -717,10 +728,12 @@ export function GptLiveCall({
       const addition = /^\s*add\s+to\s+/i.test(text) || directedJobChange(said, followUp.jobId, true)
       if (!directedJobChange(said, followUp.jobId, addition)) {
         trace.current?.step('Job change withheld: no directed request')
+        keep()
         append('[No change sent. Ask which job the user wants to change.]', 'commentary', id)
         return
       }
       void jobs.current?.followUp(followUp.jobId, said, addition).then(result => {
+        if (result.status === 'error' || result.status === 'not_sent') keep()
         // Taken in: quiet, as the started notes, since GPT-Live acknowledged before delegating (issue 2041).
         if (!ended.current) append(`[${result.message ?? result.error ?? ''}]`, result.status === 'sent' ? 'commentary' : 'speakable', id)
       })
@@ -729,11 +742,13 @@ export function GptLiveCall({
     // "Health: {...}", "Browser: {...}": what the user's phone lets this call read and the browser beside the chat, answered here, never a Hermes job.
     const marked = markedPhoneRead(text, phoneRef.current.tools)
     if (marked) {
+      keep()
       const reply = marked.tool.name === CALL_BROWSER ? delegatedBrowserReply : delegatedPhoneReply
       void callToolTyped(profile, 'gpt-live', marked.tool, marked.args, browserRef.current).then(result => !ended.current && append(reply(result), 'commentary', id))
       return
     }
     if (isReadBack(text)) {
+      keep()
       const read = readBack(live.current.lastReply)
       if (!read) append(NOTHING_TO_READ, 'speakable', id)
       else {
@@ -781,9 +796,11 @@ export function GptLiveCall({
   const go = (id: string, request: string, background: boolean) => {
     const run = () => {
       trace.current?.step(background ? 'Background job admitted' : 'Chat request queued')
+      const { text, refused } = kept.current.take(request)
       if (background) {
-        void jobs.current?.start(request).then(result => {
+        void jobs.current?.start(text).then(result => {
           if (ended.current) return
+          if (result.status === 'error' && result.delivery !== 'unknown') refused()
           if (result.status === 'started' && result.job_id) {
             jobDelegations.current.set(result.job_id, id)
             append(JOB_STARTED, 'commentary', id)
@@ -791,7 +808,7 @@ export function GptLiveCall({
         })
         return
       }
-      queue.current.push({ id, request })
+      queue.current.push({ id, request: text, refused })
       if (active.current || live.current.running) append(WAITING_FOR_CHAT, 'commentary', id)
       pump()
     }
@@ -802,7 +819,10 @@ export function GptLiveCall({
       if (ended.current) return
       if (routed) {
         // Not passed on (busy, unreachable): the user's retry isn't "already sent".
-        if (!routed.passedOn) askFirst.current.unsent()
+        if (!routed.passedOn) {
+          askFirst.current.unsent()
+          kept.current.keep(request)
+        }
         append(routed.message, 'speakable', id)
         return
       }
