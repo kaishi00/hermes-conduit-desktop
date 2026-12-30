@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { drawnGroups, groupKey, groupsInView, groupsPlace, listedGroups, type ListedGroup } from '../src/renderer/src/state/chatsGroups'
 import { botTitle, keptRosters, type Bot } from '../src/renderer/src/state/bots'
 import { GROUP_CHATS_SYNC_KEY, groupChatsShownReader, readGroupChatsShown, setGroupChatsShown } from '../src/renderer/src/state/groupChatsShown'
+import { gateway } from '../src/renderer/src/gateway'
 import type { Room } from '../src/renderer/src/state/groups'
 import type { RoomCopy } from '../src/renderer/src/state/roomCopies'
 
@@ -145,6 +146,26 @@ describe('the chat list’s Group chats section', () => {
     await setGroupChatsShown(HERE, true, async () => ({}))
     late(kept(false))
     expect(readGroupChatsShown(HERE)).toBe(true)
+    // Nor over one made in another window, which only storage says.
+    const later = groupChatsShownReader(HERE)
+    localStorage.setItem(`conduit.groupChatsShown.v1.${HERE}`, 'off')
+    later(kept(true))
+    expect(readGroupChatsShown(HERE)).toBe(false)
+  })
+
+  it('says when Hermes didn’t take the pick', async () => {
+    const path = '../src/renderer/src/components/GroupChatsSetting.tsx'
+    const { GroupChatsSetting } = (await import(/* @vite-ignore */ path)) as { GroupChatsSetting: unknown }
+    const list = document.createElement('div')
+    document.body.append(list)
+    const root = createRoot(list)
+    vi.spyOn(gateway, 'http').mockRejectedValueOnce(new Error('offline'))
+    act(() => root.render(createElement(GroupChatsSetting as never, { host: HERE } as never)))
+    const box = list.querySelector<HTMLInputElement>('[role="switch"]')!
+    expect(box.getAttribute('aria-label')).toBe('Show in Chats, Group chats')
+    await act(async () => box.click())
+    expect(list.querySelector('[role="alert"]')?.textContent).toContain('Kept on this computer')
+    act(() => root.unmount())
   })
 
   it('opens a room, and shows the rest when asked', async () => {

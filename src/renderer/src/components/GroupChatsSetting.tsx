@@ -17,6 +17,7 @@ export function GroupChatsSetting({ host }: { host: string }) {
         <input
           type="checkbox"
           role="switch"
+          aria-label={`${t('Show in Chats')}, ${t('Group chats')}`}
           checked={shown}
           onChange={event => {
             setFailed(false)
@@ -25,7 +26,7 @@ export function GroupChatsSetting({ host }: { host: string }) {
         />
         {t('Show in Chats')}
       </label>
-      {failed ? <p className="meta warns">{t('Kept on this computer. Hermes didn’t take it, so your other devices keep what they had.')}</p> : null}
+      {failed ? <p className="meta warns" role="alert">{t('Kept on this computer. Hermes didn’t take it, so your other devices keep what they had.')}</p> : null}
     </section>
   )
 }

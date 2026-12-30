@@ -44,9 +44,11 @@ export async function setGroupChatsShown(host: string, shown: boolean, http: Htt
 /** Takes the dashboard's choice from a prefs answer; begun before the read is sent. */
 export function groupChatsShownReader(host: string): (response: unknown) => void {
   const before = picks
+  // Another window's pick shows here only as what's kept.
+  const kept = readGroupChatsShown(host)
   return response => {
     const value = (response as { values?: Record<string, { value?: unknown }> } | null)?.values?.[GROUP_CHATS_SYNC_KEY]?.value
-    if (typeof value === 'boolean' && picks === before) keep(host, value)
+    if (typeof value === 'boolean' && picks === before && readGroupChatsShown(host) === kept) keep(host, value)
   }
 }
 
