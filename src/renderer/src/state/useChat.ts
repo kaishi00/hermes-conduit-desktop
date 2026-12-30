@@ -50,6 +50,7 @@ import {
   openConnection,
   showConnection,
   fromHistory,
+  startsElsewhere,
   planFromRows,
   missingToolIds,
   toolArgs,
@@ -110,7 +111,6 @@ import {
   readOver,
   readUntilAnswered,
   rowsForElsewhere,
-  startsElsewhere,
   tipOf
 } from './chatCatchUp'
 
@@ -213,7 +213,10 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
       return withKeptRows(action.state, state)
     case 'fromElsewhere': {
       const next = drawFromElsewhere(state, action.item, action.tip)
-      return typeof next === 'string' ? state : next
+      // Drawn already (by its stored row, or as the message this window sent a moment before): the last
+      // rows are the running turn's own (transcript.ts turnElsewhere).
+      if (typeof next === 'string') return next === 'shown' && state.turnElsewhere ? { ...state, turnElsewhere: undefined } : state
+      return next
     }
     case 'boards':
       return attachBoards(state, action.answers, action.args, action.names)

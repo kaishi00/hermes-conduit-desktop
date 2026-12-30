@@ -756,6 +756,13 @@ export interface TranscriptState {
    */
   turnAt?: number
   /**
+   * A turn another app started whose message isn't drawn here yet (chatCatchUp.ts reads it after the
+   * start): Hermes streams the reply to every window but announces the message to none, so until it is
+   * drawn the last rows are still the finished turn's, and Fold progress notes must not take them for
+   * the running turn's (runs.ts foldsRunningTurn).
+   */
+  turnElsewhere?: true
+  /**
    * The last turn ended without drawing a reply (a hidden one): Hermes' newest
    * reply row may be that turn's, so the newest drawn reply without a row id
    * can't be named as "the newest reply" (desktop#701). Set when a turn ends
@@ -1139,6 +1146,11 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
 /** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
 export const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
 
+/** Whether a turn starting now is another app's: nothing this window sent is on its way, held or named to start. */
+export function startsElsewhere(state: TranscriptState): boolean {
+  return !state.running && !state.held?.length && !state.readStarted?.length && !state.items.some(item => item.kind === 'user' && item.pending)
+}
+
 /**
  * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
  * turn with no message of the user's counts too. A turn already running when the chat opened has
@@ -1210,7 +1222,10 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // reply that named it (issue 550).
       const items = promotePending(state.items)
       const admission = event.admission_id ?? str(payload.admission_id)
-      const started = { ...state, running: true, turnEnd: undefined, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission }
+      // Another app's start: its message is read in later (chatCatchUp.ts), so until it is drawn the last
+      // rows are still the finished turn's (issue 2701). A turn this window starts clears the mark.
+      const turnElsewhere: true | undefined = startsElsewhere(state) ? true : undefined
+      const started = { ...state, running: true, turnEnd: undefined, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission, turnElsewhere }
       if (admission) return releaseHeld(started, admission)
       // `hermes dashboard` relays a forwarded message's own turn without naming it: the oldest held one
       // (liveWork.ts). The Webapp names every turn's admission, so this never guesses there.
