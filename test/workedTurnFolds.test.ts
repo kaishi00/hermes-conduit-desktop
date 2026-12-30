@@ -7,7 +7,7 @@ import { foldChoice, forgetFolds, rememberFold, runFoldKeys } from '../src/rende
 import { lastRun } from '../src/renderer/src/state/stepSummaries'
 import { foldRuns, foldsRunningTurn, workedSpan, workedStart } from '../src/renderer/src/state/runs'
 import { drawFromElsewhere, messageStartingTurn } from '../src/renderer/src/state/chatCatchUp'
-import { addPendingUser, applyEvent, emptyTranscript, fromHistory, type AssistantItem, type TranscriptItem, type TranscriptState, type UserItem } from '../src/renderer/src/state/transcript'
+import { addPendingUser, applyEvent, emptyTranscript, fromHistory, startQueuedWords, type AssistantItem, type TranscriptItem, type TranscriptState, type UserItem } from '../src/renderer/src/state/transcript'
 
 const transcriptPath = '../src/renderer/src/components/Transcript'
 let Transcript: Parameters<typeof createElement>[0]
@@ -322,6 +322,31 @@ describe('folding a turn behind its worked row', () => {
     const mine = applyEvent(addPendingUser(done, 'Again'), { type: 'message.start' })
     expect(mine.turnElsewhere).toBeUndefined()
     expect(foldsRunningTurn(mine)).toBe(true)
+  })
+
+  it("clears the elsewhere mark when the queued words of another app's start are drawn", () => {
+    // `hermes dashboard`: the phone sends right after a turn ends, so the live-work read catches its message
+    // queued ahead and the relayed start arrives unnamed (the otherStartAhead path).
+    const finished = fromHistory([
+      { role: 'user', content: 'Check', row_id: 1 },
+      { role: 'assistant', content: 'Looking now.', row_id: 2 },
+      { role: 'tool', name: 'terminal', tool_call_id: 'call_abcdef123456', row_id: 3 }
+    ])
+    const types = (state: TranscriptState) => foldRuns(state.items, { foldNotes: true, running: foldsRunningTurn(state) }).map(r => r.type)
+    const done: TranscriptState = { ...emptyTranscript, items: finished, ahead: [{ admission: 'adm-phone', sequence: 1 }] }
+
+    const started = applyEvent(done, { type: 'message.start' })
+    expect(started.otherStarts).toEqual(['adm-phone'])
+    expect(started.turnElsewhere).toBe(true)
+    expect(foldsRunningTurn(started)).toBe(false)
+    expect(types(started)).toEqual(['item', 'item', 'steps'])
+
+    // Its words come from the queue (useChat's queuedStarted -> startQueuedWords): the message is drawn now.
+    const drawn = startQueuedWords(started, 'adm-phone', 'From my phone')
+    expect(drawn.items.at(-1)).toMatchObject({ kind: 'user', text: 'From my phone' })
+    expect(drawn.turnElsewhere).toBeUndefined()
+    expect(foldsRunningTurn(drawn)).toBe(true)
+    expect(types(drawn)).toEqual(['item', 'item', 'steps', 'item'])
   })
 
   it("draws a finished turn's last words as their own row while another app's message isn't here yet", () => {

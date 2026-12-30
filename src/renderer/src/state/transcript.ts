@@ -2034,9 +2034,12 @@ function countBefore(items: TranscriptItem[], keys: Set<string>, index: number):
  * once, as a held one would.
  */
 export function startQueuedWords(state: TranscriptState, admission: string, text: string): TranscriptState {
-  if (state.held?.some(h => h.admission === admission)) return releaseHeld(state, admission)
+  // The words are drawn here: the running turn has its message, so the finished turn's last rows are only
+  // its own until this point (transcript.ts turnElsewhere, the `otherStartAhead` path's start).
+  const here = { ...state, turnElsewhere: undefined }
+  if (state.held?.some(h => h.admission === admission)) return releaseHeld(here, admission)
   if (state.released?.includes(admission) || !text.trim()) return state
-  return releaseHeld({ ...state, held: [...(state.held ?? []), { admission, item: { kind: 'user', key: nextKey('u'), text } }] }, admission)
+  return releaseHeld({ ...here, held: [...(state.held ?? []), { admission, item: { kind: 'user', key: nextKey('u'), text } }] }, admission)
 }
 
 /** Withdrawn or discarded: it never runs, so it never comes back. */
