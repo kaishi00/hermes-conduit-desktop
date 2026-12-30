@@ -2,8 +2,9 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { drawnGroups, groupKey, groupsInView, listedGroups, type ListedGroup } from '../src/renderer/src/state/chatsGroups'
+import { drawnGroups, groupKey, groupsInView, groupsPlace, listedGroups, type ListedGroup } from '../src/renderer/src/state/chatsGroups'
 import { botTitle, keptRosters, type Bot } from '../src/renderer/src/state/bots'
+import { GROUP_CHATS_SYNC_KEY, groupChatsShownReader, readGroupChatsShown, setGroupChatsShown } from '../src/renderer/src/state/groupChatsShown'
 import type { Room } from '../src/renderer/src/state/groups'
 import type { RoomCopy } from '../src/renderer/src/state/roomCopies'
 
@@ -106,9 +107,48 @@ async function renderList(groups: ListedGroup[], openKey: string | null = null, 
 }
 
 describe('the chat list’s Group chats section', () => {
-  it('heads the list, opens a room, and shows the rest when asked', async () => {
+  it('comes under Pinned and Today, over the older days', async () => {
+    const day = 86_400_000
+    const row = (id: string, activeAt: number, pinned = false) => ({ id, title: id, preview: '', activeAt, pinned, profile: 'default' })
+    const many = [row('new', Date.now()), row('old', Date.now() - 3 * day), row('pin', Date.now() - 9 * day, true)]
+    const list = await renderList(all(), null, { rows: many })
+    const order = [...list.host.querySelectorAll('.chatlist-scroll [role="group"]')].map(group => group.getAttribute('aria-label'))
+    expect(order).toEqual(['Pinned', 'Today', 'Group chats', 'Previous 7 days'])
+    list.done()
+    const sections = ['date:pinned', 'date:today', 'category:Work', 'date:week'].map(key => ({ key }))
+    expect(groupsPlace(sections, false)).toBe(1)
+    expect(groupsPlace(sections.slice(0, 1), false)).toBe(0)
+    expect(groupsPlace(sections.slice(2), false)).toBe(-1)
+    expect(groupsPlace([{ key: 'default' }, { key: 'atlas' }], true)).toBe(1)
+  })
+
+  it('goes at once when hidden in Settings, and a search still finds one', async () => {
     const list = await renderList(all(['four']))
-    expect(list.host.querySelector('.chatlist-scroll')?.firstElementChild).toBe(list.section())
+    const http = vi.fn(async () => ({ ok: true }))
+    await act(() => setGroupChatsShown(HERE, false, http))
+    expect(http).toHaveBeenCalledWith('PUT', expect.stringContaining('conduit-prefs'), expect.objectContaining({ changes: { [GROUP_CHATS_SYNC_KEY]: false } }))
+    expect(list.section()).toBeNull()
+    list.search('three')
+    expect(list.button('three')).toBeDefined()
+    list.done()
+    expect(groupsInView(all(['two']), { ...view, filters: ['unread'], hidden: true })).toEqual([])
+    expect(names(groupsInView(all(['two'], ['linked']), { ...view, filters: ['unread', 'waiting'], hidden: true }))).toEqual(['linked'])
+  })
+
+  it('follows what the dashboard keeps, but never over a pick made since it was asked', async () => {
+    const kept = (value: unknown) => ({ values: { [GROUP_CHATS_SYNC_KEY]: { value } } })
+    groupChatsShownReader(HERE)(kept(false))
+    expect([readGroupChatsShown(HERE), readGroupChatsShown(FAR)]).toEqual([false, true])
+    groupChatsShownReader(HERE)({ values: {} })
+    expect(readGroupChatsShown(HERE)).toBe(false)
+    const late = groupChatsShownReader(HERE)
+    await setGroupChatsShown(HERE, true, async () => ({}))
+    late(kept(false))
+    expect(readGroupChatsShown(HERE)).toBe(true)
+  })
+
+  it('opens a room, and shows the rest when asked', async () => {
+    const list = await renderList(all(['four']))
     expect(list.button('three')).toBeUndefined()
     expect(list.button('four')?.querySelector('.unread-dot')?.getAttribute('aria-label')).toBe('Unread')
     act(() => list.button('Show 3 more')!.click())
