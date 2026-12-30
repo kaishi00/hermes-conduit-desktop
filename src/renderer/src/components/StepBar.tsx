@@ -9,9 +9,17 @@ const COMMAND_SHOWS_AFTER_S = 5
 
 const shows = (elapsed: number, limit: StepLimit) => !!limit.wait || elapsed >= COMMAND_SHOWS_AFTER_S
 
+const percents = new Map<string | undefined, Intl.NumberFormat>()
+function percentText(fraction: number): string {
+  const language = locale()
+  const format = percents.get(language) ?? new Intl.NumberFormat(language, { style: 'percent' })
+  percents.set(language, format)
+  return format.format(fraction)
+}
+
 /** Beside a running step's count: "· 40%" by its own word, else "· up to 1m 30s". */
 export function StepBarText({ bar }: { bar: LiveBar }) {
-  if (bar.fraction !== undefined) return <span className="time"> · {new Intl.NumberFormat(locale(), { style: 'percent' }).format(bar.fraction)}</span>
+  if (bar.fraction !== undefined) return <span className="time"> · {percentText(bar.fraction)}</span>
   return bar.limit && bar.since !== undefined ? <LimitText since={bar.since} limit={bar.limit} /> : null
 }
 

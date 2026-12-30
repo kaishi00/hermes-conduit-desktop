@@ -26,6 +26,11 @@ describe('the limit a call gives', () => {
     const state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 'a', name: 'wait', args: {}, deadline_s: 240 } })
     expect(state.items.at(-1)).toMatchObject({ limit: { seconds: 240, wait: true } })
   })
+  it('stays a wait’s when the start is sent again without its arguments', () => {
+    let state = applyEvent(emptyTranscript, start('process_manage', { action: 'wait', timeout: 90 }))
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: 'a', name: 'process_manage', deadline_s: 60 } })
+    expect(state.items.at(-1)).toMatchObject({ limit: { seconds: 60, wait: true } })
+  })
   it('guesses none', () => {
     for (const [name, args] of [
       ['process_manage', { action: 'wait' }],
@@ -95,6 +100,7 @@ describe('a tool that says how far it is', () => {
     state = applyEvent(state, said({ progress: 1, total: 2, percent: 50, message: 'Half' }))
     expect(liveBar(state.items)).toEqual({ fraction: 0.5 })
     expect(liveLine(state.items as never)).toMatchObject({ detail: 'Half', bar: { fraction: 0.5 } })
+    expect(liveBar(applyEvent(state, said({ progress: 1, message: 'Still on it' })).items)).toEqual({ fraction: 0.5 })
     expect(applyEvent(state, said({ tool_id: 'other', percent: 90 }))).toBe(state)
     expect(applyEvent(state, said({ tool_id: '', percent: 90 }))).toBe(state)
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'a', name: 'mcp_x', result: 'ok' } })

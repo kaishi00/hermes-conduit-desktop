@@ -1258,6 +1258,8 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const running = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
       if (running >= 0 && (state.items[running] as ToolItem).status === 'running') {
         const prior = state.items[running] as ToolItem
+        // Sent again without its arguments, a wait's limit is still a wait's.
+        const resent = stepLimit(name ?? prior.name, payload.args, payload.deadline_s)
         const items = [...state.items]
         items[running] = {
           ...prior,
@@ -1265,7 +1267,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
           // A start that names the tool drops an earlier blank start's alias (#1895's review).
           ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
           context: str(payload.context) ?? str(payload.preview) ?? prior.context,
-          limit: stepLimit(name ?? prior.name, payload.args, payload.deadline_s) ?? prior.limit
+          limit: resent ? { ...resent, ...(prior.limit?.wait ? { wait: true as const } : {}) } : prior.limit
         }
         return { ...state, running: true, items }
       }
@@ -1288,9 +1290,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const toolId = str(payload.tool_id)
       const at = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
       const progress = stepProgress(payload)
-      // One that lands after its call ended has nothing left to say.
+      // Words alone keep the share it last gave. One that lands after its call ended has nothing left to say.
       if (at < 0 || !progress || (state.items[at] as ToolItem).status !== 'running') return state
-      return { ...state, items: state.items.map((item, i) => (i === at ? { ...(item as ToolItem), progress } : item)) }
+      return { ...state, items: state.items.map((item, i) => (i === at ? { ...(item as ToolItem), progress: { ...(item as ToolItem).progress, ...progress } } : item)) }
     }
     case 'tool.complete': {
       const toolId = str(payload.tool_id)

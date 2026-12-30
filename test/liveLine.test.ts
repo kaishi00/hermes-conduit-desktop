@@ -367,9 +367,11 @@ describe('review fixes (issue 1160)', () => {
     expect(width()).toBeUndefined()
     act(() => void vi.advanceTimersByTime(6000))
     expect(width()).toBe('10%')
+    expect(container.querySelector('.live-line-label')!.textContent).toMatch(/up to 1\s?m/)
     drawRun({ oneLine: true }, [{ ...run, at: Date.now(), progress: { fraction: 0.75, message: 'Picture 3 of 4' } }])
     expect(width()).toBe('75%')
     expect(container.querySelector('.live-line-detail')!.textContent).toContain('Picture 3 of 4')
+    expect(container.querySelector('.live-line-label')!.textContent).toContain('75%')
   })
 
   it('starts no timer without a start time', () => {
