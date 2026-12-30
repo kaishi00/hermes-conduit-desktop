@@ -23,6 +23,14 @@ describe('words of a GPT-Live call Hermes never got', () => {
     ])
   })
 
+  it('come back without the request when only that went', () => {
+    const kept = new KeptWords()
+    kept.keep('One.')
+    kept.take('The second one.').leftBehind()
+    expect(kept.take('Go.').text).toContain('One.')
+    expect(kept.take('Go.').text).toBe('Go.')
+  })
+
   it('leaves out a bare yes, no or wait, but not what comes with it', () => {
     const kept = new KeptWords()
     for (const said of ['Yes.', 'No thanks.', 'Wait.', '']) kept.keep(said)

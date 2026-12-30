@@ -16,17 +16,22 @@ export class KeptWords {
     if (line && !bare(line) && !this.lines.includes(line)) this.lines.push(line)
   }
 
-  /** `request` with everything kept, which now goes with it. `refused` puts it all back, the request included. */
-  take(request: string): { text: string; refused: () => void } {
+  /**
+   * `request` with everything kept, which now goes with it. `refused` puts it all back, the request included;
+   * `leftBehind` puts back what was kept when only the request went.
+   */
+  take(request: string): { text: string; refused: () => void; leftBehind: () => void } {
     const lines = this.lines
     this.lines = []
+    const putBack = (back: string[]) => {
+      const since = this.lines
+      this.lines = []
+      for (const line of [...back, ...since]) this.keep(line)
+    }
     return {
       text: lines.length ? `${request}${CALL_CONTEXT_MARKER}${lines.map(line => `User (handled separately): ${line}`).join('\n')}\n` : request,
-      refused: () => {
-        const since = this.lines
-        this.lines = []
-        for (const line of [...lines, request, ...since]) this.keep(line)
-      }
+      refused: () => putBack([...lines, request]),
+      leftBehind: () => putBack(lines)
     }
   }
 }
