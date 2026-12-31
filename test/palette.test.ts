@@ -36,6 +36,11 @@ describe('searchPalette', () => {
     expect(searchPalette(candidates, 'me').map(i => i.key)).toEqual(['prefix', 'word', 'sub', 'keyword', 'subseq'])
   })
 
+  it('prefers a word start anywhere to an earlier substring in the same title', () => {
+    const candidates = [item('time', 'commands', 'Time'), item('remember', 'commands', 'Remember me')]
+    expect(searchPalette(candidates, 'me').map(i => i.key)).toEqual(['remember', 'time'])
+  })
+
   it('matches every token, across the title, subtitle and keywords', () => {
     expect(searchPalette(sample, 'new start').map(i => i.key)).toEqual(['new'])
     expect(searchPalette(sample, 'weekly review').map(i => i.key)).toEqual(['weekly'])

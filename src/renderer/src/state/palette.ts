@@ -61,6 +61,18 @@ const inOrder = (text: string, token: string): boolean => {
   return false
 }
 
+/** Whether the token starts a word anywhere in the title, not just at its first occurrence. */
+const startsWord = (title: string, token: string): boolean => {
+  let from = 0
+  while (from < title.length) {
+    const at = title.indexOf(token, from)
+    if (at < 0) return false
+    if (at > 0 && WORD_START.test(title[at - 1]!)) return true
+    from = at + 1
+  }
+  return false
+}
+
 const scoreItem = (item: PaletteItem, tokens: readonly string[]): number | null => {
   const title = foldPalette(item.title)
   const rest = foldPalette([item.subtitle ?? '', item.keywords ?? ''].join(' '))
@@ -69,7 +81,7 @@ const scoreItem = (item: PaletteItem, tokens: readonly string[]): number | null 
     let score: number
     const at = title.indexOf(token)
     if (at === 0) score = 100
-    else if (at > 0 && WORD_START.test(title[at - 1]!)) score = 72
+    else if (startsWord(title, token)) score = 72
     else if (at > 0) score = 46
     else if (rest.includes(token)) score = 30
     else if (inOrder(title, token)) score = 14
