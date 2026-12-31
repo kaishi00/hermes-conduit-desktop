@@ -150,6 +150,22 @@ describe('the Plan in a production', () => {
     expect(p.facts()[0]).toContain('1:00 long at 30 fps')
   })
 
+  it('numbers the cuts a film from before the count kept, in the order they were kept, and tells agents which one plays', () => {
+    const folder = tmp()
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    const cut = (key: string) => ({ key, items: [{ id: 'a', hash: 'h', in: 0, out: 30 }], missing: [], at: 1, frames: 30, fps: 30 })
+    const pass = (key: string, id: string) => ({ ...cut(key), id, name: id })
+    writeFileSync(
+      join(folder, '.conduit-studio', 'state.json'),
+      JSON.stringify({ passes: [pass('k1', 'P-1'), pass('k2', 'P-2'), pass('k1', 'P-3')], cuts: { working: cut('k3'), approved: cut('k2') }, seq: { note: 4, change: 0, batch: 0, pass: 3 } })
+    )
+    const v = production(folder).view('', null)
+    expect(v.passes.map(p => p.version)).toEqual([1, 2, 1])
+    expect(v.cuts.working?.version).toBe(3)
+    expect(v.cuts.approved?.version).toBe(2)
+    expect(v.facts[0]).toMatch(/^The Working Cut is version 3: it has 1 shot, /)
+  })
+
   it('hands over Start here on join, or asks for one when there is none', () => {
     const p = production()
     expect(p.handover()).toMatchObject({ no_start_here: expect.stringContaining('studio_page'), plan_pages: [] })
