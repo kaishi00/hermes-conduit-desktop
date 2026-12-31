@@ -3,7 +3,6 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { accessibilityViolations } from './axe'
-import { CallVideoButton, CallVideoPreview } from '../src/renderer/src/components/CallVideoControls'
 import { speechServerPresets, speechServerStatus, speechServerTest, withSpeechServer } from '../src/renderer/src/state/speechServer'
 import { agentNote, localStatus, videoDataFrame, videoStateFrame, withLocalLiveOmni } from '../src/renderer/src/state/localLive'
 import { LocalLiveVideoSession, base64ByteLength, scaledDimensions } from '../src/renderer/src/state/localLiveVideo'
@@ -193,6 +192,8 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
   })
 
   it('draws accessible video call controls and preview without axe violations', async () => {
+    const controlsPath = '../src/renderer/src/components/CallVideoControls.tsx'
+    const { CallVideoButton, CallVideoPreview } = await import(controlsPath)
     const fakeStream = { getTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream
     const host = document.createElement('div')
     host.innerHTML =
