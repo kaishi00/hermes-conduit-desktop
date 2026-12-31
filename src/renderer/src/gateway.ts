@@ -62,7 +62,9 @@ export const gateway = {
     const stop = () => window.conduit.httpCancel(ticket)
     signal.addEventListener('abort', stop, { once: true })
     try {
-      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket, connectionScope))
+      return settled(await (connectionScope === undefined
+        ? window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket)
+        : window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket, connectionScope)))
     } finally {
       signal.removeEventListener('abort', stop)
     }

@@ -85,10 +85,10 @@ export function SelectedVoiceEdit({scope,host,connectionScope,profile,draft,sele
     {stage==='record' && <button aria-describedby={disclosure} type="button" className="secondary" onClick={()=>void finish()}>{t('Transcribe')}</button>}
     {stage==='review' && <fieldset><legend>{t('Review')}</legend>
       <del>{range.current?.before}</del><br/><label>{t('Replace')} <textarea rows={2} maxLength={4096} value={words} onChange={e=>setWords(e.target.value)}/></label>
-      <button type="button" disabled={next===null} onClick={()=>void apply()}>{t('Apply')}</button>
+      <button type="button" className="primary" disabled={next===null} onClick={()=>void apply()}>{t('Apply')}</button>
     </fieldset>}
-    {stage!=='idle' && <button type="button" onClick={reset}>{t('Cancel')}</button>}
-    {stage==='idle'&&canUndo&&<button type="button" onClick={()=>void undoVoice()}>{t('Undo')}</button>}
+    {stage!=='idle' && <button type="button" className="secondary" onClick={reset}>{t('Cancel')}</button>}
+    {stage==='idle'&&canUndo&&<button type="button" className="secondary" onClick={()=>void undoVoice()}>{t('Undo')}</button>}
     <span role="status">{stage==='record'?t('Dictation'):message}</span>
   </section>
 }
