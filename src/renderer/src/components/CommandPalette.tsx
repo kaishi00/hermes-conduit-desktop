@@ -4,7 +4,7 @@ import { paletteMarks, paletteSections, searchPalette, type PaletteItem } from '
 
 /** A sheet over the window: the palette doesn't open on top of it, or its commands would act behind it. */
 export const sheetInFront = (): boolean =>
-  [...document.querySelectorAll('[aria-modal="true"]')].some(el => !el.closest('[inert], [aria-hidden="true"]'))
+  [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(el => !el.closest('[inert], [aria-hidden="true"]'))
 
 /**
  * The command palette (⌘K): type to find a command, a chat, a bot or a
