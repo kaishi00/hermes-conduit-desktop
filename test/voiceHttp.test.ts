@@ -21,13 +21,13 @@ function connection(method: 'open' | 'browser' | 'password', fetch: typeof globa
   return client
 }
 
-function bridge() {
+function bridge(scopeCheck=()=>true) {
   const ipc = new EventEmitter()
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false })
   const send = vi.fn((_channel: string, _value: { ticket: string; attempt: string }) => {})
   const request = { sender, senderFrame: { send } }
   let active = true
-  const prepare = voiceBodyAtSend(ipc as unknown as IpcMain, request as unknown as IpcMainInvokeEvent, 'ticket', () => active)
+  const prepare = voiceBodyAtSend(ipc as unknown as IpcMain, request as unknown as IpcMainInvokeEvent, 'ticket', () => active&&scopeCheck())
   const answer = (attempt: string, body: unknown) => ipc.emit(IPC.voiceHttpBody, request, attempt, body)
   return { ipc, sender, prepare, send, answer, switchHost: () => { active = false } }
 }
@@ -96,6 +96,32 @@ describe('GPT-Live permission at HTTP dispatch', () => {
     expect(seen).toEqual(['hermes_session=existing', 'hermes_session=existing; route=blue'])
   })
 
+  it('refuses a same-URL newer sign-in while a scoped recording awaits credentials',async()=>{
+    const token=Promise.withResolvers<Response>(),fetch=vi.fn(async (url)=>String(url)===host+'/'?token.promise:new Response('{}'))
+    const client=connection('open',fetch), scope=client.connectionScope()
+    const h=bridge(()=>client.connectionScope()===scope)
+    const pending=client.http('POST','/api/audio/transcribe?profile=caller',h.prepare,2000)
+    expect(fetch).toHaveBeenCalledTimes(1);expect(h.send).not.toHaveBeenCalled()
+    // Explicitly model a generation change without changing the URL or current saved object.
+    Object.assign(client,{generation:1});expect(client.connectionScope()).not.toBe(scope)
+    token.resolve(new Response('window.__HERMES_SESSION_TOKEN__ = "synthetic"'))
+    await expect(pending).rejects.toThrow();expect(h.send).not.toHaveBeenCalled();expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('refuses a same-URL newer sign-in while the private body waits to arrive',async()=>{
+    const fetch=vi.fn(async ()=>new Response('{}')),client=connection('browser',fetch), scope=client.connectionScope()
+    const h=bridge(()=>client.connectionScope()===scope)
+    const pending=client.http('POST','/api/audio/transcribe',h.prepare,2000)
+    const id=h.send.mock.calls[0]![1].attempt
+    Object.assign(client,{generation:1});h.answer(id,{data_url:'SYNTHETIC-NOT-AUDIO'})
+    await expect(pending).rejects.toThrow();expect(fetch).not.toHaveBeenCalled()
+  })
+  it('does not send an already approved body if the generation changes before fetch',async()=>{
+    const fetch=vi.fn(async ()=>new Response('{}')),client=connection('browser',fetch)
+    const deferred=Promise.withResolvers<object>()
+    const pending=client.http('POST','/api/audio/transcribe',()=>deferred.promise,2000)
+    Object.assign(client,{generation:1});deferred.resolve({data_url:'SYNTHETIC-NOT-AUDIO'})
+    await expect(pending).rejects.toThrow();expect(fetch).not.toHaveBeenCalled()
+  })
   it.each(['abort', 'host', 'close', 'revoked'])('never fetches a retired recall (%s)', async reason => {
     const h = bridge()
     const fetch = vi.fn(async () => new Response('{}'))

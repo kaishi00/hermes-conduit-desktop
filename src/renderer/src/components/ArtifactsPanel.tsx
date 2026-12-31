@@ -110,6 +110,8 @@ type Viewer = {
   error?: string
   source?: boolean
   draft?: string
+  editHost?: string
+  editScope?: string
   version?: number
   saving?: string
   unsettled?: string
@@ -1081,18 +1083,24 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     const itsProfile = item.storeProfile ?? profile
     const run = openRun.current
     if (editReadInFlight.current === run || shown.draft !== undefined) return
+    const editHost = pictureHost() || undefined
     editReadInFlight.current = run
     setEditingRead(run)
     setNote(null)
     try {
       const root = editRoot(path)
-      const version = editVersion(path, parseListing(await gateway.http('GET', workspaceListPath(root, root, itsProfile))))
+      // Voice may use this host only if the native connection identity is available and unchanged across the read.
+      const before = editHost && isMarkdown(item) ? await window.conduit.status?.().catch(()=>undefined) : undefined
+      const pin = before?.phase==='open' && before.url===editHost && before.connectionScope ? editHost : undefined
+      const version = editVersion(path, parseListing(await gateway.http('GET', workspaceListPath(root, root, itsProfile), undefined, undefined, undefined, pin)))
       if (version === undefined) throw new Error(t("This file couldn't be opened for editing."))
       if (run !== openRun.current) return
-      const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000))
+      const preview = parsePreview(await gateway.http('GET', readTextPath(path, itsProfile), undefined, 30_000, undefined, pin))
       if (preview.binary || preview.truncated) throw new Error(t("This file couldn't be opened for editing."))
+      const after = pin ? await window.conduit.status?.().catch(()=>undefined) : undefined
+      const editScope = before?.phase==='open' && after?.phase==='open' && before.url===editHost && after.url===editHost && before.connectionScope===after.connectionScope ? before.connectionScope : undefined
       setViewer(current =>
-        run !== openRun.current || current?.item.id !== item.id || current.draft !== undefined ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, revealed: true }
+        run !== openRun.current || current?.item.id !== item.id || current.draft !== undefined ? current : { ...current, text: preview.text, truncated: false, draft: preview.text, version, editHost, editScope, revealed: true }
       )
     } catch (e) {
       if (run === openRun.current) setNote(e instanceof Error ? e.message : String(e))
@@ -1576,6 +1584,12 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             key={viewer.item.id}
             name={viewer.item.name}
             draft={viewer.draft}
+            voice={!elsewhere(viewer.item) && viewer.saving === undefined && viewer.editHost && viewer.editScope && viewer.editHost === pictureHost() ? {
+              host: viewer.editHost,
+              connectionScope: viewer.editScope,
+              scope: JSON.stringify([shownNow.current,viewer.item.id,viewer.item.path,viewer.item.storeProfile??profile??'default',viewer.version??null]),
+              profile:viewer.item.storeProfile??profile
+            } : undefined}
             onChange={draft => {
               setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
             }}

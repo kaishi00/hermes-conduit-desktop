@@ -345,6 +345,9 @@ export class Connection {
   private locked = false
   /** Bumped on every sign-in and sign-out, so a late dial from an earlier one is dropped. */
   private generation = 0
+  private readonly scopeInstance = randomUUID()
+  /** Opaque local authority identity: same URL after re-sign-in does not inherit a recording. */
+  connectionScope(): string { return `${this.scopeInstance}:${this.generation}` }
   /** The bots whose plugin Hermes said is off, so their polls stay here (issue 2429). */
   private readonly pluginOff = new PluginOff()
   /** Approvals and questions waiting on an answer from this window, by request id. */
@@ -1253,11 +1256,12 @@ export class Connection {
    * Only pinned voice endpoints receive a body callback from main. */
   private async voicePost(saved: SavedConnection, path: string, headers: Record<string, string>, signal: AbortSignal | undefined, prepare: unknown): Promise<Response> {
     if (typeof prepare !== 'function' || !signal) throw new Error('Invalid voice request.')
+    const scope=this.connectionScope()
     const send = async (fetchImpl: Fetch, url: string, init: RequestInit) => {
       if (init.method !== 'POST') return fetchImpl(url, init)
       const payload = await prepare(signal)
       signal.throwIfAborted()
-      if (!payload || this.saved !== saved) throw new Error('Voice request no longer available.')
+      if (!payload || this.saved !== saved || this.connectionScope()!==scope) throw new Error('Voice request no longer available.')
       return fetchImpl(url, { ...init, body: JSON.stringify(payload) })
     }
     const fetchImpl = this.fetchFor(saved)

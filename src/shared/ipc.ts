@@ -162,6 +162,8 @@ export const HOST_NOT_SHOWN_MESSAGE = 'That Hermes is no longer shown.'
 
 export interface ConnectionStatus {
   phase: ConnectionPhase
+  /** Opaque local connection instance/generation, returned only by a live status read. */
+  connectionScope?: string
   /** The saved dashboard address, once signed in. */
   url?: string
   /** A short name for the host (its hostname). */
@@ -656,7 +658,7 @@ export interface ConduitApi {
    * `ticket` names the call so `httpCancel` can end it before its own timeout. For the pinned GPT-Live
    * offer and memory recall POSTs only, a function body stays in the renderer. Main requests the current
    * JSON object after authentication on every send; a null reply cancels that attempt. */
-  httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string, ticket?: string): Promise<RpcOutcome<T>>
+  httpOutcome<T = unknown>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs?: number, host?: string, ticket?: string, connectionScope?: string): Promise<RpcOutcome<T>>
   /** Ends the call `ticket` named, as if its own timeout had run out: a gap's transcription once the call stops waiting. */
   httpCancel(ticket: string): void
   /** A dashboard REST call; `path` starts with `/api/`. */

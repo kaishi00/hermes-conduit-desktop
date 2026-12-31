@@ -3,15 +3,18 @@ import { t } from '@shared/i18n'
 import { formatDocument, type DocumentFormat } from '../state/documentFormat'
 import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
 import { Markdown } from './Markdown'
+import { SelectedVoiceEdit } from './SelectedVoiceEdit'
 
 /** Live formatting and a safe preview; the original Markdown remains the source of truth. */
 export function DocumentEditor({
   name,
   draft,
   onChange,
-  onSave
+  onSave,
+  voice
 }: {
   name: string
+  voice?: {scope:string;host:string;connectionScope:string;profile?:string}
   draft: string
   onChange: (draft: string) => void
   onSave?: () => void
@@ -54,6 +57,7 @@ export function DocumentEditor({
         ))}
         <button type="button" className="secondary" aria-pressed={preview} onClick={() => setPreview(on => !on)}>{t('Live preview')}</button>
       </div>
+      {voice && <SelectedVoiceEdit key={voice.scope} {...voice} draft={draft} onChange={onChange} selection={() => [field.current?.selectionStart??0,field.current?.selectionEnd??0]} />}
       <div className={preview ? 'document-editor-panes split' : 'document-editor-panes'}>
         <textarea
           className="ws-editor"

@@ -7,6 +7,7 @@
  */
 import { t } from '../../../shared/i18n'
 import { gateway } from '../gateway'
+import { pictureHost } from './gatewayPictures'
 import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
@@ -92,23 +93,31 @@ export async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** What Hermes heard: "" for silence, which isn't an error. */
-export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal, onFinal?: (raw: string) => void): Promise<string> {
+export async function transcribe(base64: string, mime: string, profile?: string, signal?: AbortSignal, onFinal?: (raw: string) => void, host?: string, connectionScope?: string): Promise<string> {
   const dataUrl = `data:${mime};base64,${base64}`
   // A change made on the phone since reaches the fix-ups, read while Hermes listens.
-  const ready = vocabularyReady()
+  // Literal replacement does not sync or read another account’s correction vocabulary.
+  const ready = connectionScope ? Promise.resolve() : vocabularyReady(host)
+  const payload = {data_url:dataUrl,mime_type:mime}
+  const body = connectionScope ? () => {
+    if(signal?.aborted || !host || pictureHost()!==host) return null
+    return payload
+  } : payload
   const answer = await gateway.http<{ transcript?: unknown; text?: unknown; error?: unknown }>(
     'POST',
     withProfile('/api/audio/transcribe', profile),
-    { data_url: dataUrl, mime_type: mime },
+    body,
     transcriptionTimeout(dataUrl.length),
-    signal
+    signal,
+    host,
+    connectionScope
   )
   if (typeof answer?.error === 'string' && answer.error) throw new Error(answer.error)
   const words = typeof answer?.transcript === 'string' ? answer.transcript : typeof answer?.text === 'string' ? answer.text : ''
   // The person's corrections, whatever the words are for (issue 4858).
   await ready
   onFinal?.(words.trim())
-  return applyCorrections(words.trim())
+  return connectionScope ? words.trim() : applyCorrections(words.trim())
 }
 
 /**

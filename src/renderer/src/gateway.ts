@@ -47,9 +47,11 @@ export const gateway = {
     body?: unknown,
     timeoutMs?: number,
     signal?: AbortSignal,
-    host?: string
+    host?: string,
+    connectionScope?: string
   ): Promise<T> {
     if (!signal) {
+      if (connectionScope!==undefined) throw new Error('Scoped voice requires a cancellable request.')
       if (host) return shownHostHttp(host)<T>(method, path, body, timeoutMs)
       return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs))
     }
@@ -60,7 +62,7 @@ export const gateway = {
     const stop = () => window.conduit.httpCancel(ticket)
     signal.addEventListener('abort', stop, { once: true })
     try {
-      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket))
+      return settled(await window.conduit.httpOutcome<T>(method, path, body, timeoutMs, host, ticket, connectionScope))
     } finally {
       signal.removeEventListener('abort', stop)
     }

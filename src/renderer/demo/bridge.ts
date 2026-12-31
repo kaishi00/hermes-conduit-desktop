@@ -56,6 +56,7 @@ export function createDemoBridge(): ConduitApi {
   installDemoAsks()
   const status: ConnectionStatus = {
     phase: 'open',
+    connectionScope:'synthetic-demo-scope',
     url: HOST,
     hostLabel: 'Demo',
     username: 'demo',

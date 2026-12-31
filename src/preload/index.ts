@@ -234,8 +234,8 @@ const api: ConduitApi = {
     return outcome.result
   },
   rpcOutcome: (method, params, host) => ipcRenderer.invoke(IPC.rpc, method, params, host),
-  httpOutcome: async (method, path, body, timeoutMs, host, ticket) => {
-    if (typeof body !== 'function') return ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket)
+  httpOutcome: async (method, path, body, timeoutMs, host, ticket, connectionScope) => {
+    if (typeof body !== 'function') return ipcRenderer.invoke(IPC.http, method, path, body, timeoutMs, host, ticket, undefined, connectionScope)
     // Keep the renderer callback in this frame, never serialize it or freeze
     // a memory-bearing body while main waits for a credential or retry.
     const id = crypto.randomUUID()
@@ -248,7 +248,7 @@ const api: ConduitApi = {
       }
     })
     try {
-      return await ipcRenderer.invoke(IPC.http, method, path, undefined, timeoutMs, host, ticket, id)
+      return await ipcRenderer.invoke(IPC.http, method, path, undefined, timeoutMs, host, ticket, id, connectionScope)
     } finally {
       stop()
     }

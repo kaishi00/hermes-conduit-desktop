@@ -2144,8 +2144,8 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.status, event => {
     const far = farHost(event.sender.id)
-    if (!far) return connection.current()
-    return keptHosts.connection(far)?.current() ?? ({ phase: 'connecting', url: far } satisfies ConnectionStatus)
+    const through=far ? keptHosts.connection(far) : connection
+    return through ? {...through.current(),connectionScope:through.connectionScope()} : ({ phase: 'connecting', url: far! } satisfies ConnectionStatus)
   })
   // Install this server's certificate: read its root, then save it where the person picks.
   const checkedCertificates = new Map<string, { pem: string; name: string }>()
@@ -2503,7 +2503,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.httpCancel, (_event, ticket: unknown) => {
     if (typeof ticket === 'string') httpStops.get(ticket)?.abort()
   })
-  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown, ticket?: unknown, voiceTicket?: unknown): Promise<RpcOutcome> => {
+  ipcMain.handle(IPC.http, async (event, method: string, path: string, body?: unknown, timeoutMs?: unknown, host?: unknown, ticket?: unknown, voiceTicket?: unknown, connectionScope?: unknown): Promise<RpcOutcome> => {
     const key = typeof ticket === 'string' && ticket ? ticket : null
     const stop = key ? new AbortController() : null
     if (key && stop) httpStops.set(key, stop)
@@ -2514,11 +2514,14 @@ function registerIpc(): void {
       if (!pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost)) throw hostNotShown()
       const through = connectionOf(event.sender.id)
       if (!through) throw new Error('Not connected to that Hermes.')
+      const scopedAudio = method==='POST' && /^\/api\/audio\/transcribe(?:\?|$)/.test(path) && connectionScope!==undefined
+      const scopeMatches=()=>typeof connectionScope==='string' && through.current().phase==='open' && through.connectionScope()===connectionScope
+      if (connectionScope!==undefined && (!scopedAudio || !scopeMatches() || voiceTicket===undefined)) throw hostNotShown()
       if (voiceTicket !== undefined) {
         if (typeof voiceTicket !== 'string' || !voiceTicket || typeof host !== 'string' || !host || method !== 'POST' ||
-            !/^\/api\/plugins\/conduit_push\/(?:gpt-live\/session|memory\/recall)(?:\?|$)/.test(path)) throw new Error('Invalid voice request.')
+            !scopedAudio && !/^\/api\/plugins\/conduit_push\/(?:gpt-live\/session|memory\/recall)(?:\?|$)/.test(path)) throw new Error('Invalid voice request.')
         body = voiceBodyAtSend(ipcMain, event, voiceTicket, () =>
-          connectionOf(event.sender.id) === through && pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost))
+          connectionOf(event.sender.id) === through && pinnedHostMatches(host, farHost(event.sender.id) ?? shownHost) && (!scopedAudio || scopeMatches()))
       }
       return { ok: true, result: await through.http(method, path, body, timeout, stop?.signal) }
     } catch (error) {
