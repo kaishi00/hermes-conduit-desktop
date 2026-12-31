@@ -383,6 +383,14 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
   const [sendFailed, setSendFailed] = useState<'unsent' | 'unreached' | null>(null)
   // Said once, for a send made here: a round sent earlier is the chat's history.
   const [justSent, setJustSent] = useState(false)
+  // A failed load is said once the user asked again: a card drawn as the chat scrolls says nothing by itself.
+  const [retried, setRetried] = useState(false)
+  const retry = () => {
+    // Try again goes while it reads: the card keeps the keyboard.
+    if (root.current?.contains(document.activeElement)) root.current.focus({ preventScroll: true })
+    setRetried(true)
+    reload()
+  }
   const canPick = !!context?.taps && !sent
   const shownPick = decision ? (round?.marks[decision.id]?.option ?? picked) : null
 
@@ -487,13 +495,13 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
       <SettledLines settled={review.settled} />
       {failed ? (
         <div className="meta shown-review-error">
-          <span>{t("The options couldn't be loaded.")}</span>{' '}
-          <button type="button" className="link" onClick={reload}>
+          <span role={retried ? 'alert' : undefined}>{t("The options couldn't be loaded.")}</span>{' '}
+          <button type="button" className="link" onClick={retry}>
             {t('Try again')}
           </button>
         </div>
       ) : stale ? (
-        <button type="button" className="link" onClick={reload}>
+        <button type="button" className="link" onClick={retry}>
           {t('Try again')}
         </button>
       ) : null}

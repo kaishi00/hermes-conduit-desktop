@@ -225,7 +225,7 @@ describe('a review card in the chat', () => {
   })
 
   it('shows a failed load and tries again when asked', async () => {
-    shownHttp.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(roundOf({ 'd1/A': '<p>Bars</p>', 'd1/B': '<p>Line</p>' }, null, [
+    shownHttp.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(roundOf({ 'd1/A': '<p>Bars</p>', 'd1/B': '<p>Line</p>' }, null, [
       {
         id: 'd1',
         title: 'Layout',
@@ -239,6 +239,12 @@ describe('a review card in the chat', () => {
     const view = await draw(boardOf(quickCard()), chat())
     expect(view.textContent).toContain("The options couldn't be loaded.")
     expect(view.querySelectorAll('iframe.page-frame').length).toBe(0)
+    // Quiet as the chat draws it, said when the user asked again; the keyboard stays on the card.
+    expect(view.querySelector('[role="alert"]')).toBeNull()
+    buttons(view, 'Try again')[0]!.focus()
+    act(() => buttons(view, 'Try again')[0]!.click())
+    await vi.waitFor(() => expect(view.querySelector('[role="alert"]')?.textContent).toBe("The options couldn't be loaded."))
+    expect(document.activeElement).toBe(view.querySelector('.shown-review'))
     act(() => buttons(view, 'Try again')[0]!.click())
     await vi.waitFor(() => expect(view.querySelectorAll('iframe.page-frame').length).toBe(2))
     expect(view.textContent).not.toContain("The options couldn't be loaded.")
