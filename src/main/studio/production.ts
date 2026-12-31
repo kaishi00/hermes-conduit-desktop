@@ -3170,7 +3170,8 @@ export class Production extends EventEmitter {
 
   /**
    * The number of the Cut `key`: the one it already has (an undo brings the same cut back under its own number), else
-   * the next for a Working Cut. An Approved Cut no Working Cut was has none.
+   * the next for a Working Cut. An Approved Cut no Working Cut was has none. A cut whose copies are all gone (no pass
+   * kept, and Conduit restarted since) counts as a new one: its number is never given to another.
    */
   private versionOf(kind: 'working' | 'approved', key: string): number | undefined {
     const { working, approved } = this.s.cuts
