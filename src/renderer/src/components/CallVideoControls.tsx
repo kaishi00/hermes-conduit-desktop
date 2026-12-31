@@ -11,11 +11,13 @@ import type { LiveVideoSource } from '../state/localLiveVideo'
 export function CallVideoButton({
   activeSource,
   disabled,
+  buttonRef,
   onStart,
   onStop
 }: {
   activeSource: LiveVideoSource | null
   disabled?: boolean
+  buttonRef?: React.RefObject<HTMLButtonElement | null>
   onStart: (source: LiveVideoSource) => void
   onStop: () => void
 }) {
@@ -38,6 +40,7 @@ export function CallVideoButton({
   return (
     <span className="call-picture call-video-control">
       <button
+        ref={buttonRef}
         className={`voice-call-round${active ? ' on' : ''}`}
         aria-label={label}
         title={label}
@@ -82,10 +85,12 @@ export function CallVideoButton({
 export function CallVideoPreview({
   stream,
   source,
+  focusTargetRef,
   onStop
 }: {
   stream: MediaStream | null
   source: LiveVideoSource | null
+  focusTargetRef?: React.RefObject<HTMLElement | null>
   onStop: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -108,7 +113,15 @@ export function CallVideoPreview({
         <span className="call-video-badge">{t('Live video')}</span>
         <span className="meta">{source === 'screen' ? t('Share screen') : t('Share camera')} · 1 fps</span>
       </div>
-      <button className="secondary" aria-label={t('Stop live video')} onClick={onStop}>
+      <button
+        className="secondary"
+        aria-label={t('Stop live video')}
+        onClick={() => {
+          onStop()
+          focusTargetRef?.current?.focus()
+          queueMicrotask(() => focusTargetRef?.current?.focus())
+        }}
+      >
         {t('Stop live video')}
       </button>
     </div>

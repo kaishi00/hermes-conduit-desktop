@@ -882,6 +882,10 @@ export function LocalLiveCall({
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
     setPhase('listening')
     deliverGap()
+    const activeVideoSource = videoSession.current?.active ? videoSession.current.currentSource : null
+    if (activeVideoSource && videoSupportedRef.current) {
+      send(videoStateFrame(true, activeVideoSource))
+    }
     // A server that never ends the check's response mustn't hide the call's own replies.
     // Not a later connection's: that one has a check of its own.
     const id = connection.current
@@ -1357,23 +1361,47 @@ export function LocalLiveCall({
     updates.current.push(pictureNoteText(pictureNote, seen))
   }, [pictureNote?.id])
 
+  const [videoError, setVideoError] = useState<string | null>(null)
+  const videoButtonRef = useRef<HTMLButtonElement | null>(null)
+  const attemptingVideoSource = useRef<LiveVideoSource>('camera')
+
+  const liveVideoErrorText = (err: unknown, source: LiveVideoSource): string => {
+    if (source === 'screen') {
+      return t('Conduit couldn’t capture the screen. On a Mac, allow Screen Recording for Conduit in System Settings, then try again.')
+    }
+    if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+      return t("Conduit can't use the camera. Allow it for Conduit in your computer's privacy settings, then try again.")
+    }
+    if (err instanceof DOMException && err.name === 'NotFoundError') {
+      return t('No camera found.')
+    }
+    return t('Could not start live video.')
+  }
+
   const startLiveVideo = (source: LiveVideoSource) => {
+    setVideoError(null)
+    attemptingVideoSource.current = source
     videoSession.current ??= new LocalLiveVideoSession(
       (active, src, stream) => {
         setLiveVideoSource(active ? src : null)
         setLiveVideoStream(stream)
+        if (active) setVideoError(null)
         if (!ended.current && ready.current) send(videoStateFrame(active, src))
       },
       (jpegB64, src) => {
         if (!ended.current && ready.current && videoSupportedRef.current) {
           send(videoDataFrame(jpegB64, src, false))
         }
+      },
+      err => {
+        if (!ended.current) setVideoError(liveVideoErrorText(err, attemptingVideoSource.current))
       }
     )
     void videoSession.current.start(source)
   }
 
   const stopLiveVideo = () => {
+    setVideoError(null)
     videoSession.current?.stop()
   }
 
@@ -1389,7 +1417,12 @@ export function LocalLiveCall({
             {modeMenu}
           </div>
         </div>
-        <CallVideoPreview stream={liveVideoStream} source={liveVideoSource} onStop={stopLiveVideo} />
+        {videoError ? (
+          <div className="voice-call-problem" role="alert">
+            {videoError}
+          </div>
+        ) : null}
+        <CallVideoPreview stream={liveVideoStream} source={liveVideoSource} focusTargetRef={videoButtonRef} onStop={stopLiveVideo} />
         <CallLines lines={lines} />
         <div className="voice-call-buttons">
           {pictureControls}
@@ -1397,6 +1430,7 @@ export function LocalLiveCall({
             <CallVideoButton
               activeSource={liveVideoSource}
               disabled={phase === 'failed' || phase === 'starting'}
+              buttonRef={videoButtonRef}
               onStart={startLiveVideo}
               onStop={stopLiveVideo}
             />

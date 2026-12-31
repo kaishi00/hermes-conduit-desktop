@@ -82,6 +82,10 @@ export class LocalLiveVideoSession {
     return this.stream !== null && this.source !== null
   }
 
+  get currentSource(): LiveVideoSource | null {
+    return this.source
+  }
+
   async start(source: LiveVideoSource): Promise<boolean> {
     this.stop()
     const token = ++this.starting
@@ -108,6 +112,7 @@ export class LocalLiveVideoSession {
       const videoTrack = mediaStream.getVideoTracks()[0]
       if (!videoTrack) {
         mediaStream.getTracks().forEach(track => track.stop())
+        this.onError?.(new Error('No video track available'))
         return false
       }
       videoTrack.addEventListener('ended', () => {
@@ -130,6 +135,26 @@ export class LocalLiveVideoSession {
         await Promise.resolve(el.play()).catch(() => undefined)
       } catch {
         /* autoplay / headless DOM */
+      }
+      if (token !== this.starting || this.stream !== mediaStream) {
+        try {
+          el.pause()
+        } catch {
+          /* headless DOM */
+        }
+        try {
+          el.srcObject = null
+        } catch {
+          /* headless DOM */
+        }
+        if (this.stream !== mediaStream) {
+          mediaStream.getTracks().forEach(track => track.stop())
+        }
+        return false
+      }
+      if (this.timer) {
+        clearInterval(this.timer)
+        this.timer = null
       }
 
       this.onState(true, source, mediaStream)

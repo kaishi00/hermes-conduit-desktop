@@ -709,8 +709,10 @@ export class VoiceJobs {
       const toolName = str(payload.tool_name) ?? str(payload.name) ?? str(payload.tool)
       const step = progressStepLabel(toolName)
       const now = Date.now()
-      const baseline = job.lastProgressAt ?? job.sentAt ?? 0
-      const shouldNotify = step !== job.step && now - baseline >= 12_000
+      const shouldNotify =
+        job.lastProgressAt == null
+          ? now - (job.sentAt ?? now) >= 12_000
+          : now - job.lastProgressAt >= 20_000
       this.update(job.id, { step, ...(shouldNotify ? { lastProgressAt: now } : {}) })
       if (shouldNotify) {
         this.onProgress?.(backgroundProgressNote(job.title, step), { ...job, step, lastProgressAt: now })

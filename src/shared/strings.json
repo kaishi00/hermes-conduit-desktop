@@ -86240,5 +86240,50 @@
     "tr": "Ekranı paylaş",
     "zh-Hans": "共享屏幕",
     "zh-Hant": "分享螢幕"
+  },
+  "Conduit can't use the camera. Allow it for Conduit in your computer's privacy settings, then try again.": {
+    "de": "Conduit kann die Kamera nicht verwenden. Erlaube sie für Conduit in den Datenschutzeinstellungen deines Computers und versuche es erneut.",
+    "es": "Conduit no puede usar la cámara. Permítela para Conduit en los ajustes de privacidad de tu ordenador e inténtalo de nuevo.",
+    "fr": "Conduit ne peut pas utiliser la caméra. Autorisez-la pour Conduit dans les réglages de confidentialité de votre ordinateur, puis réessayez.",
+    "id": "Conduit tidak dapat menggunakan kamera. Izinkan untuk Conduit di pengaturan privasi komputer Anda, lalu coba lagi.",
+    "it": "Conduit non può usare la fotocamera. Consentila per Conduit nelle impostazioni sulla privacy del computer, poi riprova.",
+    "ja": "Conduit はカメラを使用できません。コンピュータのプライバシー設定で Conduit にカメラを許可してから、もう一度お試しください。",
+    "ko": "Conduit에서 카메라를 사용할 수 없습니다. 컴퓨터의 개인정보 보호 설정에서 Conduit에 카메라 권한을 허용한 뒤 다시 시도하세요.",
+    "pl": "Conduit nie może użyć kamery. Zezwól na dostęp dla Conduit w ustawieniach prywatności komputera i spróbuj ponownie.",
+    "pt-BR": "O Conduit não pode usar a câmera. Permita o uso para o Conduit nas configurações de privacidade do computador e tente novamente.",
+    "ru": "Conduit не может использовать камеру. Разрешите доступ для Conduit в настройках конфиденциальности компьютера и попробуйте снова.",
+    "tr": "Conduit kamerayı kullanamıyor. Bilgisayarınızın gizlilik ayarlarından Conduit için izin verin ve tekrar deneyin.",
+    "zh-Hans": "Conduit 无法使用摄像头。请在电脑的隐私设置中允许 Conduit 使用摄像头，然后重试。",
+    "zh-Hant": "Conduit 無法使用相機。請在電腦的隱私權設定中允許 Conduit 使用相機，然後再試一次。"
+  },
+  "No camera found.": {
+    "de": "Keine Kamera gefunden.",
+    "es": "No se encontró ninguna cámara.",
+    "fr": "Aucune caméra détectée.",
+    "id": "Kamera tidak ditemukan.",
+    "it": "Nessuna fotocamera trovata.",
+    "ja": "カメラが見つかりません。",
+    "ko": "카메라를 찾을 수 없습니다.",
+    "pl": "Nie znaleziono kamery.",
+    "pt-BR": "Nenhuma câmera encontrada.",
+    "ru": "Камера не найдена.",
+    "tr": "Kamera bulunamadı.",
+    "zh-Hans": "未找到摄像头。",
+    "zh-Hant": "找不到相機。"
+  },
+  "Could not start live video.": {
+    "de": "Live-Video konnte nicht gestartet werden.",
+    "es": "No se pudo iniciar el video en vivo.",
+    "fr": "Impossible de démarrer la vidéo en direct.",
+    "id": "Tidak dapat memulai video langsung.",
+    "it": "Impossibile avviare il video in diretta.",
+    "ja": "ライブビデオを開始できませんでした。",
+    "ko": "실시간 비디오를 시작할 수 없습니다.",
+    "pl": "Nie udało się uruchomić wideo na żywo.",
+    "pt-BR": "Não foi possível iniciar o vídeo ao vivo.",
+    "ru": "Не удалось запустить живое видео.",
+    "tr": "Canlı video başlatılamadı.",
+    "zh-Hans": "无法启动实时视频。",
+    "zh-Hant": "無法啟動即時視訊。"
   }
 }

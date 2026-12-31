@@ -149,6 +149,59 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
       [true, 'screen'],
       [false, 'screen']
     ])
+
+    // Stopping while videoElement.play() is pending must never emit active=true or leak an interval timer.
+    let resolvePlay: (() => void) | null = null
+    const originalCreateElement = document.createElement.bind(document)
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
+      const el = originalCreateElement(tagName)
+      if (tagName === 'video') {
+        ;(el as HTMLVideoElement).play = () =>
+          new Promise<void>(resolve => {
+            resolvePlay = resolve
+          })
+      }
+      return el
+    }) as typeof document.createElement)
+    try {
+      const raceStates: Array<[boolean, string]> = []
+      const raceFrames: Array<[string, string]> = []
+      const raceSession = new LocalLiveVideoSession(
+        (active, source) => raceStates.push([active, source]),
+        (jpeg, source) => raceFrames.push([jpeg, source]),
+        undefined,
+        {
+          getCameraStream: async () => fakeStream,
+          encodeElement: () => 'ZmFrZWpwZWc=',
+          intervalMs: 15
+        }
+      )
+      const pendingStart = raceSession.start('camera')
+      await Promise.resolve()
+      raceSession.stop()
+      ;(resolvePlay as (() => void) | null)?.()
+      expect(await pendingStart).toBe(false)
+      await new Promise(resolve => setTimeout(resolve, 35))
+      expect(raceStates.filter(([active]) => active)).toEqual([])
+      expect(raceFrames).toEqual([])
+    } finally {
+      createSpy.mockRestore()
+    }
+
+    // Errors from media acquisition report via onError and return false.
+    const errors: unknown[] = []
+    const errSession = new LocalLiveVideoSession(
+      () => undefined,
+      () => undefined,
+      err => errors.push(err),
+      {
+        getCameraStream: async () => {
+          throw new DOMException('Denied', 'NotAllowedError')
+        }
+      }
+    )
+    expect(await errSession.start('camera')).toBe(false)
+    expect(errors).toHaveLength(1)
   })
 
   it('enriches list_jobs with live step and elapsed time and emits rate-limited quiet progress notes', async () => {
@@ -181,14 +234,88 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
     )
 
     await jobs.start('Inspect logs')
-    // Backdate sentAt by 15s so the first major tool transition crosses the 12s quiet threshold.
-    jobs.jobs[0]!.sentAt = Date.now() - 15_000
-    listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'terminal' } })
-    expect(jobs.jobs[0]!.step).toBe('running terminal commands')
-    expect(progressNotes).toHaveLength(1)
-    expect(progressNotes[0]).toContain('Background progress only')
-    expect(progressNotes[0]).toContain('running terminal commands')
+    const baseNow = 1_000_000
+    const nowSpy = vi.spyOn(Date, 'now')
+    try {
+      jobs.jobs[0]!.sentAt = baseNow
+      // Early (< 12s) terminal step updates the step without sending a progress note.
+      nowSpy.mockReturnValue(baseNow + 3_000)
+      listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'terminal' } })
+      expect(jobs.jobs[0]!.step).toBe('running terminal commands')
+      expect(progressNotes).toHaveLength(0)
+
+      // Steady work in the same category crossing 12s emits the first progress note!
+      nowSpy.mockReturnValue(baseNow + 12_500)
+      listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'terminal' } })
+      expect(progressNotes).toHaveLength(1)
+      expect(progressNotes[0]).toContain('Background progress only')
+      expect(progressNotes[0]).toContain('running terminal commands')
+
+      // Within the 20s cooldown (+13s after first note), even a different tool category stays quiet.
+      nowSpy.mockReturnValue(baseNow + 25_500)
+      listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'read_file' } })
+      expect(jobs.jobs[0]!.step).toBe('inspecting files')
+      expect(progressNotes).toHaveLength(1)
+
+      // After the 20s cooldown (+20.5s after first note), ongoing steady work emits another update.
+      nowSpy.mockReturnValue(baseNow + 33_000)
+      listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'read_file' } })
+      expect(progressNotes).toHaveLength(2)
+      expect(progressNotes[1]).toContain('inspecting files')
+    } finally {
+      nowSpy.mockRestore()
+    }
     jobs.dispose()
+  })
+
+  it('relocates focus to the round video button when stopping from the preview', async () => {
+    const controlsPath = '../src/renderer/src/components/CallVideoControls.tsx'
+    const { CallVideoButton, CallVideoPreview } = await import(controlsPath)
+    const { createRoot } = await import('react-dom/client')
+    const fakeStream = { getTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      function Harness() {
+        const [active, setActive] = React.useState(true)
+        const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+        return React.createElement(
+          'div',
+          null,
+          React.createElement(CallVideoPreview, {
+            stream: active ? fakeStream : null,
+            source: active ? 'camera' : null,
+            focusTargetRef: triggerRef,
+            onStop: () => setActive(false)
+          }),
+          React.createElement(CallVideoButton, {
+            activeSource: active ? 'camera' : null,
+            buttonRef: triggerRef,
+            onStart: () => setActive(true),
+            onStop: () => setActive(false)
+          })
+        )
+      }
+      await React.act(async () => {
+        root.render(React.createElement(Harness))
+      })
+      const previewStop = host.querySelector('.call-video-preview button') as HTMLButtonElement | null
+      expect(previewStop).not.toBeNull()
+      previewStop!.focus()
+      await React.act(async () => {
+        previewStop!.click()
+        await Promise.resolve()
+      })
+      const roundButton = host.querySelector('.voice-call-round') as HTMLButtonElement | null
+      expect(host.querySelector('.call-video-preview')).toBeNull()
+      expect(document.activeElement).toBe(roundButton)
+    } finally {
+      await React.act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
   })
 
   it('draws accessible video call controls and preview without axe violations', async () => {
