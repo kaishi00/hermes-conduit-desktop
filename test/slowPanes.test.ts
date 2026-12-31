@@ -80,6 +80,37 @@ afterEach(() => {
 })
 
 describe('Settings > Usage', () => {
+  it('compares a fresh exact-profile and period total, clearing the transient target on period switch', async () => {
+    const view=await mount(USAGE_PANE,'UsagePage',{bots:[{name:'default',title:'Hermes'}],profile:'default',onBack:()=>{}})
+    await settle()
+    const setGoal=async(value:string)=>act(async()=>{
+      const input=view.host.querySelector<HTMLInputElement>('input[aria-label="Input and output token target"]')!
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    try {
+      await setGoal('100')
+      expect(text(view.host)).toContain('Refresh for recorded session totals.')
+      await act(async()=>{pending.get('/api/analytics/usage?days=30')!({period_days:30,totals:{total_input:75,total_output:50}})})
+      expect(text(view.host)).toContain('Target reached: 125 of 100 tokens.')
+      const seven=[...view.host.querySelectorAll<HTMLButtonElement>('button[role=radio]')].find(b=>b.textContent==='7 days')!
+      await act(async()=>seven.click())
+      expect(text(view.host)).not.toContain('Target reached')
+      expect(view.host.querySelector<HTMLInputElement>('input[aria-label="Input and output token target"]')!.value).toBe('')
+      await setGoal('200')
+      await act(async()=>{pending.get('/api/analytics/usage?days=7')!({period_days:30,totals:{total_input:1000,total_output:0}})})
+      expect(text(view.host)).not.toContain('Target reached')
+      expect(text(view.host)).toContain('Refresh for recorded session totals.')
+      await act(async()=>Array.from(view.host.querySelectorAll('button')).find(b=>b.textContent==='Refresh')!.click())
+      await act(async()=>{pending.get('/api/analytics/usage?days=7')!({period_days:7,totals:{total_input:25,total_output:25}})})
+      expect(text(view.host)).toContain('150 tokens below target')
+      await act(async()=>Array.from(view.host.querySelectorAll('button')).find(b=>b.textContent==='Refresh')!.click())
+      expect(text(view.host)).not.toContain('150 tokens below target')
+      await act(async()=>{failing.get('/api/analytics/usage?days=7')!({code:403})})
+      expect(text(view.host)).toContain('Refresh for recorded session totals.')
+    } finally {view.unmount()}
+  })
+
   it('asks the totals, the models and the quotas together, so the pane waits for the slowest, not their sum', async () => {
     // Fake timers only after the mount: the reads go out on the effect, which needs no time.
     const view = await mount(USAGE_PANE, 'UsagePage', { bots: [{ name: 'default', title: 'Hermes' }], profile: 'default', onBack: () => {} })

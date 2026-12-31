@@ -1,4 +1,6 @@
-import { answerKeeper, keptAnswer, keptAt } from '../state/keptAnswers'
+import { UsageTarget } from './UsageTarget'
+import { observedTokens } from '../state/usageTarget'
+import { answerKeeper, keptAnswer, keptAt, keptAnswersHost } from '../state/keptAnswers'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
@@ -105,9 +107,15 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
   const [failure, setFailure] = useState<UsageFailure | null>(null)
   const [loading, setLoading] = useState(false)
   const generation = useRef(0)
+  const scope = JSON.stringify([keptAnswersHost(), profile, days])
+  const shownScope = useRef(scope)
+  shownScope.current = scope
+  const [observed, setObserved] = useState<{ scope: string; tokens: number; at: number } | null>(null)
+  useEffect(() => () => { generation.current++ }, [])
 
   const load = useCallback(async () => {
     const mine = ++generation.current
+    setObserved(null)
     setLoading(true)
     const path = withProfile(`/api/analytics/usage?days=${days}`, profile)
     const keep = answerKeeper(path)
@@ -130,9 +138,11 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
       value => ({ ok: true as const, value }),
       error => ({ ok: false as const, error })
     )
-    if (generation.current !== mine) return
+    if (generation.current !== mine || shownScope.current !== scope || JSON.stringify([keptAnswersHost(), profile, days]) !== scope) return
     setLoading(false)
     if (usageRead.ok) {
+      const tokens = observedTokens(usageRead.value, days)
+      if (tokens !== null) setObserved({ scope, tokens, at: Date.now() })
       setReport(parseUsage(usageRead.value, null, days))
       keep({ usage: usageRead.value, models: null })
       setFailure(null)
@@ -151,7 +161,7 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
       // The ring and the Context panel read the same answer (planLimits.ts).
       notePlanLimitsRead()
     }
-  }, [days, profile])
+  }, [days, profile, scope])
 
   useEffect(() => {
     // Another period or profile: never the old one's numbers under it, but its own from last time while Hermes answers.
@@ -206,6 +216,8 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
           </Select>
         ) : null}
       </div>
+
+      <UsageTarget key={scope} tokens={!loading && !failure && observed?.scope === scope ? observed.tokens : null} at={!loading && !failure && observed?.scope === scope ? observed.at : null} language={language} />
 
       {report && failure ? <p className="error-text">{usageFailureText(failure)}</p> : null}
 

@@ -97,7 +97,7 @@ export const SETTINGS_PAGES: Record<Exclude<SettingsPage, 'main'>, PageInfo> = {
   // Server & help.
   connection: { title: () => t('Connection'), detail: () => t('Dashboards, sign-in and the gateway') },
   plugin: { title: () => t('Conduit plugin'), detail: () => t('Version, updates and what it does here'), needs: 'connected' },
-  usage: { title: () => t('Usage'), detail: () => t('Tokens, cost and provider quota'), needs: 'connected' },
+  usage: { title: () => t('Usage'), detail: () => t('Tokens, cost, provider quota and planning target'), needs: 'connected' },
   help: { title: () => t('Help & privacy'), detail: () => t('Call traces and device reports for an issue') },
   iphone: { title: () => t('Conduit on iPhone'), detail: () => t('iPhone, iPad, Apple Watch and CarPlay') }
 }

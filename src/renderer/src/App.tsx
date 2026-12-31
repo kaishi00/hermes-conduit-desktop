@@ -6897,7 +6897,7 @@ function Settings({
   if (view === 'usage')
     return (
       frame(<>
-        <UsagePage bots={bots} profile={profile} onBack={() => setPage('main')} />
+        <UsagePage key={JSON.stringify([status.url, status.username, status.method, status.phase])} bots={bots} profile={profile} onBack={() => setPage('main')} />
       </>)
     )
   if (view === 'models')
