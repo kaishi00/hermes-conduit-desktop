@@ -128,12 +128,16 @@ export function CallVideoPreview({
   source,
   label,
   focusTargetRef,
+  onFreeze,
+  freezing = false,
   onStop
 }: {
   stream: MediaStream | null
   source: LiveVideoSource | null
   label?: string
   focusTargetRef?: React.RefObject<HTMLElement | null>
+  onFreeze?: () => void
+  freezing?: boolean
   onStop: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -157,6 +161,17 @@ export function CallVideoPreview({
         <span className="call-video-badge">{t('Live video')}</span>
         <span className="meta">{sourceLabel} · 1 fps</span>
       </div>
+      {onFreeze ? (
+        <button
+          className="secondary"
+          aria-label={t('Freeze & send to Hermes')}
+          title={t('Freeze & send to Hermes')}
+          disabled={freezing}
+          onClick={onFreeze}
+        >
+          {t('Freeze')}
+        </button>
+      ) : null}
       <button
         className="secondary"
         aria-label={t('Stop live video')}
@@ -167,6 +182,36 @@ export function CallVideoPreview({
         }}
       >
         {t('Stop live video')}
+      </button>
+    </div>
+  )
+}
+
+/** One-tap prompt shown when the agent asks the user for a high-resolution snapshot or photo. */
+export function CallPhotoRequestCard({
+  reason,
+  hasLiveVideo,
+  busy = false,
+  onSnap,
+  onDismiss
+}: {
+  reason: string
+  hasLiveVideo: boolean
+  busy?: boolean
+  onSnap: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <div className="call-video-preview call-photo-request" role="region" aria-label={t('Hermes wants a closer look')}>
+      <div className="call-video-meta">
+        <span className="call-video-badge">{t('Hermes wants a closer look')}</span>
+        {reason ? <span className="meta">{reason}</span> : null}
+      </div>
+      <button className="primary" disabled={busy} onClick={onSnap}>
+        {hasLiveVideo ? t('Snap & send') : t('Share screenshot')}
+      </button>
+      <button className="secondary" disabled={busy} onClick={onDismiss}>
+        {t('Not now')}
       </button>
     </div>
   )
