@@ -8,7 +8,7 @@ export const SLIDE_HTML_LIMIT = 8 * 1024 * 1024
 
 export type SlidePdfError = 'unsupported' | 'too-large' | 'busy' | 'cancelled' | 'failed'
 export type SlidePdfPrepared = { kind: 'ready'; count: number } | { kind: SlidePdfError; slide?: number }
-export type SlidePdfSaved = 'saved' | 'cancelled' | 'failed'
+export type SlidePdfSaved = 'saved' | 'cancelled' | 'failed' | 'expired'
 export type SlidePdfSource = { id: string; html: string; theme: PageTheme | null }
 
 export function validSlideId(value: unknown): value is string {

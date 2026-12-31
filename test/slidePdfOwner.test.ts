@@ -81,7 +81,7 @@ describe('private visual PDF ownership and no-overwrite save', ()=>{
       expect(previewSlidePdf(a,ID,1)).toBe('data:image/png;base64,'+mock.shots)
       expect(previewSlidePdf(a,ID,2)).toBeNull()
       expect(previewSlidePdf(b,ID,0)).toBeNull()
-      expect(await saveSlidePdf(b,ID)).toBe('failed')
+      expect(await saveSlidePdf(b,ID)).toBe('expired')
       cancelSlidePdf(b,ID)
       expect(previewSlidePdf(a,ID,0)).not.toBeNull()
       expect(await prepareSlidePdf(b,source)).toEqual({kind:'busy'})
@@ -97,6 +97,25 @@ describe('private visual PDF ownership and no-overwrite save', ()=>{
       expect((await readFile(fresh)).toString('ascii',0,8)).toBe('%PDF-1.4')
       expect(previewSlidePdf(a,ID,0)).toBeNull()
     }finally{cancelSlidePdf(a,ID)}
+  })
+  it('saves the file picked however long the picker was open, and says when the capture is gone',async()=>{
+    const a=owner(); temp=await mkdtemp(join(tmpdir(),'slide-pdf-test-'))
+    const path=join(temp,'late.pdf')
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    try {
+      expect(await prepareSlidePdf(a,source)).toEqual({kind:'ready',count:2})
+      mock.choose.mockImplementationOnce(async()=>{vi.advanceTimersByTime(10*60_000);return {canceled:true}})
+      expect(await saveSlidePdf(a,ID)).toBe('cancelled')
+      expect(previewSlidePdf(a,ID,0)).not.toBeNull()
+      mock.choose.mockImplementationOnce(async()=>{vi.advanceTimersByTime(10*60_000);return {canceled:false,filePath:path}})
+      expect(await saveSlidePdf(a,ID)).toBe('saved')
+      expect((await readFile(path)).toString('ascii',0,8)).toBe('%PDF-1.4')
+
+      expect(await prepareSlidePdf(a,source)).toEqual({kind:'ready',count:2})
+      vi.advanceTimersByTime(5*60_000)
+      expect(previewSlidePdf(a,ID,0)).toBeNull()
+      expect(await saveSlidePdf(a,ID)).toBe('expired')
+    }finally{cancelSlidePdf(a,ID);vi.useRealTimers()}
   })
   it('cancels work that has not finished and prevents stale capture after it returns',async()=>{
     const a=owner()

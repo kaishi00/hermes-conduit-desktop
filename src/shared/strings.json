@@ -10424,6 +10424,36 @@
     "zh-Hans": "无法存储文件。请再试一次。",
     "zh-Hant": "無法儲存檔案。請再試一次。"
   },
+  "This preview is gone. Close it and export the PDF again.": {
+    "de": "Diese Vorschau ist nicht mehr da. Schließ sie und exportiere das PDF noch einmal.",
+    "es": "Esta vista previa ya no está. Ciérrala y exporta el PDF otra vez.",
+    "fr": "Cet aperçu n’est plus disponible. Fermez-le et exportez à nouveau le PDF.",
+    "id": "Pratinjau ini sudah tidak ada. Tutup, lalu ekspor PDF lagi.",
+    "it": "Questa anteprima non c’è più. Chiudila ed esporta di nuovo il PDF.",
+    "ja": "このプレビューはもうありません。閉じてからPDFをもう一度書き出してください。",
+    "ko": "이 미리보기는 더 이상 없습니다. 닫고 PDF를 다시 내보내세요.",
+    "pl": "Tego podglądu już nie ma. Zamknij go i wyeksportuj PDF ponownie.",
+    "pt-BR": "Esta prévia não está mais disponível. Feche-a e exporte o PDF novamente.",
+    "ru": "Этого предпросмотра больше нет. Закройте его и экспортируйте PDF ещё раз.",
+    "tr": "Bu önizleme artık yok. Kapatıp PDF’yi yeniden dışa aktarın.",
+    "zh-Hans": "此预览已不存在。请关闭它，然后重新导出 PDF。",
+    "zh-Hant": "此預覽已不存在。請關閉它，然後重新輸出 PDF。"
+  },
+  "Another PDF is being exported. Try again when it finishes.": {
+    "de": "Ein anderes PDF wird gerade exportiert. Versuch es noch einmal, wenn es fertig ist.",
+    "es": "Se está exportando otro PDF. Inténtalo de nuevo cuando termine.",
+    "fr": "Un autre PDF est en cours d’exportation. Réessayez quand il sera terminé.",
+    "id": "PDF lain sedang diekspor. Coba lagi setelah selesai.",
+    "it": "È in corso l’esportazione di un altro PDF. Riprova quando è finita.",
+    "ja": "別のPDFを書き出し中です。終わってからもう一度お試しください。",
+    "ko": "다른 PDF를 내보내는 중입니다. 끝나면 다시 시도하세요.",
+    "pl": "Trwa eksportowanie innego pliku PDF. Spróbuj ponownie, gdy się zakończy.",
+    "pt-BR": "Outro PDF está sendo exportado. Tente novamente quando terminar.",
+    "ru": "Сейчас экспортируется другой PDF. Попробуйте ещё раз, когда он будет готов.",
+    "tr": "Başka bir PDF dışa aktarılıyor. Bitince tekrar deneyin.",
+    "zh-Hans": "正在导出另一个 PDF。请等它完成后再试一次。",
+    "zh-Hant": "正在輸出另一個 PDF。請等它完成後再試一次。"
+  },
   "Couldn't take this chat over. Check the connection to your Hermes host and try again.": {
     "de": "Dieser Chat konnte nicht übernommen werden. Prüfe die Verbindung zu deinem Hermes-Host und versuche es erneut.",
     "es": "No se pudo retomar este chat. Comprueba la conexión con tu host de Hermes y vuelve a intentarlo.",

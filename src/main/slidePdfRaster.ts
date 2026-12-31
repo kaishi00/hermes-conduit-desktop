@@ -103,7 +103,7 @@ export function slidePdf(pngs: readonly Buffer[], width = 2560, height = 1440): 
     object(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /XObject << /Slide '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>')
     object(id+1,'<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns '+width+' >> /Length '+compressed.length+' >>\nstream\n',compressed,'\nendstream')
     const draw=text('q\n960 0 0 540 0 0 cm\n/Slide Do\nQ\n')
-    object(id+2,'<< /Length '+draw.length+' >>\nstream\n',draw,'endstream')
+    object(id+2,'<< /Length '+draw.length+' >>\nstream\n',draw,'\nendstream')
   }
   const xref=length
   put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n',offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join(''),'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n')

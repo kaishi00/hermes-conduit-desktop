@@ -106,6 +106,7 @@ export async function renderStaticSlides(source: SlidePdfSource, signal: AbortSi
       if (signal.aborted) return { kind: 'cancelled' }
       return { kind: 'ready', images, pdf: slidePdf(images) }
     }
+    // race handles both promises, so a draw that fails after `stop` won isn't an unhandled rejection.
     return await Promise.race([draw(), stop])
   } catch {
     return { kind: signal.aborted ? 'cancelled' : blocked ? 'unsupported' : 'failed' }
@@ -139,6 +140,12 @@ function discard(mine: Job): void {
   mine.cleanup()
 }
 
+/** Drops the capture after a while, so a preview left open doesn't hold it for good. */
+function keep(mine: Job): void {
+  clearTimeout(mine.timer)
+  mine.timer = setTimeout(() => discard(mine), KEEP_MS)
+}
+
 function own(owner: BrowserWindow, value: unknown): Job | undefined {
   return validSlideId(value) && job?.id === value && job.owner === owner && !owner.isDestroyed() ? job : undefined
 }
@@ -162,7 +169,7 @@ export async function prepareSlidePdf(owner: BrowserWindow, value: unknown): Pro
   if (job !== mine) return { kind: 'cancelled' }
   if (capture.kind !== 'ready') { discard(mine); return capture }
   mine.capture = capture
-  mine.timer = setTimeout(() => discard(mine), KEEP_MS)
+  keep(mine)
   return { kind: 'ready', count: capture.images.length }
 }
 
@@ -197,8 +204,11 @@ export async function writeSlidePdf(path: string, bytes: Buffer, stillOwned: () 
 
 export async function saveSlidePdf(owner: BrowserWindow, id: unknown): Promise<SlidePdfSaved> {
   const mine = own(owner, id)
-  if (!mine?.capture || mine.saving) return 'failed'
+  if (!mine?.capture) return 'expired'
+  if (mine.saving) return 'failed'
   mine.saving = true
+  // The time it takes to pick a place doesn't count: the file picked is saved.
+  clearTimeout(mine.timer)
   try {
     const result = await dialog.showSaveDialog(owner, { defaultPath: 'Slides.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['showOverwriteConfirmation'] })
     if (result.canceled || !result.filePath || job !== mine || owner.isDestroyed()) return 'cancelled'
@@ -210,5 +220,6 @@ export async function saveSlidePdf(owner: BrowserWindow, id: unknown): Promise<S
     return 'failed'
   } finally {
     mine.saving = false
+    if (job === mine) keep(mine)
   }
 }

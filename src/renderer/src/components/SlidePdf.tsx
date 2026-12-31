@@ -34,9 +34,9 @@ export function SlidePdfButton({ html, onCovered }: { html: string; onCovered: (
     void window.conduit.previewSlidePdf(id, index).then(picture => {
       if (alive && request.current === id) {
         setPreview(picture)
-        if (!picture) setError(t("Couldn't save the file. Try again."))
+        if (!picture) setError(t('This preview is gone. Close it and export the PDF again.'))
       }
-    }, () => alive && setError(t("Couldn't save the file. Try again.")))
+    }, () => alive && setError(t('This preview is gone. Close it and export the PDF again.')))
     return () => { alive = false }
   }, [index, open, result])
 
@@ -82,6 +82,7 @@ export function SlidePdfButton({ html, onCovered }: { html: string; onCovered: (
       const saved = await window.conduit.saveSlidePdf(id)
       if (request.current !== id) return
       if (saved === 'saved') dialog.current?.close()
+      else if (saved === 'expired') setError(t('This preview is gone. Close it and export the PDF again.'))
       else if (saved === 'failed') setError(t("Couldn't save the file. Try again."))
     } catch {
       if (request.current === id) setError(t("Couldn't save the file. Try again."))
@@ -94,6 +95,7 @@ export function SlidePdfButton({ html, onCovered }: { html: string; onCovered: (
   const note = failed && (result.kind === 'unsupported'
     ? t('Only self-contained static slides can be saved as a visual PDF.')
     : result.kind === 'too-large' ? t('This slide deck does not fit the PDF size limits.')
+      : result.kind === 'busy' ? t('Another PDF is being exported. Try again when it finishes.')
       : t("Couldn't save the file. Try again."))
   return (
     <>
