@@ -28,9 +28,9 @@ export function OfficeReviewEditor({review,name,onDirty}:{review:OfficeReview;na
       </select></label>
       <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{entry.context}</p>
       {entry.decision?<fieldset disabled={busy}><legend>{t('Review')}</legend>
-        <button type="button" aria-pressed={value==='accept'} onClick={()=>change('accept')}>{t('Apply')}</button>
-        <button type="button" aria-pressed={value==='reject'} onClick={()=>change('reject')}>{t('Reject')}</button>
-        <button type="button" disabled={!value} onClick={()=>change('')}>{t('Undo')}</button>
+        <button type="button" className={value==='accept'?'primary':'secondary'} aria-pressed={value==='accept'} onClick={()=>change('accept')}>{t('Apply')}</button>
+        <button type="button" className={value==='reject'?'primary':'secondary'} aria-pressed={value==='reject'} onClick={()=>change('reject')}>{t('Reject')}</button>
+        <button type="button" className="secondary" disabled={!value} onClick={()=>change('')}>{t('Undo')}</button>
       </fieldset>:<label>{t('Text')} <textarea maxLength={4096} rows={5} disabled={busy} value={value} onChange={e=>change(e.target.value)}/></label>}
     </>}
     <HeldButton className="secondary" held={busy||!changes.size} onClick={()=>void save()}>{t('Save a copy…')}</HeldButton>
