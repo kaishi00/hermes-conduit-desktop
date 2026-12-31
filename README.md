@@ -116,7 +116,7 @@ the music). The **Stage** plays a scene live and shows each save, or each
 regenerated clip, within a second; pause on a frame, click a thing or drag
 around a region, and say what should change. The **Cut** is the whole film,
 rendered by Studio from each saved version: the Working Cut (newest of every
-scene), the Approved Cut and passes you save to compare. Mark a range on the
+scene, each one numbered, so you and your agents mean the same version), the Approved Cut and passes you save to compare. Mark a range on the
 Cut or the music (its beats show on the music lane, and a range snaps to
 them; hold Alt to place it freely), pin what must stay as it is, or park a
 moment to look at later. Studio flips, crops, moves, retimes, shakes and
@@ -140,7 +140,9 @@ changes the moment you send them; other clients pick them up on their next
 turn. Studio can also start Claude Code or Codex itself in the production's
 folder (Bring in an agent): Claude Code runs on your own Claude sign-in,
 edits only inside that folder and runs no commands, and both hear your
-changes at once and pick up where they left off after a restart. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
+changes at once and pick up where they left off after a restart. **Agents in Room**
+sets which agent a production opens on, their order, and the ones to hide;
+your phone's Studio shares it, and hiding deletes nothing. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
 `brew install ffmpeg`, or your package manager).
 
 Right-click a chat to archive it; open **Filter > Archived** to search,
