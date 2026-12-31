@@ -86315,5 +86315,37 @@
     "tr": "Canlı video seçenekleri",
     "zh-Hans": "实时视频选项",
     "zh-Hant": "即時視訊選項"
+  },
+  "This server always answers with your fast model first and hands real work to Hermes.": {
+    "de": "Dieser Server antwortet immer zuerst mit deinem schnellen Modell und übergibt echte Arbeit an Hermes.",
+    "es": "Este servidor siempre responde primero con tu modelo rápido y pasa el trabajo real a Hermes.",
+    "fr": "Ce serveur répond toujours d’abord avec votre modèle rapide et confie le vrai travail à Hermes.",
+    "hi": "यह सर्वर हमेशा पहले आपके तेज़ मॉडल से उत्तर देता है और असली काम Hermes को सौंपता है।",
+    "id": "Server ini selalu menjawab lebih dulu dengan model cepat Anda dan menyerahkan pekerjaan sebenarnya ke Hermes.",
+    "it": "Questo server risponde sempre prima con il tuo modello veloce e affida il lavoro vero a Hermes.",
+    "ja": "このサーバーは常に高速モデルで先に返答し、実際の作業を Hermes に引き継ぎます。",
+    "ko": "이 서버는 항상 빠른 모델로 먼저 답하고 실제 작업은 Hermes에 넘깁니다.",
+    "pl": "Ten serwer zawsze najpierw odpowiada szybkim modelem i przekazuje właściwą pracę do Hermes.",
+    "pt-BR": "Este servidor sempre responde primeiro com o seu modelo rápido e passa o trabalho real para o Hermes.",
+    "ru": "Этот сервер всегда сначала отвечает быстрой моделью и передаёт основную работу Hermes.",
+    "tr": "Bu sunucu her zaman önce hızlı modelinizle yanıt verir ve asıl işi Hermes'e devreder.",
+    "zh-Hans": "此服务器始终先由你的快速模型回答，再将实际工作交给 Hermes。",
+    "zh-Hant": "此伺服器始終先由你的快速模型回答，再將實際工作交給 Hermes。"
+  },
+  "Screen sharing didn’t start.": {
+    "de": "Die Bildschirmfreigabe wurde nicht gestartet.",
+    "es": "No se inició la pantalla compartida.",
+    "fr": "Le partage d’écran n’a pas démarré.",
+    "hi": "स्क्रीन शेयरिंग शुरू नहीं हुई।",
+    "id": "Berbagi layar tidak dimulai.",
+    "it": "La condivisione dello schermo non è stata avviata.",
+    "ja": "画面共有は開始されませんでした。",
+    "ko": "화면 공유가 시작되지 않았습니다.",
+    "pl": "Udostępnianie ekranu nie zostało uruchomione.",
+    "pt-BR": "O compartilhamento de tela não foi iniciado.",
+    "ru": "Демонстрация экрана не началась.",
+    "tr": "Ekran paylaşımı başlatılmadı.",
+    "zh-Hans": "屏幕共享未启动。",
+    "zh-Hant": "螢幕分享未啟動。"
   }
 }

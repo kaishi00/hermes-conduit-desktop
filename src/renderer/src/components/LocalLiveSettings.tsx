@@ -135,6 +135,7 @@ export function LocalLiveSettings({ profile }: { profile?: string }) {
           profile={profile}
           front={ready.front}
           omni={ready.omni}
+          omniDirect={ready.omniDirect}
           ownModel={ready.ownModelSetting}
           onSaved={() => setLoad(n => n + 1)}
         />

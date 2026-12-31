@@ -100,7 +100,7 @@ export function CallVideoButton({
               role="menuitem"
               onClick={() => {
                 setMenu(false)
-                onStart('screen')
+                if (activeSource !== 'screen') onStart('screen')
               }}
             >
               {activeSource === 'screen' ? `✓ ${t('Share screen')}` : t('Share screen')}

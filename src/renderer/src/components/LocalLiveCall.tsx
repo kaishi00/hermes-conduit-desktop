@@ -1379,7 +1379,10 @@ export function LocalLiveCall({
   const liveVideoErrorText = (err: unknown, source: LiveVideoSource): string | null => {
     if (source === 'screen') {
       if (err instanceof DOMException && err.name === 'AbortError') return null
-      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        return t('Screen sharing didn’t start.')
+      }
+      if (err instanceof DOMException && err.name === 'SecurityError') {
         return window.conduit.platform === 'darwin'
           ? t('Conduit couldn’t capture the screen. On a Mac, allow Screen Recording for Conduit in System Settings, then try again.')
           : t('Could not start live video.')

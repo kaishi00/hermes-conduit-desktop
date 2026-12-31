@@ -336,4 +336,59 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
       )
     expect(await accessibilityViolations(host)).toEqual([])
   })
+
+  it('keeps the active Share screen menu item a no-op and shows the fast-model switch locked on for omniDirect hosts', async () => {
+    const controlsPath = '../src/renderer/src/components/CallVideoControls.tsx'
+    const agentSettingsPath = '../src/renderer/src/components/LocalLiveAgentSettings.tsx'
+    const { CallVideoButton } = await import(controlsPath)
+    const { LocalLiveAgentSettings } = await import(agentSettingsPath)
+    const { createRoot } = await import('react-dom/client')
+    const onStart = vi.fn()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await React.act(async () => {
+        root.render(
+          React.createElement(CallVideoButton, {
+            activeSource: 'screen',
+            canShareScreen: true,
+            onStart,
+            onStop: () => undefined
+          })
+        )
+      })
+      const trigger = host.querySelector('.voice-call-round') as HTMLButtonElement | null
+      expect(trigger).not.toBeNull()
+      await React.act(async () => {
+        trigger!.click()
+      })
+      const items = [...host.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[]
+      const screenItem = items.find(el => el.textContent?.includes('Share screen'))
+      expect(screenItem).toBeDefined()
+      await React.act(async () => {
+        screenItem!.click()
+      })
+      expect(onStart).not.toHaveBeenCalled()
+    } finally {
+      await React.act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
+
+    const html = renderToStaticMarkup(
+      React.createElement(LocalLiveAgentSettings, {
+        front: { available: true, baseUrl: 'http://192.168.1.20:8010/v1', model: 'minicpm-o-5.5', hasKey: false, reasoningEffort: null, reason: null },
+        omni: { audioInput: true, vision: true, speechUrl: 'http://192.168.1.20:8011/v1', speechModel: '', speechVoice: '', speechAvailable: true },
+        omniDirect: true,
+        ownModel: null,
+        onSaved: () => undefined
+      })
+    )
+    expect(html).toContain('role="switch"')
+    expect(html).toContain('checked=""')
+    expect(html).toContain('disabled=""')
+    expect(html).toContain('This server always answers with your fast model first and hands real work to Hermes.')
+  })
 })

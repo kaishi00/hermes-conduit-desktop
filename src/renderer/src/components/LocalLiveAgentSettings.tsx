@@ -31,12 +31,15 @@ export function LocalLiveAgentSettings({
   profile,
   front,
   omni = null,
+  omniDirect = false,
   ownModel,
   onSaved
 }: {
   profile?: string
   front: FrontModel | null
   omni?: LocalOmniStatus | null
+  /** Direct-omni servers always run with the fast model answering first. */
+  omniDirect?: boolean
   /** The speech server's own model switch as the host has it; null hides it (an older plugin). */
   ownModel: boolean | null
   onSaved: () => void
@@ -121,13 +124,16 @@ export function LocalLiveAgentSettings({
     }
   }
 
+  const effectiveAgent = omniDirect || agent
+
   return (
     <div className="local-live-agent">
       <strong className="local-live-step">{t('3. Your fast model')}</strong>
       <label className="toggle">
         <input
           type="checkbox" role="switch"
-          checked={agent}
+          checked={effectiveAgent}
+          disabled={omniDirect}
           onChange={e => {
             setAgent(e.target.checked)
             setLocalLiveAgent(e.target.checked)
@@ -136,9 +142,11 @@ export function LocalLiveAgentSettings({
         {t('Your fast model answers first')}
       </label>
       <p className="meta settings-caption">
-        {t("Your fast model answers right away and sends real work to Hermes as the chat's next message. Off, Hermes answers each turn itself.")}
+        {omniDirect
+          ? t('This server always answers with your fast model first and hands real work to Hermes.')
+          : t("Your fast model answers right away and sends real work to Hermes as the chat's next message. Off, Hermes answers each turn itself.")}
       </p>
-      {agent ? (
+      {effectiveAgent ? (
         <>
           {ownModel !== null ? (
             <>
