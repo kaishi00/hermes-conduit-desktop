@@ -51,7 +51,7 @@ export async function disbandOn(on: Pick<typeof gateway, 'rpc'>, roomId: string)
   } catch (e) {
     // Hermes ends a member's access on its own machine first; `detail` is the plugin's word on where reaching it stopped.
     if (!(e instanceof GatewayError) || e.reason !== 'peer_unreachable') throw e
-    const words = t('A member’s Hermes didn’t answer. Try again once it’s online.')
+    const words = t('A member’s Hermes didn’t confirm it. Try again once it’s online.')
     throw new Error(e.detail ? `${words} ${e.detail}` : words)
   }
 }

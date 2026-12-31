@@ -34,7 +34,7 @@ describe('disbanding a group chat from the list (desktop#1171)', () => {
   })
 
   it('says a member’s Hermes didn’t answer and where it stopped, here and on another dashboard (hermes-conduit#5675)', async () => {
-    const words = 'A member’s Hermes didn’t answer. Try again once it’s online.'
+    const words = 'A member’s Hermes didn’t confirm it. Try again once it’s online.'
     const detail = 'The saved address didn\'t answer a group chat request, after 5.0 s.'
     gw.rpc.mockRejectedValueOnce(new GatewayError('peer_unreachable', 4001, 'peer_unreachable', detail))
     await expect(disbandRoom('r1')).rejects.toThrow(new Error(`${words} ${detail}`))
