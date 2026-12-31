@@ -3830,15 +3830,22 @@ export class Production extends EventEmitter {
     this.push()
   }
 
-  /** Who a batch that names nobody goes to (a phone's Send all): as the window picks, an agent Studio can wake, else one still here. */
-  private agentToSendTo(): string | null {
-    const here = Object.values(this.s.agents).map(a => ({ id: a.id, c: this.deps.reach.capabilities(a) })).filter(x => !x.c.gone)
-    return (here.find(x => x.c.live) ?? here[0])?.id ?? null
+  /**
+   * Who a batch that names nobody can go to (a phone's Send all), the best first: the agents Studio can wake, else the
+   * ones still here, the one heard from last before the others (a bot that joined again under a new id, say).
+   */
+  private agentsToSendTo(): string[] {
+    const here = Object.values(this.s.agents)
+      .sort((a, b) => b.lastCall - a.lastCall)
+      .map(a => ({ id: a.id, c: this.deps.reach.capabilities(a) }))
+      .filter(x => !x.c.gone)
+    const live = here.filter(x => x.c.live)
+    return (live.length ? live : here.slice(0, 1)).map(x => x.id)
   }
 
   /** Sends the given drafts (default: all with words) as one batch: one note each, one poke for all. */
   async submit(ids: string[] | null, named: string | null): Promise<string | null> {
-    const to = named ?? this.agentToSendTo()
+    const [to = null, ...others] = named ? [named] : this.agentsToSendTo()
     const list = this.s.changes.filter(c => (!ids || ids.includes(c.id)) && c.kind === 'change' && c.status === 'draft' && c.text.trim())
     if (!list.length) return null
     const batch = `B-${++this.s.seq.batch}`
@@ -3855,15 +3862,26 @@ export class Production extends EventEmitter {
     this.log(`${batch} sent: ${notes.length} change${notes.length > 1 ? 's' : ''}`)
     // the cut those changes were made on, as the window showed it
     this.passBefore(batch, notes.find(n => n.cut === 'working' && n.cutKey)?.cutKey)
-    await this.deliver(notes)
+    // kept before it goes out: an agent never hears of notes a stop here would lose
+    this.push()
+    let reached = await this.deliver(notes)
+    // nobody was named, so one that couldn't be woken (its chat was deleted, say) doesn't hold it up
+    for (const other of others) {
+      if (reached) break
+      for (const n of notes) Object.assign(n, { to: other, pokes: 0 })
+      reached = await this.deliver(notes)
+    }
+    if (!reached) for (const n of notes) n.to = to
     this.push()
     return batch
   }
 
-  private async deliver(ns: Note[], answer?: string): Promise<void> {
+  /** Tells the notes' agent about them; true when it was woken. */
+  private async deliver(ns: Note[], answer?: string): Promise<boolean> {
     const n = ns[0]
-    if (!n) return
-    const set = (d: string) => ns.forEach(x => (x.delivery = d))
+    if (!n) return false
+    const set = (d: string) => (ns.forEach(x => (x.delivery = d)), false)
+    let reached = false
     const a = n.to ? this.s.agents[n.to] : undefined
     if (!a) return set('waiting for an agent to be picked')
     const caps = this.deps.reach.capabilities(a)
@@ -3887,10 +3905,12 @@ export class Production extends EventEmitter {
         r = { ok: false, why: pokeReason(e) }
       }
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
+      reached = r.ok
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
       if (shown && !r.ok) this.chatLine(a.id, 'studio', `Not delivered yet: ${r.why}. ${a.name} gets it when it next checks.`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
+    return reached
   }
 
   /** Notes sent to this agent earlier and never closed (a poke that didn't reach it, say): named too, so none is left open. */

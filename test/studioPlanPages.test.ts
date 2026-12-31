@@ -199,6 +199,30 @@ describe('the Plan in a production', () => {
     expect(poked).toEqual(['Second'])
   })
 
+  it('passes a batch that names nobody on when the first agent can’t be woken, and never a named one', async () => {
+    const p = production()
+    p.join({ kind: 'mcp', name: 'One' })
+    p.join({ kind: 'mcp', name: 'Two' })
+    const poked: string[] = []
+    ;(p as unknown as { deps: { reach: AgentReach } }).deps.reach = {
+      capabilities: () => ({ live: true, why: '' }),
+      // the first tried has a chat that was deleted
+      poke: async a => (poked.push(a.name), poked.length === 1 ? { ok: false, why: 'its chat is gone' } : { ok: true })
+    }
+    await p.addChange({ where: 'film', kind: 'change', text: 'Warmer' })
+    await p.submit(null, null)
+    expect(new Set(poked)).toEqual(new Set(['One', 'Two']))
+    const sent = p.view('', null).notes.find(n => n.text === 'Warmer')!
+    expect(p.agentList().find(a => a.id === sent.to)?.name).toBe(poked[1])
+    expect(sent.delivery).toBe('sent to the session')
+    const one = p.agentList().find(a => a.name === 'One')!
+    poked.length = 0
+    await p.addChange({ where: 'film', kind: 'change', text: 'Slower' })
+    await p.submit(null, one.id)
+    expect(poked).toEqual(['One'])
+    expect(p.view('', null).notes.find(n => n.text === 'Slower')?.to).toBe(one.id)
+  })
+
   it('hands over Start here on join, or asks for one when there is none', () => {
     const p = production()
     expect(p.handover()).toMatchObject({ no_start_here: expect.stringContaining('studio_page'), plan_pages: [] })
