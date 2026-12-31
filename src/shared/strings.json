@@ -75929,6 +75929,21 @@
     "zh-Hans": "群聊正忙。等没有成员在回复时才能更改成员。",
     "zh-Hant": "群組正忙。等沒有成員在回覆時才能變更成員。"
   },
+  "A member’s Hermes didn’t answer. Try again once it’s online.": {
+    "de": "Das Hermes eines Mitglieds hat nicht geantwortet. Versuche es erneut, sobald es online ist.",
+    "es": "El Hermes de un miembro no respondió. Vuelve a intentarlo cuando esté en línea.",
+    "fr": "Le Hermes d'un membre n'a pas répondu. Réessayez une fois qu'il est en ligne.",
+    "id": "Hermes milik salah satu anggota tidak menjawab. Coba lagi setelah online.",
+    "it": "L'Hermes di un membro non ha risposto. Riprova quando sarà online.",
+    "ja": "メンバーのHermesが応答しませんでした。オンラインになってから、もう一度お試しください。",
+    "ko": "멤버의 Hermes가 응답하지 않았어요. 온라인 상태가 되면 다시 시도하세요.",
+    "pl": "Hermes jednego z uczestników nie odpowiedział. Spróbuj ponownie, gdy będzie online.",
+    "pt-BR": "O Hermes de um membro não respondeu. Tente novamente quando ele estiver online.",
+    "ru": "Hermes одного из участников не ответил. Повторите попытку, когда он будет в сети.",
+    "tr": "Bir üyenin Hermes'i yanıt vermedi. Çevrimiçi olduğunda tekrar dene.",
+    "zh-Hans": "某位成员的 Hermes 没有响应。请等它上线后再试。",
+    "zh-Hant": "某位成員的 Hermes 沒有回應。請等它上線後再試。"
+  },
   "A bot that joins reads the purpose, notes and recent messages on its first turn. The room shows who joined or left.": {
     "de": "Ein Bot, der beitritt, liest bei seinem ersten Zug den Zweck, die Notizen und die letzten Nachrichten. Der Raum zeigt, wer beigetreten ist oder ihn verlassen hat.",
     "es": "Un bot que se une lee el propósito, las notas y los mensajes recientes en su primer turno. La sala muestra quién se unió o se fue.",
