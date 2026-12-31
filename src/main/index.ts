@@ -47,6 +47,7 @@ import {
   type AppIconChoice,
   type HotkeyName,
   type PcRequest,
+  SPEAK_STREAM_SOCKET_PATH,
   TRANSCRIBE_SOCKET_PATH
 } from '../shared/ipc'
 import { probeHost, sameCertificateAddress } from './auth'
@@ -107,6 +108,7 @@ import { readOpenChatWindows, writeOpenChatWindows } from './reopenChatWindows'
 import { dueNow, forNextLaunch, keptChat, type ReopenEntry } from '../shared/reopenChatWindows'
 import type { WindowPlace } from '../shared/windowPlaces'
 import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
+import { pickScreenshot, pixelsOf, withWindowAside } from './screenshotPick'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { CallNotices, callNoticeFrom } from './callNotice'
@@ -148,6 +150,7 @@ import {
   themeChoice
 } from './settings'
 import { lockKind, promptUnlock } from './appLock'
+import { followInterfaceSize, interfaceSize, setInterfaceSize } from './interfaceSize'
 import { applyGraphicsChoice, currentGraphics, restartApp, setGraphics, watchGraphics } from './graphics'
 import { declineDeviceReports, deviceReports, sendDeviceReports, watchDeviceReports, watchWindowFreezes } from './deviceReports'
 import type { WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
@@ -299,7 +302,7 @@ function aimQuickAsk(contents: Electron.WebContents, host: string | null): void 
   contents.send(IPC.statusChanged, host ? (keptHosts.connection(host)?.current() ?? ({ phase: 'connecting', url: host } satisfies ConnectionStatus)) : connection.current())
 }
 
-const quickAsk = new QuickAsk()
+const quickAsk = new QuickAsk(interfaceSize)
 /**
  * Popped-out pets (pets stage 2): a click asks the pet's bot in Quick Ask, on the main window's Hermes, whose bots
  * they are; a double click shows or hides the main window.
@@ -313,7 +316,10 @@ const petWindows = new PetWindows({
   mainWindow: () => mainWindow,
   tell: action => {
     if (action.what === 'needs' || action.what === 'open') showWindow()
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.petAction, action)
+    // Where a pet was let go is in the window's pixels; its page counts in its own (Interface size).
+    const size = interfaceSize()
+    const said = action.what === 'dock' && action.at ? { ...action, at: { x: action.at.x / size, y: action.at.y / size } } : action
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.petAction, said)
   },
   ask: profile => quickAsk.toggle(contents => aimQuickAsk(contents, null), profile),
   toggleApp: () => {
@@ -322,6 +328,7 @@ const petWindows = new PetWindows({
     else showWindow()
   },
   placesPath: petPlacesPath(),
+  interfaceSize,
   stroll: {
     now: () => Date.now(),
     random: Math.random,
@@ -355,6 +362,7 @@ const voiceControl = new VoiceControl({
     else void window.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'voice' })
   },
   calling: () => callOn(),
+  interfaceSize,
   key: () => hotkeys.voiceControl.accelerator,
   scroll: (text, window) => runVoiceScroll(text, window, windowInFront(process.pid, BrowserWindow.getFocusedWindow()?.getTitle() ?? null)),
   stopScroll: () => stopVoiceScroll(),
@@ -1072,6 +1080,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   store: hostStore,
   cloudGrant,
   createSocket,
+  appVersion: app.getVersion(),
   windowed: () => [...dashboardBrowsers.keys()],
   onChange: hosts => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -1120,6 +1129,7 @@ const connection = new Connection({
   // A dashboard removed from this computer takes its bots' browsers with it: signed out, storage emptied (desktop#1202).
   forgetBrowsers: url => sharedBrowser.browser.forgetHost(url).catch(() => undefined),
   createSocket,
+  appVersion: app.getVersion(),
   onStatus: status => {
     const before = shownHost
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
@@ -1662,6 +1672,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.graphics, () => currentGraphics())
   ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
   ipcMain.on(IPC.restartApp, () => restartApp())
+  ipcMain.handle(IPC.interfaceSize, () => interfaceSize())
+  ipcMain.handle(IPC.setInterfaceSize, (_event, value: unknown) => {
+    if (typeof value !== 'number') return interfaceSize()
+    const size = setInterfaceSize(value)
+    // The windows that are as big as what they show take the new size too.
+    quickAsk.resized()
+    voiceControl.resized()
+    petWindows.resized()
+    send(IPC.interfaceSizeChanged, size)
+    return size
+  })
   ipcMain.on(IPC.openChat, (event, chat: OpenChatRequest) => {
     if (!chat || typeof chat !== 'object') return
     quickAsk.hide()
@@ -2002,7 +2023,11 @@ function registerIpc(): void {
   // Signing in, out and switching are the main window's: a dashboard window stays on its own Hermes.
   const mainOnly = { ok: false, error: t('Only Conduit’s main window can do that.') }
   ipcMain.handle(IPC.signIn, (event, request: SignInRequest) => (dashboardPages.has(event.sender.id) ? mainOnly : connection.signIn(request)))
-  ipcMain.handle(IPC.cancelSignIn, event => (dashboardPages.has(event.sender.id) ? undefined : connection.cancelSignIn()))
+  ipcMain.handle(IPC.cancelSignIn, (event, attemptId: unknown, waitingOnly: unknown) => {
+    if (!dashboardPages.has(event.sender.id) && typeof attemptId === 'string' && attemptId && typeof waitingOnly === 'boolean') {
+      connection.cancelSignIn(attemptId, waitingOnly)
+    }
+  })
   ipcMain.handle(IPC.cloudStatus, (event, read?: boolean) => (dashboardPages.has(event.sender.id) ? mainOnly : cloudResult(() => (read === false ? Promise.resolve({ signedIn: hermesCloud.signedIn }) : hermesCloud.status()))))
   ipcMain.handle(IPC.cloudSignIn, event => (dashboardPages.has(event.sender.id) ? mainOnly : cloudResult(() => hermesCloud.signIn())))
   ipcMain.handle(IPC.cloudCancelSignIn, event => (dashboardPages.has(event.sender.id) ? undefined : hermesCloud.cancelSignIn()))
@@ -2178,7 +2203,9 @@ function registerIpc(): void {
       // The callback comes once the menu closes, after a click's handler ran.
       // From the keyboard, at the link rather than wherever the pointer is.
       const point = at as { x?: unknown; y?: unknown } | null
-      const place = point && typeof point.x === 'number' && typeof point.y === 'number' ? { x: Math.round(point.x), y: Math.round(point.y) } : {}
+      // The page's point, in the window's pixels (Interface size).
+      const size = event.sender.getZoomFactor() || 1
+      const place = point && typeof point.x === 'number' && typeof point.y === 'number' ? { x: Math.round(point.x * size), y: Math.round(point.y * size) } : {}
       menu.popup({ window: owner, ...place, callback: () => resolve(chosen) })
     })
   })
@@ -2509,7 +2536,7 @@ function registerIpc(): void {
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
   const liveUplinks = new Map<string, LiveUplink>()
-  /** The live dictation sockets' keepalive pings (liveKeepalive.ts). */
+  /** The live dictation and streamed speech sockets' keepalive pings (liveKeepalive.ts). */
   const liveKeepalives = new Map<string, Keepalive>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
   const binaryFrame = (data: unknown): Uint8Array =>
@@ -2585,7 +2612,7 @@ function registerIpc(): void {
       socket.close(STALLED_CLOSE_CODE, STALLED_REASON)
       report({ id, type: 'close', code: STALLED_CLOSE_CODE, reason: STALLED_REASON })
     })
-    // A path that died without a close: the dictation hears it closed and uploads its recording.
+    // A path that died without a close: the dictation hears it closed and uploads its recording, a spoken reply ends.
     if (pinged) liveKeepalives.set(id, keepAlive(socket as unknown as Pingable, () => liveStalls.get(id)?.()))
     return id
   }
@@ -2605,7 +2632,9 @@ function registerIpc(): void {
         endSocket(socket, PAGE_RELOADED)
         throw hostNotShown()
       }
-      return { ok: true, id: keepLive(event.sender, socket, false, path === TRANSCRIBE_SOCKET_PATH) }
+      // Hermes' speech comes back as binary PCM. Both of its voice sockets can go quiet for a while, so they're pinged.
+      const speech = path === SPEAK_STREAM_SOCKET_PATH
+      return { ok: true, id: keepLive(event.sender, socket, speech, speech || path === TRANSCRIBE_SOCKET_PATH) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -2619,6 +2648,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pageServed, (_event, url: unknown) => pageServed(url))
   // From the window that asks: a call's screenshot steps the main window aside, Quick ask's steps itself aside.
   ipcMain.handle(IPC.screenshot, event => captureScreen(BrowserWindow.fromWebContents(event.sender) ?? mainWindow))
+  ipcMain.handle(IPC.pickScreenshot, event => pickScreenshot(BrowserWindow.fromWebContents(event.sender) ?? mainWindow, dockPresence))
   ipcMain.handle(IPC.liveOpenMinted, async (event, path: unknown) => {
     if (typeof path !== 'string' || !LIVE_TOKEN_PATHS.some(allowed => path === allowed || path.startsWith(`${allowed}?`)))
       return { ok: false, error: 'Not a live token route.' }
@@ -2738,6 +2768,7 @@ if (!app.requestSingleInstanceLock()) {
     setLanguage(resolvedLanguage())
     chooseTheme(themeChoice(), false)
     watchNewWindows()
+    followInterfaceSize()
     // Every window's text gets the right-click menu: the main window, chat windows, Quick Ask, Bot's Screen.
     app.on('web-contents-created', (_event, contents) => {
       watchEditMenu(contents)
@@ -2939,28 +2970,13 @@ function macMenu(): Menu {
  */
 async function captureScreen(win: BrowserWindow | null): Promise<string | null> {
   const display = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
-  const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
-  const shown = !!win && win.isVisible() && !win.isMinimized()
   try {
-    if (shown) {
-      dockPresence?.hold()
-      win!.hide()
-      await new Promise(resolve => setTimeout(resolve, 300))
-    }
-    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
-    const source = sources.find(s => s.display_id === String(display.id)) ?? sources[0]
-    if (!source || source.thumbnail.isEmpty()) return null
-    return source.thumbnail.toDataURL()
+    return await withWindowAside(win, dockPresence, async () => {
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: pixelsOf(display) })
+      const source = sources.find(s => s.display_id === String(display.id)) ?? sources[0]
+      return !source || source.thumbnail.isEmpty() ? null : source.thumbnail.toDataURL()
+    })
   } catch {
     return null
-  } finally {
-    if (shown) {
-      // A chat or screen window closed during the capture is gone; the hold goes back either way.
-      if (!win!.isDestroyed()) {
-        win!.show()
-        win!.focus()
-      }
-      dockPresence?.release()
-    }
   }
 }

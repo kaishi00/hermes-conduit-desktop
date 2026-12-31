@@ -67,6 +67,8 @@ export const KEPT_WRITE_PATHS: readonly string[] = [
   '/api/plugins/conduit_push/feeds',
   '/api/plugins/conduit_push/profiles/plugin',
   '/api/plugins/conduit_push/pc/',
+  // Its Bot Chats and group chats read here are read on the user's other devices (hermes-conduit issue 5584).
+  '/api/plugins/conduit_push/bots/read',
   // A call ringing on another combined dashboard is answered and declined through its own connection (desktop#1237).
   '/api/plugins/conduit_push/calls/presence',
   '/api/plugins/conduit_push/calls/outcomes'
@@ -228,6 +230,8 @@ export interface KeptHostsDeps {
   /** A Hermes Cloud agent's next grant (connection.ts's cloudGrant). */
   cloudGrant?: (agent: string, url: string) => Promise<OidcGrant>
   createSocket: SocketFactory
+  /** This app's version, as Connection's. */
+  appVersion?: string
   onChange: (hosts: KeptHost[]) => void
   /** The hosts with a dashboard window of their own (main/dashboardWindows.ts), kept whether combined or not. */
   windowed?: () => readonly string[]
@@ -379,6 +383,7 @@ export class KeptHosts {
       oidcStore: store,
       cloudGrant: this.deps.cloudGrant,
       createSocket: this.deps.createSocket,
+      appVersion: this.deps.appVersion,
       onStatus: status => {
         const kept = this.kept.get(url)
         // One handed over to a switch, or stopped, says nothing more.

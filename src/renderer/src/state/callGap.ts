@@ -98,9 +98,12 @@ export function mediaGapRecorder(stream: MediaStream): GapRecorder | null {
 
 /** Hermes' words for a recording, or null for none, a failure, or a wait past GAP_TRANSCRIPTION_WAIT_MS. */
 export async function hermesGapWords(blob: Blob, profile?: string): Promise<string | null> {
+  // A recording can become unreadable. The call still needs its no-words reply to finish rejoining.
+  const audio = await blobToBase64(blob).catch(() => null)
+  if (audio === null) return null
   // Once the call stops waiting, the transcription ends in main too, instead of running to its own timeout.
   const stop = new AbortController()
-  const words = transcribe(await blobToBase64(blob), blob.type || 'audio/webm', profile, stop.signal).then(
+  const words = transcribe(audio, blob.type || 'audio/webm', profile, stop.signal).then(
     text => text.trim() || null,
     () => null
   )
@@ -178,7 +181,8 @@ export class CallGap {
     this.inFlight += 1
     const run = (async () => {
       try {
-        const blob = recorder ? await recorder.stop() : null
+        // A recorder that fails to stop has no words: the call still has to finish rejoining.
+        const blob = recorder ? await recorder.stop().catch(() => null) : null
         const words = blob ? await this.words(blob, this.profile) : null
         await earlier
         const carried = this.carried

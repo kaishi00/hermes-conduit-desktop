@@ -69,7 +69,8 @@ import { chatFinder, delegatedRead, delegatedSearch, findChatMarker, readChatMar
 import { JOB_STARTED, VoiceJobs, asksForBackground, jobFollowUpMarker, type VoiceJob } from '../state/voiceJobs'
 import { reportPrompt, type ChatReport } from '../state/chatReports'
 import { GptLiveAnswers, playbackAvailable } from '../state/gptLiveAnswers'
-import { asksToEndCall, HandedOverWords, LeaveTaking, mayGoOnToHangUp, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { asksToEndCall, GOODBYE_HELD, HandedOverWords, LeaveTaking, mayGoOnToHangUp, NOT_ENDED, startsAHangUp, tailEndsCall } from '../state/endCall'
+import { KeptWords } from '../state/keptWords'
 import { DELEGATION_CLAIM_NOTE, isLookupDelegation, LiveWorkClaim } from '../state/liveWorkClaim'
 import type { WorkstreamSendResult } from '../state/workstreamCall'
 import { CallCards } from './CallCards'
@@ -101,8 +102,8 @@ interface Props {
   sideChatId?: string | null
   /** The chat the call's requests run in: its side chat once that is made (null before), else the chat. */
   requestChatId?: string | null
-  /** Sends a request as the chat's next message. */
-  onSay: (text: string) => Promise<boolean>
+  /** Sends a request as the chat's next message; `contextLeft` is called when the words went without the context sent with them, or without `lines` of it. */
+  onSay: (text: string, contextLeft?: (lines?: string[]) => void) => Promise<boolean>
   /** A reply is running in the chat. */
   running: boolean
   /** Counts the chat's finished turns: the next one after a send is its reply. */
@@ -288,8 +289,10 @@ export function GptLiveCall({
   const lineId = useRef(0)
   // The user's words since the last delegation: finished turns, and the one still being said.
   const words = useRef({ done: '', open: '' })
+  // And what the next request brings from the conversation: what Hermes hasn't got.
+  const kept = useRef(new KeptWords())
   // Requests for Hermes, one at a time in the chat.
-  const queue = useRef<{ id: string; request: string }[]>([])
+  const queue = useRef<{ id: string; request: string; refused: () => void; leftBehind: (lines?: string[]) => void }[]>([])
   const active = useRef<{ id: string; from: number; at: number; started: boolean } | null>(null)
   /** The finished-turn count while a turn the call didn't start was running: until the count moves past it, that turn's end is still to be counted. */
   const uncounted = useRef<number | null>(null)
@@ -510,7 +513,7 @@ export function GptLiveCall({
   // Handoffs made while the user's words so far would end the call: only the whole utterance says whether they do
   // ("Hang up… the laundry"), and GPT-Live hands over before the last words are written.
   const heldHandoffs = useRef<{ id: string; text: string }[]>([])
-  /** They said goodbye after a request, in a later drop: the call ends once the model is done with the request. */
+  /** They said goodbye after a request made in a drop: the call ends once the model is done with the request. */
   const leaving = useRef(new LeaveTaking(() => !ended.current && endCall(), () => claim.current.isWaiting))
   const heldTimer = useRef(0)
   const clearHeld = () => {
@@ -522,6 +525,14 @@ export function GptLiveCall({
     clearHeld()
     for (const { id, text } of waiting) delegate(id, text, true, undefined, true)
   }
+  /** Said goodbye: at once, or once the model is done with what they asked for in a drop (hermes-conduit#5552). */
+  const sayGoodbye = () => {
+    if (!leaving.current.goodbye()) endCall()
+  }
+  const holdEnd = (id: string) => {
+    append((leaving.current.isWriting ? NOT_ENDED : GOODBYE_HELD).message, 'commentary', id)
+    leaving.current.told(id)
+  }
   const holdForWords = (id: string, text: string) => {
     // Another handoff in the same turn joins the wait, never extends it.
     if (heldHandoffs.current.push({ id, text }) > 1) return
@@ -530,7 +541,9 @@ export function GptLiveCall({
       const said = words.current.open.trim()
       if (!asksToEndCall(said)) return passHeld()
       keep('user', said)
-      endCall()
+      words.current.open = ''
+      sayGoodbye()
+      passHeld()
     }, REST_OF_WORDS_MS)
   }
 
@@ -578,7 +591,13 @@ export function GptLiveCall({
       if (current() && !request.started) unconfirmed()
     }, SEND_STALL_MS)
     void reportGptLiveAdmission(
-      () => live.current.onSay(next.request), current,
+      async () => {
+        const sent = await live.current.onSay(next.request, next.leftBehind)
+        // The chat didn't take it, however late it says so: if they ask again, their words go too.
+        if (sent === false) next.refused()
+        return sent
+      },
+      current,
       () => append(SENT_TO_CHAT, 'commentary', next.id), unconfirmed
     )
   }
@@ -614,7 +633,9 @@ export function GptLiveCall({
   const delegate = (id: string, text: string, answers = true, reserved?: string, whole = false) => {
     // The call is closing, or the model closes it: neither is a request, whatever the user's words were taken by.
     if (ending.current) return
-    if (isEndCall(text)) return endCall()
+    if (isEndCall(text)) return leaving.current.modelEnds(id, words.current.open) ? holdEnd(id) : endCall()
+    // The goodbye itself, handed over while the call stays for what they asked for in a drop.
+    if (leaving.current.stays && asksToEndCall(text)) return holdEnd(id)
     const open = words.current.open.trim()
     // The GA events close the user's turn before a handoff, so its words are all in.
     const unfinished = !whole && !reserved && open && dialect.current !== 'ga'
@@ -658,9 +679,12 @@ export function GptLiveCall({
       void answering.then(result => !ended.current && append(result.next_question ?? result.message ?? result.error ?? '', 'speakable', id))
       return
     }
+    // Conduit answers these itself, so Hermes never gets what the user said with them: the next request brings it.
+    const keepSaid = () => kept.current.keep(said)
     // "Mode: ask first" / "Mode: send directly": asking first for this call.
     const mode = askFirst.current.mode(id, text)
     if (mode) {
+      keepSaid()
       setAsking(askFirst.current.on)
       return carryOut(mode)
     }
@@ -680,12 +704,14 @@ export function GptLiveCall({
           .then(result => !ended.current && append(`[${result.message}]`, 'commentary', id))
         return
       }
+      keepSaid()
       void callbacks.current?.request(scope).then(result => !ended.current && append(result.message, 'speakable', id))
       return
     }
     // Finding and reading the user's earlier chats, answered here.
     const lookFor = findChatMarker(text)
     if (lookFor !== null) {
+      keepSaid()
       const turn = delegatedTurn.current.generation
       void finder.current.find(lookFor).then(result => {
         if (ended.current) return
@@ -696,6 +722,7 @@ export function GptLiveCall({
     }
     const number = readChatMarker(text)
     if (number !== null) {
+      keepSaid()
       void finder.current.read(number).then(result => !ended.current && append(delegatedRead(result), 'speakable', id))
       return
     }
@@ -705,10 +732,12 @@ export function GptLiveCall({
       const addition = /^\s*add\s+to\s+/i.test(text) || directedJobChange(said, followUp.jobId, true)
       if (!directedJobChange(said, followUp.jobId, addition)) {
         trace.current?.step('Job change withheld: no directed request')
+        keepSaid()
         append('[No change sent. Ask which job the user wants to change.]', 'commentary', id)
         return
       }
       void jobs.current?.followUp(followUp.jobId, said, addition).then(result => {
+        if (result.status === 'error' || result.status === 'not_sent') keepSaid()
         // Taken in: quiet, as the started notes, since GPT-Live acknowledged before delegating (issue 2041).
         if (!ended.current) append(`[${result.message ?? result.error ?? ''}]`, result.status === 'sent' ? 'commentary' : 'speakable', id)
       })
@@ -717,11 +746,13 @@ export function GptLiveCall({
     // "Health: {...}", "Browser: {...}": what the user's phone lets this call read and the browser beside the chat, answered here, never a Hermes job.
     const marked = markedPhoneRead(text, phoneRef.current.tools)
     if (marked) {
+      keepSaid()
       const reply = marked.tool.name === CALL_BROWSER ? delegatedBrowserReply : delegatedPhoneReply
       void callToolTyped(profile, 'gpt-live', marked.tool, marked.args, browserRef.current).then(result => !ended.current && append(reply(result), 'commentary', id))
       return
     }
     if (isReadBack(text)) {
+      keepSaid()
       const read = readBack(live.current.lastReply)
       if (!read) append(NOTHING_TO_READ, 'speakable', id)
       else {
@@ -767,11 +798,13 @@ export function GptLiveCall({
 
   // A request that goes to Hermes now: a background job's result, or the chat's reply, comes on its delegation.
   const go = (id: string, request: string, background: boolean) => {
+    const { text, refused, leftBehind } = kept.current.take(request, record.current.filter(turn => turn.role !== 'user' || !asksToEndCall(turn.text)))
     const run = () => {
       trace.current?.step(background ? 'Background job admitted' : 'Chat request queued')
       if (background) {
-        void jobs.current?.start(request).then(result => {
+        void jobs.current?.start(text).then(result => {
           if (ended.current) return
+          if (result.status === 'error' && result.delivery !== 'unknown') refused()
           if (result.status === 'started' && result.job_id) {
             jobDelegations.current.set(result.job_id, id)
             append(JOB_STARTED, 'commentary', id)
@@ -779,18 +812,22 @@ export function GptLiveCall({
         })
         return
       }
-      queue.current.push({ id, request })
+      queue.current.push({ id, request: text, refused, leftBehind })
       if (active.current || live.current.running) append(WAITING_FOR_CHAT, 'commentary', id)
       pump()
     }
     const send = live.current.sendToCallWorkstream
     if (!send) return run()
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
-    void send(request).then(routed => {
+    void send(text).then(routed => {
       if (ended.current) return
       if (routed) {
         // Not passed on (busy, unreachable): the user's retry isn't "already sent".
-        if (!routed.passedOn) askFirst.current.unsent()
+        if (!routed.passedOn) {
+          askFirst.current.unsent()
+          refused()
+        } else if (routed.leftContext) leftBehind()
+        else if (routed.leftLines) leftBehind(routed.leftLines)
         append(routed.message, 'speakable', id)
         return
       }
@@ -822,6 +859,7 @@ export function GptLiveCall({
   // `at`: where the drop happened, for words Hermes gives back after the new session already heard a turn: they're
   // placed there in the saved turns and in the next request, so the order stays the one the user spoke in.
   const userFinished = (text: string, open = '', at: { turns: number; done: number } | null = null, before: string | null = null) => {
+    const was = words.current
     if (at) {
       const said = text.trim()
       const done = words.current.done
@@ -839,8 +877,12 @@ export function GptLiveCall({
     if (ending.current) return
     // Ahead of everything the words could answer or ask for.
     if (before !== null ? tailEndsCall(text, before) : asksToEndCall(text)) {
-      words.current = { done: '', open: '' }
-      return endCall()
+      if (at) {
+        if (!leaving.current.goodbyeInDrop()) endCall()
+      } else sayGoodbye()
+      // What they asked for before it is still to be handed over; the goodbye never is.
+      words.current = ending.current ? { done: '', open: '' } : { done: was.done, open: at ? was.open : '' }
+      return
     }
     claim.current.heard(text, { answering: live.current.requests.length > 0 })
     // With a request held, these words may be the answer: then they're spent on it.
@@ -867,21 +909,28 @@ export function GptLiveCall({
           const rejoin = (said: string | null, last: string | null = said) => {
             if (ended.current) return
             // Dropped again while Hermes transcribed: the words go with the next rejoin.
-            if (pc.current !== session) return void (said && gap.current.carry(said))
+            if (pc.current !== session) {
+              leaving.current.dropped()
+              return void (said && gap.current.carry(said))
+            }
+            const goodbye = asksToEndCall(said ?? '')
             // The words said meanwhile are the user's finished turn: a request, a goodbye or an answer, as if heard live.
             if (said) {
               closeLine('user', said)
               userFinished(said, words.current.open, gapAt.current)
-              if (asksToEndCall(last ?? '')) leaving.current.start()
-              else leaving.current.cancel()
-            } else leaving.current.resume()
+              if (!goodbye) leaving.current.came(last, asksToEndCall(last ?? ''))
+            } else leaving.current.nothing()
             gapAt.current = null
             // They asked to hang up while it was down: no word that the call is back.
             if (ending.current) return
-            const told = append(said ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
+            const told = append(said && !goodbye ? rejoinNoteWith(gapNote(said)) : REJOIN_NOTE, 'speakable', null)
+            if (told && said && !goodbye) leaving.current.gave()
+            // The model was cut off over an earlier request, and this session has yet to say anything.
+            else if (goodbye) leaving.current.modelSpeaks()
             trace.current?.step(told ? `Reconnected: rejoin note sent${said ? ' with the words said meanwhile' : ''}` : 'Reconnected: rejoin note not sent')
             for (const [text, channelName, delegationId] of held.current.splice(0)) append(text, channelName, delegationId)
           }
+          leaving.current.written()
           // Nothing was recorded: the note goes now, without waiting on a transcription.
           if (gap.current.pending) void gap.current.finish().then(said => rejoin(said, gap.current.last))
           else rejoin(null)
@@ -900,7 +949,7 @@ export function GptLiveCall({
         return
       case 'input':
         heard.current = true
-        leaving.current.cancel()
+        if (event.text.trim()) leaving.current.heard(event.text)
         handedOver.current.heard()
         // The delegated turn's late words went with it: shown and saved, never the next request's.
         if (!delegatedTurn.current.input(dialect.current)) {
@@ -925,13 +974,16 @@ export function GptLiveCall({
           closeLine('user', event.transcript)
           const final = event.transcript.trim() || words.current.open.trim()
           // A turn can come whole, with no pieces before it.
-          if (final) leaving.current.cancel()
+          if (final) leaving.current.finished(final)
           const retry = delegatedTurn.current.retry(final)
           const before = handedOver.current.finish()
           if (delegatedTurn.current.userDone()) {
             keepDelegated(event.transcript)
             // The handoff took only the start of a goodbye, or the user said one right after it.
-            if (before !== null ? tailEndsCall(event.transcript, before) : asksToEndCall(lastHeard.current?.raw ?? '')) endCall()
+            if (before !== null ? tailEndsCall(event.transcript, before) : asksToEndCall(lastHeard.current?.raw ?? '')) {
+              sayGoodbye()
+              passHeld()
+            }
           } else {
             userFinished(final, '', null, before)
             passHeld()

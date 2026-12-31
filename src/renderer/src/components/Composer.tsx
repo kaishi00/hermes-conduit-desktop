@@ -32,6 +32,7 @@ import { gatewaySource, usePicture } from './Picture'
 import { appendWorkspacePaths, droppedWorkspaceReference, isWorkspaceDrag, type WorkspaceReference } from '../state/workspaceReferences'
 import { replySpeedLabel, replySpeedSpoken } from '../state/replySpeeds'
 import type { ComposerReplySpeed } from '../state/useReplySpeeds'
+import { ScreenshotButton } from './ScreenshotButton'
 import { Spinner } from './Spinner'
 import { glyphs, sendKeys, stopKeys, voiceSendKey } from '../state/shortcuts'
 import { RECORD_EVENT, sendsVoice } from '../state/recordKey'
@@ -487,12 +488,30 @@ export function Composer({
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
 
-  useEffect(() => {
+  // Tall enough for its lines, up to the most app.css gives it at any text size. Chromium gives scrollHeight and
+  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
+  const fitField = useRef(() => {
     const el = area.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
-  }, [text])
+    el.style.height = `${el.scrollHeight}px`
+  })
+  useEffect(() => fitField.current(), [text])
+  // Another text size, or a pane of another width, wraps the lines anew.
+  useEffect(() => {
+    const el = area.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitField.current()
+      // Someone typing at the end of a draft that outgrew its box still sees where they are.
+      if (document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
 
   async function stage(files: File[]) {
     if (!files.length) return
@@ -567,6 +586,21 @@ export function Composer({
     window.addEventListener('dragend', clear)
     return () => window.removeEventListener('dragend', clear)
   }, [draggingReference])
+
+  /** Where a screenshot started now goes: this draft, wherever it is by the time the picture is taken. */
+  function screenshotForDraft() {
+    const asked = storeKey
+    return (picture: File) => {
+      const key = followKey(asked)
+      if (held.current.mounted && held.current.storeKey === key) return void stageRef.current([picture])
+      // Another chat is on screen by now: the picture waits in the draft it was taken for.
+      if (picture.size > attachmentLimitBytes()) return setNotice(tooLargeMessage([picture.name]))
+      void stageFile(picture, crypto.randomUUID()).then(
+        staged => composerDrafts.giveBack(key, { text: '', attachments: [staged], quotes: [] }),
+        () => setNotice(t("Couldn't read {names}.", { names: picture.name }))
+      )
+    }
+  }
 
   // Files dropped on the chat around the composer attach too.
   const stageRef = useRef(stage)
@@ -900,6 +934,9 @@ export function Composer({
   busyOfferedRef.current = busyOffered
   // What a plain send does here. Files wait their turn unless they can stop the reply.
   const plainMode: BusyMode | undefined = busyOffered || (hasFiles && !!chooseBusyMode && running && canSend) ? (hasFiles && !(filesInterrupt && busyMode === 'interrupt') ? 'queue' : busyMode) : undefined
+  const hint = plainMode ? `${t('Sends as {mode}', { mode: busyModeName(plainMode) })} · ${t('Esc stops')}` : running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')
+  // Its words change with the draft while a bot works, and a longer one pushed Send out of the box.
+  useLayoutEffect(fold, [fold, hint])
   // Hermes pauses the chat's goal for words the running turn takes in, steered or redirected (`pause_interrupted_goal`,
   // Hermes 1.0.8+; an older one doesn't, hence "can"). Queued words, and files, run as a turn of their own and the goal
   // goes on after it. `hermes dashboard` (no `filesInterrupt`) never pauses it.
@@ -1196,9 +1233,11 @@ export function Composer({
   /**
    * The recording as a voice message: the audio as a file, and what Hermes heard as the prompt. It goes to this chat as
    * Send is clicked, with the words following once Hermes has heard them, so a chat opened meanwhile never gets it.
-   * With a reply running, During a response decides, as for typed words (useChat.ts send).
+   * With a reply running, During a response decides, as for typed words (useChat.ts send). The files attached here go
+   * with it, as they do with typed words (hermes-conduit 5631).
    */
   async function sendVoice() {
+    const files = attachments
     const recording = await recorder.stop()
     if (!recording) return
     setTranscribing(true)
@@ -1244,7 +1283,8 @@ export function Composer({
           .then(settle)
       }
       wordsOut = true
-      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words, arrival: { live, hear, wrote: settle } } })).then(
+      setAttachments(current => current.filter(a => !files.includes(a)))
+      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file, ...files], { voiceWords: { seconds: recording.duration, words, arrival: { live, hear, wrote: settle } } })).then(
         outcome => !sendDidNotGo(outcome),
         error => {
           console.error('[composer] a voice message’s send failed', error)
@@ -1263,7 +1303,7 @@ export function Composer({
         const noted = noteSent(out.key, heard)
         const sent = await went
         if (noted && !sent) forgetSent(out.key, heard)
-        if (!sent) composerDrafts.giveBack(out.key, { text: heard, attachments: [file], quotes: [] })
+        if (!sent) composerDrafts.giveBack(out.key, { text: heard, attachments: [file, ...files], quotes: [] })
         outSends.current.delete(out)
       })
       setNotice(null)
@@ -1659,7 +1699,11 @@ export function Composer({
             <span>{t('Compressing…')}</span>
           </div>
         ) : null}
-        {notice ? <div className="composer-notice">{notice}</div> : null}
+        {notice ? (
+          <div className="composer-notice" role="alert">
+            {notice}
+          </div>
+        ) : null}
         {pausesGoal ? (
           <div className="composer-notice dictation-clip" role="status">
             <span>{t('Sent now, this message can pause the goal. Queue it to keep the goal going.')}</span>
@@ -1789,7 +1833,9 @@ export function Composer({
                 >
                   {screenshot.capturing ? <Spinner /> : <Icon name="image" />}
                 </button>
-              ) : null}
+              ) : (
+                <ScreenshotButton className="attach" disabled={disabled} onStart={screenshotForDraft} onFailed={setNotice} />
+              )}
             </>
           ) : null}
           <PluginAttachButtons
@@ -1986,7 +2032,7 @@ export function Composer({
             </span>
           ) : null}
           <PluginComposerSlot slot="actions" />
-          <span className="hint">{plainMode ? `${t('Sends as {mode}', { mode: busyModeName(plainMode) })} · ${t('Esc stops')}` : running ? t('Esc stops') : enterSends ? t('Enter sends · Shift Enter new line') : onMac() ? t('⌘ Enter sends · Enter new line') : t('Ctrl Enter sends · Enter new line')}</span>
+          <span className="hint">{hint}</span>
           {running && !hasContent && !dictating ? (
             <button className="send stop" aria-label={t('Stop')} title={t('Stop')} data-tip-keys={stopKeys(onMac()).join(' ')} onClick={onStop}>
               <Icon name="stop" />

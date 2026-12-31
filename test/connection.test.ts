@@ -104,6 +104,7 @@ function harness(opts: { reply?: (path: string, cookie: string) => Response | Pr
     onStatus: s => statuses.push(s),
     onEvent: opts.onEvent ?? (() => undefined),
     onRequests: list => requests.push(list),
+    appVersion: '1.2.7',
     ...(opts.forgetBrowsers ? { forgetBrowsers: opts.forgetBrowsers } : {}),
     ...(opts.deviceClosed ? { deviceClosed: opts.deviceClosed } : {}),
     ...(opts.windowRequest ? { windowRequest: opts.windowRequest } : {}),
@@ -661,6 +662,16 @@ describe('the connection', () => {
     expect(h.saved()).toMatchObject({ url: 'https://hermes.example.com', method: 'password', password: 'pw', cookies: { hermes_session: 's1' } })
     // It says it answers server requests, as Hermes' own clients do.
     expect(h.sockets[0]!.sent.some(f => f.includes('client.capabilities'))).toBe(true)
+  })
+
+  it('says it is Conduit on a computer, in a call of its own (issue 2671)', async () => {
+    for (const ready of [undefined, { resumed_handshake: true }]) {
+      const h = harness({ ready })
+      await h.connection.signIn({ url: 'https://hermes.example.com', method: 'password', username: 'eric', password: 'pw' })
+      const said = () => h.sockets[0]!.sent.map(f => JSON.parse(f) as { method: string; params?: object }).filter(f => f.method === 'client.capabilities' && 'client' in (f.params ?? {}))
+      await until(() => said().length > 0)
+      expect(said().map(f => f.params)).toEqual([{ client: { name: 'conduit-desktop', version: '1.2.7', kind: 'desktop' } }])
+    }
   })
 
   it('opens with client.hello on a Hermes that offers it, and with client.capabilities on the same socket when hello is refused', async () => {
@@ -2049,6 +2060,9 @@ describe('a dashboard signed in through the sign-in window', () => {
     // Live dictation's socket, Hermes' own, opens the same way (liveDictation.ts); other core routes don't.
     await h.connection.openSocket('/api/audio/transcribe-stream', { profile: 'furina' })
     expect(h.sockets[2]!.url).toBe('wss://hermes.example.com/api/audio/transcribe-stream?ticket=tk&profile=furina')
+    // So does Hermes' streamed speech, which a Classic call speaks with (hermesSpeechStream.ts).
+    await h.connection.openSocket('/api/audio/speak-stream', { profile: 'furina' })
+    expect(h.sockets[3]!.url).toBe('wss://hermes.example.com/api/audio/speak-stream?ticket=tk&profile=furina')
     await expect(h.connection.openSocket('/api/ws')).rejects.toThrow('Only plugin sockets can be opened.')
     await h.connection.http('GET', '/api/x')
     expect(h.seen.at(-1)!.headers.has('x-hermes-session-token')).toBe(false)

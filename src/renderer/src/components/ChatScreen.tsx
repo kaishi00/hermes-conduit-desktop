@@ -56,6 +56,7 @@ import { ControlDock } from './ControlDock'
 import { DockMotion } from './DockMotion'
 import { ChatQueueDock } from './ChatQueueDock'
 import { LiveWorkDock } from './LiveWorkDock'
+import { ChatCheckLine } from './ChatCheckLine'
 import { useLiveWork } from '../state/useLiveWork'
 import { ConnectionActionsContext } from './ConnectionCardView'
 import { useReplyFace } from './BotsHome'
@@ -285,7 +286,9 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     noteCorrection,
     removeNote,
     setFolder,
-    compressing
+    compressing,
+    check,
+    checkAgain
   } = useChat(request.fresh ? null : request.id, profile, status.sessionAuthority === true, connected, request.botChat === true, undefined, host, undefined, undefined, undefined, request.profile)
   // Hermes titles every Bot Chat "Bot Chat": a compacted one opened by an older id is still the bot's own (desktop#2586
   // leftovers). By the title Hermes gives as it opens, never the request's, which can be the chat's first message.
@@ -393,7 +396,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // Docked too, while it shows: the lists' activity times come from polls that can land after it's left.
   const shownItems = useTranscriptValue(transcriptStore, state => state.items.length)
   const seesBotChat = botChat && !!host && (!docked || dockedShown)
-  useSeesBotChat(seesBotChat ? host : undefined, seesBotChat ? (profile ?? 'default') : undefined, [shownItems, running])
+  useSeesBotChat(seesBotChat ? host : undefined, seesBotChat ? (profile ?? 'default') : undefined, !!shownSession, [shownItems, running], docked ? pageWatched : undefined)
 
   // The chat's id on its dashboard: a new chat's once Hermes has stored it.
   const chatId = request.fresh ? (chat.storedId ?? null) : (chat.storedId ?? request.id)
@@ -1307,6 +1310,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
               <LiveTranscript
                 coordinatorRows={workItem?.coordinatorRows}
                 store={transcriptStore}
+                check={check}
                 chatId={request.id || undefined}
                 switching={switching}
                 loading={loading}
@@ -1393,6 +1397,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
               </button>
             </div>
           ) : null}
+          {takeover ? null : <ChatCheckLine check={check} store={transcriptStore} connected={connected} elsewhere={liveWork?.running === true} onRetry={checkAgain} />}
           {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
           <LiveWorkDock work={liveWork} running={running} />
           <ChatQueueDock

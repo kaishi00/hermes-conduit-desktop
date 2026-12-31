@@ -110,13 +110,16 @@ afterEach(() => vi.useRealTimers())
 
 const baseProps = { profile: 'default', chatId: 'c1', items: [], onSay: () => {}, running: false, turnsDone: 0, lastReply: '', onEnd: () => {}, requestChatId: 'c1' }
 
+let shown: HTMLElement | null = null
 const mount = async () => {
   const path = '../src/renderer/src/components/LocalLiveCall.tsx'
   const mod = (await import(/* @vite-ignore */ path)) as Record<string, (props: unknown) => null>
-  const root = createRoot(document.createElement('div'))
+  const host = document.createElement('div')
+  shown = host
+  const root = createRoot(host)
   act(() => root.render(createElement(mod.LocalLiveCall as never, { ...baseProps })))
   for (let i = 0; i < 6; i++) await settle()
-  return { root }
+  return { root, host }
 }
 
 // The waits of LeaveTaking, short.
@@ -269,6 +272,245 @@ describe('a Local Live call that drops (desktop#1230)', () => {
       expect(muted).toBe(false)
       await quiet()
       expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+})
+
+// Notifier issue 2085: a server that says a line of its own as the call connects.
+describe("a Local Live call's readiness check", () => {
+  const phase = (host: HTMLElement) => host.querySelector('.voice-call')?.className.match(/phase-(\w+)/)?.[1]
+
+  it("waits for the server's ask past a line of its own, and plays the first reply though the check's never ended", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ type: 'session.updated' }, 'live-1'))
+    const marker = markerOf('live-1')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'response.done' }, 'live-1'))
+    expect(phase(host)).toBe('starting')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'conduit.turn', turn_id: 't1', text: marker }, 'live-1'))
+    expect(phase(host)).toBe('listening')
+    await hear(frame({ type: 'response.output_audio_transcript.delta', delta: 'stray' }, 'live-1'))
+    expect(host.textContent).not.toContain('stray')
+    await hear(frame({ type: 'response.created' }, 'live-1'))
+    await hear(frame({ type: 'response.output_audio_transcript.delta', delta: 'Hello there' }, 'live-1'))
+    expect(host.textContent).toContain('Hello there')
+    act(() => root.unmount())
+  })
+
+  it('fails when no ask comes soon after the server answered by itself', async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-1')))
+    act(() => void vi.advanceTimersByTime(2_900))
+    expect(phase(host)).toBe('starting')
+    act(() => void vi.advanceTimersByTime(200))
+    expect(phase(host)).toBe('failed')
+    expect(host.textContent).toContain('answered without asking Hermes')
+    act(() => root.unmount())
+  })
+
+  it("gives the check's own response longer than that to ask, as a cold server needs", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'response.created' }, 'live-1')))
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(phase(host)).toBe('starting')
+    act(() => root.unmount())
+  })
+
+  it("doesn't fail on the pause before it tries again, though the drop came as it waited for the ask", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await bringUp('live-1')
+    await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+    await hear({ type: 'open', id: 'live-2' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-2')))
+    act(() => listener?.(frame({ type: 'response.done' }, 'live-2')))
+    act(() => void vi.advanceTimersByTime(2_500))
+    act(() => listener?.({ type: 'close', id: 'live-2', code: 1006, reason: '' }))
+    act(() => void vi.advanceTimersByTime(800))
+    expect(phase(host)).toBe('reconnecting')
+    act(() => root.unmount())
+  })
+
+  it("keeps a new connection's check unheard when the old one's was answered seconds before", async () => {
+    const { root, host } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    vi.useFakeTimers()
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-1')))
+    act(() => listener?.(frame({ type: 'conduit.turn', turn_id: 't1', text: markerOf('live-1') }, 'live-1')))
+    expect(phase(host)).toBe('listening')
+    act(() => listener?.({ type: 'close', id: 'live-1', code: 1006, reason: '' }))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_500)))
+    act(() => listener?.({ type: 'open', id: 'live-2' }))
+    act(() => listener?.(frame({ type: 'session.updated' }, 'live-2')))
+    expect(markerOf('live-2')).toBeTruthy()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4_000)))
+    act(() => listener?.(frame({ type: 'response.created' }, 'live-2')))
+    act(() => listener?.(frame({ type: 'response.output_audio_transcript.delta', delta: 'stray' }, 'live-2')))
+    expect(host.textContent).not.toContain('stray')
+    act(() => root.unmount())
+  })
+})
+
+// hermes-conduit#5552: the call is back, but what they said in the drop is still being written when they say goodbye.
+describe('a Local Live call told goodbye while the words from a drop are still on their way', () => {
+  let said = 0
+  const setUp = async (id: string) => {
+    await bringUp(id)
+    await hear(frame({ type: 'response.done' }, id)) // the setup check's own
+  }
+  const drop = async (from: string, to: string) => {
+    await hear({ type: 'close', id: from, code: 1006, reason: '' })
+    await hear({ type: 'open', id: to })
+    await setUp(to)
+  }
+  const back = async () => {
+    holds = 1
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await setUp('live-1')
+    await drop('live-1', 'live-2')
+    expect(transcribed).toEqual(['audio/webm'])
+    return root
+  }
+  const wrote = async (words: string) => {
+    await act(async () => release?.(words))
+    for (let i = 0; i < 6; i++) await settle()
+  }
+  const says = (words: string, id = 'live-2') => hear(frame({ type: 'conversation.item.input_audio_transcription.completed', item_id: `u-${++said}`, transcript: words }, id))
+  const modelDone = (id = 'live-2') => hear(frame({ type: 'response.done' }, id))
+  const notes = (id = 'live-2') => sentTo(id).split('While the connection was down').length - 1
+
+  it('gives the model the request once, then ends the call', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(false)
+      await wrote('Book a table.')
+      expect(sentTo('live-2')).toContain('Book a table.')
+      expect(notes()).toBe(1)
+      expect(muted).toBe(false)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      expect(notes()).toBe(1)
+      act(() => root.unmount())
+    })
+  })
+
+  it('still waits for the request when they say goodbye again', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await wrote('Book a table.')
+      await says('Goodbye.')
+      await quiet()
+      expect(muted).toBe(false)
+      expect(notes()).toBe(1)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('keeps the request and the goodbye over another drop', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      const first = release
+      // Nothing more is said in the second drop.
+      answers = ['']
+      await hear({ type: 'close', id: 'live-2', code: 1006, reason: '' })
+      await act(async () => first?.('Book a table.'))
+      for (let i = 0; i < 6; i++) await settle()
+      await hear({ type: 'open', id: 'live-3' })
+      await setUp('live-3')
+      expect(notes('live-2')).toBe(0)
+      expect(sentTo('live-3')).toContain('Book a table.')
+      expect(notes('live-3')).toBe(1)
+      expect(muted).toBe(false)
+      await modelDone('live-3')
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('ends the call at once when no words came of it, and when nothing was on its way', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await modelDone()
+      expect(muted).toBe(false)
+      await wrote('')
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+    muted = false
+    opens = 0
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await setUp('live-1')
+    await says('Goodbye.', 'live-1')
+    await modelDone('live-1')
+    expect(muted).toBe(true)
+    act(() => root.unmount())
+  })
+
+  it('ends at once on the End button', async () => {
+    let ended = 0
+    baseProps.onEnd = () => void (ended += 1)
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      expect(ended).toBe(0)
+      await act(async () => shown!.querySelector<HTMLButtonElement>('button[aria-label="End call"]')!.click())
+      expect(ended).toBe(1)
+      act(() => root.unmount())
+    })
+    baseProps.onEnd = () => {}
+  })
+
+  it('keeps a request it was given when the next drop holds only a goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      // Cut off before it answered. "Goodbye." is all they say in the next drop.
+      answers = ['Goodbye.']
+      await drop('live-2', 'live-3')
+      expect(muted).toBe(false)
+      expect(sentTo('live-3')).not.toContain('Goodbye')
+      await modelDone('live-3')
+      await quiet()
+      expect(muted).toBe(true)
+      act(() => root.unmount())
+    })
+  })
+
+  it('stays on when they go on talking after the goodbye', async () => {
+    await withRecorder(async () => {
+      const root = await back()
+      await says('Goodbye.')
+      await says('Wait, one more thing.')
+      await wrote('Book a table.')
+      expect(notes()).toBe(1)
+      await modelDone()
+      await quiet()
+      expect(muted).toBe(false)
       act(() => root.unmount())
     })
   })

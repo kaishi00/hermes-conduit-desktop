@@ -88,6 +88,8 @@ export type CloudResult =
   | { ok: false; error: string; signedIn: boolean }
 
 export interface SignInRequest {
+  /** The form's interactive attempt, so leaving it can't cancel a later sign-in. Never saved. */
+  attemptId?: string
   url: string
   method: SignInMethod
   /** With `oidc`: the Hermes Cloud agent at `url`, signed in through the Hermes Cloud sign-in instead of its own page. */
@@ -344,6 +346,9 @@ export interface HotkeyState {
   registered: boolean
 }
 
+/** What the composer's Screenshot came to: a PNG data URL, called off, or a screen that can't be captured (no permission). */
+export type ScreenshotPick = { kind: 'taken'; url: string } | { kind: 'cancelled' } | { kind: 'failed' }
+
 export interface ConduitApi {
   platform: Platform
   /** The OS's own version ("27.0.0" on macOS 27): its window buttons' size follows it. */
@@ -404,6 +409,11 @@ export interface ConduitApi {
   graphics(): Promise<GraphicsState>
   setGraphics(on: boolean): Promise<GraphicsState>
   restartApp(): void
+  /** Settings › Appearance › Interface size (desktop issue 2664): one of INTERFACE_SIZES, for every window; null where there's no window to size (the website's demo). */
+  interfaceSize(): Promise<number | null>
+  setInterfaceSize(size: number): Promise<number | null>
+  /** The size picked in another window's Settings. */
+  onInterfaceSize(listener: (size: number) => void): () => void
   /** Asks for Touch ID or Windows Hello and, once given, opens the saved hosts. */
   unlock(): Promise<boolean>
   /** Crash and freeze reports kept on this computer, and those Conduit still asks about. */
@@ -593,7 +603,7 @@ export interface ConduitApi {
   saveChatExport(id: string, profile: string | undefined, title: string): Promise<string>
   /** `movedFrom`: the saved host that signed in again in its place, its address on the other scheme before (shared/hostAddress.ts). */
   signIn(request: SignInRequest): Promise<{ ok: true; movedFrom?: string } | { ok: false; error: string }>
-  cancelSignIn(): Promise<void>
+  cancelSignIn(attemptId: string, waitingOnly: boolean): Promise<void>
   /** Hermes Cloud: whether this computer is signed in to it, and the agents it reaches (none read when `read` is false). */
   cloudStatus(read?: boolean): Promise<CloudResult>
   /** Signs in to Hermes Cloud in the browser, then lists its agents. */
@@ -669,6 +679,8 @@ export interface ConduitApi {
   pageServed(url: string): Promise<boolean>
   /** The screen Conduit's window is on, as a PNG data URL, with the window out of the way; null when it can't be captured (no permission). */
   screenshot(): Promise<string | null>
+  /** The composer's Screenshot: Conduit's window steps aside while the user takes part of the screen or a window. */
+  pickScreenshot(): Promise<ScreenshotPick>
   liveOpenMinted(path: string): Promise<{ ok: true; id: string; model: string | null; voice: string | null; tokenPlan?: boolean } | { ok: false; error: string; code?: number }>
   liveSend(id: string, data: string | Uint8Array): void
   /** A bot's screen stream (`/api/display/ws`) on this sign-in, admitted by its `display.observe` ticket; its frames come binary on `onLive`. */
@@ -1234,6 +1246,9 @@ export const IPC = {
   graphics: 'conduit:graphics',
   setGraphics: 'conduit:set-graphics',
   restartApp: 'conduit:restart-app',
+  interfaceSize: 'conduit:interface-size',
+  setInterfaceSize: 'conduit:set-interface-size',
+  interfaceSizeChanged: 'conduit:interface-size-changed',
   unlock: 'conduit:unlock',
   wakeModels: 'conduit:wake-models',
   wakeDownload: 'conduit:wake-download',
@@ -1286,6 +1301,7 @@ export const IPC = {
   hostPageKey: 'conduit:host-page-key',
   pageServed: 'conduit:page-served',
   screenshot: 'conduit:screenshot',
+  pickScreenshot: 'conduit:pickScreenshot',
   liveSend: 'conduit:live-send',
   screenOpen: 'conduit:screen-open',
   liveClose: 'conduit:live-close',
@@ -1296,7 +1312,7 @@ export const IPC = {
 export type LiveSocketEvent =
   | { id: string; type: 'open' }
   | { id: string; type: 'message'; data: string }
-  /** A binary socket's frame (a bot's screen stream). */
+  /** A binary socket's frame (a bot's screen stream, Hermes' speech). */
   | { id: string; type: 'binary'; data: Uint8Array }
   | { id: string; type: 'close'; code: number; reason: string }
   | { id: string; type: 'error'; message: string }
@@ -1304,13 +1320,18 @@ export type LiveSocketEvent =
 /** Hermes' live speech to text, which every dictation streams to while it records (liveDictation.ts). */
 export const TRANSCRIBE_SOCKET_PATH = '/api/audio/transcribe-stream'
 
+/** Hermes' streamed speech, text in and PCM out, which speaks a Classic call's reply as it's written (hermesSpeechStream.ts). */
+export const SPEAK_STREAM_SOCKET_PATH = '/api/audio/speak-stream'
+
 /** The token routes whose minted socket the main process opens (Gemini Live's). */
 export const LIVE_TOKEN_PATHS = ['/api/plugins/conduit_push/gemini-live/token', '/api/plugins/conduit_push/qwen-live/token']
 
 /** Alibaba Cloud's realtime hosts, the only ones a Qwen Live credential is sent to (the phone's QwenLiveSocket.request). */
 const QWEN_HOSTS = ['.cn-beijing.maas.aliyuncs.com', '.ap-southeast-1.maas.aliyuncs.com']
-/** The Bailian (百炼) Token Plan's realtime host: the only one its plan key (`sk-sp-…`) is sent to. */
+/** The Bailian (百炼) Token Plan's realtime host: the only one its plan key is sent to. */
 export const QWEN_TOKEN_PLAN_HOST = 'token-plan.cn-beijing.maas.aliyuncs.com'
+/** How a plan key starts: a personal plan's, and a team's (hermes-conduit issue 5664). */
+const QWEN_PLAN_KEYS = ['sk-sp-', 'sk-spd-']
 
 export type MintedSocket =
   | { ok: true; url: string; headers?: Record<string, string>; model: string | null; voice: string | null; tokenPlan?: boolean }
@@ -1321,7 +1342,7 @@ export type MintedSocket =
  * `websocket_url` (wss only) with the single-use token as `access_token`;
  * Qwen's on Alibaba Cloud's realtime path, with the temporary key (`st-…`)
  * in the upgrade's Authorization header. On the Bailian Token Plan's host,
- * when the plan mints no temporary key, the plan key (`sk-sp-…`) itself, for
+ * when the plan mints no temporary key, the plan key itself (`sk-sp-…`, a team's `sk-spd-…`), for
  * that host alone (Eric's ruling, 2026-12-16).
  */
 export function mintedSocket(response: unknown): MintedSocket {
@@ -1339,7 +1360,7 @@ export function mintedSocket(response: unknown): MintedSocket {
   if (r.provider === 'qwen') {
     const host = url.hostname.toLowerCase()
     const tokenPlan = host === QWEN_TOKEN_PLAN_HOST
-    const credential = token.startsWith('st-') || (tokenPlan && token.startsWith('sk-sp-'))
+    const credential = token.startsWith('st-') || (tokenPlan && QWEN_PLAN_KEYS.some(prefix => token.startsWith(prefix)))
     if (!credential || !QWEN_HOSTS.some(suffix => host.endsWith(suffix)) || url.pathname !== '/api-ws/v1/realtime')
       return { ok: false, error: 'Invalid Qwen Live credential.' }
     return { ok: true, url: url.toString(), headers: { Authorization: `Bearer ${token}` }, model: text(r.model), voice: text(r.voice), tokenPlan }

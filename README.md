@@ -16,6 +16,7 @@ phone does.
 
 Your chats, bots, group chats and Needs you (approvals and questions), in a
 window of their own. Send pictures and files (attach, paste or drop them,
+or take a screenshot of part of the screen or a window from the message box,
 and click one to preview it before it goes); several pictures in a message
 show as one mosaic, and open full screen with arrows, a strip of thumbnails
 and a grid of all of them,
@@ -26,7 +27,7 @@ with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
 on the Mac, where Settings > Windows & startup can hide its icon), so approvals and finished replies still reach you as
 notifications, and its icon (the taskbar button on Windows, the Dock on the
-Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, as
+Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, with or without what Pulse has that's urgent or due, as
 Settings > Notifications > App icon badge picks. In the rail, Bots and Chats wear a dot while something there is unread, and
 Tasks an amber one while a task is blocked and waits on you. Settings > Windows & startup > Open at Sign-In starts it there with your
 computer, with no window (the Microsoft Store's copy is turned on in Windows'
@@ -115,7 +116,7 @@ the music). The **Stage** plays a scene live and shows each save, or each
 regenerated clip, within a second; pause on a frame, click a thing or drag
 around a region, and say what should change. The **Cut** is the whole film,
 rendered by Studio from each saved version: the Working Cut (newest of every
-scene), the Approved Cut and passes you save to compare. Mark a range on the
+scene, each one numbered, so you and your agents mean the same version), the Approved Cut and passes you save to compare. Mark a range on the
 Cut or the music (its beats show on the music lane, and a range snaps to
 them; hold Alt to place it freely), pin what must stay as it is, or park a
 moment to look at later. Studio flips, crops, moves, retimes, shakes and
@@ -139,7 +140,9 @@ changes the moment you send them; other clients pick them up on their next
 turn. Studio can also start Claude Code or Codex itself in the production's
 folder (Bring in an agent): Claude Code runs on your own Claude sign-in,
 edits only inside that folder and runs no commands, and both hear your
-changes at once and pick up where they left off after a restart. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
+changes at once and pick up where they left off after a restart. **Agents in Room**
+sets which agent a production opens on, their order, and the ones to hide;
+your phone's Studio shares it, and hiding deletes nothing. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
 `brew install ffmpeg`, or your package manager).
 
 Right-click a chat to archive it; open **Filter > Archived** to search,
@@ -284,6 +287,12 @@ shows while an update waits for that restart. Settings > Updates also shows
 the version you have and the one available, for Conduit and for Hermes, and
 has **Check for Updates**; turn off **Install updates automatically** to
 download each update yourself.
+
+On a Mac, a copy kept on another drive than macOS (an external one, say)
+checks for updates but doesn't install them: there macOS's updater deletes
+the app before it copies the new one, and could leave you with none.
+Settings > Updates links the new version to download; quit Conduit and drag
+it over the old copy.
 
 The Microsoft Store's copy is updated by the Store.
 

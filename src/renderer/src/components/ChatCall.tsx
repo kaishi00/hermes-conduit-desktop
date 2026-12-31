@@ -8,6 +8,7 @@ import { consented, isLive } from '../state/consent'
 import type { CallResume } from '../state/voiceSave'
 import { newCallId } from '../state/voiceSave'
 import { adoptJob, callEndedJob, jobTitle } from '../state/voiceJobs'
+import { CALL_CONTEXT_MARKER, modelWords } from '../state/requestWords'
 import { ChatReportTracker, MAX_REPORTS, type ChatReport } from '../state/chatReports'
 import { sendWorkstreamRequest, workstreamForChat, workstreamSpokenLine, WORKSTREAM_CALL_UNKNOWN, type WorkstreamSendResult } from '../state/workstreamCall'
 import type { WorkSnapshot } from '../state/work'
@@ -452,7 +453,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const side = typeof sent === 'string' ? sent : sideIdNow.current
     if ((sent === true || typeof sent === 'string') && side && !own && chatId && sideDecision.current === decision && sideAdopted.current !== side) {
       sideAdopted.current = side
-      void adoptJob(profile, side, jobTitle(words), words, chatId, callId.current)
+      void adoptJob(profile, side, jobTitle(modelWords(words)), words, chatId, callId.current)
         .catch(() => false)
         .then(ok => {
           // A failed adoption (a capability read or POST that never got through) is tried again on the next
@@ -567,7 +568,10 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       if (on || sideNow.current.side) return null
     }
     const picture = waitingPicture.current
-    const result = await sendWorkstreamRequest(profile, found.ref, words, !!picture)
+    // Waiting on the user, it takes their words as the answer, as they said it: no context with them.
+    const cut = found.status === 'needs_you' ? words.indexOf(CALL_CONTEXT_MARKER) : -1
+    const sent = await sendWorkstreamRequest(profile, found.ref, cut < 0 ? words : words.slice(0, cut), !!picture)
+    const result = cut < 0 ? sent : { ...sent, leftContext: true }
     // A workstream takes only words: a picture that waited on a request that went is consumed without the
     // user-removal note and explained; a refusal leaves it staged for the retry. Only the picture this request
     // carried is cleared if the user stages another while the send is out.
@@ -583,14 +587,15 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   /**
    * A call's request to Hermes: the waiting picture goes with it, once. `intoChat` sends it into the
    * chat even while a side chat is on: what an earlier call left for the chat is the chat's, and a
-   * newer call's side chat must not take it.
+   * newer call's side chat must not take it. `contextLeft`: the words went, the context with them (or `lines` of it) didn't.
    */
-  const sayToChat = async (words: string, fromCall: object, intoChat = false): Promise<boolean> => {
+  const sayToChat = async (words: string, fromCall: object, intoChat = false, contextLeft?: (lines?: string[]) => void): Promise<boolean> => {
     // A classic call kept with a workstream's chat sends its request into that workstream too.
     if (workstreamForChat(workNow.current, chatId)) {
       const routed = await sendToCallWorkstream(words)
       if (callSent.current !== fromCall) return false
       if (routed) {
+        if (routed.passedOn && (routed.leftContext || routed.leftLines)) contextLeft?.(routed.leftContext ? undefined : routed.leftLines)
         // Classic hears the outcome from callSay; after-call sends are only told when something needs saying.
         if (!routed.passedOn || routed.message.startsWith(WORKSTREAM_CALL_UNKNOWN) || routed.leftPicture)
           tell(workstreamSpokenLine(routed))
@@ -865,7 +870,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     const screen = asksConsent && isLive(callMode) ? (
       <ProviderConsentSheet mode={callMode} onAllow={() => setConsentGiven(n => n + 1)} onCancel={end} />
     ) : calling && callMode === 'gpt' ? (
-      <GptLiveCall key={callMode} host={host} memoryGrant={memoryGrant.current} {...live} onSay={words => sayToChat(words, callSent.current)} />
+      <GptLiveCall key={callMode} host={host} memoryGrant={memoryGrant.current} {...live} onSay={(words, contextLeft) => sayToChat(words, callSent.current, false, contextLeft)} />
     ) : calling && (callMode === 'gemini' || callMode === 'qwen') ? (
       <GeminiLiveCall key={callMode} {...live} provider={callMode} />
     ) : calling && callMode === 'grok' ? (

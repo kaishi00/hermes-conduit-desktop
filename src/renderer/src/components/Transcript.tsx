@@ -12,6 +12,7 @@ import type { PendingRequest } from '@shared/ipc'
 import { attributedState, type CoordinatorReceipt, editTurns, emptyTranscript, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
+import { ChatCheck, useChatCheck, useChatCheckFailed } from '../state/chatCheck'
 import type { DelegationEntry } from '../state/timeline'
 import { ReplyAnnouncer } from './ReplyAnnouncer'
 import { ExpiredClarifyCard, RequestCard } from './RequestCard'
@@ -43,14 +44,15 @@ import { ReplyCardView } from './ReplyCard'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
-import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
+import { liveBar, liveDoing, orbForDoing, orbForTool, stepBar, toolItemTitle } from '../state/liveDoing'
 import { reportSpoken, stopReadingOf, useReadAloud } from '../state/readAloud'
 import { ReadProblem, ReportReadButton } from './ReportReadButton'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
 import { liveLine, useLiveActivity } from '../state/liveLine'
 import { LiveLineRow, type Waiting } from './LiveLineRow'
-import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
+import { foldRuns, foldsRunningTurn, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
+import { StepBar, StepBarText } from './StepBar'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
 import { followedUpKeys } from '../state/predictive'
@@ -1487,6 +1489,7 @@ const Item = memo(function Item({
     }
     case 'tool': {
       const done = item.status === 'done'
+      const bar = stepBar(item)
       if (item.board) return <BoardView board={item.board} onFollowUp={onFollowUp} />
       // A message to a teammate reads as one: "Messaged Atlas" and what was said; one that failed is the plain step it was.
       const sent = delivery(item.name, item.args, item.result)
@@ -1500,14 +1503,21 @@ const Item = memo(function Item({
             <span className="card-title">
               {sentTo ? (done ? t('Messaged {name}', { name: sentTo }) : t('Messaging {name}…', { name: sentTo })) : toolItemTitle(item)}{' '}
               {item.notRun ? <span className="card-place not-run">{t('Not run on this computer')}</span> : item.onUser ? <span className="card-place">{t('On this computer')}</span> : null}{' '}
+              {item.moved ? <span className="card-place moved">{t('Moved to background')}</span> : null}{' '}
               {item.durationS != null ? (
                 <span className="time">{item.durationS.toFixed(1)}s</span>
               ) : !done && item.at != null ? (
-                <Elapsed since={item.at} />
+                <>
+                  <Elapsed since={item.at} />
+                  {bar ? <StepBarText bar={bar} /> : null}
+                </>
               ) : null}
             </span>
+            {bar ? <StepBar bar={bar} /> : null}
             {sent?.message ? (
               <span className="card-detail">{sent.message}</span>
+            ) : !done && item.progress?.message ? (
+              <span className="card-detail">{item.progress.message}</span>
             ) : item.context || item.summary ? (
               <span className="card-detail">{item.summary || item.context}</span>
             ) : null}
@@ -1850,22 +1860,30 @@ const JUMP_MS = 1500
  * streams, not the window around it (desktop#212). `switching`: the store
  * still holds the last chat's rows, which are never drawn as this one's (useChat).
  */
+/** A transcript whose reads nobody follows. */
+const NO_CHECK = new ChatCheck()
+
 export function LiveTranscript({
   store,
+  check = NO_CHECK,
   coordinatorRows,
   switching = false,
   ...props
-}: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[]; switching?: boolean }) {
+}: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; check?: ChatCheck; coordinatorRows?: CoordinatorReceipt[]; switching?: boolean }) {
   const held = useTranscript(store)
+  const checking = useChatCheck(check) === 'checking'
+  // The line over the composer says it, with a Retry (ChatCheckLine).
+  const checkFailed = useChatCheckFailed(check)
   const state = switching ? emptyTranscript : held
   const drawn = useMemo(() => attributedState(state, coordinatorRows), [state, coordinatorRows])
-  return <Transcript {...props} state={drawn} stored={state.items} loading={props.loading || switching} error={switching ? null : props.error} />
+  return <Transcript {...props} state={drawn} stored={state.items} loading={props.loading || switching} error={switching || checkFailed ? null : props.error} checking={checking && !switching} />
 }
 
 export function Transcript({
   state,
   stored,
   loading,
+  checking = false,
   error,
   requests = [],
   expired = [],
@@ -1899,6 +1917,8 @@ export function Transcript({
   /** The chat's rows as stored, where `state` holds them as drawn (LiveTranscript): Hermes' `/undo N` counts these. */
   stored?: readonly TranscriptItem[]
   loading: boolean
+  /** A read of the chat is taking a while (chatCheck.ts): a mark says so over its last row. */
+  checking?: boolean
   error: string | null
   /** The approvals and questions this chat waits on, drawn after its last item. */
   requests?: PendingRequest[]
@@ -2018,8 +2038,9 @@ export function Transcript({
     [items, showsThinking, display.toolCards, display.showReviews, calls, heldFrom]
   )
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
-  // Only a worked section's fold reads whether the turn runs.
-  const foldRunning = display.foldNotes && state.running
+  // Only a worked section's fold reads whether the turn runs: not while another app's turn has no
+  // message drawn here yet, as the last rows are still the finished turn's (runs.ts foldsRunningTurn).
+  const foldRunning = display.foldNotes && foldsRunningTurn(state)
   // Settings > Chat's While it works. Always keeps the cards open, so there the cards stay.
   const oneLine = useLiveActivity() === 'line' && !display.expandTools
   const loneLine = oneLine && state.running
@@ -2093,6 +2114,7 @@ export function Transcript({
   const drawn = drawnWindow.start > 0 ? rows.slice(drawnWindow.start, drawnWindow.end) : rows
   // The running turn's start, for the status line's timer: its own start when it began while the chat was open.
   const turnStarted = state.running ? (state.turnAt ?? turnStart(state.items)) : null
+  const lineBar = state.running ? liveBar(state.items, state.status) : null
   // What the scroll listener reads: the rows and the window as this frame has them.
   liveRows.current.rows = rows
   liveRows.current.start = drawnWindow.start
@@ -2593,7 +2615,7 @@ export function Transcript({
         <div className="transcript-inner" ref={transcriptInner}>
           {quoteDesk && quoteMarks.length ? <QuoteMarks marks={quoteMarks} scroller={scroller} inner={transcriptInner} rows={drawn} onEdit={n => quoteDesk.edit(n)} /> : null}
           {loadingOlder && drawnWindow.start === 0 ? <div className="notice">{t('Loading earlier messages…')}</div> : null}
-          {loading ? <div className="notice">{t('Loading…')}</div> : null}
+          {loading && shown.length === 0 ? <div className="notice">{t('Loading…')}</div> : null}
           {error ? <div className="notice error" role="alert">{error}</div> : null}
           {!loading && !error && shown.length === 0 ? (
             <div className="welcome">
@@ -2635,10 +2657,12 @@ export function Transcript({
               <Orb state={orbForDoing(liveDoing(state.items, state.status))} />
               {liveDoing(state.items, state.status) ?? t('Working…')}
               {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}
+              {lineBar ? <StepBar bar={lineBar} /> : null}
             </div>
           ) : null}
         </div>
-        <JumpToLatest scroller={scroller} onJump={() => {
+        {/* A running turn's line and a waiting question speak for themselves. By chat, so a mark never fades out over the next one. */}
+        <JumpToLatest key={chatId} scroller={scroller} checking={checking && shown.length > 0 && !state.running && requests.length === 0} onJump={() => {
             // Back to the latest: a jump's hold is over, a pin still being read for gives way, and replies are followed again.
             dropReveals.current()
             jumpUntil.current = 0

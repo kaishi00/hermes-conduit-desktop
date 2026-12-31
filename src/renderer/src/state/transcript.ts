@@ -3,7 +3,7 @@
  * `session.resume`, then the live turn's events folded in as they arrive.
  * Pure functions, so the tests can play a turn's events through them.
  */
-import { cleanUserText, isContextEngineSummary, joinClipParts, liftClipHints, withoutCompaction, type Attachment } from './text'
+import { cleanUserText, sentUserText, isContextEngineSummary, joinClipParts, liftClipHints, removeVoiceText, withoutCompaction, type Attachment } from './text'
 
 export { isContextEngineSummary, withoutCompaction }
 import { isPlanTool, parsePlan, type Plan } from './plan'
@@ -16,6 +16,7 @@ import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
+import { movedToBackground, stepLimit, stepProgress, type StepLimit, type StepProgress } from './stepLimit'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
@@ -175,6 +176,12 @@ export interface ToolItem {
   picture?: string
   /** The call is known to have taken no arguments (an envelope that names its tool and gives none), unlike arguments not read yet. */
   noArgs?: true
+  /** The longest it can last, when its arguments say (stepLimit.ts). */
+  limit?: StepLimit
+  /** How far it last said it is, while it runs (`tool.progress`). */
+  progress?: StepProgress
+  /** A command that went on in the background instead of finishing in its step. */
+  moved?: true
 }
 
 /** A tool's arguments or result as the card's details show them: JSON indented, long text cut. */
@@ -526,6 +533,15 @@ export function userWords(row: HistoryRow): string | null {
   return cleanUserText(own, true).text
 }
 
+/** The same words as they were sent, when a live call added text for Hermes to them that the chat doesn't draw: a retry
+ *  sends it again. */
+export function sentWords(row: HistoryRow): string | undefined {
+  const own = drawnUserText(row)
+  if (own === null || metadataOf(row.display_metadata)?.typed_ask) return undefined
+  const sent = sentUserText(own, true).text
+  return removeVoiceText(sent) === sent ? undefined : sent
+}
+
 /** A user row: a cron report's note, a workstream's brief or what its bot passed on after it, or a message of yours. */
 function userRow(key: string, raw: string, at?: number, typed?: string, stored = false): UserItem | CronReportItem | ConnectorEventItem | BriefItem | HandoffItem | null {
   if (isContextEngineSummary(raw)) return null
@@ -739,6 +755,13 @@ export interface TranscriptState {
    * running when the chat was opened has none, and counts from your message that started it (runs.ts turnStart).
    */
   turnAt?: number
+  /**
+   * A turn another app started whose message isn't drawn here yet (chatCatchUp.ts reads it after the
+   * start): Hermes streams the reply to every window but announces the message to none, so until it is
+   * drawn the last rows are still the finished turn's, and Fold progress notes must not take them for
+   * the running turn's (runs.ts foldsRunningTurn).
+   */
+  turnElsewhere?: true
   /**
    * The last turn ended without drawing a reply (a hidden one): Hermes' newest
    * reply row may be that turn's, so the newest drawn reply without a row id
@@ -1011,6 +1034,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           board,
           args,
           result: toolDetail(rowText(row)),
+          ...(movedToBackground(boardName, rowText(row)) ? { moved: true as const } : {}),
           ...withPicture(lookedAt(shownName, given)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
         })
@@ -1122,6 +1146,11 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
 /** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
 export const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
 
+/** Whether a turn starting now is another app's: nothing this window sent is on its way, held or named to start. */
+export function startsElsewhere(state: TranscriptState): boolean {
+  return !state.running && !state.held?.length && !state.readStarted?.length && !state.items.some(item => item.kind === 'user' && item.pending)
+}
+
 /**
  * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
  * turn with no message of the user's counts too. A turn already running when the chat opened has
@@ -1193,7 +1222,10 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // reply that named it (issue 550).
       const items = promotePending(state.items)
       const admission = event.admission_id ?? str(payload.admission_id)
-      const started = { ...state, running: true, turnEnd: undefined, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission }
+      // Another app's start: its message is read in later (chatCatchUp.ts), so until it is drawn the last
+      // rows are still the finished turn's (issue 2701). A turn this window starts clears the mark.
+      const turnElsewhere: true | undefined = startsElsewhere(state) ? true : undefined
+      const started = { ...state, running: true, turnEnd: undefined, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission, turnElsewhere }
       if (admission) return releaseHeld(started, admission)
       // `hermes dashboard` relays a forwarded message's own turn without naming it: the oldest held one
       // (liveWork.ts). The Webapp names every turn's admission, so this never guesses there.
@@ -1241,16 +1273,20 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const running = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
       if (running >= 0 && (state.items[running] as ToolItem).status === 'running') {
         const prior = state.items[running] as ToolItem
+        // Sent again without its arguments, a wait's limit is still a wait's.
+        const resent = stepLimit(name ?? prior.name, payload.args, payload.deadline_s)
         const items = [...state.items]
         items[running] = {
           ...prior,
           ...(name ? { name } : {}),
           // A start that names the tool drops an earlier blank start's alias (#1895's review).
           ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
-          context: str(payload.context) ?? str(payload.preview) ?? prior.context
+          context: str(payload.context) ?? str(payload.preview) ?? prior.context,
+          limit: resent ? { ...resent, ...(prior.limit?.wait ? { wait: true as const } : {}) } : prior.limit
         }
         return { ...state, running: true, items }
       }
+      const limit = stepLimit(name, payload.args, payload.deadline_s)
       const item: ToolItem = {
         kind: 'tool',
         key,
@@ -1260,9 +1296,18 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         context: str(payload.context) ?? str(payload.preview),
         status: 'running',
         at: Date.now(),
-        ...(onUserComputer(payload.args) ? { onUser: true as const } : {})
+        ...(onUserComputer(payload.args) ? { onUser: true as const } : {}),
+        ...(limit ? { limit } : {})
       }
       return { ...state, running: true, items: [...seal(state.items), item] }
+    }
+    case 'tool.progress': {
+      const toolId = str(payload.tool_id)
+      const at = toolId ? state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId) : -1
+      const progress = stepProgress(payload)
+      // Words alone keep the share it last gave. One that lands after its call ended has nothing left to say.
+      if (at < 0 || !progress || (state.items[at] as ToolItem).status !== 'running') return state
+      return { ...state, items: state.items.map((item, i) => (i === at ? { ...(item as ToolItem), progress: { ...(item as ToolItem).progress, ...progress } } : item)) }
     }
     case 'tool.complete': {
       const toolId = str(payload.tool_id)
@@ -1282,6 +1327,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               args: toolDetail(payload.args) ?? item.args,
               ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(refusedOnUser(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
+              ...(movedToBackground(shownToolName(item), payload.result) ? { moved: true as const } : {}),
               ...withPicture(lookedAt(shownToolName(item), payload.args)),
               // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
               durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))
@@ -1988,9 +2034,12 @@ function countBefore(items: TranscriptItem[], keys: Set<string>, index: number):
  * once, as a held one would.
  */
 export function startQueuedWords(state: TranscriptState, admission: string, text: string): TranscriptState {
-  if (state.held?.some(h => h.admission === admission)) return releaseHeld(state, admission)
+  // The words are drawn here: the running turn has its message, so the finished turn's last rows are only
+  // its own until this point (transcript.ts turnElsewhere, the `otherStartAhead` path's start).
+  const here = { ...state, turnElsewhere: undefined }
+  if (state.held?.some(h => h.admission === admission)) return releaseHeld(here, admission)
   if (state.released?.includes(admission) || !text.trim()) return state
-  return releaseHeld({ ...state, held: [...(state.held ?? []), { admission, item: { kind: 'user', key: nextKey('u'), text } }] }, admission)
+  return releaseHeld({ ...here, held: [...(state.held ?? []), { admission, item: { kind: 'user', key: nextKey('u'), text } }] }, admission)
 }
 
 /** Withdrawn or discarded: it never runs, so it never comes back. */

@@ -417,6 +417,7 @@ function drawnSettings(): IndexedSetting[] {
     // Appearance.
     { id: 'appearance.openOn', label: t('Open on'), page: 'appearance' },
     { id: 'appearance.theme', label: t('Theme'), page: 'appearance' },
+    { id: 'appearance.interfaceSize', label: t('Interface size'), page: 'appearance', terms: [t('Chat text size'), t('Zoom')], fallback: 'appearance.theme' },
     {
       id: 'appearance.pluginTheme',
       label: t('Theme from a plugin'),
@@ -445,6 +446,7 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Plain@@pet bubble'), t('Comic@@pet bubble'), t('Cloud@@pet bubble'), t('Pixel@@pet bubble'), t('Candy@@pet bubble')],
       fallback: 'appearance.showPets'
     },
+    { id: 'appearance.groupChats', label: t('Group chats'), page: 'appearance', terms: [t('Show in Chats')] },
     { id: 'appearance.profileSwitch', label: t('Profiles in Chats'), page: 'appearance', terms: [t('Column'), t('Menu')] },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
   ]
