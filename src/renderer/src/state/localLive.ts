@@ -560,11 +560,16 @@ export const agentConfigure = (instructions: string, tools: unknown[]): Row => (
 /** Quiet context note kept by the fast model or speech server without answering aloud. */
 export const agentNote = (text: string): Row => ({ type: 'conduit.agent.note', text })
 
-/** Tells `/local-live/socket` whether 1 fps live camera or screen video is active. */
-export const videoStateFrame = (active: boolean, source: 'camera' | 'screen'): Row => ({
-  type: 'conduit.video.state',
-  active,
-  source
+/** Tells `/local-live/socket` whether 1 fps live camera or screen video is active and which device/source is used. */
+export const videoStateFrame = (active: boolean, source: 'camera' | 'screen', label?: string): Row => {
+  const clean = label?.trim()
+  return clean ? { type: 'conduit.video.state', active, source, label: clean } : { type: 'conduit.video.state', active, source }
+}
+
+/** Tells `/local-live/socket` whether the user's microphone is muted. */
+export const audioStateFrame = (muted: boolean): Row => ({
+  type: 'conduit.audio.state',
+  muted
 })
 
 /** Sends one 1 fps live video frame or a pinned one-shot picture/screenshot (`pinned: true`). */

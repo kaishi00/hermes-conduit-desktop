@@ -15,6 +15,7 @@ import {
   nativeTheme,
   powerMonitor,
   screen,
+  session,
   shell,
   webContents,
   type MenuItemConstructorOptions
@@ -2763,6 +2764,18 @@ if (!app.requestSingleInstanceLock()) {
     servePages()
     serveCardRuntime()
     serveViewedFiles()
+    session.defaultSession.setDisplayMediaRequestHandler(
+      (_request, callback) => {
+        void desktopCapturer
+          .getSources({ types: ['screen', 'window'] })
+          .then(sources => {
+            const chosen = sources.find(s => s.id.startsWith('screen:')) ?? sources[0]
+            callback(chosen ? { video: chosen } : {})
+          })
+          .catch(() => callback({}))
+      },
+      { useSystemPicker: true }
+    )
     // The workbench's host pages go to the Hermes their tab was opened on: the one on screen, or a window's own.
     serveHostPages(key => hostPageDashboard(key))
     setLanguage(resolvedLanguage())

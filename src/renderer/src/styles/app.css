@@ -15258,10 +15258,26 @@ button.secondary.danger {
   font-weight: 600;
 }
 
+.call-escalation-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 @media (forced-colors: active) {
   .call-video-preview,
   .call-video-thumb,
-  .call-video-badge {
+  .call-video-badge,
+  .call-escalation-badge {
     border: 1px solid CanvasText;
   }
 }

@@ -14,11 +14,37 @@ export const MAX_VIDEO_FRAME_BYTES = 190_000
 export const VIDEO_LONGEST_SIDES = [1280, 960, 640] as const
 export const VIDEO_JPEG_QUALITIES = [0.7, 0.5, 0.35] as const
 
+export interface VideoCameraDevice {
+  deviceId: string
+  label: string
+}
+
 export interface VideoCaptureDeps {
-  getCameraStream?: () => Promise<MediaStream>
+  getCameraStream?: (deviceId?: string) => Promise<MediaStream>
   getScreenStream?: () => Promise<MediaStream>
   encodeElement?: (video: HTMLVideoElement) => string | null
   intervalMs?: number
+}
+
+/** Lists available video input cameras (Studio Display, Continuity/Desk View, FaceTime, etc.). */
+export async function listVideoCameras(): Promise<VideoCameraDevice[]> {
+  try {
+    const devices = await navigator.mediaDevices?.enumerateDevices?.()
+    if (!Array.isArray(devices)) return []
+    const cameras: VideoCameraDevice[] = []
+    let index = 0
+    for (const dev of devices) {
+      if (dev.kind !== 'videoinput' || !dev.deviceId) continue
+      index += 1
+      cameras.push({
+        deviceId: dev.deviceId,
+        label: dev.label?.trim() || `Camera ${index}`
+      })
+    }
+    return cameras
+  } catch {
+    return []
+  }
 }
 
 /** Scales `width x height` so the longest edge is at most `maxSide`, never upscaling. */
@@ -67,12 +93,13 @@ export function encodeVideoElementToJpegBase64(video: HTMLVideoElement): string 
 export class LocalLiveVideoSession {
   stream: MediaStream | null = null
   source: LiveVideoSource | null = null
+  private selectedDeviceId: string | null = null
   private videoEl: HTMLVideoElement | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   private starting = 0
 
   constructor(
-    private onState: (active: boolean, source: LiveVideoSource, stream: MediaStream | null) => void,
+    private onState: (active: boolean, source: LiveVideoSource, stream: MediaStream | null, label?: string) => void,
     private onFrame: (jpegBase64: string, source: LiveVideoSource) => void,
     private onError?: (error: unknown) => void,
     private deps: VideoCaptureDeps = {}
@@ -86,18 +113,33 @@ export class LocalLiveVideoSession {
     return this.source
   }
 
-  async start(source: LiveVideoSource): Promise<boolean> {
+  get currentLabel(): string {
+    return this.stream?.getVideoTracks?.()[0]?.label?.trim() ?? ''
+  }
+
+  get currentDeviceId(): string | null {
+    const settingsId = this.stream?.getVideoTracks?.()[0]?.getSettings?.()?.deviceId
+    return (typeof settingsId === 'string' && settingsId) || this.selectedDeviceId
+  }
+
+  async start(source: LiveVideoSource, deviceId?: string): Promise<boolean> {
     this.stop()
     const token = ++this.starting
     try {
       const getStream =
         source === 'camera'
-          ? (this.deps.getCameraStream ??
-            (() =>
-              navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 5, max: 10 } },
-                audio: false
-              })))
+          ? () =>
+              this.deps.getCameraStream
+                ? this.deps.getCameraStream(deviceId)
+                : navigator.mediaDevices.getUserMedia({
+                    video: {
+                      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+                      width: { ideal: 1280 },
+                      height: { ideal: 720 },
+                      frameRate: { ideal: 5, max: 10 }
+                    },
+                    audio: false
+                  })
           : (this.deps.getScreenStream ??
             (() =>
               navigator.mediaDevices.getDisplayMedia({
@@ -112,7 +154,7 @@ export class LocalLiveVideoSession {
       const videoTrack = mediaStream.getVideoTracks()[0]
       if (!videoTrack) {
         mediaStream.getTracks().forEach(track => track.stop())
-        this.onError?.(new Error('No video track available'))
+        if (token === this.starting) this.onError?.(new Error('No video track available'))
         return false
       }
       videoTrack.addEventListener('ended', () => {
@@ -120,6 +162,7 @@ export class LocalLiveVideoSession {
       })
       this.stream = mediaStream
       this.source = source
+      this.selectedDeviceId = source === 'camera' ? (deviceId ?? videoTrack.getSettings?.()?.deviceId ?? null) : null
 
       const el = document.createElement('video')
       el.muted = true
@@ -152,17 +195,12 @@ export class LocalLiveVideoSession {
         }
         return false
       }
-      if (this.timer) {
-        clearInterval(this.timer)
-        this.timer = null
-      }
-
-      this.onState(true, source, mediaStream)
+      this.onState(true, source, mediaStream, videoTrack.label?.trim() || undefined)
       this.captureTick()
       this.timer = setInterval(() => this.captureTick(), this.deps.intervalMs ?? LIVE_VIDEO_INTERVAL_MS)
       return true
     } catch (err) {
-      this.onError?.(err)
+      if (token === this.starting) this.onError?.(err)
       return false
     }
   }

@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
-import type { LiveVideoSource } from '../state/localLiveVideo'
+import type { LiveVideoSource, VideoCameraDevice } from '../state/localLiveVideo'
 
 /**
  * 1 fps live video control and preview tile for vision-capable Local Live calls:
- * offers Share camera or Share screen from an accessible menu, and stops with
- * one click when active.
+ * offers camera selection (with live switching across Studio Display, Continuity /
+ * Desk View, FaceTime, etc.), Share screen, and stopping live video.
  */
 export function CallVideoButton({
   activeSource,
+  activeDeviceId,
+  cameras = [],
   disabled,
   buttonRef,
+  onOpenMenu,
   onStart,
   onStop
 }: {
   activeSource: LiveVideoSource | null
+  activeDeviceId?: string | null
+  cameras?: VideoCameraDevice[]
   disabled?: boolean
   buttonRef?: React.RefObject<HTMLButtonElement | null>
-  onStart: (source: LiveVideoSource) => void
+  onOpenMenu?: () => void
+  onStart: (source: LiveVideoSource, deviceId?: string) => void
   onStop: () => void
 }) {
   const [menu, setMenu] = useState(false)
@@ -45,28 +51,49 @@ export function CallVideoButton({
         aria-label={label}
         title={label}
         aria-pressed={active ? true : undefined}
-        aria-haspopup={active ? undefined : 'menu'}
-        aria-expanded={active ? undefined : menu}
+        aria-haspopup="menu"
+        aria-expanded={menu}
         disabled={disabled}
         onClick={e => {
           e.stopPropagation()
-          if (active) onStop()
-          else setMenu(open => !open)
+          setMenu(open => {
+            const next = !open
+            if (next) onOpenMenu?.()
+            return next
+          })
         }}
       >
         <Icon name={activeSource === 'screen' ? 'screen' : 'video'} />
       </button>
-      {!active && menu ? (
+      {menu ? (
         <div className="host-menu message-menu call-picture-menu" role="menu">
-          <button
-            role="menuitem"
-            onClick={() => {
-              setMenu(false)
-              onStart('camera')
-            }}
-          >
-            {t('Share camera')}
-          </button>
+          {cameras.length > 1 ? (
+            cameras.map(cam => {
+              const selected = activeSource === 'camera' && activeDeviceId === cam.deviceId
+              return (
+                <button
+                  key={cam.deviceId}
+                  role="menuitem"
+                  onClick={() => {
+                    setMenu(false)
+                    onStart('camera', cam.deviceId)
+                  }}
+                >
+                  {selected ? `✓ ${cam.label}` : cam.label}
+                </button>
+              )
+            })
+          ) : (
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenu(false)
+                onStart('camera', cameras[0]?.deviceId)
+              }}
+            >
+              {activeSource === 'camera' ? `✓ ${t('Share camera')}` : t('Share camera')}
+            </button>
+          )}
           <button
             role="menuitem"
             onClick={() => {
@@ -74,8 +101,19 @@ export function CallVideoButton({
               onStart('screen')
             }}
           >
-            {t('Share screen')}
+            {activeSource === 'screen' ? `✓ ${t('Share screen')}` : t('Share screen')}
           </button>
+          {active ? (
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenu(false)
+                onStop()
+              }}
+            >
+              {t('Stop live video')}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </span>
@@ -85,11 +123,13 @@ export function CallVideoButton({
 export function CallVideoPreview({
   stream,
   source,
+  label,
   focusTargetRef,
   onStop
 }: {
   stream: MediaStream | null
   source: LiveVideoSource | null
+  label?: string
   focusTargetRef?: React.RefObject<HTMLElement | null>
   onStop: () => void
 }) {
@@ -106,12 +146,13 @@ export function CallVideoPreview({
   }, [stream])
 
   if (!stream || !source) return null
+  const sourceLabel = label?.trim() || (source === 'screen' ? t('Share screen') : t('Share camera'))
   return (
     <div className="call-video-preview" role="group" aria-label={t('Live video')}>
       <video ref={videoRef} className="call-video-thumb" muted playsInline autoPlay />
       <div className="call-video-meta">
         <span className="call-video-badge">{t('Live video')}</span>
-        <span className="meta">{source === 'screen' ? t('Share screen') : t('Share camera')} · 1 fps</span>
+        <span className="meta">{sourceLabel} · 1 fps</span>
       </div>
       <button
         className="secondary"

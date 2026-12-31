@@ -86285,5 +86285,20 @@
     "tr": "Canlı video başlatılamadı.",
     "zh-Hans": "无法启动实时视频。",
     "zh-Hant": "無法啟動即時視訊。"
+  },
+  "Working in Hermes": {
+    "de": "Arbeitet in Hermes",
+    "es": "Trabajando en Hermes",
+    "fr": "En cours dans Hermes",
+    "id": "Bekerja di Hermes",
+    "it": "In corso su Hermes",
+    "ja": "Hermes で処理中",
+    "ko": "Hermes에서 처리 중",
+    "pl": "Praca w Hermesie",
+    "pt-BR": "Trabalhando no Hermes",
+    "ru": "Выполняется в Hermes",
+    "tr": "Hermes üzerinde çalışıyor",
+    "zh-Hans": "正在 Hermes 中处理",
+    "zh-Hant": "正在 Hermes 中處理"
   }
 }
