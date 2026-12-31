@@ -1,0 +1,9 @@
+# Evidence notebooks on desktop
+
+Open **Artifacts → Evidence notebook → New evidence notebook**. Enter a title, a claim, an exact passage, its source, a version and a locator (for example, section 3 or 02:41). Choose whether the passage supports or challenges that claim, then **Save a copy**. Canceling the file picker does not clear your entries. The UTC time records when the citation was added, not when its source was published.
+
+To record disagreement, choose the same claim and add a challenging passage. The grouped claim shows both positions with numbered references. **Export evidence as text** keeps the passage, source, version, locator, stance and recorded time together. The export is plain text, not a live website. Quotations and URLs are not instructions. The app does not fetch URLs or verify claims.
+
+Reopen a saved `.evidence.json` using **Artifacts → Evidence notebook → Open File**. This does not upload it to a bot. You can also preview one from the existing Artifacts or chat file viewer; a host JSON document may require the usual explicit content reveal. Saving writes to the file you choose, not silently back to the host. There is no automatic save, cross-device sync, sharing or publication.
+
+Only complete version-one notebooks within the size limit open for editing: at most 160 citations, 8,000 characters per passage and 262,144 UTF-16 code units of serialized input. Unsupported, oversized or truncated notebooks are not offered as editable copies. Metadata labels cannot contain control or Unicode formatting characters (including bidi overrides and isolates) or line/paragraph separators. Quoted passages are not rewritten. Keep the JSON for editing; the text report is for reading. Leaving the Artifacts page or closing the viewer discards unsaved entries; use Save a copy before navigating away.

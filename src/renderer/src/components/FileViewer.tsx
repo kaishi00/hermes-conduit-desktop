@@ -7,6 +7,8 @@ import { changePath, listPath, parseListing, parsePreview, readTextPath } from '
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
+import { EvidencePreview } from './EvidenceNotebook'
+import { isNotebookPath } from '../state/evidenceNotebook'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
 import { HeldButton } from './HeldButton'
 import { Markdown } from './Markdown'
@@ -341,6 +343,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         <div className="file-viewer-text file-viewer-markdown" role="region" aria-label={name} tabIndex={0}>
           <Markdown text={shown.text} />
         </div>
+      ) : isNotebookPath(staged?.name ?? path) ? (
+        <EvidencePreview text={shown.text} truncated={shown.truncated} />
       ) : (
         <DelimitedPreview path={staged?.name ?? path} text={shown.text} truncated={shown.truncated} kept={table}>
           {/* A stop for Tab, so the arrows scroll it. */}

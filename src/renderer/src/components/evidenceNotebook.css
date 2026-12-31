@@ -1,0 +1,8 @@
+.evidence-new { padding: .4rem .8rem; max-height: 65vh; overflow: auto; flex: none; }
+.evidence-new > summary, .evidence-notebook summary { cursor: pointer; }
+.evidence-notebook { padding: .75rem; overflow: auto; overflow-wrap: anywhere; min-height: 0; }
+.evidence-notebook label { display: grid; gap: .15rem; }
+.evidence-notebook fieldset { display: grid; gap: .45rem; margin-block: .6rem; min-width: 0; }
+.evidence-notebook textarea { min-height: 4rem; }
+.evidence-notebook blockquote { white-space: pre-wrap; }
+.evidence-notebook h3, .evidence-notebook h4 { margin-block: .45rem; }

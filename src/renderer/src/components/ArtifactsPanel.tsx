@@ -37,6 +37,8 @@ import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteShee
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
+import { EvidencePreview, NewEvidenceNotebook } from './EvidenceNotebook'
+import { isNotebookPath } from '../state/evidenceNotebook'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
 import { forgetPageCache, PageFrame, PageFull, pageAddress } from './PagePreview'
@@ -1612,6 +1614,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             <div className="ws-markdown">
               <Markdown text={viewer.text} />
             </div>
+          ) : isNotebookPath(openablePath(viewer.item) ?? viewer.item.name) ? (
+            <EvidencePreview key={viewer.item.id} text={viewer.text} truncated={viewer.truncated} />
           ) : (
             <DelimitedPreview
               key={viewer.item.id}
@@ -1843,6 +1847,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             ) : (
               panelFilters
             )}
+            {page && <NewEvidenceNotebook key={JSON.stringify([here, onlyHost, profile, ids])} />}
             {removalBar}
             <div ref={listRef} className="ws-tree artifact-list" role="group" aria-label={t('Artifacts')} tabIndex={-1}>{list()}</div>
           </>
