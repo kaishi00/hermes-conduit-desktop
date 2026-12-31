@@ -889,6 +889,8 @@ export type MenuAction =
   | 'text-smaller'
   | 'text-normal'
   | 'shortcuts'
+  /** ⌘K: the command palette (the shortcut sheet stays on ⌘/). */
+  | 'palette'
   /** ⌘⇧R: a recording in the composer on screen, or the running one ended as Dictate (issue 1173). */
   | 'record'
   | 'toggle-sidebar'

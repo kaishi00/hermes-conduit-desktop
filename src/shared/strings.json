@@ -75959,7 +75959,6 @@
     "zh-Hans": "某位成员的 Hermes 没有确认。请等它上线后再试。",
     "zh-Hant": "某位成員的 Hermes 沒有確認。請等它上線後再試。"
   },
-
   "A bot that joins reads the purpose, notes and recent messages on its first turn. The room shows who joined or left.": {
     "de": "Ein Bot, der beitritt, liest bei seinem ersten Zug den Zweck, die Notizen und die letzten Nachrichten. Der Raum zeigt, wer beigetreten ist oder ihn verlassen hat.",
     "es": "Un bot que se une lee el propósito, las notas y los mensajes recientes en su primer turno. La sala muestra quién se unió o se fue.",
@@ -85956,5 +85955,65 @@
     "tr": "Bu yapım, en son kiminle konuşmuş olursan ol “İlk açılan” olarak işaretlenen ajanla açılır. Başka birini seçene kadar değişikliklerin de o ajana gider.",
     "zh-Hans": "无论你上次与谁交谈，此作品都会打开标为“优先打开”的代理。在你选择其他代理之前，你的修改也会发给该代理。",
     "zh-Hant": "無論你上次與誰交談，此作品都會打開標為「優先打開」的代理。在你選擇其他代理之前，你的修改也會傳給該代理。"
+  },
+  "Command Palette": {
+    "de": "Befehlspalette",
+    "es": "Paleta de comandos",
+    "fr": "Palette de commandes",
+    "id": "Palet perintah",
+    "it": "Palette dei comandi",
+    "ja": "コマンドパレット",
+    "ko": "명령 팔레트",
+    "pl": "Paleta poleceń",
+    "pt-BR": "Paleta de comandos",
+    "ru": "Палитра команд",
+    "tr": "Komut paleti",
+    "zh-Hans": "命令面板",
+    "zh-Hant": "指令面板"
+  },
+  "Commands": {
+    "de": "Befehle",
+    "es": "Comandos",
+    "fr": "Commandes",
+    "id": "Perintah",
+    "it": "Comandi",
+    "ja": "コマンド",
+    "ko": "명령",
+    "pl": "Polecenia",
+    "pt-BR": "Comandos",
+    "ru": "Команды",
+    "tr": "Komutlar",
+    "zh-Hans": "命令",
+    "zh-Hant": "指令"
+  },
+  "Type a command…": {
+    "de": "Befehl eingeben…",
+    "es": "Escribe un comando…",
+    "fr": "Saisissez une commande…",
+    "id": "Ketik perintah…",
+    "it": "Digita un comando…",
+    "ja": "コマンドを入力…",
+    "ko": "명령 입력…",
+    "pl": "Wpisz polecenie…",
+    "pt-BR": "Digite um comando…",
+    "ru": "Введите команду…",
+    "tr": "Bir komut yazın…",
+    "zh-Hans": "输入命令…",
+    "zh-Hant": "輸入指令…"
+  },
+  "No matching commands": {
+    "de": "Keine passenden Befehle",
+    "es": "No hay comandos que coincidan",
+    "fr": "Aucune commande correspondante",
+    "id": "Tidak ada perintah yang cocok",
+    "it": "Nessun comando corrispondente",
+    "ja": "一致するコマンドはありません",
+    "ko": "일치하는 명령이 없습니다",
+    "pl": "Brak pasujących poleceń",
+    "pt-BR": "Nenhum comando correspondente",
+    "ru": "Подходящих команд нет",
+    "tr": "Eşleşen komut yok",
+    "zh-Hans": "没有匹配的命令",
+    "zh-Hant": "沒有符合的指令"
   }
 }
