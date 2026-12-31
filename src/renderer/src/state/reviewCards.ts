@@ -254,7 +254,7 @@ export function reviewRoundPath(id: string, round: number, profile?: string): st
     ['id', id],
     ['round', String(round)]
   ])
-  if (profile && profile !== 'default') query.set('profile', profile)
+  if (profile) query.set('profile', profile)
   return `${REVIEWS_PATH}?${query.toString()}`
 }
 

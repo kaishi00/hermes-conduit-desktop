@@ -239,10 +239,10 @@ describe('a round the host keeps (GET /boards/reviews)', () => {
     expect(parseReviewRound({ round: 0, rounds: 1 })).toBeNull()
   })
 
-  it('asks for a round on the chat’s profile', () => {
+  it('asks for a round on the chat’s profile, the default one included as on every board route', () => {
     expect(reviewRoundPath(ID, 2)).toBe(`${REVIEWS_PATH}?id=${ID}&round=2`)
     expect(reviewRoundPath(ID, 2, 'work')).toBe(`${REVIEWS_PATH}?id=${ID}&round=2&profile=work`)
-    expect(reviewRoundPath(ID, 2, 'default')).toBe(`${REVIEWS_PATH}?id=${ID}&round=2`)
+    expect(reviewRoundPath(ID, 2, 'default')).toBe(`${REVIEWS_PATH}?id=${ID}&round=2&profile=default`)
   })
 
   it('reads a round from the chat’s dashboard, keeps it, and asks again only when fresh is asked for', async () => {
