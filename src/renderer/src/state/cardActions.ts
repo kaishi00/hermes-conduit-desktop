@@ -18,7 +18,7 @@ import { list, plainMessage, text, type Card } from './boards'
 import { REPLY_CARDS_CAPABILITY } from './replyCards'
 import { CARD_EXPORT_CAPABILITY } from './cardExport'
 import { CARD_PAGES_CAPABILITY } from './livePages'
-import { REVIEW_ACTION, type ReviewTap } from './reviewCards'
+import { REVIEW_ACTION, forgetReviews, type ReviewTap } from './reviewCards'
 
 export { plainMessage }
 import { STATUS_PATH, askAgainMs, askPluginStatus, onPluginStatusRead } from './plugin'
@@ -242,10 +242,11 @@ export function keepFieldValues(card: Card, chat: string | null, values: Record<
   keptFields = [...keptFields.filter(entry => !(entry.card === key && entry.chat === chat)), { card: key, chat, values }].slice(-MAX_KEPT_CARDS)
 }
 
-/** A dashboard signed out or removed takes its chats' kept field values and taps with it. */
+/** A dashboard signed out or removed takes its chats' kept field values, unsent review marks and taps with it. */
 export function forgetCardState(hosts: readonly string[]) {
   const kept = (chat: string) => hosts.includes(chat.split('\u001F')[0]!)
   keptFields = keptFields.filter(entry => kept(entry.chat))
+  forgetReviews(hosts)
   taps = Object.fromEntries(Object.entries(taps).filter(([key]) => kept(key.split('\u0000')[0]!)))
   tapListeners.forEach(listener => listener())
 }

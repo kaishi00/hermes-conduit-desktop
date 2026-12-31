@@ -5,6 +5,9 @@ import {
   REVIEWS_PATH,
   capNote,
   forgetReviewRound,
+  forgetReviews,
+  keepReviewDraft,
+  keptReviewDraft,
   keptReviewRound,
   loadReviewRound,
   parseReview,
@@ -280,6 +283,21 @@ describe('a round the host keeps (GET /boards/reviews)', () => {
     // An answer that isn't a round fails rather than being drawn.
     gatewayHttp.mockResolvedValueOnce({ review: { nope: true } })
     await expect(loadReviewRound({ id: 'rv-3333333333333333', round: 1 })).rejects.toThrow('not a review round')
+  })
+})
+
+describe('a dashboard signed out', () => {
+  it('takes its unsent marks and kept rounds with it', async () => {
+    const draft = { picked: 'B', note: '', marks: {}, choices: {} }
+    const refs = ['https://a', 'https://b'].map(host => ({ id: 'rv-4444444444444444', round: 1, host }))
+    for (const ref of refs) {
+      keepReviewDraft(`${ref.host}\u001Fdefault\u001Fs1\u0000card`, draft)
+      shownHttp.mockResolvedValueOnce({ review: { round: 1, rounds: 1, decisions: [], pages: {} } })
+      await loadReviewRound(ref)
+    }
+    forgetReviews(['https://b'])
+    expect(refs.map(ref => keptReviewDraft(`${ref.host}\u001Fdefault\u001Fs1\u0000card`))).toEqual([undefined, draft])
+    expect(refs.map(ref => keptReviewRound(ref) !== null)).toEqual([false, true])
   })
 })
 

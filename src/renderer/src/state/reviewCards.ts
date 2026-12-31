@@ -362,6 +362,17 @@ export function forgetReviewRound(ref: ReviewRoundRef): void {
   if (found >= 0) keptRounds.splice(found, 1)
 }
 
+/** A dashboard signed out or removed takes its unsent marks and the pages read from it with it. */
+export function forgetReviews(hosts: readonly string[]): void {
+  // The shown dashboard's rounds may be kept without its address: those go only by the budget below.
+  const gone = (key: string) => {
+    const host = key.split('\u001F')[0]!
+    return host !== '' && !hosts.includes(host)
+  }
+  for (const key of [...drafts.keys()]) if (gone(key)) drafts.delete(key)
+  for (let at = keptRounds.length - 1; at >= 0; at--) if (gone(keptRounds[at]!.key)) keptRounds.splice(at, 1)
+}
+
 function keepRound(key: string, round: ReviewRound, now: number): void {
   const found = keptRounds.findIndex(entry => entry.key === key)
   if (found >= 0) keptRounds.splice(found, 1)

@@ -73,10 +73,17 @@ function reviewPageUrl(html: string): Promise<string | null> {
       return Promise.resolve(null)
     }
   }
+  // One that couldn't be made is asked for again the next time it's drawn.
+  const keep = (asked: Promise<string | null>): Promise<string | null> => {
+    pageUrls.set(html, asked)
+    void asked.then(url => {
+      if (!url && pageUrls.get(html) === asked) pageUrls.delete(html)
+    })
+    return asked
+  }
   let found = pageUrls.get(html)
   if (!found) {
-    found = ask()
-    pageUrls.set(html, found)
+    found = keep(ask())
     while (pageUrls.size > MAX_PAGE_URLS) pageUrls.delete(pageUrls.keys().next().value!)
     return found
   }
@@ -85,9 +92,7 @@ function reviewPageUrl(html: string): Promise<string | null> {
     if (!url || typeof window.conduit.pageServed !== 'function') return url
     const served = await window.conduit.pageServed(url).catch(() => true)
     if (served) return url
-    const again = ask()
-    pageUrls.set(html, again)
-    return again
+    return keep(ask())
   })
 }
 
@@ -376,6 +381,8 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
   const [reviewing, setReviewing] = useState(false)
   const [fullScreen, setFullScreen] = useState<{ option: ReviewOption; html: string | undefined } | null>(null)
   const [sendFailed, setSendFailed] = useState<'unsent' | 'unreached' | null>(null)
+  // Said once, for a send made here: a round sent earlier is the chat's history.
+  const [justSent, setJustSent] = useState(false)
   const canPick = !!context?.taps && !sent
   const shownPick = decision ? (round?.marks[decision.id]?.option ?? picked) : null
 
@@ -392,6 +399,7 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
         // The note and Send go with the answer: the card itself keeps the keyboard.
         if (root.current?.contains(document.activeElement)) root.current.focus({ preventScroll: true })
         setTapState(key, 'sent')
+        setJustSent(true)
         forgetReviewRound(ref)
         reload()
       },
@@ -490,10 +498,13 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
         </button>
       ) : null}
       {sendFailed ? (
-        <div className="meta bad">
+        <div className="meta bad" role="alert">
           {sendFailed === 'unsent' ? t("The tap's message didn't go, so Hermes didn't hear it. Try again.") : t("The tap didn't reach Hermes. Try again.")}
         </div>
       ) : null}
+      <span className="sr-only" role="status">
+        {justSent ? t('Sent') : ''}
+      </span>
       {!quick || sent ? (
         <div className="shown-review-foot">
           {sent ? (
@@ -518,6 +529,7 @@ function ReviewCardBody({ card, review }: { card: Card; review: Review }) {
           host={host}
           onClose={() => setReviewing(false)}
           onSent={() => {
+            setJustSent(true)
             forgetReviewRound(ref)
             reload()
             setReviewing(false)
@@ -836,7 +848,7 @@ function ReviewSheet({
             ) : null}
             {failed ? (
               <div className="meta shown-review-error">
-                <span>{t("The options couldn't be loaded.")}</span>{' '}
+                <span role="alert">{t("The options couldn't be loaded.")}</span>{' '}
                 <button type="button" className="link" onClick={reload}>
                   {t('Try again')}
                 </button>
@@ -863,7 +875,7 @@ function ReviewSheet({
           {editable ? (
             <div className="shown-review-sendbar">
               {sendFailed ? (
-                <div className="meta bad">
+                <div className="meta bad" role="alert">
                   {sendFailed === 'unsent' ? t("The tap's message didn't go, so Hermes didn't hear it. Try again.") : t("The tap didn't reach Hermes. Try again.")}
                 </div>
               ) : null}

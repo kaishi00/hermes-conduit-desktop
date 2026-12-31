@@ -191,9 +191,37 @@ describe('a review card in the chat', () => {
     // The host now has the marks: the card shows it sent, and the pick as the one sent.
     for (let i = 0; i < 3; i++) await settle()
     expect(view.textContent).toContain('Sent')
+    // Said out loud, once.
+    expect(view.querySelector('[role="status"]')!.textContent).toBe('Sent')
     expect(view.querySelector('input.shown-review-note')).toBeNull()
     expect(document.activeElement).not.toBe(document.body)
     expect(byLabel(view, 'B · Line')!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('says a pick that never reached Hermes, and keeps it', async () => {
+    shownHttp.mockImplementation((_host: string, method: string) =>
+      method === 'POST' ? Promise.reject(new Error('offline')) : Promise.resolve(roundOf({}, null, [{ id: 'd1', title: 'Layout', options: [{ id: 'B', label: 'Line', kind: 'page' }] }]))
+    )
+    const view = await draw(boardOf(quickCard()), chat({ chat: 'https://a\u001Fdefault\u001Foffline' }))
+    expect(view.querySelector('[role="alert"]')).toBeNull()
+    act(() => byLabel(view, 'B · Line')!.click())
+    act(() => buttons(view, 'Send')[0]!.click())
+    await vi.waitFor(() => expect(view.querySelector('[role="alert"]')?.textContent).toContain("The tap didn't reach Hermes."))
+    expect(view.querySelector('[role="status"]')!.textContent).toBe('')
+    expect(byLabel(view, 'B · Line')!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('asks again for a page that couldn’t be made', async () => {
+    const pageUrl = vi.fn(async () => 'conduit-page://later/')
+    pageUrl.mockRejectedValueOnce(new Error('busy'))
+    ;(window as unknown as { conduit: { pageUrl: unknown } }).conduit.pageUrl = pageUrl
+    shownHttp.mockResolvedValue(roundOf({ 'd1/A': '<p>Only here</p>' }, null, [{ id: 'd1', title: 'Layout', options: [{ id: 'A', label: 'Bars', kind: 'page' }] }]))
+    const first = await draw(boardOf(quickCard()), chat())
+    expect(first.querySelectorAll('iframe.page-frame').length).toBe(0)
+    act(() => root!.unmount())
+    host.remove()
+    const second = await draw(boardOf(quickCard()), chat())
+    await vi.waitFor(() => expect(second.querySelectorAll('iframe.page-frame').length).toBe(1))
   })
 
   it('shows a failed load and tries again when asked', async () => {
