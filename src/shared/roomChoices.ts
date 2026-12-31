@@ -82,12 +82,13 @@ export function hide(c: RoomChoices, a: RoomAgent, agents: readonly RoomAgent[])
 
 export const unhide = (c: RoomChoices, a: RoomAgent): RoomChoices => ({ ...c, hidden: c.hidden.filter(h => h.id !== a.id) })
 
-/** `a` one place earlier (-1) or later (1) among the listed; hidden ones keep their order after them. */
+/** `a` one place earlier (-1) or later (1) among the listed; hidden ones keep their order after them, then ones the film doesn't list now. */
 export function step(c: RoomChoices, a: RoomAgent, by: -1 | 1, agents: readonly RoomAgent[]): RoomChoices {
   const shown = listed(c, agents)
   const from = shown.findIndex(x => x.id === a.id)
   const to = from + by
   if (from < 0 || to < 0 || to >= shown.length) return c
   shown.splice(to, 0, ...shown.splice(from, 1))
-  return { ...c, order: [...shown, ...arranged(c, agents).filter(x => isHidden(c, x))].map(kept) }
+  const here = [...shown, ...arranged(c, agents).filter(x => isHidden(c, x))].map(kept)
+  return { ...c, order: [...here, ...c.order.filter(o => !here.some(h => h.id === o.id || h.name === o.name))] }
 }
