@@ -12,9 +12,9 @@ describe('views that cover the window (desktop#606)', () => {
       .filter(name => name.endsWith('.tsx'))
       .map(name => ({ name, source: readFileSync(join(components, name), 'utf8') }))
       .filter(file => /className="page-full\b/.test(file.source))
-    expect(covering.map(file => file.name).sort()).toEqual(['FileViewer.tsx', 'PagePreview.tsx', 'PastedTextEditor.tsx'])
+    expect(covering.map(file => file.name).sort()).toEqual(['FileViewer.tsx', 'LocalCopyHost.tsx', 'PagePreview.tsx', 'PastedTextEditor.tsx'])
     for (const file of covering) {
-      expect(file.source, file.name).toMatch(/<OverWindow>\s*<div className="page-full\b/)
+      expect(file.source, file.name).toMatch(/<OverWindow>\s*<div\b[^>]*\sclassName="page-full\b/)
     }
   })
 
