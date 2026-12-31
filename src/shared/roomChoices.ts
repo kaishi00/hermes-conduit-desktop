@@ -56,16 +56,14 @@ export const listed = <T extends RoomAgent>(c: RoomChoices, agents: readonly T[]
 
 /**
  * The agent the Room opens on, among the ones it lists: the one chosen, or the one of its name that joined in its
- * place. Two of that name are never guessed between.
+ * place. Two of that name are never guessed between, one of them hidden or not.
  */
 export function opener<T extends RoomAgent>(c: RoomChoices, agents: readonly T[]): T | undefined {
   const first = c.first
   if (!first) return undefined
-  const shown = listed(c, agents)
-  const same = shown.find(a => a.id === first.id)
-  if (same || agents.some(a => a.id === first.id)) return same
-  const named = shown.filter(a => kept(a).name === first.name)
-  return named.length === 1 ? named[0] : undefined
+  const same = agents.find(a => a.id === first.id)
+  const named = same ? [same] : agents.filter(a => kept(a).name === first.name)
+  return named.length === 1 && !isHidden(c, named[0]) ? named[0] : undefined
 }
 
 export const openOn = (c: RoomChoices, a: RoomAgent | null): RoomChoices => {

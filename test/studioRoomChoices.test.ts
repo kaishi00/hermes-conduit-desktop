@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { NO_CHOICES, hide, listed, openOn, opener, readChoices, step, unhide, type RoomChoices } from '../src/shared/roomChoices'
+import { NO_CHOICES, arranged, hide, listed, openOn, opener, readChoices, step, unhide, type RoomChoices } from '../src/shared/roomChoices'
 import { ROOMS_KEY, RoomsKept, fitting, hostRooms } from '../src/main/studio/roomKept'
 
 const a = (id: string, name = id) => ({ id, name })
@@ -107,4 +107,13 @@ describe('kept here and with the phone’s', () => {
     expect(out['film-0']).toBeUndefined()
     expect(hostRooms({ values: { [ROOMS_KEY]: { value: [1] } } })).toEqual({})
   })
+})
+
+it('keeps a place for an agent that is away, and never guesses between two of the chosen one’s name', () => {
+  const [one, two, away, back, twin] = [['one'], ['two'], ['away', 'Editor'], ['back', 'Editor'], ['twin', 'Editor']].map(([id, name]) => ({ id, name: name ?? id }))
+  const c = openOn(step({ ...NO_CHOICES, order: [one, away, two] }, two, -1, [one, two]), away)
+  expect(arranged(c, [one, two, back]).map(a => a.id)).toEqual(['two', 'one', 'back'])
+  expect(opener(c, [one, back])?.id).toBe('back')
+  expect(opener(c, [one, back, twin])).toBeUndefined()
+  expect(opener(hide(c, twin, [one, back, twin]), [one, back, twin])).toBeUndefined()
 })

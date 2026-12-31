@@ -319,7 +319,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   // never one the person hid; the one they have the Room open on comes before any other
   const keeps = v?.room ?? NO_CHOICES
   const offered = listed(keeps, live)
-  const first = opener(keeps, live)
+  // chosen among all of them, so one that ended is never swapped for another of its name
+  const chosen = opener(keeps, v?.agents ?? [])
+  const first = offered.find(a => a.id === chosen?.id)
   const reachable = first ?? offered.find(a => a.live) ?? offered[0]
   useEffect(() => {
     if (!to || !offered.some(a => a.id === to) || (!picked && reachable && reachable.id !== to && (first || !offered.find(a => a.id === to)?.live))) setTo(reachable?.id)
