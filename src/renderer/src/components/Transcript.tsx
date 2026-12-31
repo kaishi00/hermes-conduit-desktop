@@ -36,7 +36,7 @@ import { locale, t } from '@shared/i18n'
 import { viewedType } from '@shared/viewFileRules'
 import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
-import { replySelection } from '../state/replySelection'
+import { replySelection, selectionAnchorRect, type SelectionRect } from '../state/replySelection'
 import { blockquote, copyableReply, excerpt, givenBackSource, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
@@ -507,9 +507,174 @@ export function prefillRequest(text: string, author: string): QuoteRequest {
     : ({ id: ++quoteIds, draft: text } as QuoteRequest)
 }
 
+/**
+ * Floating quick-reply bar and inline comment popover for text selected in a reply or expanded report.
+ * Selecting text (drag, double-click, triple-click, or keyboard) offers Reply (opens an inline comment box right at
+ * the selection: Enter accumulates to the composer, Shift+Enter adds a newline, ⌘/Ctrl+Enter sends right away) and
+ * Quote (one-click adds the quote chip to the composer).
+ */
+function SelectionQuickReply({
+  author,
+  text,
+  rect,
+  open,
+  onOpen,
+  onAdd,
+  onSend,
+  onClose
+}: {
+  author: string
+  text: string
+  rect: SelectionRect
+  open: boolean
+  onOpen: () => void
+  onAdd: (comment: string) => void
+  onSend: (comment: string) => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [comment, setComment] = useState('')
+  const [place, setPlace] = useState<{ x: number; y: number }>(() => ({
+    x: Math.max(8, rect.left),
+    y: Math.max(8, rect.top - 40)
+  }))
+
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect()
+    if (!box) return
+    const centerX = rect.left + rect.width / 2 - box.width / 2
+    const x = Math.max(8, Math.min(centerX, window.innerWidth - box.width - 8))
+    // Keep clear of the floating chat header at the top of the transcript (~56px).
+    const topMargin = 60
+    const above = rect.top - box.height - 8
+    const below = rect.bottom + 8
+    const y = above >= topMargin ? above : Math.max(topMargin, Math.min(below, window.innerHeight - box.height - 8))
+    setPlace({ x, y })
+  }, [rect, open])
+
+  useEffect(() => {
+    if (!open) return
+    const el = field.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return
+      onClose()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, onClose])
+
+  if (!open) {
+    return (
+      <div
+        key="pill"
+        ref={ref}
+        className="selection-reply-pill"
+        role="toolbar"
+        aria-label={t('Selection actions')}
+        style={{ left: place.x, top: place.y }}
+        onMouseDown={e => {
+          // Keep the DOM selection intact when clicking a pill button.
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+      >
+        <button type="button" className="selection-reply-btn primary-pill" aria-label={t('Reply to selection')} onClick={onOpen}>
+          {t('Reply')}
+        </button>
+        <button type="button" className="selection-reply-btn" title={t('Add quote')} onClick={() => onAdd('')}>
+          {t('Quote')}
+        </button>
+      </div>
+    )
+  }
+
+  const mac = typeof window !== 'undefined' && window.conduit?.platform === 'darwin'
+  return (
+    <div
+      key="popover"
+      ref={ref}
+      className="selection-reply-popover"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Reply to selection')}
+      style={{ left: place.x, top: place.y }}
+      onMouseDown={e => e.stopPropagation()}
+    >
+      <div className="selection-reply-head">
+        <span className="reply-chip-name">{t('Replying to {name}', { name: author })}</span>
+        <button type="button" className="staged-remove" aria-label={t('Cancel')} onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <blockquote className="selection-reply-quote" title={text}>{excerpt(text, 160)}</blockquote>
+      <textarea
+        ref={field}
+        className="selection-reply-input"
+        rows={2}
+        value={comment}
+        placeholder={t('Add a comment (optional)')}
+        aria-label={t('Comment on selection')}
+        onChange={e => setComment(e.target.value)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
+            return
+          }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault()
+            e.stopPropagation()
+            onSend(comment)
+            return
+          }
+          if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+            e.preventDefault()
+            e.stopPropagation()
+            onAdd(comment)
+          }
+        }}
+      />
+      <div className="selection-reply-foot">
+        <span className="selection-reply-hint">
+          {mac ? t('Enter adds · ⌘ Enter sends') : t('Enter adds · Ctrl Enter sends')}
+        </span>
+        <div className="selection-reply-actions">
+          <button type="button" className="secondary" onClick={() => onAdd(comment)}>
+            {t('Add')}
+          </button>
+          <button type="button" className="primary" onClick={() => onSend(comment)}>
+            {t('Send')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 let quoteIds = 0
 /** A fresh quote request. */
-export function quoteRequest(content: { text: string } | { reply: ReplyReference } | { draft: string } | { insert: string }): QuoteRequest {
+export function quoteRequest(content: { text: string } | { reply: ReplyReference; quiet?: true; sendNow?: true } | { draft: string } | { insert: string }): QuoteRequest {
   return { id: ++quoteIds, ...content } as QuoteRequest
 }
 
@@ -2547,7 +2712,103 @@ export function Transcript({
   // Right-click on one of the chat's own notes: Copy and Remove (issue 3696).
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; at?: number; note?: true } | null>(null)
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), [])
+  const selectionMenuRef = useRef(selectionMenu)
+  selectionMenuRef.current = selectionMenu
+
+  // Floating quick-reply pill and inline popover on text selection (drag, double-click, triple-click, or keyboard).
+  const [selectionReply, setSelectionReply] = useState<{ key: string; text: string; at?: number; rect: SelectionRect; open: boolean } | null>(null)
+  const selectionReplyRef = useRef(selectionReply)
+  selectionReplyRef.current = selectionReply
+  const selectingRef = useRef(false)
+  const selectionTimer = useRef<number | null>(null)
+  const closeSelectionReply = useCallback(() => setSelectionReply(null), [])
+
+  useEffect(() => {
+    setSelectionReply(null)
+  }, [chatId])
+
+  const readSelectionForReply = useCallback(() => {
+    if (!onQuote || selectionMenuRef.current) return
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !sel.anchorNode || !scroller.current?.contains(sel.anchorNode)) {
+      if (!selectionReplyRef.current?.open) setSelectionReply(null)
+      return
+    }
+    const selected = replySelection()
+    const item = selected && latest.current.state.items.find(i => i.key === selected.key)
+    if (!selected || !item || !(item.kind === 'cron' || item.kind === 'result' || (item.kind === 'assistant' && !item.streaming))) {
+      if (!selectionReplyRef.current?.open) setSelectionReply(null)
+      return
+    }
+    const rect = selectionAnchorRect()
+    if (!rect) return
+    setSelectionReply({ key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}), rect, open: false })
+  }, [onQuote])
+
+  useEffect(() => {
+    if (!onQuote) {
+      setSelectionReply(null)
+      return
+    }
+    const onMouseUp = (e: MouseEvent) => {
+      if (!selectingRef.current) return
+      selectingRef.current = false
+      if (e.button === 2) return
+      if (selectionTimer.current) clearTimeout(selectionTimer.current)
+      // Wait a tick so double-click and triple-click settle their final browser selection range.
+      selectionTimer.current = window.setTimeout(() => {
+        selectionTimer.current = null
+        readSelectionForReply()
+      }, 0)
+    }
+    const onSelectionChange = () => {
+      if (selectingRef.current || selectionReplyRef.current?.open) return
+      readSelectionForReply()
+    }
+    const box = scroller.current
+    const onScroll = () => {
+      if (selectionReplyRef.current && !selectionReplyRef.current.open) setSelectionReply(null)
+    }
+    window.addEventListener('mouseup', onMouseUp)
+    document.addEventListener('selectionchange', onSelectionChange)
+    box?.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      if (selectionTimer.current) {
+        clearTimeout(selectionTimer.current)
+        selectionTimer.current = null
+      }
+      window.removeEventListener('mouseup', onMouseUp)
+      document.removeEventListener('selectionchange', onSelectionChange)
+      box?.removeEventListener('scroll', onScroll)
+    }
+  }, [onQuote, readSelectionForReply])
+
+  const submitSelectionReply = useCallback(
+    (comment: string, sendNow: boolean) => {
+      const current = selectionReplyRef.current
+      if (!current || !onQuote) return
+      const trimmed = comment.trim()
+      onQuote(
+        quoteRequest({
+          reply: {
+            author,
+            text: current.text,
+            ...(trimmed ? { comment } : {}),
+            source: current.key,
+            passage: true,
+            ...(current.at ? { at: current.at } : {})
+          },
+          ...(sendNow ? { sendNow: true } : { quiet: true })
+        })
+      )
+      window.getSelection()?.removeAllRanges()
+      setSelectionReply(null)
+    },
+    [author, onQuote]
+  )
+
   const onContextMenu = (e: React.MouseEvent) => {
+    setSelectionReply(null)
     const selected = replySelection()
     const item = selected && state.items.find(i => i.key === selected.key)
     if (selected && item && (item.kind === 'cron' || item.kind === 'result' || (item.kind === 'assistant' && !item.streaming))) {
@@ -2611,7 +2872,20 @@ export function Transcript({
         silent={reply => repliesToTeammates.has(reply.key)}
       />
       {/* No live region: a reply streams in here in fragments, with its tools' raw details (replyAnnouncer.ts says it once). */}
-      <div className="transcript" ref={scroller} onContextMenu={onContextMenu}>
+      <div
+        className="transcript"
+        ref={scroller}
+        onMouseDown={e => {
+          if (e.button !== 0 || !onQuote) return
+          selectingRef.current = true
+          if (selectionTimer.current) {
+            clearTimeout(selectionTimer.current)
+            selectionTimer.current = null
+          }
+          if (selectionReplyRef.current && !selectionReplyRef.current.open) setSelectionReply(null)
+        }}
+        onContextMenu={onContextMenu}
+      >
         <div className="transcript-inner" ref={transcriptInner}>
           {quoteDesk && quoteMarks.length ? <QuoteMarks marks={quoteMarks} scroller={scroller} inner={transcriptInner} rows={drawn} onEdit={n => quoteDesk.edit(n)} /> : null}
           {loadingOlder && drawnWindow.start === 0 ? <div className="notice">{t('Loading earlier messages…')}</div> : null}
@@ -2671,6 +2945,19 @@ export function Transcript({
         />
       </div>
       {selectionMenu ? <SelectionMenu at={selectionMenu} items={selectionItems(selectionMenu)} onClose={closeSelectionMenu} /> : null}
+      {selectionReply && !selectionMenu && onQuote ? (
+        <SelectionQuickReply
+          key={`${selectionReply.key}-${selectionReply.at ?? 0}-${selectionReply.text}`}
+          author={author}
+          text={selectionReply.text}
+          rect={selectionReply.rect}
+          open={selectionReply.open}
+          onOpen={() => setSelectionReply(current => (current ? { ...current, open: true } : null))}
+          onAdd={comment => submitSelectionReply(comment, false)}
+          onSend={comment => submitSelectionReply(comment, true)}
+          onClose={closeSelectionReply}
+        />
+      ) : null}
       </PictureGallery.Provider>
       </FoldChat.Provider>
       </DirectivePlace.Provider>
