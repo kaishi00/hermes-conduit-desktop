@@ -152,7 +152,9 @@ describe('workstreams in the Chats search', () => {
   it('are found by what was said in them, a resolved one too, and stay out of a filtered list', () => {
     const workOf = (one: ContentHit) => workOfHit(one, [herta, far])
     expect(workOf(hit('tip', 'Login notes · 6e69f0b9322f', { lineageRoot: 's-W1' }))).toMatchObject({ sessionId: 's-W1', title: 'Login notes', ref: 'W1' })
-    // Resolved ones have left their bot's list, and are known by their chat.
+    // Resolved ones have left their bot's list. Even a hit in a resumed
+    // child opens the known Work session, not a same-named or unlisted one.
+    expect(workOf(hit('child', 'Old job', { lineageRoot: 's-W9' }))).toMatchObject({ sessionId: 's-W9', ref: '' })
     expect(workOf(hit('s-W9', 'Old job · 91065264efe7'))).toMatchObject({ sessionId: 's-W9', title: 'Old job', botName: 'Herta', ref: '' })
     expect(workOf(hit('s-W2', 'Old job · 91065264efe7', { host: 'https://mac.example' }))).toMatchObject({ title: 'Old job', botName: 'Herta on Mac' })
     // Not by a name that ends like one, and not by another bot's or another dashboard's chat of the same id.

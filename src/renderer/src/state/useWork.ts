@@ -7,8 +7,15 @@ import { dashboardHost } from './dashboardProfile'
 import { workChats, type WorkChat } from './workSide'
 
 /** This host's bot's work list, its workstream chats asked for only when they changed (readWork). */
-const readGatewayWork = (path: string): Promise<unknown> =>
-  readWork(`${dashboardHost()}\u0000${path}`, path, asked => gateway.http('GET', asked))
+const readGatewayWork = (path: string, host = dashboardHost()): Promise<unknown> =>
+  readWork(`${host}\u0000${path}`, path, async asked => {
+    // readWork may need a second GET on a cache miss. Neither its retry nor
+    // its shared revision cache may borrow a same-named bot on a new host.
+    if (dashboardHost() !== host) throw new Error('Dashboard changed')
+    const answer = await gateway.http('GET', asked)
+    if (dashboardHost() !== host) throw new Error('Dashboard changed')
+    return answer
+  })
 
 /**
  * A bot's work, read when its profile opens and again as turns end, and
@@ -159,11 +166,15 @@ export const DOING_POLL_MS = 5000
 /** Failed reads in a row a bot's last answer stands in for before the bot is dropped. */
 export const STAND_IN_READS = 3
 
-export function useWorkSessions(profiles: string[], connected: boolean): { sessions: ReadonlySet<string>; byBot: ReadonlyMap<string, BotWork> } {
-  const [state, setState] = useState<{ sessions: ReadonlySet<string>; byBot: ReadonlyMap<string, BotWork> }>({ sessions: new Set(), byBot: new Map() })
+const noWork: { sessions: ReadonlySet<string>; byBot: ReadonlyMap<string, BotWork> } = { sessions: new Set(), byBot: new Map() }
+export function useWorkSessions(profiles: string[], connected: boolean, sourceHost = dashboardHost()): typeof noWork {
+  const [state, setState] = useState<typeof noWork & { host: string | null }>({ ...noWork, host: null })
   const key = profiles.join('\n')
   useEffect(() => {
-    if (!connected || !profiles.length) return
+    if (!connected || !profiles.length) {
+      setState(old => old.host === null ? old : { ...noWork, host: null })
+      return
+    }
     let live = true
     const last = new Map<string, WorkSnapshot>()
     const failures = new Map<string, number>()
@@ -189,13 +200,13 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         const readNext = async () => {
           while (live && next < targets.length) {
             await chatsOpened()
-            if (!live) return
+            if (!live || dashboardHost() !== sourceHost) return
             const profile = targets[next++]!
             const limit = limits.get(profile)
-            const answer = await readGatewayWork(workPath(WORK, profile))
+            const answer = await readGatewayWork(workPath(WORK, profile), sourceHost)
               .then(answer => parseWork(answer))
               .catch(() => null)
-            if (!live) return
+            if (!live || dashboardHost() !== sourceHost) return
             if (answer) {
               last.set(profile, limits.get(profile) === limit ? answer : { ...answer, capacity: null })
               failures.delete(profile)
@@ -213,7 +224,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         }
         // Two at a time, each behind a chat that's opening: a fleet's work reads never compete with it.
         await Promise.all(targets.length === 1 ? [readNext()] : [readNext(), readNext()])
-        if (!live) return
+        if (!live || dashboardHost() !== sourceHost) return
         const byBot = new Map<string, BotWork>()
         const sessions = new Set<string>()
         for (const profile of profiles) {
@@ -223,7 +234,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
           for (const id of answer.sessionIds) sessions.add(id)
         }
         // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).
-        setState(current => (sameWork(current, sessions, byBot) ? current : { sessions, byBot }))
+        setState(current => (current.host === sourceHost && sameWork(current, sessions, byBot) ? current : { host: sourceHost, sessions, byBot }))
         // While any bot works, read the working ones every few seconds, so each row follows the step it's on.
         const busy = [...byBot.values()].some(goesOn)
         if (busy && !poll) {
@@ -253,7 +264,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
     })
     // A bot with nothing going isn't read on a timer, so its number would stay (hermes-conduit issue 5468).
     const offLimits = onWorkLimits((host, bot) => {
-      if (host !== dashboardHost() || !profiles.includes(bot)) return
+      if (host !== sourceHost || host !== dashboardHost() || !profiles.includes(bot)) return
       limits.set(bot, (limits.get(bot) ?? 0) + 1)
       const kept = last.get(bot)
       if (kept) last.set(bot, { ...kept, capacity: null })
@@ -270,6 +281,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
       poll?.()
       changes.stop()
     }
-  }, [key, connected])
-  return state
+  }, [key, connected, sourceHost])
+  // A different dashboard may have the very same bot names and session ids.
+  return connected && state.host === sourceHost ? state : noWork
 }

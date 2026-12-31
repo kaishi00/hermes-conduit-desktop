@@ -323,7 +323,7 @@ import { CallChatBridge, type CallChatData, type CallChatTarget } from './compon
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
 import { shownTitle, type WorkItem, type WorkSnapshot } from './state/work'
-import { workChat, workOnScreen, type WorkBot, type WorkMatch } from './state/workSide'
+import { workDestination, workChat, workOnScreen, type SelectedWork, type WorkBot, type WorkMatch } from './state/workSide'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
 import { DictationWordsSettings } from './components/DictationWordsSettings'
@@ -1510,7 +1510,7 @@ function Shell({
   // Pulse's own chat stays behind its screen, as on the phone.
   // Workstreams' chats stay with their bots, as on the phone.
   const botNames = useMemo(() => (roster.bots ?? []).map(bot => bot.name), [roster.bots])
-  const { sessions: workSessions, byBot: workByBot } = useWorkSessions(botNames, connected)
+  const { sessions: workSessions, byBot: workByBot } = useWorkSessions(botNames, connected, status.url ?? '')
   // The cross-bot work read, fresh for handlers registered once (the window's open-chat route; the empty-deps
   // effect below would otherwise close over the first render's empty set): a workstream opened from a chat
   // window's card lands with its bot, as the in-window ones do.
@@ -4175,21 +4175,33 @@ function Shell({
    * its chat opens in the chat's place, on its own dashboard when that's another combined one, or its window comes forward.
    */
   const openWork = useCallback(
-    (work: { host?: string; profile: string; botName: string; sessionId: string; title: string }, bots: boolean) => {
-      const host = work.host ?? status.url ?? ''
-      const chat = { host, id: work.sessionId, profile: work.profile, title: work.title, author: work.botName }
-      if (host !== (status.url ?? '')) return openDocked(chat, false, bots)
-      if (chatWindowIdsRef.current.includes(work.sessionId)) return void window.conduit.openChatWindow(chat)
+    (work: SelectedWork & { botName: string; title: string }, bots: boolean) => {
+      const host = work.host
+      const unavailable = () => void tell(`${hostName(host)}: ${t('The chat didn’t open. Try again.')}`)
+      const destination = workDestination(work, { host: status.url ?? '', connected }, keptHosts, workBots, chatWindowIdsRef.current)
+      if (!destination) return unavailable()
+      const { via, chat } = destination
+      // A foreign window with this bare id is not a match. The main process
+      // checks its actual dashboard and profile before it can be focused.
+      if (via === 'window') {
+        void window.conduit.openChatWindow(chat).then(opened => { if (!opened) unavailable() }, unavailable)
+        return
+      }
+      if (via === 'docked') return openDocked(chat, false, bots)
       if (bots) setBotsSide(true)
       setSelected({ id: work.sessionId, profile: work.profile, title: work.title })
       setSection('chats')
     },
-    [status.url, openDocked]
+    [status.url, connected, keptHosts, workBots, openDocked]
   )
   // From the Chats search the chat list, and its results, stay.
   const workSearch = useMemo(
-    () => ({ bots: workBots, onOpen: (match: WorkMatch) => openWork(match, false) }),
-    [workBots, openWork]
+    () => ({
+      bots: workBots,
+      selected: { host: dockedChat?.host ?? status.url ?? '', profile: (dockedChat ? dockedChat.profile : selectedProfile) || 'default' },
+      onOpen: (match: WorkMatch, sourceHost: string) => openWork({ ...match, host: sourceHost }, false)
+    }),
+    [workBots, openWork, dockedChat, status.url, selectedProfile]
   )
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
@@ -5056,7 +5068,7 @@ function Shell({
     otherWork: otherBotWork,
     badgeFor: badgeFor,
     onOpenOther: openOtherBot,
-    onOpenWork: (tile, chat) => openWork({ host: tile.host, profile: tile.bot.name, botName: tile.bot.title, sessionId: chat.sessionId, title: chat.title }, true),
+    onOpenWork: (tile, chat) => openWork({ host: tile.host, profile: tile.bot.name, botName: tile.bot.title, ref: chat.ref, sessionId: chat.sessionId, title: chat.title }, true),
     // Its Work list opens beside its chat on screen (the Bot Chat or a workstream's), or beside its Bot Chat, opened first.
     onAllWork: tile => {
       if (!tile.own) {

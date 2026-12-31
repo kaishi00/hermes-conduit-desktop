@@ -218,7 +218,11 @@ interface Props {
    * The bots' workstreams, which the list leaves to their bots and the search finds (Eric, 2026-12-23): by name in a
    * section of their own, and by what was said in them. `sessions`: every workstream's chat on this dashboard.
    */
-  work?: { bots: readonly WorkBot[]; onOpen: (match: WorkMatch) => void }
+  work?: {
+    bots: readonly WorkBot[]
+    selected?: { host: string; profile: string }
+    onOpen: (match: WorkMatch, sourceHost: string) => void
+  }
   /** The group chats, listed over the chats (desktop#2649). */
   groups?: ChatsGroupsSource
   /** Opens every pinned reply; left out while there are none. */
@@ -1093,22 +1097,29 @@ export function ChatList({
   }
 
   /** A workstream the search found: its name, whose it is, and where it stands, or the line its messages matched on. */
-  const workRow = (match: WorkMatch, snippet?: SnippetRun[]) => (
-    <div key={match.key} className="row-wrap">
-      <button className="row" aria-current={match.sessionId === selectedId ? 'true' : undefined} onClick={() => work?.onOpen(match)}>
-        <span className="row-top">
-          <span className="row-title">
-            {match.host && badgeFor?.(match.host) ? <HostBadgeMark badge={badgeFor(match.host)!} /> : null}
-            {match.title}
+  const workRow = (match: WorkMatch, snippet?: SnippetRun[]) => {
+    const sourceHost = match.host ?? searchScope
+    const hostLabel = combinedGroup && sourceHost ? badgeFor?.(sourceHost)?.name ?? hostName(sourceHost) : ''
+    const profileLabel = hostLabel && match.botName.toLowerCase() !== match.profile.toLowerCase() ? ` (${match.profile})` : ''
+    const owner = profileLabel ? `${match.botName}${profileLabel}${match.ref ? ` · ${match.ref}` : ''}` : matchPlace(match)
+    const current = match.sessionId === selectedId && work?.selected?.host === sourceHost && work.selected.profile.toLowerCase() === match.profile.toLowerCase()
+    return (
+      <div key={match.key} className="row-wrap">
+        <button className="row" aria-current={current ? 'true' : undefined} onClick={() => work?.onOpen(match, sourceHost)}>
+          <span className="row-top">
+            <span className="row-title">
+              {match.host && badgeFor?.(match.host) ? <HostBadgeMark badge={badgeFor(match.host)!} /> : null}
+              {match.title}
+            </span>
+            <span className="meta work-place">{hostLabel ? `${hostLabel} · ` : ''}{owner}</span>
           </span>
-          <span className="meta work-place">{matchPlace(match)}</span>
-        </span>
-        <span className="meta content-snippet">
-          {snippet ? snippet.map((run, i) => (run.match ? <mark key={i}>{run.text}</mark> : <span key={i}>{run.text}</span>)) : match.note}
-        </span>
-      </button>
-    </div>
-  )
+          <span className="meta content-snippet">
+            {snippet ? snippet.map((run, i) => (run.match ? <mark key={i}>{run.text}</mark> : <span key={i}>{run.text}</span>)) : match.note}
+          </span>
+        </button>
+      </div>
+    )
+  }
   const profileUnread = (tile: MixedTile) => tile.own && profileMarks.unread.has(tile.bot.name.toLowerCase())
   const profileWaits = (tile: MixedTile) => (tile.own ? (profileMarks.waits.get(tile.bot.name.toLowerCase()) ?? 0) : (otherWaits?.(tile) ?? 0))
   const openShowInAll = canGroup ? () => setShowInAll(true) : undefined

@@ -44,6 +44,20 @@ describe('chat windows of their own', () => {
     expect(set.show({ id: 'g' })).toBe(true)
   })
 
+  it('opens an exact workstream owner, never focusing a different dashboard or profile with the same session id', () => {
+    const { set, made, changes } = harness()
+    const request = { id: 'same-id', profile: 'Coach', title: 'Stadium replay' }
+    const target = (host: string, profile = 'coach') => openedChatWindow({ ...request, profile }, host, false)
+    expect(set.show(target('https://air.example'))).toBe(true)
+    expect(set.show(target('https://studio.example'))).toBe(false)
+    expect(set.show(target('https://air.example', 'scout'))).toBe(false)
+    expect(made.map(x => [x.focused, x.closed])).toEqual([[0,false]])
+    expect(changes).toHaveLength(1)
+    expect(set.show(target('https://air.example', 'Coach'))).toBe(true)
+    expect(made[0]!.focused).toBe(1)
+    expect(set.requests()[0]).not.toHaveProperty('fresh')
+    expect(set.requests()[0]).not.toHaveProperty('ask')
+  })
   it('gives the Live call window its chat’s id once the call makes the chat', () => {
     const { set, made, changes } = harness()
     set.show({ id: LIVE_CALL_WINDOW_ID, host: 'https://a.example', fresh: true, call: true })
@@ -52,7 +66,7 @@ describe('chat windows of their own', () => {
     expect(set.ids()).toEqual(['other', 's9'])
     expect(changes.at(-1)).toEqual(['other', 's9'])
     // Its row brings it forward, a delete closes it, and the closing window drops its new id.
-    expect(set.show({ id: 's9' })).toBe(true)
+    expect(set.show({ id: 's9', host: 'https://a.example' })).toBe(true)
     expect(made[0]!.focused).toBe(1)
     expect(made).toHaveLength(2)
     set.close(['s9'])

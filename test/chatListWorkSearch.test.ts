@@ -35,7 +35,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
 }))
 
 import { parseWork } from '../src/renderer/src/state/work'
-import { workChats, type WorkBot, type WorkMatch } from '../src/renderer/src/state/workSide'
+import { workDestination, workChats, type WorkBot, type WorkMatch } from '../src/renderer/src/state/workSide'
 
 const work = (rows: [string, string, string, number][]): WorkBot['chats'] =>
   workChats(
@@ -205,6 +205,38 @@ describe('workstreams in the Chats search (Eric, 2026-12-23)', () => {
     const who = asked.map(path => `${path.startsWith(MAC) ? 'Mac ' : ''}${new URLSearchParams(path.split('?')[1]).get('profile') ?? 'default'}`)
     expect(who.sort()).toEqual(['Mac atlas', 'default', 'herta', 'raiden'])
     expect(lines(group('In messages'))).toContainEqual(['Login page', 'Atlas · W4', 'the login words'])
+  })
+
+  it('identifies identical work on each dashboard and profile and opens the selected destination, not the name', async () => {
+    const AIR = 'https://air.example'
+    const same = (profile: string, host?: string): WorkBot => ({
+      host, profile, botName: 'Coach', chats: work([['W2', 'running', 'Preview stadium lights', 1]]), sessions: ['s-W2']
+    })
+    const bots = [same('coach'), same('coach', MAC), same('qa', MAC)]
+    const destinations: unknown[] = []
+    const routes: unknown[] = []
+    let windowIds: string[] = []
+    let kept = [{ url: MAC, state: 'live' }]
+    await draw({
+      searchScope: AIR, combinedGroup: true, selectedId: 's-W2',
+      work: { bots, selected: { host: MAC, profile: 'qa' }, onOpen: (m: WorkMatch, host: string) => {
+        destinations.push([host, m.profile, m.sessionId, m.ref])
+        routes.push(workDestination({ ...m, host }, { host: AIR, connected: true }, kept, bots, windowIds))
+      } }
+    })
+    await search('stadium lights')
+    const rows = [...group('Workstreams')!.querySelectorAll<HTMLButtonElement>('button.row')]
+    expect(rows).toHaveLength(3)
+    expect(rows.map(r => r.querySelector('.work-place')!.textContent)).toEqual(['air.example · Coach · W2','mac.example · Coach · W2','mac.example · Coach (qa) · W2'])
+    expect(rows.map(r => r.getAttribute('aria-current'))).toEqual([null, null, 'true'])
+    act(() => rows.forEach(r => r.click()))
+    expect(destinations).toEqual([[AIR, 'coach', 's-W2', 'W2'], [MAC, 'coach', 's-W2', 'W2'], [MAC, 'qa', 's-W2', 'W2']])
+    windowIds = ['s-W2']
+    act(() => rows[1]!.click())
+    kept = []
+    act(() => rows[1]!.click())
+    const expected = (via: string, host: string, profile: string) => ({ via, chat: { id: 's-W2', title: 'Preview stadium lights', author: 'Coach', host, profile } })
+    expect(routes).toEqual([expected('here', AIR, 'coach'), expected('docked', MAC, 'coach'), expected('docked', MAC, 'qa'), expected('window', MAC, 'coach'), null])
   })
 
   it('leave the search saying nothing matched only when nothing did', async () => {

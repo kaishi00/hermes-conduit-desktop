@@ -206,12 +206,16 @@ export function workOfHit(hit: ContentHit, bots: readonly WorkBot[]): WorkMatch 
   if (!bot || !isItsWork(bot, ids)) return null
   const chat = bot.chats.find(one => ids.includes(one.sessionId))
   if (chat) return matchOf(bot, chat)
+  // A search can return a resumed child of a resolved workstream. Route
+  // to the actual Work id from this owner's list, not an unlisted child.
+  const sessionId = ids.find(id => bot.sessions?.includes(id))
+  if (!sessionId) return null
   return {
-    key: `${hit.host ?? ''}\u0000${hit.profile.toLowerCase()}\u0000${hit.sessionId}`,
+    key: `${hit.host ?? ''}\u0000${hit.profile.toLowerCase()}\u0000${sessionId}`,
     ...(hit.host ? { host: hit.host } : {}),
     profile: hit.profile,
     botName: bot.botName,
-    sessionId: hit.sessionId,
+    sessionId,
     title: hit.title.replace(CHAT_CODE, ''),
     ref: '',
     note: ''
@@ -220,3 +224,42 @@ export function workOfHit(hit: ContentHit, bots: readonly WorkBot[]): WorkMatch 
 
 /** Whose a match is, at its row's end ("Herta · W12"). */
 export const matchPlace = (match: WorkMatch): string => (match.ref ? `${match.botName} · ${match.ref}` : match.botName)
+
+/** Only route to an existing Work chat on its own live connection. This
+ * locator is valid for the current dashboard roster, not a portable
+ * credential, permission or process checkpoint. There is no title lookup. */
+export interface SelectedWork {
+  host: string
+  profile: string
+  sessionId: string
+  ref: string
+}
+export function reachableWork(
+  work: SelectedWork,
+  current: { host: string; connected: boolean },
+  kept: readonly { url: string; state: string }[],
+  bots: readonly WorkBot[]
+): boolean {
+  if (!work.host || !work.sessionId || !work.profile) return false
+  if (work.host === current.host ? !current.connected : !kept.some(h => h.url === work.host && h.state === 'live')) return false
+  const owners = bots.filter(b => (b.host ?? current.host) === work.host && b.profile.toLowerCase() === work.profile.toLowerCase())
+  if (owners.length !== 1) return false
+  const owner = owners[0]!
+  if (!work.ref) return owner.sessions?.includes(work.sessionId) === true
+  const rows = owner.chats.filter(c => c.sessionId === work.sessionId || c.ref === work.ref)
+  return rows.length === 1 && rows[0]!.ref === work.ref && rows[0]!.sessionId === work.sessionId
+}
+
+/** Opening Work is navigation only. The dispatch target has no ask/command,
+ * no new-chat flag and no way to start, move or replay a run. */
+export function workDestination(
+  work: SelectedWork & { botName: string; title: string },
+  current: { host: string; connected: boolean },
+  kept: readonly { url: string; state: string }[],
+  bots: readonly WorkBot[],
+  windowIds: readonly string[]
+) {
+  if (!reachableWork(work, current, kept, bots)) return null
+  const via = windowIds.includes(work.sessionId) ? 'window' : work.host === current.host ? 'here' : 'docked'
+  return { via, chat: { host: work.host, id: work.sessionId, profile: work.profile, title: work.title, author: work.botName } } as const
+}

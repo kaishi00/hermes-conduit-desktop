@@ -19,6 +19,44 @@ const flush = async () => {
 }
 
 describe("the bots' workstreams read", () => {
+  it('does not lend a host the old roster, including a late answer with the same profile and session id', async () => {
+    vi.useFakeTimers()
+    let changed = () => {}
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: (fn: (event: { type: string }) => void) => { changed = () => fn({ type: 'sessions.changed' }); return () => {} } }
+    const { setDashboardProfilesHost } = await import('../src/renderer/src/state/dashboardProfile')
+    const { useWorkSessions } = await import('../src/renderer/src/state/useWork')
+    const replies: Array<(answer: unknown) => void> = []
+    http.mockImplementation(() => new Promise(resolve => replies.push(resolve)))
+    const root = createRoot(document.createElement('div'))
+    let visible: readonly string[] | undefined
+    function Probe({ host, online }: { host: string; online: boolean }) {
+      setDashboardProfilesHost(host)
+      visible = useWorkSessions(['atlas'], online, host).byBot.get('atlas')?.sessions
+      return null
+    }
+    const show = (host: string, online = true) => act(async () => root.render(createElement(Probe, { host, online })))
+    const answer = (ids: string[]) => ({ work: [], workstream_sessions: ids })
+    try {
+      await show('https://air.example')
+      await act(async () => replies.shift()!(answer(['same', 'air-only'])))
+      expect(visible).toEqual(['same', 'air-only'])
+      await act(async () => { changed(); await vi.advanceTimersByTimeAsync(3000) })
+      const lateAir = replies.shift()!
+      await show('https://studio.example')
+      expect(visible).toBeUndefined()
+      await act(async () => replies.shift()!(answer(['same', 'studio-only'])))
+      await act(async () => lateAir(answer(['same', 'stale'])))
+      expect(visible).toEqual(['same', 'studio-only'])
+      await show('https://studio.example', false)
+      expect(visible).toBeUndefined()
+      await show('https://studio.example')
+      expect(visible).toBeUndefined()
+    } finally {
+      act(() => root.unmount())
+      setDashboardProfilesHost('')
+    }
+  })
+
   it('bounds the initial roster burst and coalesces events during a slow refresh', async () => {
     vi.useFakeTimers()
     let event: (event: { type: string }) => void = () => undefined

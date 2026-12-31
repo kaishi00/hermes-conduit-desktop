@@ -38,6 +38,10 @@ export class ChatWindowSet<W extends ChatWindowHandle = ChatWindowHandle> {
   show(chat: ChatWindowRequest): boolean {
     const had = this.open.get(chat.id)
     if (had) {
+      // Session ids are issued per dashboard/profile. A saved id from a
+      // different owner is not this window; don't focus or close it.
+      const owner = this.chats.get(chat.id)
+      if (!owner || owner.host !== chat.host || (owner.profile || 'default').toLowerCase() !== (chat.profile || 'default').toLowerCase()) return false
       had.focus()
       return true
     }
