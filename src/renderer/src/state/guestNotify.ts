@@ -1,3 +1,4 @@
+import { quietReplyUntil } from './quietReplies'
 /**
  * Guest access stage 3: a notification when one of this computer's guest replies finishes, or
  * stops to ask, in a chat the guest isn't looking at. It comes from the turns the main process
@@ -59,7 +60,7 @@ export function guestNotification(prev: GuestTurnRow | undefined, next: GuestTur
     return { title: bot, body: prompt.kind === 'approval' ? t('{bot} needs your approval: {text}', { bot, text: plainLine(prompt.text) }) : plainLine(prompt.text), tag }
   }
   if (!isClosed(next.snapshot.state) || isClosed(prev.snapshot.state)) return null
-  if (next.snapshot.state.kind === 'done') return { title: bot, body: replyLine(next.snapshot.text) || t('{bot} replied.', { bot }), tag }
+  if (next.snapshot.state.kind === 'done') return quietReplyUntil() !== null ? null : { title: bot, body: replyLine(next.snapshot.text) || t('{bot} replied.', { bot }), tag }
   return { title: bot, body: t("This reply didn't finish."), tag }
 }
 

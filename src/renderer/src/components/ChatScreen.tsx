@@ -1,3 +1,4 @@
+import { presentChatAlert, isSuccessfulReply } from '../state/quietReplies'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus, DockedCallStart } from '@shared/ipc'
@@ -855,7 +856,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const waitingRowsRef = useRef(waiting.rows)
   waitingRowsRef.current = waiting.rows
   const notify = useCallback(
-    async (spec: NotificationSpec, meta: { kind: 'completion' | 'waiting'; requestId?: string } = { kind: 'completion' }) => {
+    async (spec: NotificationSpec, meta: { kind: 'completion' | 'waiting'; routine?: boolean; requestId?: string } = { kind: 'completion' }) => {
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
@@ -865,7 +866,8 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         const storedId = chatRef.current.storedId ?? (request.fresh ? '' : request.id)
         return { storedId, profile, title: chatRef.current.title, host, ...(botChat ? { botChat: true } : {}), ...(storedId ? {} : { fresh: true }) }
       }
-      const n = showSpec(spec, opens())
+      const n = presentChatAlert(meta.routine === true, () => showSpec(spec, opens()))
+      if (!n) return
       trackNotification(n, {
         tag: spec.tag,
         kind: meta.kind,
@@ -903,12 +905,12 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         // A silent reply, a muted chat's finished turn and a reply the plugin sent the phone no push for stay
         // quiet, as the plugin's push does (state/chatMute, state/quietTurns).
         if (!spec) return
-        if (!ref.storedId) void notify(spec, { kind: 'completion' })
+        if (!ref.storedId) void notify(spec, { kind: 'completion', routine: isSuccessfulReply(event.payload) })
         else
           void Promise.all([
             readMuted(muteHttp, { id: ref.storedId, title: ref.title ?? '', pinned: false, profile: ref.profile ?? undefined }),
             turnDecision(muteHttp, [ref.storedId], [ref.profile ?? undefined], end.startedAt)
-          ]).then(([muted, decision]) => muted || decision.quiet || void notify(placedNotification(spec, decision.place, ref), { kind: 'completion' }))
+          ]).then(([muted, decision]) => muted || decision.quiet || void notify(placedNotification(spec, decision.place, ref), { kind: 'completion', routine: isSuccessfulReply(event.payload) }))
       }),
     [notify]
   )

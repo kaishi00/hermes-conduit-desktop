@@ -1,3 +1,5 @@
+import { QuietRepliesSetting } from './components/QuietRepliesSetting'
+import { presentChatAlert, isSuccessfulReply } from './state/quietReplies'
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
 import type { SendExtras } from './state/voice'
 import { approvalMark } from './state/approvalMode'
@@ -3996,7 +3998,7 @@ function Shell({
     async (
       spec: NotificationSpec,
       sessionId: string,
-      meta: { kind: 'completion' | 'waiting'; requestId?: string; profile?: string; ref?: ChatRef } = { kind: 'completion' }
+      meta: { kind: 'completion' | 'waiting'; routine?: boolean; requestId?: string; profile?: string; ref?: ChatRef } = { kind: 'completion' }
     ) => {
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // A chat in a window of its own notifies from that window. One still opening its session can't yet, so this
@@ -4008,7 +4010,8 @@ function Shell({
       const host = statusUrlRef.current ?? ''
       // The chat may move on before the click: compacted into a new session, or this window on another dashboard.
       const opens = () => notifiedOpen(notifiedChat(sessionId, meta.ref, host), host)
-      const n = showSpec(spec, opens())
+      const n = presentChatAlert(meta.routine === true, () => showSpec(spec, opens()))
+      if (!n) return
       trackNotification(n, {
         tag: spec.tag,
         kind: meta.kind,
@@ -4083,7 +4086,7 @@ function Shell({
           }
           const spec = turnNotification(sid, event.payload, known, end?.streamed)
           // Titled with where the chat lives, as the phone's push is (plugin 0.211+).
-          if (spec) void notify(placedNotification(spec, decision.place, known), sid, { kind: 'completion', profile: target.profile ?? known?.profile, ref })
+          if (spec) void notify(placedNotification(spec, decision.place, known), sid, { kind: 'completion', routine: isSuccessfulReply(event.payload), profile: target.profile ?? known?.profile, ref })
         })()
       }),
     [notify, notifiedChat]
@@ -7263,6 +7266,7 @@ function Settings({
                 {t('While you’re using Conduit here, your phone stays quiet for replies, since this computer tells you. Approvals and questions still reach it.')}
               </p>
             </dd>
+            <QuietRepliesSetting />
             <NotificationSoundSetting />
             <AppBadgeSetting />
           </dl>

@@ -266,6 +266,7 @@ function drawnSettings(): IndexedSetting[] {
       page: 'notifications',
       terms: [t('When a reply finishes or something needs you in a chat you’re not looking at')]
     },
+    { id: 'notifications.quietReplies', label: t('Routine reply alerts'), page: 'notifications', terms: [t('Pause reply alerts for one hour')] },
     { id: 'notifications.sound', label: t('Notification sound'), page: 'notifications', terms: [t('Sound')] },
     { id: 'notifications.badge', label: t('App icon badge'), page: 'notifications' },
     // Windows & startup.

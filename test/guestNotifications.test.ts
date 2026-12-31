@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { guestNotification, isWatching } from '../src/renderer/src/state/guestNotify'
 import type { GuestOwner, GuestTurnEvent } from '../src/shared/guestTypes'
 import type { GuestTurnSnapshot } from '../src/shared/guestTranscript'
@@ -17,6 +17,16 @@ const finished = event(snap({ text: 'Booked for **four** at 7.', state: { kind: 
 describe('guest notifications', () => {
   it('notifies when a guest reply finishes in a chat that isn\'t focused', () => {
     expect(guestNotification(running, finished, owner(), false)).toEqual({ title: 'Furina', body: 'Booked for four at 7.', tag: 'guest:i_eric:c_1' })
+  })
+
+  it('keeps approvals and failures during a routine reply pause', () => {
+    vi.stubGlobal('localStorage', {getItem: () => String(Date.now())})
+    try {
+      expect(guestNotification(running, finished, owner(), false)).toBeNull()
+      const prompt = { id: 'ask', kind: 'approval', text: 'Proceed?', choices: ['once', 'deny'], answered: null }
+      expect(guestNotification(running, event(snap({openPrompt:prompt, prompts:[prompt]})), owner(), false)?.body).toContain('Proceed?')
+      expect(guestNotification(running, event(snap({state:{kind:'lost',tools:[]}})), owner(), false)).not.toBeNull()
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('names a file by its name, a card and a page by what they are, never by the path or the raw line', () => {
