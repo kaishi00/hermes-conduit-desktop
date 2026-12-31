@@ -91,6 +91,7 @@ import { useLinkOpener } from './state/linkOpener'
 import { terminalMenuRoute } from './state/terminalMenu'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './components/HeaderMenu'
 import { Workbench } from './components/Workbench'
+import { CodeBotPicker, codePanelKey } from './components/CodeBotPicker'
 import { CodeTerminalResume } from './components/CodeTerminalResume'
 import { BENCH_COLUMN, benchHold, benchPlace, chatBelongs, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
@@ -841,7 +842,7 @@ function Shell({
    * over: anything that opens a chat here (a row, a bot, New Chat, a call)
    * sets `selected` again, which closes it.
    */
-  const roster = useBots(connected, status.url ?? '')
+  const roster = useBots(connected, status.url ?? '', { owner: windowChoices })
   const rosterAll = useMemo(() => allBots(roster), [roster.bots, roster.hidden])
   const selectedProfile = useMemo(
     () => currentBotProfile(selected.profile, rosterAll),
@@ -1455,10 +1456,23 @@ function Shell({
   // Code shares the drawer, but never the faded placeholder from a previous chat or a docked host: it shows the
   // chat's own folder, or the one kept from its last open, at once while the resume is still out.
   const [resumeCode, setResumeCode] = useState(false)
+  // Code can choose a bot without opening or changing the current chat. Choices belong to this sign-in.
+  const [codeProfileChoice, setCodeProfileChoice] = useState<{ owner: Map<string, string>; profile: string } | null>(null)
+  const codeChatProfile = selected.profile ?? 'default'
+  const codeProfile = codeProfileChoice?.owner === windowChoices ? codeProfileChoice.profile : codeChatProfile
+  const codeMatchesChat = codeProfile === codeChatProfile
+  const codeRoster = roster.verifiedBots
+  const codeProfileGone = codeProfileChoice?.owner === windowChoices && codeRoster !== null && !codeRoster.some(bot => bot.name === codeProfile)
+  const codePanel = useRef<string | undefined>(undefined)
+  codePanel.current = codePanelKey(codePanel.current, section === 'code', codeProfileChoice?.owner === windowChoices ? codeProfileChoice.profile : undefined, codeProfileGone)
+  const codeProfileControl = <CodeBotPicker bots={codeRoster} profile={codeProfile} connected={connected && roster.verifiedCurrent} onPick={profile => {
+    setCodeProfileChoice({ owner: windowChoices, profile })
+    setResumeCode(false)
+  }} />
   // The plugin's terminal socket can outlive a temporary gateway reconnect.
   const resumeHost = !dockedChat && (connected || status.phase === 'connecting' || status.phase === 'reconnecting') ? status.url : null
   useEffect(() => { setResumeCode(false) }, [section, status.url, status.username, selected.profile, dockedChat])
-  const codeRoot = workbenchOn && section === 'code' && !dockedChat && !resumeCode ? (chatFolder ?? null) : null
+  const codeRoot = workbenchOn && section === 'code' && !dockedChat && !resumeCode && codeMatchesChat && !codeProfileGone ? (chatFolder ?? null) : null
   // Turned off with Code open (or reopened on it), the window goes to Chats rather than an empty Code.
   useEffect(() => {
     if (!workbenchOn && section === 'code') setSection('chats')
@@ -5924,14 +5938,15 @@ function Shell({
             ) : (artifactsOpen && selected.id) || workPanelUp || (filesOpen && chat.cwd) || shownPane || (beside && besideFits) ? (
               <ColumnDivider label={t('Side panel width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
             ) : null}
-            {/* The Workbench and the side panels slide in and out (PanelMotion.tsx). */}
-            <PanelPresence edge="end">
+            {/* The Workbench and the side panels slide in and out (PanelMotion.tsx). A Code bot switch must detach the prior shell synchronously rather than leave it in a fading panel. */}
+            <PanelPresence edge="end" key={codePanel.current}>
               {workspaceRoot ? (
                 <Workbench
                   root={workspaceRoot}
                   account={status.username}
                   windowChoices={windowChoices}
                   codeHost={codeRoot ? hostName(status.url ?? '') : undefined}
+                  codeProfileControl={codeRoot ? codeProfileControl : undefined}
                   onResumeTerminal={codeRoot && resumeHost ? () => setResumeCode(true) : undefined}
                   waiting={benchWaiting}
                   profile={selected.profile}
@@ -6097,21 +6112,23 @@ function Shell({
           />
         ) : null}
         {section === 'code' ? (
-          codeRoot ? null : workbenchOn && resumeHost ? (
+          codeRoot ? null : workbenchOn && resumeHost && !codeProfileGone ? (
             <CodeTerminalResume
-              key={JSON.stringify([resumeHost, status.username, selected.profile ?? 'default'])}
+              key={JSON.stringify([resumeHost, status.username, status.method, codeProfile])}
               connected={connected}
               account={status.username}
               windowChoices={windowChoices}
               host={resumeHost}
               hostLabel={hostName(resumeHost)}
-              profile={selected.profile}
-              onBack={resumeCode && chatFolder ? () => setResumeCode(false) : () => selectRailSection('chats')}
-              backLabel={resumeCode && chatFolder ? t('Code') : t('Chats')}
+              profile={codeProfile}
+              codeProfileControl={codeProfileControl}
+              onBack={resumeCode && chatFolder && codeMatchesChat ? () => setResumeCode(false) : () => selectRailSection('chats')}
+              backLabel={resumeCode && chatFolder && codeMatchesChat ? t('Code') : t('Chats')}
             />
           ) : (
             <main className="bench-empty" aria-label={t('Code')}>
               <Icon name="terminal" />
+              {resumeHost ? codeProfileControl : null}
               <p className="meta">{loading ? t('Loading…') : t('Open a chat with a folder on this Hermes host to use the terminal.')}</p>
               <button className="secondary" onClick={() => selectRailSection('chats')}>{t('Chats')}</button>
             </main>

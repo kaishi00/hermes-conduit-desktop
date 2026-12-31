@@ -1,5 +1,5 @@
-import { gateway } from '../gateway'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { gateway, shownHostRpc } from '../gateway'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { avatarUrl, keptRosters, rosterFromProfiles, type Bot } from './bots'
 import { keepsFor } from './savedHosts'
 
@@ -11,21 +11,33 @@ import { keepsFor } from './savedHosts'
  * draws one bot's name and face (a pop-out chat, desktop#292); that roster
  * isn't kept for the dashboard, whose windows need the chats.
  */
-export function useBots(connected: boolean, host = '', { withSessions = true }: { withSessions?: boolean } = {}) {
+export function useBots(connected: boolean, host = '', { withSessions = true, owner }: { withSessions?: boolean; owner?: object } = {}) {
   const kept = keptRosters.get(host)
   const [bots, setBots] = useState<Bot[] | null>(kept?.bots ?? null)
   const [hidden, setHidden] = useState<Bot[]>(kept?.hidden ?? [])
   const [protocol, setProtocol] = useState(kept?.protocol ?? false)
   const [error, setError] = useState<string | null>(null)
+  // This opt-in proof is separate from the ordinarily kept roster. A new
+  // connection/account may still draw its cached roster, but cannot choose Code's bot from it.
+  const ownerConnection = useMemo(() => owner ? { owner, connected } : null, [owner, connected])
+  const ownerConnectionRef = useRef(ownerConnection)
+  ownerConnectionRef.current = ownerConnection
+  const loadGeneration = useRef(0)
+  const [verified, setVerified] = useState<{ owner: object; bots: Bot[]; connection: object } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   /** Each bot's has_avatar as the roster last said it, for the picture round. */
   const pictures = useRef(new Map<string, boolean>())
 
   const load = useCallback(async () => {
+    if (ownerConnectionRef.current !== ownerConnection || (ownerConnection && !ownerConnection.connected)) return
+    const generation = ++loadGeneration.current
+    const stillCurrent = () => ownerConnectionRef.current === ownerConnection && (!owner || loadGeneration.current === generation)
     try {
-      const body = await gateway.rpc('profiles.list', withSessions ? { include_sessions: true } : {})
+      const body = await (owner ? shownHostRpc(host) : gateway.rpc)('profiles.list', withSessions ? { include_sessions: true } : {})
+      if (!stillCurrent()) return
       const roster = rosterFromProfiles(body)
+      if (ownerConnection) setVerified({ owner: ownerConnection.owner, bots: roster.bots, connection: ownerConnection })
       pictures.current = new Map([...roster.bots, ...roster.hidden].map(bot => [bot.name, bot.hasAvatar]))
       // Read again where a picture moved; a roster that disagrees on which bots have one waits for the round.
       void recheckAvatars(host, [...pictures.current.keys()], { force: true }).catch(() => {})
@@ -35,9 +47,10 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
       setProtocol(roster.protocol)
       setError(null)
     } catch (e) {
+      if (!stillCurrent()) return
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [host, withSessions])
+  }, [host, withSessions, owner, ownerConnection])
 
   useEffect(() => {
     if (!connected) return
@@ -65,7 +78,7 @@ export function useBots(connected: boolean, host = '', { withSessions = true }: 
     }
   }, [connected, load, withSessions, host])
 
-  return { bots, hidden, protocol, error, refresh: load }
+  return { bots, hidden, protocol, error, refresh: load, verifiedBots: owner && verified?.owner === owner ? verified.bots : null, verifiedCurrent: !!ownerConnection?.connected && verified?.connection === ownerConnection }
 }
 
 const avatarCache = new Map<string, Promise<string | null>>()
