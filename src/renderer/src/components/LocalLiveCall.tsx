@@ -69,11 +69,14 @@ import {
   STATUS_PATH,
   agentConfigure,
   agentFrame,
-  frontModel,
+  agentNote,
   lateResultText,
   localLiveAgent,
   localLivePersona,
+  localStatus,
   toolResult,
+  videoDataFrame,
+  videoStateFrame,
   type AgentFrame
 } from '../state/localLive'
 import { ANSWER_APPROVAL, ANSWER_QUESTION, answerApproval, answerQuestion, openQuestion, plainDecision, requestUpdate, severalWaiting } from '../state/liveRequests'
@@ -98,6 +101,8 @@ import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallB
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 import { applyCorrections } from '../state/dictationVocabulary'
+import { LocalLiveVideoSession, type LiveVideoSource } from '../state/localLiveVideo'
+import { CallVideoButton, CallVideoPreview } from './CallVideoControls'
 
 interface Props {
   profile?: string
@@ -240,6 +245,11 @@ export function LocalLiveCall({
   const askFirst = useRef(new AskFirst(liveAsksFirst()))
   const [asking, setAsking] = useState(askFirst.current.on)
   const [agentMode, setAgentMode] = useState(false)
+  const [videoSupported, setVideoSupported] = useState(false)
+  const videoSupportedRef = useRef(false)
+  const [liveVideoSource, setLiveVideoSource] = useState<LiveVideoSource | null>(null)
+  const [liveVideoStream, setLiveVideoStream] = useState<MediaStream | null>(null)
+  const videoSession = useRef<LocalLiveVideoSession | null>(null)
   // The microphone, for the orb's level.
   const [micStream, setMicStream] = useState<MediaStream | null>(null)
   const [lines, setLines] = useState<Line[]>([])
@@ -268,6 +278,15 @@ export function LocalLiveCall({
       list => (setJobList(list), syncWork()),
       notice => {
         if (!ended.current) updates.current.push(notice)
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      note => {
+        if (!ended.current && ready.current && agent.current) send(agentNote(note))
       }
     )
     jobs.current = kept
@@ -412,6 +431,8 @@ export function LocalLiveCall({
   }
 
   const teardown = () => {
+    videoSession.current?.stop()
+    videoSession.current = null
     gap.current.cancel()
     leaving.current.cancel()
     save()
@@ -629,7 +650,7 @@ export function LocalLiveCall({
       case INTERRUPT_JOB:
         void askFirst.current
           .withWords(event.args.message ?? '')
-          .then(message => jobs.current?.followUp(event.args.job_id ?? '', message) ?? { status: 'error', error: 'No jobs.' })
+          .then(message => jobs.current?.followUp(event.args.job_id ?? '', message, event.args.kind === 'add') ?? { status: 'error', error: 'No jobs.' })
           .then(result => !ended.current && answer(event.id, event.name, result, true))
         return
       case FIND_CHAT:
@@ -1123,10 +1144,15 @@ export function LocalLiveCall({
         setMicStream(stream)
         const ctx = new AudioContext({ sampleRate: SAMPLE_RATE })
         context.current = ctx
+        const statusBody = await gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, 30_000).catch(() => null)
+        const parsedStatus = statusBody ? localStatus(statusBody, null) : null
+        if (parsedStatus?.video) {
+          videoSupportedRef.current = true
+          setVideoSupported(true)
+        }
         if (localLiveAgent()) {
-          // Agent mode when the host has a fast model; without one, Hermes answers each turn.
-          const status = await gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, 30_000).catch(() => null)
-          if (frontModel(status)?.available) {
+          // Agent mode when the host has a fast model or a speech server whose own model answers.
+          if (parsedStatus?.ownModel || parsedStatus?.front?.available) {
             const persona = localLivePersona() ? await gateway.http('GET', withProfile(PERSONALITY_PATH, profile)).then(personaText, () => '') : ''
             const turns = (seed ?? live.current.items).flatMap((item): { role: 'user' | 'assistant'; text: string }[] =>
               item.kind === 'user' || item.kind === 'assistant' ? [{ role: item.kind, text: item.text }] : []
@@ -1321,10 +1347,35 @@ export function LocalLiveCall({
           ? t('Speaking')
           : t('Interrupted')
 
-  // A picture on the call's chat: Local Live sees none, so it hears that Hermes has it.
+  // A picture on the call's chat: vision-capable Local Live calls receive it as a pinned video frame.
   useEffect(() => {
-    if (pictureNote && !ended.current) updates.current.push(pictureNoteText(pictureNote, false))
+    if (!pictureNote || ended.current) return
+    const seen = pictureNote.change === 'shown' && !!pictureNote.frame && videoSupportedRef.current && ready.current && !!socket.current
+    if (seen) {
+      send(videoDataFrame(pictureNote.frame!, pictureNote.kind === 'screenshot' ? 'screenshot' : 'photo', true))
+    }
+    updates.current.push(pictureNoteText(pictureNote, seen))
   }, [pictureNote?.id])
+
+  const startLiveVideo = (source: LiveVideoSource) => {
+    videoSession.current ??= new LocalLiveVideoSession(
+      (active, src, stream) => {
+        setLiveVideoSource(active ? src : null)
+        setLiveVideoStream(stream)
+        if (!ended.current && ready.current) send(videoStateFrame(active, src))
+      },
+      (jpegB64, src) => {
+        if (!ended.current && ready.current && videoSupportedRef.current) {
+          send(videoDataFrame(jpegB64, src, false))
+        }
+      }
+    )
+    void videoSession.current.start(source)
+  }
+
+  const stopLiveVideo = () => {
+    videoSession.current?.stop()
+  }
 
   return (
     <>
@@ -1338,9 +1389,18 @@ export function LocalLiveCall({
             {modeMenu}
           </div>
         </div>
+        <CallVideoPreview stream={liveVideoStream} source={liveVideoSource} onStop={stopLiveVideo} />
         <CallLines lines={lines} />
         <div className="voice-call-buttons">
           {pictureControls}
+          {videoSupported ? (
+            <CallVideoButton
+              activeSource={liveVideoSource}
+              disabled={phase === 'failed' || phase === 'starting'}
+              onStart={startLiveVideo}
+              onStop={stopLiveVideo}
+            />
+          ) : null}
           {agentMode ? (
             <AskFirstButton
               on={asking}

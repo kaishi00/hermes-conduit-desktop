@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import { accessibilityViolations } from './axe'
+import { CallVideoButton, CallVideoPreview } from '../src/renderer/src/components/CallVideoControls'
+import { speechServerPresets, speechServerStatus, speechServerTest, withSpeechServer } from '../src/renderer/src/state/speechServer'
+import { agentNote, localStatus, videoDataFrame, videoStateFrame, withLocalLiveOmni } from '../src/renderer/src/state/localLive'
+import { LocalLiveVideoSession, base64ByteLength, scaledDimensions } from '../src/renderer/src/state/localLiveVideo'
+import { VoiceJobs, listResult, progressStepLabel } from '../src/renderer/src/state/voiceJobs'
+
+describe('MiniCPM Local Live settings, video capture and background sync', () => {
+  it('parses MiniCPM map.realtime preset, status and explicit merge-safe config writes', () => {
+    const presets = speechServerPresets({
+      presets: [
+        {
+          id: 'minicpm-o-realtime',
+          name: 'MiniCPM-o 5.5 Realtime',
+          url_hint: 'ws://192.168.1.20:8000/v1/realtime',
+          model: 'minicpm-o5-5-realtime',
+          needs_key: false,
+          drive_turns: false,
+          own_model: true,
+          protocol: 'map.realtime',
+          video: true
+        }
+      ]
+    })
+    expect(presets).toHaveLength(1)
+    expect(presets[0]).toMatchObject({
+      id: 'minicpm-o-realtime',
+      ownModel: true,
+      protocol: 'map.realtime',
+      video: true
+    })
+
+    const server = speechServerStatus({
+      configured: true,
+      available: true,
+      url: 'ws://192.168.1.20:8000/v1/realtime',
+      own_model: true,
+      protocol: 'map.realtime',
+      video: true,
+      model: 'minicpm-o5-5-realtime'
+    })
+    expect(server.protocol).toBe('map.realtime')
+    expect(server.video).toBe(true)
+
+    const probe = speechServerTest({
+      connected: true,
+      latency_ms: 14,
+      abilities: { model: 'minicpm-o5-5-realtime', answers_alone: true, protocol: 'map.realtime', video: true }
+    })
+    expect(probe.protocol).toBe('map.realtime')
+    expect(probe.video).toBe(true)
+
+    const updatedSpeech = withSpeechServer({}, { ownModel: true, protocol: 'map.realtime', video: true })
+    expect(updatedSpeech).toEqual({
+      voice: { speech_server: { own_model: true, protocol: 'map.realtime', video: true } }
+    })
+
+    // Clearing omni options writes explicit false and "" for Hermes PUT merge safety (issue 3153).
+    const clearedOmni = withLocalLiveOmni(
+      { voice: { local_live: { front_model: { audio_input: true, vision: true, speech_url: 'http://10.0.0.2:8011/v1' } } } },
+      { audioInput: false, vision: false, speechUrl: '   ' }
+    )
+    expect(clearedOmni).toEqual({
+      voice: { local_live: { front_model: { audio_input: false, vision: false, speech_url: '' } } }
+    })
+  })
+
+  it('parses omni_direct and video from /local-live/status and formats conduit.video.* frames', () => {
+    const status = localStatus(
+      {
+        available: true,
+        omni_direct: true,
+        video: true,
+        omni: {
+          audio_input: true,
+          vision: true,
+          speech_url: 'http://192.168.1.20:8011/v1',
+          speech_model: 'minicpm-o-5.5-speech',
+          speech_voice: 'default',
+          speech_available: true
+        },
+        front_model: { configured: true, available: true, base_url: 'http://192.168.1.20:8010/v1', model: 'minicpm-o-5.5' }
+      },
+      'https://hermes.local'
+    )
+    expect(status.omniDirect).toBe(true)
+    expect(status.video).toBe(true)
+    expect(status.omni?.audioInput).toBe(true)
+    expect(status.omni?.vision).toBe(true)
+
+    expect(videoStateFrame(true, 'screen')).toEqual({ type: 'conduit.video.state', active: true, source: 'screen' })
+    expect(videoDataFrame('AAAA', 'photo', true)).toEqual({
+      type: 'conduit.video.frame',
+      data: 'AAAA',
+      mime_type: 'image/jpeg',
+      pinned: true,
+      source: 'photo'
+    })
+    expect(agentNote('hello')).toEqual({ type: 'conduit.agent.note', text: 'hello' })
+  })
+
+  it('streams 1 fps frames in LocalLiveVideoSession and stops when the media track ends', async () => {
+    expect(scaledDimensions(2560, 1440, 1280)).toEqual({ width: 1280, height: 720 })
+    expect(base64ByteLength('QUJDRA==')).toBe(4)
+
+    let endedListener: (() => void) | null = null
+    let stopped = false
+    const fakeTrack = {
+      stop: () => {
+        stopped = true
+      },
+      addEventListener: (name: string, fn: () => void) => {
+        if (name === 'ended') endedListener = fn
+      }
+    } as unknown as MediaStreamTrack
+    const fakeStream = {
+      getTracks: () => [fakeTrack],
+      getVideoTracks: () => [fakeTrack]
+    } as unknown as MediaStream
+
+    const states: Array<[boolean, string]> = []
+    const frames: Array<[string, string]> = []
+    const session = new LocalLiveVideoSession(
+      (active, source) => states.push([active, source]),
+      (jpeg, source) => frames.push([jpeg, source]),
+      undefined,
+      {
+        getScreenStream: async () => fakeStream,
+        encodeElement: () => 'ZmFrZWpwZWc=',
+        intervalMs: 25
+      }
+    )
+
+    const started = await session.start('screen')
+    expect(started).toBe(true)
+    expect(session.active).toBe(true)
+    expect(frames.length).toBeGreaterThanOrEqual(1)
+    expect(frames[0]).toEqual(['ZmFrZWpwZWc=', 'screen'])
+
+    // OS "Stop sharing" fires track ended -> session stops cleanly and emits active=false.
+    expect(endedListener).not.toBeNull()
+    endedListener!()
+    expect(session.active).toBe(false)
+    expect(stopped).toBe(true)
+    expect(states).toEqual([
+      [true, 'screen'],
+      [false, 'screen']
+    ])
+  })
+
+  it('enriches list_jobs with live step and elapsed time and emits rate-limited quiet progress notes', async () => {
+    expect(progressStepLabel('terminal')).toBe('running terminal commands')
+    expect(progressStepLabel('read_file')).toBe('inspecting files')
+
+    const listed = listResult(
+      [{ id: 'job-1', title: 'Check cluster', status: 'running', step: 'running terminal commands', sentAt: 10_000 }],
+      25_000
+    )
+    expect(listed.job_1).toContain('step=running terminal commands')
+    expect(listed.job_1).toContain('elapsed=15s')
+
+    const listeners: Array<(ev: { type: string; session_id?: string; payload?: unknown }) => void> = []
+    const progressNotes: string[] = []
+    const jobs = new VoiceJobs(
+      'default',
+      () => undefined,
+      () => true,
+      vi.fn(async (method: string) => (method === 'session.create' ? { session_id: 'sid-1', stored_session_id: 'sid-1' } : { admission_id: 'adm-1' })),
+      handler => {
+        listeners.push(handler)
+        return () => undefined
+      },
+      vi.fn(async () => 'redirected' as const),
+      async () => true,
+      async () => undefined,
+      { report: async () => null, discard: () => undefined },
+      note => progressNotes.push(note)
+    )
+
+    await jobs.start('Inspect logs')
+    // Backdate sentAt by 15s so the first major tool transition crosses the 12s quiet threshold.
+    jobs.jobs[0]!.sentAt = Date.now() - 15_000
+    listeners[0]?.({ type: 'tool.start', session_id: 'sid-1', payload: { tool_name: 'terminal' } })
+    expect(jobs.jobs[0]!.step).toBe('running terminal commands')
+    expect(progressNotes).toHaveLength(1)
+    expect(progressNotes[0]).toContain('Background progress only')
+    expect(progressNotes[0]).toContain('running terminal commands')
+    jobs.dispose()
+  })
+
+  it('draws accessible video call controls and preview without axe violations', async () => {
+    const fakeStream = { getTracks: () => [], getVideoTracks: () => [] } as unknown as MediaStream
+    const host = document.createElement('div')
+    host.innerHTML =
+      renderToStaticMarkup(
+        React.createElement(
+          'div',
+          null,
+          React.createElement(CallVideoButton, { active: false, source: null, onStart: () => undefined, onStop: () => undefined }),
+          React.createElement(CallVideoButton, { active: true, source: 'camera', onStart: () => undefined, onStop: () => undefined }),
+          React.createElement(CallVideoPreview, { stream: fakeStream, source: 'screen', onStop: () => undefined })
+        )
+      )
+    expect(await accessibilityViolations(host)).toEqual([])
+  })
+})
