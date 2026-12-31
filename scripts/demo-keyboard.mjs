@@ -305,6 +305,7 @@ await check('selection quick-reply popover traps Tab, closes on Escape, and puts
   expect(await page.evaluate(() => !!document.activeElement?.closest('.selection-reply-popover')), `Tab left quick-reply popover for ${await focus()}`)
   await press('Escape')
   await popover.waitFor({ state: 'detached' })
+  expect((await focus()).startsWith('textarea'), `after Escape the keyboard is on ${await focus()}`)
   // Re-open, add a comment, press Enter -> quote accumulates and focus lands in the composer textarea.
   const rect2 = await para.boundingBox()
   if (!rect2) throw new Error('reply paragraph has no bounding box on reopen')

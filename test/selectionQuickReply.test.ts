@@ -194,6 +194,7 @@ describe('selection quick-reply', () => {
     })
     expect(host.querySelector('.selection-reply-popover')).toBeNull()
     expect(host.querySelectorAll('.quote-chip')).toHaveLength(0)
+    expect(document.activeElement).toBe(host.querySelector('.composer-wrap textarea'))
   })
 
   it('does not show the floating pill for a streaming assistant reply', async () => {

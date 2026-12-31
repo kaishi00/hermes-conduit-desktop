@@ -85940,5 +85940,20 @@
     "tr": "Enter ekler · Ctrl Enter gönderir",
     "zh-Hans": "Enter 添加 · Ctrl Enter 发送",
     "zh-Hant": "Enter 加入 · Ctrl Enter 傳送"
+  },
+  "Enter adds": {
+    "de": "Enter fügt hinzu",
+    "es": "Intro añade",
+    "fr": "Entrée ajoute",
+    "id": "Enter menambahkan",
+    "it": "Invio aggiunge",
+    "ja": "Enter で追加",
+    "ko": "Enter 추가",
+    "pl": "Enter dodaje",
+    "pt-BR": "Enter adiciona",
+    "ru": "Enter добавляет",
+    "tr": "Enter ekler",
+    "zh-Hans": "Enter 添加",
+    "zh-Hant": "Enter 加入"
   }
 }

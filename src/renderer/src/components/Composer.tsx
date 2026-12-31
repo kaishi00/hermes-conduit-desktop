@@ -297,7 +297,8 @@ export function Composer({
   /** The quote whose comment is open, by its place among the chips. */
   const [editingQuote, setEditingQuote] = useState<number | null>(null)
   /** Brief screen-reader announcement when a quote is added quietly without opening QuoteEditor. */
-  const [quoteAnnouncement, setQuoteAnnouncement] = useState('')
+  const [quoteAnnouncement, setQuoteAnnouncement] = useState<{ id: number; text: string } | null>(null)
+  const quoteAnnouncementSeq = useRef(0)
   const quoteAnnouncementTimer = useRef<number | null>(null)
   const manyQuotes = !wrapReply
   const quotesRef = useRef(quotes)
@@ -398,6 +399,11 @@ export function Composer({
     setAttachments(kept?.attachments ?? [])
     setReferences(kept?.references ?? [])
     setNotice(null)
+    if (quoteAnnouncementTimer.current) {
+      clearTimeout(quoteAnnouncementTimer.current)
+      quoteAnnouncementTimer.current = null
+    }
+    setQuoteAnnouncement(null)
     // An offer to remember a correction belongs to the chat it was sent in.
     setCorrectionOffer([])
     setQuotes(kept?.quotes ?? [])
@@ -481,11 +487,11 @@ export function Composer({
       if (quote.quiet) {
         setEditingQuote(null)
         const n = quoteIndex(next, quote.reply) + 1
-        setQuoteAnnouncement(t('Quote {n}', { n: n > 0 ? n : next.length }))
+        setQuoteAnnouncement({ id: ++quoteAnnouncementSeq.current, text: t('Quote {n}', { n: n > 0 ? n : next.length }) })
         if (quoteAnnouncementTimer.current) clearTimeout(quoteAnnouncementTimer.current)
         quoteAnnouncementTimer.current = window.setTimeout(() => {
           quoteAnnouncementTimer.current = null
-          setQuoteAnnouncement('')
+          setQuoteAnnouncement(null)
         }, 1500)
         area.current?.focus({ preventScroll: true })
         return
@@ -1651,8 +1657,8 @@ export function Composer({
         ) : null}
         {showsSlashNote ? <div className="composer-notice" role="note">{slashNote}</div> : null}
         {quoteAnnouncement ? (
-          <span className="sr-only" role="status" aria-live="polite">
-            {quoteAnnouncement}
+          <span key={quoteAnnouncement.id} className="sr-only" role="status" aria-live="polite">
+            {quoteAnnouncement.text}
           </span>
         ) : null}
         {quotes.length && editingQuote !== null && quotes[editingQuote] ? (

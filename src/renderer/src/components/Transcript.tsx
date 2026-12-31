@@ -679,7 +679,7 @@ function SelectionQuickReply({
       />
       <div className="selection-reply-foot">
         <span className="selection-reply-hint">
-          {mac ? t('Enter adds · ⌘ Enter sends') : t('Enter adds · Ctrl Enter sends')}
+          {!canSend ? t('Enter adds') : mac ? t('Enter adds · ⌘ Enter sends') : t('Enter adds · Ctrl Enter sends')}
         </span>
         <div className="selection-reply-actions">
           <button type="button" className="secondary" onClick={() => onAdd(comment)}>
@@ -2744,7 +2744,15 @@ export function Transcript({
   selectionReplyRef.current = selectionReply
   const selectingRef = useRef(false)
   const selectionTimer = useRef<number | null>(null)
-  const closeSelectionReply = useCallback(() => setSelectionReply(null), [])
+  const closeSelectionReply = useCallback(() => {
+    const wasOpen = !!selectionReplyRef.current?.open
+    setSelectionReply(null)
+    if (!wasOpen) return
+    // Put focus back in this pane's composer textarea so dismissing never leaves focus on document.body.
+    const pane = scroller.current?.closest('.chat, .beside-chat, .quick-ask') ?? scroller.current?.parentElement
+    const box = pane?.querySelector<HTMLTextAreaElement>('.composer-wrap textarea')
+    box?.focus({ preventScroll: true })
+  }, [])
 
   useEffect(() => {
     setSelectionReply(null)
@@ -2790,7 +2798,7 @@ export function Transcript({
     }
     const box = scroller.current
     const onScroll = () => {
-      if (selectionReplyRef.current && !selectionReplyRef.current.open) setSelectionReply(null)
+      if (selectionReplyRef.current) closeSelectionReply()
     }
     window.addEventListener('mouseup', onMouseUp)
     document.addEventListener('selectionchange', onSelectionChange)
@@ -2804,7 +2812,7 @@ export function Transcript({
       document.removeEventListener('selectionchange', onSelectionChange)
       box?.removeEventListener('scroll', onScroll)
     }
-  }, [onQuote, readSelectionForReply])
+  }, [onQuote, readSelectionForReply, closeSelectionReply])
 
   const submitSelectionReply = useCallback(
     (comment: string, sendNow: boolean) => {
