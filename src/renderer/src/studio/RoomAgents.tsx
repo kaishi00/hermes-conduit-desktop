@@ -27,7 +27,10 @@ export function RoomAgentsSheet({ v, onRoom, onClose }: { v: StudioView; onRoom:
   useEffect(() => {
     if (!sending.current) setMine(null)
   }, [v.room])
-  const shown = listed(c, v.agents)
+  // the ones that ended are chips under the Room's list, in no order: they come last, only to hide
+  const present = v.agents.filter(a => a.state !== 'gone')
+  const shown = listed(c, present)
+  const ended = v.agents.filter(a => a.state === 'gone' && !isHidden(c, a))
   const hidden = v.agents.filter(a => isHidden(c, a))
   const first = opener(c, v.agents)?.id
   const change = (next: RoomChoices) => {
@@ -74,8 +77,14 @@ export function RoomAgentsSheet({ v, onRoom, onClose }: { v: StudioView; onRoom:
             <li className="row" key={a.id}>
               {who(a)}
               {button(a, t('Opens first@@studio'), () => change(openOn(c, a.id === first ? null : a)), { pressed: a.id === first })}
-              {button(a, t('Move up'), () => change(step(c, a, -1, v.agents)), { off: i === 0 })}
-              {button(a, t('Move down'), () => change(step(c, a, 1, v.agents)), { off: i === shown.length - 1 })}
+              {button(a, t('Move up'), () => change(step(c, a, -1, present)), { off: i === 0 })}
+              {button(a, t('Move down'), () => change(step(c, a, 1, present)), { off: i === shown.length - 1 })}
+              {button(a, t('Hide'), () => change(hide(c, a, v.agents)))}
+            </li>
+          ))}
+          {ended.map(a => (
+            <li className="row" key={a.id}>
+              {who(a)}
               {button(a, t('Hide'), () => change(hide(c, a, v.agents)))}
             </li>
           ))}
