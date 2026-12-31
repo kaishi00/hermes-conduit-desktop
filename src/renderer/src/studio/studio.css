@@ -4551,3 +4551,6 @@ button.approve[aria-disabled='true']:not([data-busy], [aria-busy]) {
     animation: none;
   }
 }
+.room-sheet p {
+  margin-top: 10px;
+}
