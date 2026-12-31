@@ -84,6 +84,16 @@ it('changes the choices from Agents in Room without moving the person', async ()
   expect(cards().slice(0, 3)).toEqual(['trial', 'coordinator', 'editor'])
 })
 
+it('keeps both of two quick presses', async () => {
+  await draw()
+  await press('Agents in Room')
+  act(() => button('Move up: coordinator').click())
+  act(() => button('Move up: coordinator').click())
+  await tick()
+  await settle()
+  expect(cards().slice(0, 3)).toEqual(['coordinator', 'trial', 'editor'])
+})
+
 it('says so when every agent is hidden, with the way back', async () => {
   const hidden = ['trial', 'editor', 'coordinator'].map(id => ({ id, name: id }))
   await draw({ order: [], hidden, at: 1 })
