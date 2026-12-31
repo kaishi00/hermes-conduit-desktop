@@ -10,7 +10,11 @@
  * While running. Open thinking (issue 4257) is Conduit's own
  * `display.conduit_open_thinking`, Always, While running (the thoughts of
  * the turn Hermes is on open, then fold) or When I open them; unset or
- * anything else reads as When I open them. Fold progress notes is Conduit's
+ * anything else reads as When I open them. While running is Conduit's own
+ * `display.conduit_running_scope`: One step at a time (step) opens only the
+ * step Hermes is on, of the kinds While running opens, and folds it as the
+ * next step starts; Whole turn (unset or anything else) keeps what While
+ * running opened open until the reply is done. Fold progress notes is Conduit's
  * own `display.conduit_fold_progress_notes`: on, a turn's notes, thinking and
  * tools fold into one "Worked for 1m 12s" row; unset or anything else is off.
  * Proactive boards is Conduit's own `display.conduit_proactive_boards`,
@@ -33,8 +37,17 @@ export const TOOL_CARDS_OPEN_KEY = 'conduit.tool_cards_open'
 
 export type ThinkingOpen = 'always' | 'running' | 'never'
 
+/** Settings > Chat's While running: whether what While running opened folds
+ * when the next step starts, or when the reply is done. */
+export type RunningScope = 'step' | 'turn'
+
 /** The settings row's key, the config value itself. */
 export const THINKING_OPEN_KEY = 'display.conduit_open_thinking'
+
+/** Settings > Chat's While running, when it applies to Open thinking and
+ * Open tool cards: `step` (One step at a time) or `turn` (Whole turn). Unset
+ * or anything else is Whole turn. */
+export const RUNNING_SCOPE_KEY = 'display.conduit_running_scope'
 
 /** The settings row's key, the config value itself. */
 export const FOLD_NOTES_KEY = 'display.conduit_fold_progress_notes'
@@ -49,12 +62,15 @@ export interface ChatDisplay {
   thinking: ThinkingMode
   /** `display.tool_progress` other than "off". */
   toolCards: boolean
-  /** `display.expand_tools`: finished tool cards open with their details. */
+  /** `display.expand_tools`: tool cards open with their details, running or finished. */
   expandTools: boolean
   /** The run Hermes is working on opens by itself (Tool cards open isn't When I open them). */
   openRunningSteps: boolean
   /** Settings > Chat's Open thinking: when a thought's text opens by itself. */
   openThinking: ThinkingOpen
+  /** Settings > Chat's While running: what While running opened folds when
+   * the next step starts, or when the reply is done. */
+  runningScope: RunningScope
   /** Settings > Chat's Fold progress notes: a turn's notes fold with its steps, behind its worked row. */
   foldNotes: boolean
   /** `display.memory_notifications` other than off: self-improvement reviews show in chats. */
@@ -66,7 +82,7 @@ export interface ChatDisplay {
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
 
-export const DEFAULT_DISPLAY: ChatDisplay = { thinking: 'show', toolCards: true, expandTools: false, openRunningSteps: true, openThinking: 'never', foldNotes: false, showReviews: true, readWholeReplies: true }
+export const DEFAULT_DISPLAY: ChatDisplay = { thinking: 'show', toolCards: true, expandTools: false, openRunningSteps: true, openThinking: 'never', runningScope: 'turn', foldNotes: false, showReviews: true, readWholeReplies: true }
 
 export function thinkingMode(config: unknown): ThinkingMode {
   const display = object(object(config)?.display) ?? {}
@@ -84,6 +100,27 @@ export function thinkingOpen(config: unknown): ThinkingOpen {
   const raw = object(object(config)?.display)?.conduit_open_thinking
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
   return value === 'always' || value === 'running' ? value : 'never'
+}
+
+/** Settings > Chat's While running: step (One step at a time) or turn
+ * (Whole turn). Unset or anything else is Whole turn. */
+export function runningScope(config: unknown): RunningScope {
+  const raw = object(object(config)?.display)?.conduit_running_scope
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return value === 'step' ? 'step' : 'turn'
+}
+
+/** Whether a thought's text opens before the reader picks: Always, or
+ * While running while its turn goes on; with One step at a time, only while
+ * it is the step Hermes is on. */
+export function opensThoughtCard(display: Pick<ChatDisplay, 'openThinking' | 'runningScope'>, live: boolean, active: boolean): boolean {
+  return display.openThinking === 'always' || (display.openThinking === 'running' && live && (display.runningScope === 'turn' || active))
+}
+
+/** Whether a tool card's details open before the reader picks: Always, or
+ * While running with One step at a time while it is the step Hermes is on. */
+export function opensToolCard(display: Pick<ChatDisplay, 'expandTools' | 'openRunningSteps' | 'runningScope'>, live: boolean, active: boolean): boolean {
+  return display.expandTools || (display.openRunningSteps && display.runningScope === 'step' && live && active)
 }
 
 /** Whether a thought's text opens before the reader picks: Always, or While running while its turn goes on. */
@@ -111,6 +148,7 @@ export function chatDisplay(config: unknown): ChatDisplay {
     expandTools: display.expand_tools === true,
     openRunningSteps: toolCardsOpen(config) !== 'never',
     openThinking: thinkingOpen(config),
+    runningScope: runningScope(config),
     foldNotes: display.conduit_fold_progress_notes === true,
     showReviews: showsReviews(display.memory_notifications),
     readWholeReplies: display.conduit_read_whole_replies !== false

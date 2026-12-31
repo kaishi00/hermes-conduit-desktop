@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatDisplay, opensThought, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen } from '../src/renderer/src/state/display'
+import { chatDisplay, opensThought, opensThoughtCard, opensToolCard, runningScope, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen } from '../src/renderer/src/state/display'
 import { fieldValue, chatSections, withValue } from '../src/renderer/src/state/profileConfig'
 
 describe('chat display', () => {
@@ -48,6 +48,35 @@ describe('tool card details', () => {
     const row = chatSections({})[0].fields.find(f => f.key === 'conduit.tool_cards_open')!
     expect(fieldValue({ display: { conduit_open_running_steps: false } }, row)).toBe('never')
     expect(withValue({}, 'conduit.tool_cards_open', 'running')).toEqual({ display: { expand_tools: false, conduit_open_running_steps: true } })
+  })
+  it('reads While running as the phone does: unset is Whole turn, only step is One step at a time', () => {
+    expect(runningScope({})).toBe('turn')
+    expect(runningScope({ display: { conduit_running_scope: 'step' } })).toBe('step')
+    expect(runningScope({ display: { conduit_running_scope: ' Step ' } })).toBe('step')
+    expect(runningScope({ display: { conduit_running_scope: 'phase' } })).toBe('turn')
+    expect(chatDisplay({}).runningScope).toBe('turn')
+    expect(chatDisplay({ display: { conduit_running_scope: 'step' } }).runningScope).toBe('step')
+    const fields = chatSections({})[0].fields
+    const scope = fields.find(f => f.key === 'display.conduit_running_scope')!
+    expect(scope.label).toBe('While running')
+    expect(fieldValue({}, scope)).toBe('turn')
+    expect(fieldValue({ display: { conduit_running_scope: 'step' } }, scope)).toBe('step')
+    expect(withValue({ display: { conduit_running_scope: 'step' } }, 'display.conduit_running_scope', 'turn')).toEqual({
+      display: { conduit_running_scope: 'turn' }
+    })
+  })
+  it('opens thought and tool cards by While running', () => {
+    const whole = chatDisplay({ display: { conduit_open_thinking: 'running', conduit_open_running_steps: true } })
+    expect(opensThoughtCard(whole, true, false)).toBe(true)
+    expect(opensToolCard(whole, true, true)).toBe(false)
+    const step = chatDisplay({ display: { conduit_open_thinking: 'running', conduit_running_scope: 'step' } })
+    expect(opensThoughtCard(step, true, false)).toBe(false)
+    expect(opensThoughtCard(step, true, true)).toBe(true)
+    expect(opensToolCard(step, true, false)).toBe(false)
+    expect(opensToolCard(step, true, true)).toBe(true)
+    expect(opensToolCard(step, false, true), 'once the turn is done').toBe(false)
+    expect(opensToolCard(chatDisplay({ display: { expand_tools: true, conduit_running_scope: 'step' } }), false, false)).toBe(true)
+    expect(opensToolCard(chatDisplay({ display: { conduit_open_running_steps: false, conduit_running_scope: 'step' } }), true, true)).toBe(false)
   })
   it('shows JSON indented and cuts long text', async () => {
     const { toolDetail } = await import('../src/renderer/src/state/transcript')

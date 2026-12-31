@@ -43,14 +43,14 @@ import { BoardFollowUps, BoardView } from './BoardView'
 import { ReplyCardView } from './ReplyCard'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
-import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
+import { DEFAULT_DISPLAY, opensThought, opensThoughtCard, opensToolCard, type ChatDisplay, type ThinkingOpen } from '../state/display'
 import { liveBar, liveDoing, orbForDoing, orbForTool, stepBar, toolItemTitle } from '../state/liveDoing'
 import { reportSpoken, stopReadingOf, useReadAloud } from '../state/readAloud'
 import { ReadProblem, ReportReadButton } from './ReportReadButton'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
 import { liveLine, useLiveActivity } from '../state/liveLine'
 import { LiveLineRow, type Waiting } from './LiveLineRow'
-import { foldRuns, foldsRunningTurn, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
+import { foldRuns, foldsRunningTurn, isStep, newestRunningStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
 import { StepBar, StepBarText } from './StepBar'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
@@ -953,11 +953,8 @@ interface ItemProps {
   followUps?: string[]
   /** ⋯'s Show thinking or Hide thinking, on a reply while Thinking is On request. */
   thinkingToggle?: { label: string; onSelect: () => void }
-  /** Settings > Chat > Open tool cards is Always. */
-  expandTools?: boolean
-  /** Settings > Chat > Open thinking, and whether the item's turn is still going (While running opens it). */
-  openThinking?: ThinkingOpen
-  live?: boolean
+  /** Whether a thinking or tool row opens before the reader picks (Open thinking, Open tool cards and While running). */
+  opens?: boolean
   /** A saved call's card opens its transcript. */
   onOpenCall?: (callId: string) => void
   /** ⋯'s Pin reply or Unpin reply. */
@@ -1267,9 +1264,7 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     a.item === b.item &&
     a.author === b.author &&
     a.followedUp === b.followedUp &&
-    a.expandTools === b.expandTools &&
-    a.openThinking === b.openThinking &&
-    a.live === b.live &&
+    a.opens === b.opens &&
     a.repliedTo === b.repliedTo &&
     a.inboundAuthor?.name === b.inboundAuthor?.name &&
     a.inboundAuthor?.face === b.inboundAuthor?.face &&
@@ -1314,9 +1309,7 @@ const Item = memo(function Item({
   boards,
   followUps,
   thinkingToggle,
-  expandTools,
-  openThinking,
-  live,
+  opens,
   onOpenCall,
   followedUp,
   pinToggle,
@@ -1465,13 +1458,13 @@ const Item = memo(function Item({
       return reply
     }
     case 'thinking': {
-      // Settings > Chat's Open thinking opens it until the reader picks (issue 4257).
-      const opens = opensThought(openThinking ?? 'never', !!live) // The prop is optional: unset keeps today's fold.
+      // Settings > Chat's Open thinking and While running open it until the reader picks (issue 4257).
+      const opensByDefault = !!opens
       return (
         <details
           className="thinking"
-          open={foldChoice(foldChat, thoughtFoldKeys(item)) ?? opens}
-          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item), e.currentTarget.open, opens)}
+          open={foldChoice(foldChat, thoughtFoldKeys(item)) ?? opensByDefault}
+          onToggle={e => noteFoldToggle(foldChat, thoughtFoldKeys(item), e.currentTarget.open, opensByDefault)}
         >
           <summary>
             <Icon name="chats" />
@@ -1524,13 +1517,16 @@ const Item = memo(function Item({
           </span>
         </>
       )
-      // A finished call's arguments and result open under it, kept open by Settings > Chat.
-      if (!done || (!item.args && !item.result)) return <div className="card">{head}</div>
+      // A call's arguments and result open under it (while it runs too, its input), before the
+      // reader picks by Settings > Chat's Open tool cards and While running.
+      const showsPicture = !!item.picture && !lookFailed(item.result)
+      if (!item.args && !item.result && !showsPicture) return <div className="card">{head}</div>
+      const opensByDefault = !!opens
       return (
         <details
           className="card-details"
-          open={foldChoice(foldChat, foldKeys(item.key, item.toolId)) ?? !!expandTools}
-          onToggle={e => noteFoldToggle(foldChat, foldKeys(item.key, item.toolId), e.currentTarget.open, !!expandTools)}
+          open={foldChoice(foldChat, foldKeys(item.key, item.toolId)) ?? opensByDefault}
+          onToggle={e => noteFoldToggle(foldChat, foldKeys(item.key, item.toolId), e.currentTarget.open, opensByDefault)}
         >
           <summary className="card">{head}</summary>
           {item.picture && !lookFailed(item.result) ? (
@@ -2499,9 +2495,25 @@ export function Transcript({
   // prompt instead, its stored thoughts included (runningTurnStart).
   const runningTurnKeys = new Set(state.running ? state.items.slice(runningTurnStart(state)).map(i => i.key) : [])
   const runLive = (row: StepsRow) => state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)
+  // While running's One step at a time keeps only the step Hermes is on open: the newest drawn step
+  // of a kind While running opens, in the running turn. Open thinking and Open tool cards say which
+  // kinds; the rows hold only the steps Settings shows, so a hidden step never folds a card.
+  const activeStepKey =
+    state.running && display.runningScope === 'step'
+      ? newestRunningStep(rows, key => runningTurnKeys.has(key), item =>
+          item.kind === 'thinking' ? display.openThinking === 'running' : !display.expandTools && display.openRunningSteps
+        )
+      : undefined
   // One line: only the newest running section is the live line; an earlier one (a question split the turn) reads as settled.
   const lastLiveId = [...drawn].reverse().find((r): r is StepsRow => r.type === 'steps' && runLive(r))?.id
-  const renderItem = (item: TranscriptItem) => (
+  const renderItem = (item: TranscriptItem) => {
+    const opens =
+      item.kind === 'thinking'
+        ? opensThoughtCard(display, runningTurnKeys.has(item.key), item.key === activeStepKey)
+        : item.kind === 'tool'
+          ? opensToolCard(display, runningTurnKeys.has(item.key), item.key === activeStepKey)
+          : undefined
+    return (
     <Item
       key={drawKey(chatItemKey(item.key))}
       item={item}
@@ -2516,9 +2528,7 @@ export function Transcript({
       boards={item.kind === 'assistant' ? placement.placed.get(item.key) : undefined}
       followUps={placedFollowUp?.reply === item.key ? placedFollowUp.next : undefined}
       thinkingToggle={item.kind === 'assistant' ? thinkingToggle : undefined}
-      expandTools={display.expandTools}
-      openThinking={item.kind === 'thinking' ? display.openThinking : undefined}
-      live={item.kind === 'thinking' ? runningTurnKeys.has(item.key) : undefined}
+      opens={opens}
       onOpenCall={onOpenCall ? stable.openCall : undefined}
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
@@ -2534,7 +2544,8 @@ export function Transcript({
           : undefined
       }
     />
-  )
+    )
+  }
   const togglePin = (item: { key: string; text: string }) => {
     if (!pins) return
     const existing = pinFor({ kind: 'assistant', ...item }, pins.list, state.items)

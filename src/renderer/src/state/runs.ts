@@ -63,6 +63,39 @@ export function isStep(item: TranscriptItem): item is StepItem {
 }
 
 /**
+ * The step While running keeps open with One step at a time: the newest step
+ * of a kind While running opens, in the newest run of steps (the run at the
+ * end of the transcript, the answer streaming below it not ending the run).
+ * Undefined once the newest run has no such step, or anything else follows it
+ * (a question, an interim note, an earlier turn's step): no older card opens.
+ */
+export function newestRunningStep(
+  rows: readonly Row[],
+  inTurn: (key: string) => boolean,
+  eligible: (step: StepItem) => boolean
+): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.type === 'steps') {
+      for (let j = row.items.length - 1; j >= 0; j--) {
+        const item = row.items[j]!
+        if (isStep(item) && inTurn(item.key) && eligible(item)) return item.key
+      }
+      return undefined
+    }
+    if (row.type === 'item') {
+      if (isStep(row.item)) return inTurn(row.item.key) && eligible(row.item) ? row.item.key : undefined
+      const item = row.item
+      // The answer streaming below the run, and a queued prompt for the next turn, don't end it.
+      if (item.kind === 'assistant' && item.streaming && !item.commentaryOf && !item.interim) continue
+      if (item.kind === 'user' && item.pending) continue
+    }
+    return undefined
+  }
+  return undefined
+}
+
+/**
  * Which rows a worked section folds: steps, saved notes (`display_commentary`), and words said on the way to more
  * work (`interim`) while the turn runs or once a reply follows them. Words nothing followed are the reply itself,
  * and words leading into a question or a board, or drawing one, are part of what it says: neither folds.

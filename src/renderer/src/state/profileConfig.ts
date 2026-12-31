@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, FOLD_NOTES_KEY, PROACTIVE_BOARDS_KEY, THINKING_OPEN_KEY, WHOLE_REPLIES_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, FOLD_NOTES_KEY, PROACTIVE_BOARDS_KEY, THINKING_OPEN_KEY, RUNNING_SCOPE_KEY, WHOLE_REPLIES_KEY, TOOL_CARDS_OPEN_KEY, runningScope, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -118,7 +118,7 @@ export function chatSections(config: Row): Section[] {
           key: THINKING_OPEN_KEY,
           label: t('Open thinking'),
           help: t(
-            "Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards."
+            "Always keeps Hermes' thinking open. While running opens the thinking of the turn Hermes is on; with One step at a time it opens only the thought Hermes is thinking now. When I open them keeps it folded until you open it. Tool cards follow Open tool cards."
           ),
           control: {
             kind: 'options',
@@ -154,7 +154,7 @@ export function chatSections(config: Row): Section[] {
           key: TOOL_CARDS_OPEN_KEY,
           label: t('Open tool cards'),
           help: t(
-            'Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.'
+            'Always keeps steps and tool details open. While running opens the run Hermes is working on; with One step at a time it opens only the tool card Hermes is on now. When I open them keeps steps folded until you open them.'
           ),
           control: {
             kind: 'options',
@@ -164,6 +164,21 @@ export function chatSections(config: Row): Section[] {
               ['never', t('When I open them')]
             ]),
             defaultValue: 'running'
+          }
+        },
+        {
+          key: RUNNING_SCOPE_KEY,
+          label: t('While running'),
+          help: t(
+            "One step at a time opens only the step Hermes is on — its thinking or the tool it's running — and folds it as the next step starts. Whole turn keeps what While running opened open until the reply is done. Applies when Open thinking or Open tool cards is While running."
+          ),
+          control: {
+            kind: 'options',
+            options: opts([
+              ['step', t('One step at a time')],
+              ['turn', t('Whole turn')]
+            ]),
+            defaultValue: 'turn'
           }
         },
         {
@@ -692,6 +707,7 @@ export function fieldValue(config: unknown, field: Field): boolean | number | st
   if (field.key === THINKING_KEY) return thinkingMode(config)
   if (field.key === TOOL_CARDS_OPEN_KEY) return toolCardsOpen(config)
   if (field.key === THINKING_OPEN_KEY) return thinkingOpen(config)
+  if (field.key === RUNNING_SCOPE_KEY) return runningScope(config)
   switch (field.control.kind) {
     case 'toggle':
       return typeof raw === 'boolean' ? raw : field.control.defaultValue
