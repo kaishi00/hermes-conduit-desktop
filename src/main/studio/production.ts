@@ -147,6 +147,8 @@ interface State {
   agents: Record<string, Agent>
   /** `cut`: the last Working Cut's number (none until a film from before they were counted is opened). */
   seq: { note: number; change: number; batch: number; pass: number; cut?: number }
+  /** The numbers Working Cuts were given, by the Cut's key, so one that comes back has its own again. */
+  cutNumbers?: Record<string, number>
   log: { t: number; m: string }[]
   /** batches whose "after" pass waits for the agent to close them and the Working Cut to settle. */
   after?: string[]
@@ -295,20 +297,33 @@ interface ExportClips {
   made: Map<string, { file: string; frames: number; stamp: string }>
 }
 
+/** How many Cuts' numbers a film remembers, the last given. */
+const MAX_CUT_NUMBERS = 500
+
 /**
  * A film from before its Cuts were counted: the cuts it kept are numbered in the order they were kept, then the Working
- * Cut, so the count goes on from there.
+ * Cut, so the count goes on from there, and what was said on one of them says its number too.
  */
 function numberCuts(s: State): State {
-  if (s.seq.cut !== undefined) return s
+  if (s.seq.cut !== undefined && s.cutNumbers) return s
   const numbers = new Map<string, number>()
-  for (const c of [...s.passes, s.cuts.working]) if (c?.key && !numbers.has(c.key)) numbers.set(c.key, numbers.size + 1)
+  const counted = s.seq.cut !== undefined
+  for (const c of [...s.passes, s.cuts.working]) {
+    if (!c?.key || numbers.has(c.key)) continue
+    const n = counted ? c.version : numbers.size + 1
+    if (n) numbers.set(c.key, n)
+  }
   // an undo may have brought back a cut kept earlier: it keeps that number
   for (const c of [...s.passes, s.cuts.working, s.cuts.approved]) {
     const n = c?.key ? numbers.get(c.key) : undefined
     if (c && n) c.version = n
   }
-  s.seq = { ...s.seq, cut: numbers.size }
+  for (const n of [...s.notes, ...s.changes]) {
+    const version = n.cutKey ? numbers.get(n.cutKey) : undefined
+    if (version) n.cutVersion ??= version
+  }
+  if (!counted) s.seq = { ...s.seq, cut: numbers.size }
+  s.cutNumbers = Object.fromEntries(numbers)
   return s
 }
 
@@ -3169,15 +3184,15 @@ export class Production extends EventEmitter {
   }
 
   /**
-   * The number of the Cut `key`: the one it already has (an undo brings the same cut back under its own number), else
-   * the next for a Working Cut. An Approved Cut no Working Cut was has none. A cut whose copies are all gone (no pass
-   * kept, and Conduit restarted since) counts as a new one: its number is never given to another.
+   * The number of the Cut `key`: the one it was given before (an undo brings the same cut back under its own number),
+   * else the next for a Working Cut. An Approved Cut no Working Cut was has none.
    */
   private versionOf(kind: 'working' | 'approved', key: string): number | undefined {
-    const { working, approved } = this.s.cuts
-    const known = [working, approved, ...this.earlier, ...this.s.passes].find(c => c?.key === key && c.version)?.version
+    const known = this.s.cutNumbers?.[key]
     if (known || kind === 'approved') return known
     const next = (this.s.seq.cut = (this.s.seq.cut ?? 0) + 1)
+    this.s.cutNumbers = Object.fromEntries([...Object.entries(this.s.cutNumbers ?? {}), [key, next]].slice(-MAX_CUT_NUMBERS))
+    const { approved } = this.s.cuts
     if (approved?.key === key) approved.version = next
     return next
   }
