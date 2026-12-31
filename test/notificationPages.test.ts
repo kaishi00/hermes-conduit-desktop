@@ -25,7 +25,10 @@ describe('notifications in chat windows and docked chats', () => {
     expect(screen).toContain('sessionIds: chatReadIds([ref.liveId, ref.storedId, request.id], waitingRowsRef.current)')
     expect(screen).toContain('host,')
     expect(screen).toContain('profile,')
-    expect(screen).toContain("notify(spec, { kind: 'completion' })")
+    expect(screen).toContain("notify(spec, { kind: 'completion', routine: isSuccessfulReply(event.payload) })")
+    expect(screen).toContain("notify(placedNotification(spec, decision.place, ref), { kind: 'completion', routine: isSuccessfulReply(event.payload) })")
+    const gate = 'const n = presentChatAlert(meta.routine === true, () => showSpec(spec, opens()))'
+    expect(screen).toContain(gate + '\n      if (!n) return\n      trackNotification(n, {')
     expect(screen).toContain("notify(requestNotification(request, ref), { kind: 'waiting', requestId: request.id })")
   })
 
@@ -56,7 +59,7 @@ describe('a click on a notification', () => {
     const notify = between(app, 'const listedChats = useRef', 'const turnReplies = useRef(new TurnReplies())')
     expect(notify).toContain('if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return')
     expect(notify).toContain('if (chat) return window.conduit.openChat(chat)')
-    expect(notify).toContain('const n = showSpec(spec, opens())')
+    expect(notify).toContain('const n = presentChatAlert(meta.routine === true, () => showSpec(spec, opens()))\n      if (!n) return\n      trackNotification(n, {')
     const asked = between(app, 'openAskedChat.current = ref => {', 'const offMenu = window.conduit.onMenu')
     expect(asked).toContain('openChatAfterSwitch(host, ref)')
     expect(asked).toContain('const chat = takeChatAfterSwitch(statusUrlRef.current ?? \'\')')
