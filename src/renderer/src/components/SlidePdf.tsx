@@ -82,7 +82,10 @@ export function SlidePdfButton({ html, onCovered }: { html: string; onCovered: (
       const saved = await window.conduit.saveSlidePdf(id)
       if (request.current !== id) return
       if (saved === 'saved') dialog.current?.close()
-      else if (saved === 'expired') setError(t('This preview is gone. Close it and export the PDF again.'))
+      else if (saved === 'expired') {
+        setPreview(null)
+        setError(t('This preview is gone. Close it and export the PDF again.'))
+      }
       else if (saved === 'failed') setError(t("Couldn't save the file. Try again."))
     } catch {
       if (request.current === id) setError(t("Couldn't save the file. Try again."))
