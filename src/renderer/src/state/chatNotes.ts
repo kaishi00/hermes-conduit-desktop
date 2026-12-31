@@ -8,8 +8,9 @@
  * or by row id: after the last drawn row older than its
  * anchor, and above the drawn window when that row is gone, folded into a
  * compaction summary, or still on an unread older page (desktop#934,
- * desktop#1325). It goes at the end only when it came while the chat wasn't
- * on screen, and when its anchor isn't a stored row at all. The notes keep
+ * desktop#1325). One that came while the chat wasn't on screen goes by when it
+ * came, below the rows said before it (notifier#2171), as the phone places
+ * every note. It goes at the end when its anchor isn't a stored row at all. The notes keep
  * their order either way. Kept per dashboard, profile and chat
  * (transcriptCache's keyOf), across launches.
  */
@@ -25,6 +26,8 @@ export interface ChatNote {
   afterSays?: string
   /** When that row was said (ms), which a compaction keeps: tells it from another row with the same words. */
   afterAt?: number
+  /** When it came (ms), for one that came while its chat wasn't on screen: its place until it has a row to follow. */
+  cameAt?: number
   command?: string
   text: string
   format: OutputItem['format']
@@ -56,6 +59,7 @@ const isNote = (note: unknown): note is ChatNote => {
     (n.after === undefined || n.after === null || typeof n.after === 'string') &&
     (n.afterSays === undefined || typeof n.afterSays === 'string') &&
     (n.afterAt === undefined || typeof n.afterAt === 'number') &&
+    (n.cameAt === undefined || typeof n.cameAt === 'number') &&
     (n.command === undefined || typeof n.command === 'string')
   )
 }
@@ -238,7 +242,7 @@ export function placeChatNotes(chat: string, state: TranscriptState): void {
 export function addChatNote(chat: string, note: Omit<ChatNote, 'key' | 'after'>): void {
   if (isResetReceipt(note)) return
   const store = load()
-  store.notes.set(chat, [...(store.notes.get(chat) ?? []), { key: newNoteKey(), ...note }])
+  store.notes.set(chat, [...(store.notes.get(chat) ?? []), { key: newNoteKey(), cameAt: Date.now(), ...note }])
   save(store, chat)
 }
 
@@ -311,7 +315,7 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
         ? afterRowId(state, afterKey)
         : null
     const placed = found ?? bySays ?? byId
-    const anchor = afterKey === null || placed === -1 ? top : afterKey === undefined ? end : (placed ?? end)
+    const anchor = afterKey === null || placed === -1 ? top : afterKey === undefined ? cameAfter(state, note, top) : (placed ?? end)
     floor = Math.max(floor, anchor)
     const item: OutputItem = { kind: 'output', key: note.key, ...(note.command ? { command: note.command } : {}), text: note.text, format: note.format }
     after.set(floor, [...(after.get(floor) ?? []), item])
@@ -324,6 +328,14 @@ export function withChatNotes(state: TranscriptState, kept: readonly ChatNote[])
     for (const [floor, list] of after) if (floor < state.turnFrom) above += list.length
   }
   return state.turnFrom === undefined ? { ...state, items } : { ...state, items, turnFrom: state.turnFrom + above }
+}
+
+/** The index of the last row said before a note with no row to follow came; the end when neither says when. */
+function cameAfter(state: TranscriptState, note: ChatNote, top: number): number {
+  const end = state.items.length - 1
+  if (note.cameAt === undefined || !state.items.some(item => saidAt(item) !== undefined)) return end
+  const later = state.items.findIndex(item => (saidAt(item) ?? 0) > note.cameAt!)
+  return later < 0 ? end : Math.max(top, later - 1)
 }
 
 /**

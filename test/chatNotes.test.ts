@@ -211,6 +211,20 @@ describe('a /compress note stays where it ran (notifier issue 2171)', () => {
     expect(again.result().transcript.items.map(item => item.kind)).toEqual(['user', 'assistant', 'output', 'user', 'assistant', 'user', 'assistant'])
   })
 
+  it('above the turns since, when the chat is first opened again after them', async () => {
+    const now = Date.now() / 1000
+    const at = (from: number, seconds: number, ...texts: string[]) => rows(from, ...texts).map(row => ({ ...row, timestamp: now + seconds }))
+    resumes.a = [...at(1, -60, 'one'), ...at(3, 60, 'two')]
+    addChatNote('h1\ndefault\na', { command: '/compress', text: 'c', format: 'plain' })
+    // A copy saved before the newer turn draws first: it doesn't change where the note goes.
+    const copy = withChatNotes(state(said(1, 'user', 'one', (now - 60) * 1000)), chatNotes('h1\ndefault\na'))
+    expect(copy.items.map(i => i.kind)).toEqual(['user', 'output'])
+    const hook = mount({ storedId: 'a' })
+    await settle()
+    expect(hook.result().transcript.items.map(item => item.kind)).toEqual(['user', 'assistant', 'output', 'user', 'assistant'])
+    expect(chatNotes('h1\ndefault\na')[0]).toMatchObject({ after: 'row-2' })
+  })
+
   it('leaves a note its chat has a place for, and one with no stored row to follow', () => {
     addChatNote('x', { text: 'late', format: 'plain' })
     const pending = { kind: 'user', key: 'u-1', text: 'on its way' } as TranscriptItem
