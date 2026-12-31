@@ -414,7 +414,7 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
       {
         getCameraStream: async () => fakeStream,
         encodeElement: () => 'bG93cmVz',
-        encodeHighResElement: () => ({ dataUrl: 'data:image/jpeg;base64,aGlnaHJlcw==', base64: 'aGlnaHJlcw==', width: 1920, height: 1080 }),
+        encodeHighResElement: () => ({ dataUrl: 'data:image/jpeg;base64,aGlnaHJlcw==', relayBase64: 'cmVsYXk=', width: 1920, height: 1080 }),
         intervalMs: 10_000
       }
     )
@@ -422,7 +422,7 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
     const snap = session.captureHighResSnapshot()
     expect(snap).toEqual({
       dataUrl: 'data:image/jpeg;base64,aGlnaHJlcw==',
-      base64: 'aGlnaHJlcw==',
+      relayBase64: 'cmVsYXk=',
       width: 1920,
       height: 1080,
       source: 'camera'

@@ -18,7 +18,8 @@ export const HIGH_RES_SNAPSHOT_QUALITY = 0.92
 
 export interface HighResSnapshot {
   dataUrl: string
-  base64: string
+  /** Bounded <= 190 KB JPEG base64 for the WebSocket relay (`conduit.video.frame`). */
+  relayBase64: string
   width: number
   height: number
   source: LiveVideoSource
@@ -92,9 +93,14 @@ export function encodeHighResSnapshot(video: HTMLVideoElement): Omit<HighResSnap
   const dataUrl = canvas.toDataURL('image/jpeg', HIGH_RES_SNAPSHOT_QUALITY)
   const comma = dataUrl.indexOf(',')
   if (comma < 0) return null
-  const base64 = dataUrl.slice(comma + 1)
-  if (!base64) return null
-  return { dataUrl, base64, width, height }
+  const highResB64 = dataUrl.slice(comma + 1)
+  if (!highResB64) return null
+  // Keep the WebSocket relay frame within MAX_VIDEO_FRAME_BYTES while Hermes receives the full-res dataUrl.
+  const relayBase64 =
+    base64ByteLength(highResB64) <= MAX_VIDEO_FRAME_BYTES
+      ? highResB64
+      : (encodeVideoElementToJpegBase64(video) ?? highResB64)
+  return { dataUrl, relayBase64, width, height }
 }
 
 /** Encodes the current frame of a `<video>` element into a base64 JPEG <= 190 KB. */

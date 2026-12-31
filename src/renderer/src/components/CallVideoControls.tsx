@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Icon } from './icons'
+import { HeldButton } from './HeldButton'
 import type { LiveVideoSource, VideoCameraDevice } from '../state/localLiveVideo'
 
 /**
@@ -162,15 +163,15 @@ export function CallVideoPreview({
         <span className="meta">{sourceLabel} · 1 fps</span>
       </div>
       {onFreeze ? (
-        <button
+        <HeldButton
           className="secondary"
           aria-label={t('Freeze & send to Hermes')}
           title={t('Freeze & send to Hermes')}
-          disabled={freezing}
+          held={freezing}
           onClick={onFreeze}
         >
           {t('Freeze')}
-        </button>
+        </HeldButton>
       ) : null}
       <button
         className="secondary"
@@ -192,27 +193,50 @@ export function CallPhotoRequestCard({
   reason,
   hasLiveVideo,
   busy = false,
+  focusTargetRef,
   onSnap,
   onDismiss
 }: {
   reason: string
   hasLiveVideo: boolean
   busy?: boolean
+  focusTargetRef?: React.RefObject<HTMLElement | null>
   onSnap: () => void
   onDismiss: () => void
 }) {
+  const restoreFocus = () => {
+    focusTargetRef?.current?.focus()
+    queueMicrotask(() => focusTargetRef?.current?.focus())
+  }
   return (
     <div className="call-video-preview call-photo-request" role="region" aria-label={t('Hermes wants a closer look')}>
+      <span className="sr-only" role="alert">
+        {reason ? `${t('Hermes wants a closer look')}: ${reason}` : t('Hermes wants a closer look')}
+      </span>
       <div className="call-video-meta">
         <span className="call-video-badge">{t('Hermes wants a closer look')}</span>
         {reason ? <span className="meta">{reason}</span> : null}
       </div>
-      <button className="primary" disabled={busy} onClick={onSnap}>
+      <HeldButton
+        className="primary"
+        held={busy}
+        onClick={() => {
+          onSnap()
+          restoreFocus()
+        }}
+      >
         {hasLiveVideo ? t('Snap & send') : t('Share screenshot')}
-      </button>
-      <button className="secondary" disabled={busy} onClick={onDismiss}>
+      </HeldButton>
+      <HeldButton
+        className="secondary"
+        held={busy}
+        onClick={() => {
+          onDismiss()
+          restoreFocus()
+        }}
+      >
         {t('Not now')}
-      </button>
+      </HeldButton>
     </div>
   )
 }
