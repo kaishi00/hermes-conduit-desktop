@@ -228,4 +228,42 @@ describe('selection quick-reply', () => {
     const parsed = parsePartsEnvelope(sent[0]!)
     expect(parsed!.parts).toEqual([{ quote: 'staging', comment: 'Sounds good' }])
   })
+
+  it('disables Send in the inline popover when nothing is sendable, announces quiet quotes, and closes QuoteEditor on Ctrl+Enter when unsendable', async () => {
+    vi.useFakeTimers()
+    const sent: string[] = []
+    await renderChat([{ kind: 'assistant', key: 'r1', text: 'Check staging logs.', streaming: false }], text => sent.push(text))
+
+    const p = host.querySelector('.assistant p')!
+    selectText(p, 0, 5, 2)
+    act(() => host.querySelector<HTMLButtonElement>('.selection-reply-pill .primary-pill')!.click())
+
+    const sendBtn = host.querySelector<HTMLButtonElement>('.selection-reply-actions .primary')!
+    expect(sendBtn.disabled).toBe(true)
+
+    // Typing a comment enables Send.
+    const input = host.querySelector<HTMLTextAreaElement>('textarea.selection-reply-input')!
+    setTextareaValue(input, 'Now sendable')
+    expect(host.querySelector<HTMLButtonElement>('.selection-reply-actions .primary')!.disabled).toBe(false)
+
+    // Clearing the comment disables Send again; Enter adds quietly and announces for screen readers.
+    setTextareaValue(input, '')
+    expect(host.querySelector<HTMLButtonElement>('.selection-reply-actions .primary')!.disabled).toBe(true)
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    expect(host.querySelector('.selection-reply-popover')).toBeNull()
+    expect(host.querySelector('.composer-wrap [role="status"]')?.textContent).toBe('Quote 1')
+    expect(sent).toHaveLength(0)
+
+    // Opening QuoteEditor with an empty comment and empty draft: Ctrl+Enter closes the editor (onDone) instead of swallowing the key.
+    act(() => host.querySelector<HTMLButtonElement>('.quote-chip-open')!.click())
+    const editorInput = host.querySelector<HTMLTextAreaElement>('.quote-editor-comment')!
+    expect(host.querySelector<HTMLButtonElement>('.quote-editor-actions .primary')!.disabled).toBe(true)
+    act(() => {
+      editorInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(host.querySelector('.quote-editor')).toBeNull()
+    expect(sent).toHaveLength(0)
+  })
 })

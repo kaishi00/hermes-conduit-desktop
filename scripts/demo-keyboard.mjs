@@ -301,7 +301,7 @@ await check('selection quick-reply popover traps Tab, closes on Escape, and puts
   const popover = page.locator('.selection-reply-popover')
   await popover.waitFor()
   expect((await focus()).startsWith('textarea: Comment on selection'), `popover opened with focus on ${await focus()}`)
-  await press('Tab', 3)
+  await press('Tab', 6)
   expect(await page.evaluate(() => !!document.activeElement?.closest('.selection-reply-popover')), `Tab left quick-reply popover for ${await focus()}`)
   await press('Escape')
   await popover.waitFor({ state: 'detached' })

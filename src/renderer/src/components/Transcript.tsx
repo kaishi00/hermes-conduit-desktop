@@ -38,7 +38,7 @@ import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
 import { replySelection, selectionAnchorRect, type SelectionRect } from '../state/replySelection'
 import { blockquote, copyableReply, excerpt, givenBackSource, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
-import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
+import { useQuoteMarks, useQuoteSendState, type QuoteDesk, type QuoteMark, type QuoteSendState } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { ReplyCardView } from './ReplyCard'
 import { LivePageCard } from './LivePages'
@@ -518,6 +518,8 @@ function SelectionQuickReply({
   text,
   rect,
   open,
+  sendState,
+  boundsEl,
   onOpen,
   onAdd,
   onSend,
@@ -527,6 +529,8 @@ function SelectionQuickReply({
   text: string
   rect: SelectionRect
   open: boolean
+  sendState: QuoteSendState
+  boundsEl: React.RefObject<HTMLDivElement | null>
   onOpen: () => void
   onAdd: (comment: string) => void
   onSend: (comment: string) => void
@@ -535,23 +539,40 @@ function SelectionQuickReply({
   const ref = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const [comment, setComment] = useState('')
+  const canSend = sendState.enabled && (comment.trim().length > 0 || sendState.hasContent)
   const [place, setPlace] = useState<{ x: number; y: number }>(() => ({
     x: Math.max(8, rect.left),
     y: Math.max(8, rect.top - 40)
   }))
 
-  useLayoutEffect(() => {
+  const position = useCallback(() => {
     const box = ref.current?.getBoundingClientRect()
     if (!box) return
+    const scrollerRect = boundsEl.current?.getBoundingClientRect()
+    const head = boundsEl.current?.parentElement?.querySelector<HTMLElement>('.chat-head, header')
+    const headBottom = head ? head.getBoundingClientRect().bottom + 4 : 0
+    const topMargin = Math.max(8, scrollerRect ? Math.max(scrollerRect.top + 8, headBottom) : 60)
+    const bottomLimit = scrollerRect && scrollerRect.bottom > topMargin + box.height ? scrollerRect.bottom - 8 : window.innerHeight - 8
     const centerX = rect.left + rect.width / 2 - box.width / 2
     const x = Math.max(8, Math.min(centerX, window.innerWidth - box.width - 8))
-    // Keep clear of the floating chat header at the top of the transcript (~56px).
-    const topMargin = 60
     const above = rect.top - box.height - 8
     const below = rect.bottom + 8
-    const y = above >= topMargin ? above : Math.max(topMargin, Math.min(below, window.innerHeight - box.height - 8))
+    const y = above >= topMargin ? above : Math.max(topMargin, Math.min(below, bottomLimit - box.height))
     setPlace({ x, y })
-  }, [rect, open])
+  }, [rect, boundsEl])
+
+  useLayoutEffect(() => {
+    position()
+  }, [position, open])
+
+  useEffect(() => {
+    const onResize = () => {
+      if (!open) onClose()
+      else position()
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [open, onClose, position])
 
   useEffect(() => {
     if (!open) return
@@ -645,7 +666,8 @@ function SelectionQuickReply({
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
             e.stopPropagation()
-            onSend(comment)
+            if (canSend) onSend(comment)
+            else onAdd(comment)
             return
           }
           if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
@@ -663,7 +685,7 @@ function SelectionQuickReply({
           <button type="button" className="secondary" onClick={() => onAdd(comment)}>
             {t('Add')}
           </button>
-          <button type="button" className="primary" onClick={() => onSend(comment)}>
+          <button type="button" className="primary" disabled={!canSend} onClick={() => onSend(comment)}>
             {t('Send')}
           </button>
         </div>
@@ -2148,6 +2170,7 @@ export function Transcript({
   inCall?: boolean
 }) {
   const deskMarks = useQuoteMarks(quoteDesk)
+  const quoteSendState = useQuoteSendState(quoteDesk)
   // A quote given back with no row is marked on the reply it's found in (issue 4524).
   const quoteMarks = useMemo(() => {
     if (deskMarks.every(m => m.source)) return deskMarks
@@ -2952,6 +2975,8 @@ export function Transcript({
           text={selectionReply.text}
           rect={selectionReply.rect}
           open={selectionReply.open}
+          sendState={quoteSendState}
+          boundsEl={scroller}
           onOpen={() => setSelectionReply(current => (current ? { ...current, open: true } : null))}
           onAdd={comment => submitSelectionReply(comment, false)}
           onSend={comment => submitSelectionReply(comment, true)}

@@ -296,6 +296,9 @@ export function Composer({
   const [quotes, setQuotes] = useState<ReplyReference[]>([])
   /** The quote whose comment is open, by its place among the chips. */
   const [editingQuote, setEditingQuote] = useState<number | null>(null)
+  /** Brief screen-reader announcement when a quote is added quietly without opening QuoteEditor. */
+  const [quoteAnnouncement, setQuoteAnnouncement] = useState('')
+  const quoteAnnouncementTimer = useRef<number | null>(null)
   const manyQuotes = !wrapReply
   const quotesRef = useRef(quotes)
   quotesRef.current = quotes
@@ -477,6 +480,13 @@ export function Composer({
       }
       if (quote.quiet) {
         setEditingQuote(null)
+        const n = quoteIndex(next, quote.reply) + 1
+        setQuoteAnnouncement(t('Quote {n}', { n: n > 0 ? n : next.length }))
+        if (quoteAnnouncementTimer.current) clearTimeout(quoteAnnouncementTimer.current)
+        quoteAnnouncementTimer.current = window.setTimeout(() => {
+          quoteAnnouncementTimer.current = null
+          setQuoteAnnouncement('')
+        }, 1500)
         area.current?.focus({ preventScroll: true })
         return
       }
@@ -941,6 +951,13 @@ export function Composer({
   // Send waits while a dictation runs, until its words are in the draft to read over (Eric, 2026-10-26).
   const dictating = recorder.recording || transcribing
   const canSend = !disabled && hasContent && staging === 0 && !dictating
+  const sendEnabled = !disabled && staging === 0 && !dictating
+  useLayoutEffect(() => {
+    quoteDesk?.publishSendState(sendEnabled, hasContent)
+  }, [quoteDesk, sendEnabled, hasContent])
+  useEffect(() => () => {
+    if (quoteAnnouncementTimer.current) clearTimeout(quoteAnnouncementTimer.current)
+  }, [])
   // Offered only where a mode means something: a chat's turn is running, the message can go, its files (if any) can stop
   // the reply, and it is not a slash command (its send drops the mode; with files it goes as a message). A reply takes
   // no files, so those never steer.
@@ -1633,6 +1650,11 @@ export function Composer({
           </div>
         ) : null}
         {showsSlashNote ? <div className="composer-notice" role="note">{slashNote}</div> : null}
+        {quoteAnnouncement ? (
+          <span className="sr-only" role="status" aria-live="polite">
+            {quoteAnnouncement}
+          </span>
+        ) : null}
         {quotes.length && editingQuote !== null && quotes[editingQuote] ? (
           <QuoteEditor
             key={editingQuote}
@@ -2301,10 +2323,10 @@ function QuoteEditor({ n, quote, onComment, onRemove, onDone, canSend, onSend }:
         onChange={e => onComment(e.target.value)}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && onSend) {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && onSend && canSend) {
             e.preventDefault()
             e.stopPropagation()
-            if (canSend) onSend()
+            onSend()
             return
           }
           if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
