@@ -86300,5 +86300,20 @@
     "tr": "Hermes üzerinde çalışıyor",
     "zh-Hans": "正在 Hermes 中处理",
     "zh-Hant": "正在 Hermes 中處理"
+  },
+  "Live video options": {
+    "de": "Optionen für Live-Video",
+    "es": "Opciones de vídeo en directo",
+    "fr": "Options de vidéo en direct",
+    "id": "Opsi video langsung",
+    "it": "Opzioni video dal vivo",
+    "ja": "ライブビデオのオプション",
+    "ko": "라이브 비디오 옵션",
+    "pl": "Opcje wideo na żywo",
+    "pt-BR": "Opções de vídeo ao vivo",
+    "ru": "Параметры прямого видео",
+    "tr": "Canlı video seçenekleri",
+    "zh-Hans": "实时视频选项",
+    "zh-Hant": "即時視訊選項"
   }
 }

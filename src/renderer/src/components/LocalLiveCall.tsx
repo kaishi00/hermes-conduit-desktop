@@ -1376,9 +1376,15 @@ export function LocalLiveCall({
   const videoButtonRef = useRef<HTMLButtonElement | null>(null)
   const attemptingVideoSource = useRef<LiveVideoSource>('camera')
 
-  const liveVideoErrorText = (err: unknown, source: LiveVideoSource): string => {
+  const liveVideoErrorText = (err: unknown, source: LiveVideoSource): string | null => {
     if (source === 'screen') {
-      return t('Conduit couldn’t capture the screen. On a Mac, allow Screen Recording for Conduit in System Settings, then try again.')
+      if (err instanceof DOMException && err.name === 'AbortError') return null
+      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        return window.conduit.platform === 'darwin'
+          ? t('Conduit couldn’t capture the screen. On a Mac, allow Screen Recording for Conduit in System Settings, then try again.')
+          : t('Could not start live video.')
+      }
+      return t('Could not start live video.')
     }
     if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
       return t("Conduit can't use the camera. Allow it for Conduit in your computer's privacy settings, then try again.")
@@ -1462,6 +1468,7 @@ export function LocalLiveCall({
               activeSource={liveVideoSource}
               activeDeviceId={liveVideoDeviceId}
               cameras={videoCameras}
+              canShareScreen={window.conduit.hasScreenPicker === true}
               disabled={phase === 'failed' || phase === 'starting'}
               buttonRef={videoButtonRef}
               onOpenMenu={refreshVideoCameras}

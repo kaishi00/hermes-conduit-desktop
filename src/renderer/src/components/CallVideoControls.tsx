@@ -12,6 +12,7 @@ export function CallVideoButton({
   activeSource,
   activeDeviceId,
   cameras = [],
+  canShareScreen = true,
   disabled,
   buttonRef,
   onOpenMenu,
@@ -21,6 +22,7 @@ export function CallVideoButton({
   activeSource: LiveVideoSource | null
   activeDeviceId?: string | null
   cameras?: VideoCameraDevice[]
+  canShareScreen?: boolean
   disabled?: boolean
   buttonRef?: React.RefObject<HTMLButtonElement | null>
   onOpenMenu?: () => void
@@ -41,7 +43,7 @@ export function CallVideoButton({
   }, [menu])
 
   const active = activeSource !== null
-  const label = active ? t('Stop live video') : t('Start live video')
+  const label = active ? t('Live video options') : t('Start live video')
 
   return (
     <span className="call-picture call-video-control">
@@ -50,7 +52,6 @@ export function CallVideoButton({
         className={`voice-call-round${active ? ' on' : ''}`}
         aria-label={label}
         title={label}
-        aria-pressed={active ? true : undefined}
         aria-haspopup="menu"
         aria-expanded={menu}
         disabled={disabled}
@@ -76,7 +77,7 @@ export function CallVideoButton({
                   role="menuitem"
                   onClick={() => {
                     setMenu(false)
-                    onStart('camera', cam.deviceId)
+                    if (!selected) onStart('camera', cam.deviceId)
                   }}
                 >
                   {selected ? `✓ ${cam.label}` : cam.label}
@@ -88,21 +89,23 @@ export function CallVideoButton({
               role="menuitem"
               onClick={() => {
                 setMenu(false)
-                onStart('camera', cameras[0]?.deviceId)
+                if (activeSource !== 'camera') onStart('camera', cameras[0]?.deviceId)
               }}
             >
               {activeSource === 'camera' ? `✓ ${t('Share camera')}` : t('Share camera')}
             </button>
           )}
-          <button
-            role="menuitem"
-            onClick={() => {
-              setMenu(false)
-              onStart('screen')
-            }}
-          >
-            {activeSource === 'screen' ? `✓ ${t('Share screen')}` : t('Share screen')}
-          </button>
+          {canShareScreen ? (
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenu(false)
+                onStart('screen')
+              }}
+            >
+              {activeSource === 'screen' ? `✓ ${t('Share screen')}` : t('Share screen')}
+            </button>
+          ) : null}
           {active ? (
             <button
               role="menuitem"

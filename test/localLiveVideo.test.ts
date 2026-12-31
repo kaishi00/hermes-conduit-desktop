@@ -328,8 +328,9 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
         React.createElement(
           'div',
           null,
-          React.createElement(CallVideoButton, { active: false, source: null, onStart: () => undefined, onStop: () => undefined }),
-          React.createElement(CallVideoButton, { active: true, source: 'camera', onStart: () => undefined, onStop: () => undefined }),
+          React.createElement(CallVideoButton, { activeSource: null, onStart: () => undefined, onStop: () => undefined }),
+          React.createElement(CallVideoButton, { activeSource: 'camera', onStart: () => undefined, onStop: () => undefined }),
+          React.createElement(CallVideoButton, { activeSource: 'screen', onStart: () => undefined, onStop: () => undefined }),
           React.createElement(CallVideoPreview, { stream: fakeStream, source: 'screen', onStop: () => undefined })
         )
       )

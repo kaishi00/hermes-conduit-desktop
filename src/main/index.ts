@@ -2766,13 +2766,8 @@ if (!app.requestSingleInstanceLock()) {
     serveViewedFiles()
     session.defaultSession.setDisplayMediaRequestHandler(
       (_request, callback) => {
-        void desktopCapturer
-          .getSources({ types: ['screen', 'window'] })
-          .then(sources => {
-            const chosen = sources.find(s => s.id.startsWith('screen:')) ?? sources[0]
-            callback(chosen ? { video: chosen } : {})
-          })
-          .catch(() => callback({}))
+        // Never silently auto-grant a screen where Electron's native picker is unavailable.
+        callback({})
       },
       { useSystemPicker: true }
     )
