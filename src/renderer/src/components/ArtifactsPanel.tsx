@@ -33,6 +33,7 @@ import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, p
 import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeKeptLists, changeRemoved, checkFiles, deleteFiles, goneIn, hostId, isGone, keptPathsOf, savedIn, undoRemoved, type Change, type Send, type Taken } from '../state/artifactRemoval'
+import { MeetingTranscriptReview } from './MeetingTranscriptReview'
 import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
@@ -1770,6 +1771,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
               <Icon name="paperclip" />
               <span className="ws-title">{chats.size ? t('In This Chat') : t('Artifacts')}</span>
               <span className="spacer" />
+              {page ? <MeetingTranscriptReview key={JSON.stringify([pictureHost(), profile || 'default'])} /> : null}
               {refresh}
               {close}
             </div>

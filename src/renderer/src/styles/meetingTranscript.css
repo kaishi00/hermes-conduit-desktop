@@ -1,0 +1,8 @@
+.meeting-transcript-review { width: min(42rem, 94vw); max-height: 84vh; overflow: auto; color: var(--text); background: var(--menu, Canvas); border: 1px solid var(--line-strong, GrayText); border-radius: 12px; padding: 1.25rem; }
+.meeting-transcript-review::backdrop { background: rgb(0 0 0 / 45%); }
+.meeting-review-head, .meeting-review-controls { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.meeting-review-head h2 { margin: 0; }
+.meeting-review-file { display: grid; gap: .5rem; margin-block: 1rem; }
+.meeting-review-cues { padding-inline-start: 1.75rem; }
+.meeting-review-cues li { padding-block: .5rem; border-block-end: 1px solid var(--line-strong, GrayText); overflow-wrap: anywhere; }
+.meeting-review-cues p { white-space: pre-wrap; margin-block: .25rem; }

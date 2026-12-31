@@ -15,6 +15,7 @@
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { serveDemo } from './demo-server.mjs'
+import { reviewMeetingTranscript } from './demo-meeting-transcript.mjs'
 
 const shotsAt = process.argv.indexOf('--shots')
 const shots = shotsAt > 0 ? resolve(process.argv[shotsAt + 1]) : null
@@ -178,6 +179,7 @@ await check('Artifacts lists the shared links', async () => {
   await rail('Artifacts')
   await see('Lisbon tram 28 guide')
 })
+await check('Artifacts reviews and discards a local consented transcript', () => reviewMeetingTranscript(page))
 await check('Settings opens', async () => {
   await rail('Settings')
   await see('Connection')
