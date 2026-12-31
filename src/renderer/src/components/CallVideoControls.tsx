@@ -194,6 +194,7 @@ export function CallPhotoRequestCard({
   hasLiveVideo,
   busy = false,
   focusTargetRef,
+  fallbackFocusRef,
   onSnap,
   onDismiss
 }: {
@@ -201,12 +202,20 @@ export function CallPhotoRequestCard({
   hasLiveVideo: boolean
   busy?: boolean
   focusTargetRef?: React.RefObject<HTMLElement | null>
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>
   onSnap: () => void
   onDismiss: () => void
 }) {
   const restoreFocus = () => {
-    focusTargetRef?.current?.focus()
-    queueMicrotask(() => focusTargetRef?.current?.focus())
+    const pick = () => {
+      const primary = focusTargetRef?.current as (HTMLElement & { disabled?: boolean }) | null
+      if (primary && !primary.disabled) return primary
+      const fallback = fallbackFocusRef?.current as (HTMLElement & { disabled?: boolean }) | null
+      if (fallback && !fallback.disabled) return fallback
+      return null
+    }
+    pick()?.focus()
+    queueMicrotask(() => pick()?.focus())
   }
   return (
     <div className="call-video-preview call-photo-request" role="region" aria-label={t('Hermes wants a closer look')}>

@@ -96,7 +96,8 @@ import { AskFirst, SEND_REQUEST, SET_ASK_FIRST, liveAsksFirst, switchedNote } fr
 import { AskFirstButton } from './AskFirstButton'
 import { CallCards } from './CallCards'
 import { FIND_CHAT, READ_CHAT, chatFinder } from '../state/chatFinder'
-import { pictureNoteText, type PictureKind, type PictureNote } from '../state/callPicture'
+import { dataUrlBlob, pictureNoteText, type PictureKind, type PictureNote } from '../state/callPicture'
+import { modelFrame } from '../state/picture'
 import { CANCEL_JOB, INTERRUPT_JOB, LIST_JOBS, START_JOB, VoiceJobs, type VoiceJob } from '../state/voiceJobs'
 import { useChatReports, type ChatReport } from '../state/chatReports'
 import { workstreamSpokenLine, workstreamToolResponse, type WorkstreamSendResult } from '../state/workstreamCall'
@@ -255,12 +256,15 @@ export function LocalLiveCall({
   const [asking, setAsking] = useState(askFirst.current.on)
   const [agentMode, setAgentMode] = useState(false)
   const [chatEscalating, setChatEscalating] = useState(false)
+  const [chatTurnSeq, setChatTurnSeq] = useState(0)
   const [videoSupported, setVideoSupported] = useState(false)
   const [freezingSnapshot, setFreezingSnapshot] = useState(false)
   const [photoRequest, setPhotoRequest] = useState<{ callId: string; reason: string } | null>(null)
   const photoRequestRef = useRef<{ callId: string; reason: string } | null>(null)
   photoRequestRef.current = photoRequest
   const [photoRequestBusy, setPhotoRequestBusy] = useState(false)
+  const photoRequestBusyRef = useRef(false)
+  photoRequestBusyRef.current = photoRequestBusy
   const observedTurnsDone = useRef(turnsDone)
   const claimedTurnsDone = useRef(turnsDone)
   const videoSupportedRef = useRef(false)
@@ -581,6 +585,7 @@ export function LocalLiveCall({
     const next = queue.current.shift()
     if (!next) return
     active.current = { from: live.current.turnsDone, at: Date.now(), started: false }
+    setChatTurnSeq(n => n + 1)
     live.current.onSay(next)
     chatRequest.current = chatWork(live.current.requestChatId, next, active.current.at)
     syncWork()
@@ -671,7 +676,7 @@ export function LocalLiveCall({
       case REQUEST_PHOTO: {
         const reason = (event.args.reason ?? '').trim() || t('to get a clearer look')
         const displaced = photoRequestRef.current
-        if (displaced && displaced.callId !== event.id) {
+        if (displaced && displaced.callId !== event.id && !photoRequestBusyRef.current) {
           answer(displaced.callId, REQUEST_PHOTO, { status: 'superseded', message: 'A newer photo request replaced this one.' }, false)
         }
         setPhotoRequest({ callId: event.id, reason })
@@ -1161,6 +1166,8 @@ export function LocalLiveCall({
         gate.current.replyEnded()
         keepHeard()
         setPhase('reconnecting')
+        setPhotoRequest(null)
+        setPhotoRequestBusy(false)
         leaving.current.pause()
         askFirst.current.dropped()
         if (gap.current.begin(mic.current)) playDropCue()
@@ -1352,7 +1359,7 @@ export function LocalLiveCall({
       window.clearTimeout(firstTimer)
       if (repeatTimer) window.clearInterval(repeatTimer)
     }
-  }, [agentMode, chatEscalating])
+  }, [agentMode, chatEscalating, chatTurnSeq])
 
   // Mode 2: inject a compact quiet note when Hermes finishes an out-of-band turn in the attached chat.
   useEffect(() => {
@@ -1439,6 +1446,7 @@ export function LocalLiveCall({
 
   const [videoError, setVideoError] = useState<string | null>(null)
   const videoButtonRef = useRef<HTMLButtonElement | null>(null)
+  const muteButtonRef = useRef<HTMLButtonElement | null>(null)
   const attemptingVideoSource = useRef<LiveVideoSource>('camera')
 
   const liveVideoErrorText = (err: unknown, source: LiveVideoSource): string | null => {
@@ -1505,14 +1513,14 @@ export function LocalLiveCall({
     setVideoError(null)
     const snap = videoSession.current?.captureHighResSnapshot()
     if (!snap || !onSendSnapshot) {
-      if (!ended.current) setVideoError(t('Could not start live video.'))
+      if (!ended.current) setVideoError(t('Couldn’t send the snapshot.'))
       return false
     }
     setFreezingSnapshot(true)
     try {
       const ok = await onSendSnapshot(snap.dataUrl, snap.source === 'screen' ? 'screenshot' : 'picture', prompt)
       if (!ok) {
-        if (!ended.current) setVideoError(t('Could not start live video.'))
+        if (!ended.current) setVideoError(t('Couldn’t send the snapshot.'))
         return false
       }
       if (!ended.current && ready.current && videoSupportedRef.current) {
@@ -1533,21 +1541,24 @@ export function LocalLiveCall({
     try {
       let ok = false
       const prompt = `[Requested snapshot — ${req.reason}. Reply [SILENT] unless you need to answer now.]`
-      if (videoSession.current?.active) {
+      const usedLiveVideo = videoSession.current?.active === true
+      if (usedLiveVideo) {
         ok = await freezeAndSendSnapshot(prompt)
       } else {
         const shot = await window.conduit.screenshot().catch(() => null)
         if (shot && onSendSnapshot) {
+          const relayFrame = videoSupportedRef.current ? await modelFrame(dataUrlBlob(shot)).catch(() => null) : null
           ok = await onSendSnapshot(shot, 'screenshot', prompt)
-          const comma = shot.indexOf(',')
-          if (ok && comma >= 0 && !ended.current && ready.current && videoSupportedRef.current) {
-            send(videoDataFrame(shot.slice(comma + 1), 'screenshot', true))
+          if (ok && relayFrame && !ended.current && ready.current && videoSupportedRef.current) {
+            send(videoDataFrame(relayFrame, 'screenshot', true))
           }
         }
       }
       if (!ended.current) {
-        if (!ok) setVideoError(t('Screen sharing didn’t start.'))
-        setPhotoRequest(null)
+        if (!ok && !usedLiveVideo) setVideoError(t('Couldn’t send the snapshot.'))
+        if (photoRequestRef.current?.callId === req.callId) {
+          setPhotoRequest(null)
+        }
         answer(req.callId, REQUEST_PHOTO, ok ? { status: 'sent', message: 'Sent a high-resolution snapshot to Hermes.' } : { status: 'failed', message: 'Could not capture a snapshot.' }, true)
       }
     } finally {
@@ -1594,6 +1605,7 @@ export function LocalLiveCall({
             hasLiveVideo={liveVideoSource !== null}
             busy={photoRequestBusy}
             focusTargetRef={videoButtonRef}
+            fallbackFocusRef={muteButtonRef}
             onSnap={() => void handlePhotoRequestSnap()}
             onDismiss={handlePhotoRequestDismiss}
           />
@@ -1645,6 +1657,7 @@ export function LocalLiveCall({
             </button>
           ) : null}
           <button
+            ref={muteButtonRef}
             className={`voice-call-round${muted ? ' on' : ''}`}
             aria-label={muted ? t('Unmute microphone') : t('Mute microphone')}
             title={muted ? t('Unmute microphone') : t('Mute microphone')}
