@@ -893,6 +893,9 @@ export function LivePages({
   served,
   farHosts,
   onCreatePresentation,
+  widgetProfile,
+  widgetLink,
+  onWidgetLinkHandled,
   children
 }: {
   connected: boolean
@@ -904,6 +907,9 @@ export function LivePages({
   farHosts: readonly string[]
   /** Create presentation: a new chat with the deck request in its composer, unsent (the phone's Live Pages button). */
   onCreatePresentation?: () => void
+  widgetProfile?: string
+  widgetLink?: { url: string } | null
+  onWidgetLinkHandled?: () => void
   children?: ReactNode
 }) {
   const [compact, setCompact] = useState(() => {
@@ -1009,6 +1015,48 @@ export function LivePages({
     }
   }, [])
 
+  const [widgetAvailable, setWidgetAvailable] = useState(false)
+  const [widgetBusy, setWidgetBusy] = useState(false)
+  useEffect(() => {
+    if (window.conduit.platform !== 'darwin') return
+    let live = true
+    void window.conduit.macWidgetAvailable().then(value => { if (live) setWidgetAvailable(value) }).catch(() => undefined)
+    return () => { live = false }
+  }, [])
+  const handled = useRef(onWidgetLinkHandled)
+  handled.current = onWidgetLinkHandled
+  useEffect(() => {
+    if (!widgetLink || !connected || !widgetProfile || !served) return
+    const store = stores.find(row => row.host === null && row.profile === widgetProfile)
+    if (!store) return
+    let live = true
+    const url = widgetLink.url
+    void (async () => {
+      const id = await window.conduit.macWidgetResolve(url)
+      if (!live || !id) return
+      const pages = parsePages(await httpFor(store)('GET', pagesPath(store.profile)))
+      const page = pages?.find(page => page.id === id)
+      // The network read may finish after a disconnect or a different snapshot.
+      // Ask the main process again before opening the page; no mutation or fallback.
+      if (!live || !page || await window.conduit.macWidgetResolve(url) !== id || !live) return
+      setOpen({ key: rowKey(store, page.id), store, page })
+    })().catch(() => undefined).finally(() => { if (live) handled.current?.() })
+    return () => { live = false }
+  }, [widgetLink, connected, widgetProfile, served, ownKey])
+  const updateWidget = async (action: 'publish' | 'clear') => {
+    if (widgetBusy) return
+    setWidgetBusy(true)
+    try {
+      const result = action === 'publish' ? await window.conduit.macWidgetPublish() : await window.conduit.macWidgetClear()
+      if (result === 'published') await tell(t('Mac widget updated.'))
+      if (result === 'cleared') await tell(t('Mac widget cleared.'))
+      if (result === 'failed' || result === 'unavailable') await tell(t('Could not update the Mac widget.'))
+    } catch {
+      await tell(t('Could not update the Mac widget.'))
+    } finally {
+      setWidgetBusy(false)
+    }
+  }
   const nothingServes = served === false && farHosts.length === 0
   return (
     <main aria-label={t('Live Pages')} className="needs live-pages-section">
@@ -1026,6 +1074,16 @@ export function LivePages({
           </button>
         </div>
         {children}
+        {widgetAvailable ? (
+          <div className="pulse-head">
+            <button className="secondary" disabled={!widgetProfile || !connected || !served || widgetBusy} onClick={() => void updateWidget('publish')}>
+              {t('Publish to Mac widgets')}
+            </button>
+            <button className="secondary" disabled={widgetBusy} onClick={() => void updateWidget('clear')}>
+              {t('Clear Mac widgets')}
+            </button>
+          </div>
+        ) : null}
         {rows.length > 0 || query ? (
           <div className="page-library-tools">
             <label className="chatlist-search live-pages-search">

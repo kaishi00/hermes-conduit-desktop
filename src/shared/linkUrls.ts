@@ -7,6 +7,8 @@
  * Mac).
  */
 
+import { macWidgetPageLink } from './macWidgetPages'
+
 export const LINK_SCHEME = 'conduit'
 
 /** The first Conduit link among a launch's arguments, if any. */
@@ -22,7 +24,7 @@ export function linkUrlFromArgs(argv: readonly string[]): string | null {
 export function linkUrl(text: string): string | null {
   const trimmed = text.trim()
   if (/^conduit:\/\/link\/\S+$/i.test(trimmed) || isGuestUrl(trimmed)) return trimmed
-  return newChatLink(trimmed) ? trimmed : null
+  return newChatLink(trimmed) || macWidgetPageLink(trimmed) ? trimmed : null
 }
 
 /** A guest invite (`conduit://guest#…`): it opens Join as guest, beside whatever else is on screen. */

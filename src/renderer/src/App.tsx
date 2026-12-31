@@ -48,6 +48,7 @@ import { Inbox } from './components/Inbox'
 import { LivePages, LivePagesContext, useLivePagesServed, usePluginServed } from './components/LivePages'
 import { useFeeds } from './components/Feeds'
 import { FEEDS_CAPABILITY, type FeedStore } from './state/feeds'
+import { macWidgetPageLink } from '@shared/macWidgetPages'
 import { ownStores } from './state/livePages'
 import { PulseHostChips, PulsePage } from './components/PulsePage'
 import { PulseSettings } from './components/PulseSettings'
@@ -661,6 +662,7 @@ export function App() {
             onEditHost={host => void switchEndingCall(null).then(ok => ok && setEditing(host))}
             onRepair={onRepair}
             brand={brand}
+            ownerSurface={!guestOver && guestJoin === null}
           />
         </SummaryHost.Provider>
       )}
@@ -736,8 +738,10 @@ function Shell({
   onAddHost,
   onEditHost,
   onRepair,
-  brand
+  brand,
+  ownerSurface
 }: {
+  ownerSurface: boolean
   status: ConnectionStatus
   onAddHost: () => void
   onEditHost: (host: HostSummary) => void
@@ -1090,9 +1094,22 @@ function Shell({
   }, [linkSend, selected.id, selected.draft, send, list])
   // A Link invite opened from another app opens in Settings > Multiplayer, as on the phone.
   const [linkRequest, setLinkRequest] = useState<{ url: string; at: number } | null>(null)
+  const [widgetLink, setWidgetLink] = useState<{ url: string } | null>(null)
+  useLayoutEffect(() => {
+    // Not the All view or a combined dashboard: a widget exposes one
+    // explicitly selected profile on the authenticated main dashboard.
+    if (DASHBOARD_WINDOW || window.conduit.platform !== 'darwin') return
+    window.conduit.macWidgetScope(ownerSurface && connected ? status.url : undefined, ownerSurface ? chatProfile ?? undefined : undefined)
+    return () => window.conduit.macWidgetScope(undefined, undefined)
+  }, [connected, status.url, chatProfile, ownerSurface])
   useEffect(() => {
     if (DASHBOARD_WINDOW) return
     const open = (url: string) => {
+      if (macWidgetPageLink(url)) {
+        setWidgetLink({ url })
+        setSection('pages')
+        return
+      }
       // A new chat link opens a chat; one refused (an odd profile) opens nothing, never the invite page.
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
@@ -6120,6 +6137,9 @@ function Shell({
             stores={pageStores}
             served={livePages.own}
             farHosts={livePages.far}
+            widgetProfile={ownerSurface ? chatProfile ?? undefined : undefined}
+            widgetLink={widgetLink}
+            onWidgetLinkHandled={() => setWidgetLink(null)}
             onCreatePresentation={() => {
               // A new chat with the request in its composer, unsent, as the phone's Create presentation.
               // Through newChat so a draft opened before the roster was read still takes All's one bot.

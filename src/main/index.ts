@@ -23,6 +23,8 @@ import { WAKE_MODEL_PRIVILEGES, registerWake } from './wake'
 import { handleUncaught } from './uncaughtErrors'
 import { voiceBodyAtSend } from './voiceHttp'
 import { EventRouter } from './eventRouting'
+import { MacWidgetPages, canRunMacWidgetHelper, macWidgetHelperPath, runMacWidgetHelper } from './macWidgetPages'
+import { macWidgetPageLink } from '../shared/macWidgetPages'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
 import WebSocket from 'ws'
@@ -452,6 +454,9 @@ const dashboardCounts = new Map<number, { waiting: number; badge: number }>()
 let mainWaiting = 0
 /** The dashboard on screen. */
 let shownHost: string | null = null
+const widgetHelper = macWidgetHelperPath(process.resourcesPath)
+const macWidgetPages = new MacWidgetPages((command, body) => runMacWidgetHelper(widgetHelper, command, body))
+let macWidgetOnline = false
 /** The other dashboard a window's chat is on; null for the one on screen. */
 function farHost(contentsId: number): string | null {
   const host = dockedChats.has(contentsId) ? dockedHost(contentsId) : windowHosts.get(contentsId)
@@ -1133,6 +1138,8 @@ const connection = new Connection({
   onStatus: status => {
     const before = shownHost
     shownHost = status.phase === 'signed-out' || status.phase === 'locked' ? null : (status.url ?? null)
+    macWidgetOnline = status.phase === 'open'
+    if (before !== shownHost || !macWidgetOnline) macWidgetPages.setScope(null)
     noteShownPhase(shownHost !== before, status.phase)
     if (shownHost !== before) petWindows.showHost(shownHost)
     // The one left has a kept connection of its own from here, or none.
@@ -1593,6 +1600,40 @@ function registerIpc(): void {
   // dashboard's pages, so it must never hand over an action or change the setting.
   const fromMain = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents
   const refused = { ok: false, code: 'refused', message: 'Only Conduit’s main window can do that.' }
+  const widgetCaller = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
+    fromMain(event) && event.senderFrame != null && event.senderFrame === event.sender.mainFrame
+  ipcMain.handle(IPC.macWidgetAvailable, event => widgetCaller(event) ? canRunMacWidgetHelper(widgetHelper) : false)
+  ipcMain.on(IPC.macWidgetScope, (event, host: unknown, profile: unknown) => {
+    if (!widgetCaller(event)) return
+    if (!macWidgetOnline || typeof host !== 'string' || host !== shownHost
+      || typeof profile !== 'string' || !profile || profile.length > 128 || /[\x00-\x1f\x7f]/.test(profile)) {
+      macWidgetPages.setScope(null)
+      return
+    }
+    macWidgetPages.setScope({ host, profile })
+  })
+  ipcMain.handle(IPC.macWidgetPublish, async event => {
+    if (!widgetCaller(event) || !mainWindow || !macWidgetOnline || !await canRunMacWidgetHelper(widgetHelper)) return 'unavailable'
+    const owner = mainWindow
+    return macWidgetPages.publish(async scope => {
+      if (owner.isDestroyed()) return false
+      const reply = await dialog.showMessageBox(owner, {
+        type: 'question', message: t('Show these Live Pages in Mac widgets?'),
+        detail: t('Publish page names from {profile} to widgets on this Mac? Links expire in 15 minutes. macOS may show the previous view until it refreshes. Only publish titles safe to display on this computer.', { profile: scope.profile }),
+        buttons: [t('Cancel'), t('Publish')], cancelId: 0, defaultId: 0, noLink: true
+      })
+      return reply.response === 1
+    }, scope => {
+      if (!macWidgetOnline || scope.host !== shownHost) return Promise.resolve(null)
+      const query = new URLSearchParams({ profile: scope.profile })
+      return connection.http('GET', `/api/plugins/conduit_push/pages?${query}`, undefined, 7_000)
+    })
+  })
+  ipcMain.handle(IPC.macWidgetClear, event => widgetCaller(event) ? macWidgetPages.clear() : 'unavailable')
+  ipcMain.handle(IPC.macWidgetResolve, (event, url: unknown) => {
+    const link = widgetCaller(event) && macWidgetOnline && typeof url === 'string' ? macWidgetPageLink(url) : null
+    return link ? macWidgetPages.resolve(link) : null
+  })
   ipcMain.handle(IPC.pcControlState, event => (fromMain(event) ? pcControlState() : null))
   ipcMain.handle(IPC.pcControlSet, (event, change: unknown) => (fromMain(event) ? setPcControl(change && typeof change === 'object' ? change : {}) : null))
   ipcMain.handle(IPC.pcControlInstall, event => (fromMain(event) ? installPcDriver() : null))
@@ -2736,6 +2777,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on('before-quit', () => {
     quitting = true
+    macWidgetPages.setScope(null)
     callNotices.closeAll()
     flushStorageBackup()
     flushComposerDrafts()

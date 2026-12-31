@@ -1,3 +1,4 @@
+import type { MacWidgetResult } from './macWidgetPages'
 /**
  * What the main process and the window say to each other. The window never
  * holds a password, cookie or token: it asks the main process, which owns the
@@ -847,6 +848,11 @@ export interface ConduitApi {
   /** Pending and incoming Link invites and new chats, taken only by the main window. `host` is the dashboard the
    * subscription belongs to: a link taken for one host is not handed to another host's Shell (listenPending.ts). */
   onLinkUrl(host: string, listener: (url: string) => void): () => void
+  macWidgetAvailable(): Promise<boolean>
+  macWidgetScope(host?: string, profile?: string): void
+  macWidgetPublish(): Promise<MacWidgetResult>
+  macWidgetClear(): Promise<MacWidgetResult>
+  macWidgetResolve(url: string): Promise<string | null>
   /** A ringing call as a system notification with Answer and Decline on it (issue 1391; main/callNotice.ts). */
   callNotice: {
     show(notice: CallNotice): void
@@ -996,6 +1002,11 @@ export const IPC = {
   studioBesideNote: 'conduit:studio-beside-note',
   studioBesideChanged: 'conduit:studio-beside-changed',
   takeLinkUrl: 'conduit:take-link-url',
+  macWidgetAvailable: 'conduit:mac-widget-available',
+  macWidgetScope: 'conduit:mac-widget-scope',
+  macWidgetPublish: 'conduit:mac-widget-publish',
+  macWidgetClear: 'conduit:mac-widget-clear',
+  macWidgetResolve: 'conduit:mac-widget-resolve',
   linkUrl: 'conduit:link-url',
   callNoticeShow: 'conduit:call-notice-show',
   callNoticeClose: 'conduit:call-notice-close',

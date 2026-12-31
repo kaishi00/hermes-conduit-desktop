@@ -432,6 +432,11 @@ const api: ConduitApi = {
   studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
   onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
   onLinkUrl: (host, listener) => pendingLinks(wake => listen(IPC.linkUrl, wake), listener, host),
+  macWidgetAvailable: () => ipcRenderer.invoke(IPC.macWidgetAvailable),
+  macWidgetScope: (host, profile) => ipcRenderer.send(IPC.macWidgetScope, host, profile),
+  macWidgetPublish: () => ipcRenderer.invoke(IPC.macWidgetPublish),
+  macWidgetClear: () => ipcRenderer.invoke(IPC.macWidgetClear),
+  macWidgetResolve: url => ipcRenderer.invoke(IPC.macWidgetResolve, url),
   callNotice: {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),

@@ -10,14 +10,14 @@ import { settle } from './hookHarness'
 const PAGE = { id: 'pantry', title: 'Pantry', description: 'What is left', current: 2, updated_at: 1_790_000_000, version_count: 2 }
 let asked: string[] = []
 
-async function show() {
+async function show(extra: Record<string, unknown> = {}) {
   // By path, as the other component tests do: the tests' typecheck draws no JSX.
   const path = '../src/renderer/src/components/LivePages.tsx'
   const { LivePages } = (await import(/* @vite-ignore */ path)) as { LivePages: FunctionComponent<Record<string, unknown>> }
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(createElement(LivePages, { connected: true, stores: [{ host: null, profile: 'default' }], served: true, farHosts: [] })))
+  await act(async () => root.render(createElement(LivePages, { connected: true, stores: [{ host: null, profile: 'default' }], served: true, farHosts: [], ...extra })))
   await settle()
   const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
   return {
@@ -69,5 +69,37 @@ describe('the Live Pages layout', () => {
     expect(section.host.querySelector('iframe')).toBeNull()
     expect(asked.filter(path => path.includes('/html'))).toEqual([])
     await section.unmount()
+  })
+})
+
+describe('the native Mac widget opens the current profile’s page, not a cached row', () => {
+  // The ordinary gallery read succeeds; the tap must still confirm the page.
+  it.each(['current', 'deleted', 'replaced', 'denied'])('%s catalog or scope', async state => {
+    const url = 'conduit://widget/live-pages?generation=00000000-0000-0000-0000-000000000001&page=00000000-0000-0000-0000-000000000002'
+    let catalogs = 0
+    let resolutions = 0
+    let handled = 0
+    const api = window.conduit
+    Object.assign(api, {
+      macWidgetResolve: async () => {
+        resolutions++
+        return state === 'replaced' && resolutions > 1 ? null : 'pantry'
+      },
+      httpOutcome: async (_method: string, path: string) => {
+        asked.push(path)
+        if (path.endsWith('/pages')) {
+          catalogs++
+          if (catalogs > 1 && state === 'denied') return { ok: false, code: 403, message: 'fixture refused' }
+          return { ok: true, result: { ok: true, pages: catalogs > 1 && state === 'deleted' ? [] : [PAGE] } }
+        }
+        return { ok: true, result: { ...PAGE, html: '<p>fixture</p>' } }
+      }
+    })
+    const section = await show({ widgetProfile: 'default', widgetLink: { url }, onWidgetLinkHandled: () => { handled++ } })
+    try {
+      expect(handled).toBe(1)
+      expect(asked.some(path => path.includes('/pages/pantry'))).toBe(state === 'current')
+      expect(catalogs).toBe(2)
+    } finally { await section.unmount() }
   })
 })

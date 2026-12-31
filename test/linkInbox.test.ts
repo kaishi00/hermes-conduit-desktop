@@ -58,6 +58,7 @@ describe('OS links and guest notices belong to the main window', () => {
   it.each([
     [guest, IPC.guestInvite, IPC.guestTakeInvite],
     [link, IPC.linkUrl, IPC.takeLinkUrl],
+    ['conduit://widget/live-pages', IPC.linkUrl, IPC.takeLinkUrl],
     [chat, IPC.linkUrl, IPC.takeLinkUrl]
   ])('delivers %s once per opening across missed, overlapping and warm wakes', async (url, signal, channel) => {
     const { inbox, main, dashboard, take } = setup()

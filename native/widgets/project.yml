@@ -1,0 +1,62 @@
+name: ConduitMacWidgets
+options:
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: 1
+    CONDUIT_WIDGET_APP_GROUP: "$(DEVELOPMENT_TEAM).dev.conduit.desktop.widgets"
+targets:
+  ConduitMacWidgets:
+    type: application
+    platform: macOS
+    sources:
+      - path: Companion
+      - path: Shared
+    info:
+      path: Generated/Companion-Info.plist
+      properties:
+        CFBundleDisplayName: Conduit Widgets
+        ConduitWidgetAppGroup: "$(CONDUIT_WIDGET_APP_GROUP)"
+    entitlements:
+      path: Generated/Companion.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - "$(CONDUIT_WIDGET_APP_GROUP)"
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.conduit.desktop.widgets
+      ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - target: ConduitMacWidgetExtension
+  ConduitMacWidgetExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+      - path: Shared
+    info:
+      path: Generated/Extension-Info.plist
+      properties:
+        CFBundleDisplayName: Conduit Widgets
+        ConduitWidgetAppGroup: "$(CONDUIT_WIDGET_APP_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Generated/Extension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - "$(CONDUIT_WIDGET_APP_GROUP)"
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.conduit.desktop.widgets.live-pages
+      APPLICATION_EXTENSION_API_ONLY: YES
+      ENABLE_HARDENED_RUNTIME: YES
+      SKIP_INSTALL: YES
+schemes:
+  ConduitMacWidgets:
+    build:
+      targets:
+        ConduitMacWidgets: all
