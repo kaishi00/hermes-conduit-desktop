@@ -86060,5 +86060,20 @@
     "tr": "Enter ekler · Ctrl Enter gönderir",
     "zh-Hans": "Enter 添加 · Ctrl Enter 发送",
     "zh-Hant": "Enter 加入 · Ctrl Enter 傳送"
+  },
+  "Copy saved. No changes sent to Hermes.": {
+    "de": "Kopie gespeichert. Keine Änderungen an Hermes gesendet.",
+    "es": "Copia guardada. No se han enviado cambios a Hermes.",
+    "fr": "Copie enregistrée. Aucune modification envoyée à Hermes.",
+    "id": "Salinan disimpan. Tidak ada perubahan yang dikirim ke Hermes.",
+    "it": "Copia salvata. Nessuna modifica inviata a Hermes.",
+    "ja": "コピーを保存しました。Hermes に変更は送信されていません。",
+    "ko": "사본을 저장했습니다. Hermes에 변경 사항을 보내지 않았습니다.",
+    "pl": "Zapisano kopię. Nie wysłano zmian do Hermes.",
+    "pt-BR": "Cópia salva. Nenhuma alteração enviada ao Hermes.",
+    "ru": "Копия сохранена. Изменения не отправлены в Hermes.",
+    "tr": "Kopya kaydedildi. Hermes'e değişiklik gönderilmedi.",
+    "zh-Hans": "副本已保存。未向 Hermes 发送更改。",
+    "zh-Hant": "副本已儲存。未向 Hermes 傳送變更。"
   }
 }

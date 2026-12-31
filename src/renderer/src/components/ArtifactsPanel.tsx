@@ -36,6 +36,10 @@ import { DELETE_CAPABILITY, REMOVE_CAPABILITY, changeKeptLists, changeRemoved, c
 import { ArtifactDeleteSheet, type ArtifactDeletion } from './ArtifactDeleteSheet'
 import { useFittedMenu } from '../state/menuFit'
 import { Markdown } from './Markdown'
+import { OfficeReviewEditor } from './OfficeReviewEditor'
+import {reviewReader} from '../state/officeReviewReaders'
+import type {OfficeReview} from '../state/officeReviewPackage'
+import { dataUrlBytes } from '../state/saveMedia'
 import { DocumentEditor } from './DocumentEditor'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
 import { viewerKind } from './FileViewer'
@@ -103,6 +107,8 @@ type Feed = { stores: Store[]; pending: number; error: string | null }
  */
 type Viewer = {
   item: ArtifactItem
+  officeReview?: OfficeReview
+  officeDirty?: boolean
   image?: string
   page?: string
   text?: string
@@ -117,7 +123,7 @@ type Viewer = {
 }
 
 /** Whether leaving the viewer drops words. */
-const dropsWords = ({ draft, text, saving, unsettled }: Viewer) => hasUnsavedWords(draft, text, saving, unsettled)
+const dropsWords = ({ draft, text, saving, unsettled, officeDirty }: Viewer) => officeDirty || hasUnsavedWords(draft, text, saving, unsettled)
 
 /** A text file the viewer formats: Markdown, by its name (or its path, where the name doesn't carry the extension). */
 const isMarkdown = (item: ArtifactItem) => viewerKind(item.name) === 'markdown' || (!!item.path && viewerKind(item.path) === 'markdown')
@@ -1165,6 +1171,23 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     setViewer({ item })
     try {
       const other = elsewhere(item)
+      const office = reviewReader(path)
+      if (office) {
+        try {
+          if (item.size !== undefined && item.size > 4*1024*1024) throw new Error()
+          const raw = (await fileData(item,path)) as {data_url?:unknown;dataUrl?:unknown}|null
+          const url=raw?.data_url??raw?.dataUrl
+          if(typeof url!=='string'||url.length>5600000)throw new Error()
+          const bytes=dataUrlBytes(url);if(!bytes)throw new Error()
+          const mod=await office()
+          if(run!==openRun.current)return
+          const officeReview=await mod.open(new Uint8Array(bytes))
+          setViewer(current=>run===openRun.current&&current?.item===item?{item,officeReview}:current)
+        }catch{
+          setViewer(current=>run===openRun.current&&current?.item===item?{item,error:t("Couldn't open this file.")}:current)
+        }
+        return
+      }
       if (other && item.kind !== 'image') {
         // A page or a text file opens through that host's own window.
         const outcome = await window.conduit.keptHttp(other.dashboard, readTextPath(path, other.dashboardProfile))
@@ -1526,6 +1549,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     </>
     )
 
+  const officeDirty=useCallback((dirty:boolean)=>{
+    setViewer(current=>current?.officeReview&&!!current.officeDirty!==dirty?{...current,officeDirty:dirty}:current)
+  },[])
   const shownViewer = viewer ? (
     <div className="ws-viewer">
       <div className="ws-viewer-head wraps">
@@ -1556,6 +1582,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       </div>
       {viewer.error ? (
         <p className="meta artifact-viewer-note">{viewer.error}</p>
+      ) : viewer.officeReview ? (
+        <OfficeReviewEditor key={openRun.current} review={viewer.officeReview} name={viewer.item.name} onDirty={officeDirty}/>
       ) : viewer.image ? (
         <div className="ws-image">
           <img src={viewer.image} alt={viewer.item.name} />
