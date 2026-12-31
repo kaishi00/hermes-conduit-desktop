@@ -120,7 +120,8 @@ export function watchDeviceReports(onChange: () => void) {
     // None.
   }
   let quitting = false
-  app.on('before-quit', () => {
+  app.on('before-quit', event => {
+    if (event.defaultPrevented) return
     quitting = true
   })
   app.on('render-process-gone', (_event, contents, details) => {

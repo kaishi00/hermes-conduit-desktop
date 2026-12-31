@@ -1,15 +1,16 @@
 // Only render complete rectangular files. A partial table can hide records or
 // put values under the wrong heading. On any doubt keep the original text view.
-export function delimitedRows(path: string, text: string): string[][] | null {
+function parseDelimited<T>(path: string, text: string, cell: (value: string, start: number, end: number) => T): T[][] | null {
   const extension = /\.(csv|tsv)$/i.exec(path)?.[1].toLowerCase()
   if (!extension || !text || text.length > 512 * 1024 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd\uD800-\uDFFF]/u.test(text)) return null
   const separator = extension === 'csv' ? ',' : '\t'
-  const rows: string[][] = []
-  let row: string[] = []
+  const rows: T[][] = []
+  let row: T[] = []
   let cells = 0
   let i = text.startsWith('\uFEFF') ? 1 : 0
   while (i <= text.length) {
     if (row.length >= 64 || rows.length >= 5000 || ++cells > 50_000) return null
+    const startOffset = i
     let value: string
     if (text[i] === '"') {
       const start = ++i
@@ -29,7 +30,7 @@ export function delimitedRows(path: string, text: string): string[][] | null {
       value = text.slice(start, i)
     }
     if (value.length > 16_384) return null
-    row.push(value)
+    row.push(cell(value, startOffset, i))
     if (text[i] === separator) {
       i++
       continue
@@ -46,6 +47,24 @@ export function delimitedRows(path: string, text: string): string[][] | null {
     if (i === text.length) break
   }
   return rows
+}
+
+export function delimitedRows(path: string, text: string): string[][] | null {
+  return parseDelimited(path, text, value => value)
+}
+
+/** Replace just one field in a local edited copy; all other source bytes remain untouched. */
+export function replaceDelimitedCell(path: string, source: string, row: number, column: number, value: string): string | null {
+  const grid = parseDelimited(path, source, (value, start, end) => ({ value, start, end }))
+  const field = grid?.[row]?.[column]
+  if (!field || value.length > 16_384 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd\uD800-\uDFFF]/u.test(value)) return null
+  if (value === field.value) return source
+  const separator = /\.csv$/i.test(path) ? ',' : '\t'
+  // A literal leading BOM in the first field must be quoted, or it becomes a file BOM on reread.
+  const quoted = source[field.start] === '"' || (field.start === 0 && value.startsWith('\uFEFF')) || value.includes(separator) || /["\r\n]/.test(value)
+  const encoded = quoted ? '"' + value.replaceAll('"', '""') + '"' : value
+  const next = source.slice(0, field.start) + encoded + source.slice(field.end)
+  return delimitedRows(path, next) ? next : null
 }
 
 export type TableSort = { column: number; descending: boolean } | null

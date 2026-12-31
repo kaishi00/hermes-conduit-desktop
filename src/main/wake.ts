@@ -294,6 +294,6 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     if (announce) listenerState({ state: 'off' })
   }
 
-  app.on('before-quit', () => stopListener(false))
+  app.on('before-quit', event => { if (!event.defaultPrevented) stopListener(false) })
   return { isListener: window => window === listener }
 }

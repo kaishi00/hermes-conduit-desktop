@@ -534,7 +534,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       for (const [page, shell] of shells) if (shell === window) shells.delete(page)
     })
   })
-  app.on('before-quit', () => browser.closeAll())
+  app.on('before-quit', event => { if (!event.defaultPrevented) browser.closeAll() })
 
   ipcMain.handle(IPC.browserState, (_event, key: unknown) => (typeof key === 'string' && parseBrowserKey(key) ? browser.state(key) : null))
   ipcMain.on(IPC.browserCommand, (_event, key: unknown, command: unknown) => {

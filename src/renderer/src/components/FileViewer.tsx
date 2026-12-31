@@ -8,6 +8,8 @@ import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugi
 import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { DelimitedPreview, type KeptTable } from './DelimitedPreview'
+import { delimitedRows } from '../state/delimitedTable'
+import { useLocalCopyHost } from './LocalCopyHost'
 import { HeldButton } from './HeldButton'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
@@ -32,7 +34,7 @@ export function viewerKind(path: string): ViewerKind {
   return 'text'
 }
 
-type Shown = { url: string } | { text: string; truncated?: boolean } | { error: string } | null
+type Shown = { url: string } | { text: string; truncated?: boolean; copyComplete?: boolean } | { error: string } | null
 
 /** How a file staged in the composer is shown: by its name, or its type when its name doesn't say; a page as its text, since it isn't on the host to draw. */
 export function stagedViewerKind(staged: Pick<StagedAttachment, 'name' | 'mime'>): ViewerKind {
@@ -111,6 +113,9 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   const [draft, setDraft] = useState<string | null>(null)
   const [version, setVersion] = useState<number | undefined>(undefined)
   const [saving, setSaving] = useState(false)
+  const localCopy = useLocalCopyHost()
+  const copyEligible = useMemo(() => !!localCopy && editHere && !!shown && 'text' in shown &&
+    shown.copyComplete === true && !!delimitedRows(path, shown.text), [localCopy, editHere, path, shown])
   const pendingSave = useRef<string | null>(null)
   /** The text of a save that failed without a refusal, while the host may hold it (hermes-conduit#5372). */
   const unsettledSave = useRef<string | null>(null)
@@ -190,7 +195,11 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         .http('GET', readTextPath(path, profile), undefined, 30_000)
         .then(raw => {
           const preview = parsePreview(raw)
-          show(preview.binary ? { error: t("This file isn't text, so it can't be shown here.") } : { text: preview.text, truncated: preview.truncated })
+          show(preview.binary ? { error: t("This file isn't text, so it can't be shown here.") } : {
+            text: preview.text, truncated: preview.truncated,
+            copyComplete: !preview.truncated && preview.path === path &&
+              preview.size === new TextEncoder().encode(preview.text).byteLength
+          })
         })
         .catch(failed)
     } else {
@@ -279,6 +288,12 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     pendingSave.current = null
     setSaving(false)
   }
+  const startCopy = () => {
+    if (!localCopy || !copyEligible || !shown || !('text' in shown) || pendingEdit.current || pendingSave.current !== null || draftRef.current !== null) return
+    // The authenticated window owns the local snapshot, not this message's
+    // viewer. A different chat or streaming file card may retire this viewer.
+    if (localCopy.open({ path, profile: profile ?? 'default', name, text: shown.text, table: { current: table.current ? { ...table.current } : null } })) onClose()
+  }
   /** Whether leaving the editor drops words typed here. */
   const dropsWords = () =>
     hasUnsavedWords(draftRef.current ?? undefined, shown && 'text' in shown ? shown.text : undefined, pendingSave.current ?? undefined, unsettledSave.current ?? undefined)
@@ -292,6 +307,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   }, [shown, onClose])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // An independent local-copy sheet may have been opened above this viewer.
+      if (event.target instanceof Element && event.target.closest('[data-local-copy-editor]')) return
       if (event.key === 'Escape' && !inSelectMenu(event)) {
         event.preventDefault()
         event.stopPropagation()
@@ -410,6 +427,9 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
                 <HeldButton className="secondary" held={'path' in file && file.saving} onClick={file.onDownload!}>
                   {t('Download')}
                 </HeldButton>
+              ) : null}
+              {copyEligible ? (
+                <HeldButton className="secondary" held={opening} onClick={startCopy}>{t('Edit a copy')}</HeldButton>
               ) : null}
               {editHere && savesFiles ? (
                 <HeldButton className="secondary" held={opening} onClick={() => void startEdit()}>

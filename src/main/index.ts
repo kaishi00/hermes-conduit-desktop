@@ -201,8 +201,19 @@ let mainWindow: BrowserWindow | null = null
 /** Set by Quit: until then, closing the window only hides it (Conduit stays in the tray). */
 let quitting = false
 
+// Only a bit from the main window's current document. Never retain cell data here.
+// A held Quit is over. After dealing with the copy the user can request Quit again.
+let unsavedCopy: BrowserWindow | null = null
+function reviewCopyBeforeExit(): boolean {
+  if (!mainWindow || unsavedCopy !== mainWindow || mainWindow.isDestroyed()) return false
+  showWindow()
+  sendToMain(IPC.reviewLocalCopy, undefined)
+  return true
+}
+
 /** Restart to Update, from Settings or the tray: the windows close for good rather than hide. */
 function restartToUpdate(): void {
+  if (reviewCopyBeforeExit()) return
   installUpdate(() => {
     quitting = true
     // The update closes every window before it quits: they're kept to reopen first (issue 931).
@@ -1264,6 +1275,10 @@ function createWindow(): void {
     }
   })
   mainWindow = window
+  const forgetCopy = () => { if (unsavedCopy === window) unsavedCopy = null }
+  window.webContents.on('did-navigate', forgetCopy)
+  window.webContents.on('render-process-gone', forgetCopy)
+  window.once('closed', forgetCopy)
   noteFront(window)
   keepWindowPlace(window, 'main', place)
   watchWindowFreezes(window)
@@ -1336,6 +1351,12 @@ function saveFailure(error: unknown): string {
 }
 
 function registerIpc(): void {
+  ipcMain.on(IPC.localCopyDirty, (event, dirty: unknown) => {
+    const owned = !quitting && mainWindow && !mainWindow.isDestroyed() &&
+      event.sender === mainWindow.webContents && event.senderFrame === event.sender.mainFrame
+    if (owned && typeof dirty === 'boolean') unsavedCopy = dirty ? mainWindow : null
+    event.returnValue = !!owned && typeof dirty === 'boolean'
+  })
   // Elsewhere Electron's default menu would take Ctrl+0 and Ctrl+Plus for zoom: the window reads them for the chat's text size.
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
   ipcMain.on(IPC.openStudio, (_event, productionId: unknown) => openStudio(typeof productionId === 'string' ? productionId : undefined))
@@ -1490,6 +1511,8 @@ function registerIpc(): void {
     event.returnValue = { choice, resolved: resolvedLanguage(choice) }
   })
   ipcMain.on(IPC.setLanguage, (_event, choice: LanguageChoice) => {
+    // A language change from another dashboard would reload the main window too.
+    if (reviewCopyBeforeExit()) return
     chooseLanguage(choice)
     // Not while Settings listens for Quick Ask's keys: the reload below ends the pick, which puts the menu back in the new language.
     if (rebuildMenu(isMac, recordingIn !== null)) Menu.setApplicationMenu(macMenu())
@@ -1671,7 +1694,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.graphics, () => currentGraphics())
   ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
-  ipcMain.on(IPC.restartApp, () => restartApp())
+  ipcMain.on(IPC.restartApp, () => { if (!reviewCopyBeforeExit()) restartApp() })
   ipcMain.handle(IPC.interfaceSize, () => interfaceSize())
   ipcMain.handle(IPC.setInterfaceSize, (_event, value: unknown) => {
     if (typeof value !== 'number') return interfaceSize()
@@ -2734,7 +2757,12 @@ if (!app.requestSingleInstanceLock()) {
     flushStorageBackup(true)
     flushComposerDrafts(true)
   })
-  app.on('before-quit', () => {
+  // Electron still invokes the remaining listeners after preventDefault.
+  app.prependListener('before-quit', (event: Electron.Event) => {
+    if (reviewCopyBeforeExit()) event.preventDefault()
+  })
+  app.on('before-quit', event => {
+    if (event.defaultPrevented) return
     quitting = true
     callNotices.closeAll()
     flushStorageBackup()

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,13 +18,26 @@ const state = vi.hoisted(() => ({
   answer: true,
   hostMtime: 1,
   saveWithoutDate: false,
-  listFails: false
+  listFails: false,
+  copyGuard: [] as boolean[],
+  review: null as (() => void) | null,
+  copyResult: true,
+  copyFails: false,
+  copyHeld: false,
+  copyRelease: null as null | (() => void),
+  copies: [] as { name: string; text: string }[],
+  copyByteSize: undefined as number | undefined,
+  copyPreviewPath: undefined as string | undefined,
+  copyTruncated: false,
+  copyBinary: false,
+  posts: [] as string[]
 }))
 
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body?: unknown) => {
       const url = new URL(path, 'http://x')
+      if (method === 'POST') state.posts.push(path)
       if (url.pathname === '/api/plugins/conduit_push/capabilities')
         return { version: '0.9.0', loaded_version: '0.9.0', restart_needed: false, capabilities: state.capabilities, managed_by: null, degraded: [] }
       if (url.pathname === '/api/plugins/conduit_push/workspace/list') {
@@ -40,7 +53,7 @@ vi.mock('../src/renderer/src/gateway', () => ({
         const pending = state.pendingRead
         state.pendingRead = null
         if (pending) await pending
-        return { path: file, text }
+        return { path: state.copyPreviewPath ?? file, text, byteSize: state.copyByteSize ?? new TextEncoder().encode(text).byteLength, truncated: state.copyTruncated, binary: state.copyBinary }
       }
       if (method === 'POST' && url.pathname === '/api/plugins/conduit_push/workspace/save') {
         if (state.saveCode) {
@@ -94,10 +107,33 @@ beforeEach(() => {
   state.hostMtime = 1
   state.saveWithoutDate = false
   state.listFails = false
+  state.copyGuard = []
+  state.review = null
+  state.copyResult = true
+  state.copyFails = false
+  state.copyHeld = false
+  state.copyRelease = null
+  state.copies = []
+  state.copyByteSize = undefined
+  state.copyPreviewPath = undefined
+  state.copyTruncated = false
+  state.copyBinary = false
+  state.posts = []
   document.body.innerHTML = ''
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
-    { platform: 'linux' } as Record<string, unknown>,
+    { platform: 'linux',
+      setLocalCopyDirty: (dirty: boolean) => { state.copyGuard.push(dirty); return true },
+      onReviewLocalCopy: (listener: () => void) => {
+        state.review = listener
+        return () => { if (state.review === listener) state.review = null }
+      },
+      saveBytes: async (name: string, bytes: ArrayBuffer) => {
+      state.copies.push({ name, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) })
+      if (state.copyHeld) await new Promise<void>(resolve => (state.copyRelease = resolve))
+      if (state.copyFails) throw new Error('Could not write local path')
+      return state.copyResult
+    } } as Record<string, unknown>,
     { get: (target, key: string) => (key in target ? target[key] : () => () => {}) }
   )
 })
@@ -703,5 +739,346 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(state.saves.map(save => save.expected_mtime)).toEqual([1, undefined])
     expect(document.body.querySelector('.ws-editor')).toBeNull()
     expect(document.body.textContent).toContain('more words typed while saving')
+  })
+})
+
+
+describe('a table edited as an authenticated-window local copy', () => {
+  const path = '/r/data.csv'
+  const source = '\uFEFFid,name,note\r\n10,"old, name","line\r\nbreak"\r2,other,\n'
+  const edited = '\uFEFFid,name,note\r\n10,"new ""quote""","line\r\nbreak"\r2,other,\n'
+  const select = (label: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.dt-cell')].find(b => b.getAttribute('aria-label') === label)!
+    expect(button).toBeTruthy()
+    act(() => button.click())
+  }
+  const input = (value: string) => {
+    const field = document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')!
+    expect(field).toBeTruthy()
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const mountCopy = async () => {
+    const viewerPath = '../src/renderer/src/components/FileViewer.tsx'
+    const ownerPath = '../src/renderer/src/components/LocalCopyHost.tsx'
+    const { FileViewer } = (await import(/* @vite-ignore */ viewerPath)) as { FileViewer: unknown }
+    const { LocalCopyHost, requestLocalCopyLeave } = (await import(/* @vite-ignore */ ownerPath)) as { LocalCopyHost: unknown; requestLocalCopyLeave: () => Promise<boolean> }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    let route = 'file'
+    let identity = 'account-one'
+    let locked = false
+    let owner = 'Example dashboard'
+    const closed = vi.fn()
+    function Harness() {
+      const [viewing, setViewing] = useState(true)
+      return locked ? createElement('p', null, 'Locked') : createElement(LocalCopyHost as never, { key: identity, host: owner, children:
+        viewing && route === 'file'
+          ? createElement(FileViewer as never, { file:{ path, profile:'two', saving:false, onDownload: () => {} }, name:'data.csv', onClose: () => { closed(); setViewing(false) } } as never)
+          : createElement('p', null, route)
+      } as never)
+    }
+    const draw = async () => { act(() => root.render(createElement(Harness))); await settle() }
+    await draw()
+    const button = (text:string) => [...document.body.querySelectorAll('button')].find(b => b.textContent === text) as HTMLButtonElement | undefined
+    return {
+      root, button, closed, requestLocalCopyLeave,
+      navigate: async (next:string) => { route=next; await draw() },
+      identity: async (next:string) => { identity=next; owner='Another dashboard'; await draw() },
+      lock: async () => { locked=true; await draw() },
+      unlock: async () => { locked=false; await draw() }
+    }
+  }
+
+  it('holds Quit across repeated edits and cancelled saves until saved or discarded', async () => {
+    state.texts.set(path, source)
+    const { button, root } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      await settle()
+      select('Row 2, column 2: old, name')
+      expect(state.copyGuard).toEqual([])
+      input('first')
+      input('second')
+      expect(state.copyGuard).toEqual([true])
+      act(() => { state.review!(); state.review!() })
+      expect(document.activeElement).toBe(button('Keep editing'))
+      state.copyResult = false
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(state.copyGuard).toEqual([true])
+      act(() => button('Keep editing')!.click())
+      expect(document.querySelector('textarea')?.value).toBe('second')
+      state.copyResult = true
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(state.copyGuard).toEqual([true, false])
+      input('different')
+      input('second')
+      expect(state.copyGuard).toEqual([true, false, true, false])
+      input('more')
+      act(() => state.review!())
+      act(() => button('Discard changes')!.click())
+      await settle()
+      expect(state.copyGuard).toEqual([true, false, true, false, true, false])
+      expect(state.review).toBeNull()
+      expect(state.posts).toEqual([])
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('clears a pending Quit guard on lock without releasing an unrelated new copy on late save', async () => {
+    state.texts.set(path, source)
+    const { button, root, lock } = await mountCopy()
+    let other: Awaited<ReturnType<typeof mountCopy>> | undefined
+    try {
+      act(() => button('Edit a copy')!.click())
+      await settle()
+      select('Row 2, column 2: old, name')
+      input('A')
+      state.copyHeld = true
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      act(() => state.review!())
+      expect(button('Discard changes')).toBeUndefined()
+      await lock()
+      expect(state.copyGuard).toEqual([true, false])
+      expect(state.review).toBeNull()
+      other = await mountCopy()
+      act(() => other!.button('Edit a copy')!.click())
+      await settle()
+      select('Row 2, column 2: old, name')
+      input('B')
+      act(() => state.copyRelease!())
+      await settle()
+      expect(state.copyGuard).toEqual([true, false, true])
+      expect(document.querySelector('textarea')?.value).toBe('B')
+      expect(state.posts).toEqual([])
+    } finally { act(() => { other?.root.unmount(); root.unmount() }) }
+  })
+
+  it('hands the immutable snapshot to the window, preserves source selection after sorting and normal navigation, and exports exact bytes', async () => {
+    state.texts.set(path, source)
+    const { button, root, closed, navigate } = await mountCopy()
+    try {
+      act(() => document.querySelectorAll<HTMLButtonElement>('thead button')[0].click())
+      act(() => button('Edit a copy')!.click())
+      await settle()
+      expect(closed).toHaveBeenCalledOnce()
+      expect(document.querySelectorAll('.file-viewer')).toHaveLength(1)
+      expect(button('Edit a copy')).toBeUndefined()
+      expect(button('Save')).toBeUndefined()
+      expect(button('Download')).toBeUndefined()
+      expect([...document.querySelectorAll('tbody th')].map(cell => cell.textContent)).toEqual(['3','2'])
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      await navigate('Other profile and chat')
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.value).toBe('new "quote"')
+      expect(document.body.textContent).toContain('Example dashboard · Profile: two')
+      act(() => button('Show Source')!.click())
+      expect(document.querySelector('pre')?.textContent).toBe(edited)
+      state.texts.set(path, 'id,name,note\n1,host,changed')
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(state.copies).toEqual([{ name:'data-edited.csv', text:edited }])
+      expect(state.posts).toEqual([])
+      expect(state.texts.get(path)).toBe('id,name,note\n1,host,changed')
+      expect(document.body.textContent).toContain('Edited copy saved on this computer.')
+      act(() => button('Done')!.click())
+      await settle()
+      expect(document.querySelector('.file-viewer')).toBeNull()
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('keeps the selected source row even after an edit removes it from the filter', async () => {
+    state.texts.set(path, 'id,label\n2,keep\n1,keep\n3,other')
+    const { button, root }=await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      const filter=document.querySelector<HTMLInputElement>('input[type=search]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(filter,'keep')
+        filter.dispatchEvent(new Event('input',{bubbles:true}))
+      })
+      act(() => document.querySelectorAll<HTMLButtonElement>('thead button')[0].click())
+      expect([...document.querySelectorAll('tbody th')].map(cell=>cell.textContent)).toEqual(['3','2'])
+      select('Row 3, column 2: keep')
+      input('gone')
+      expect([...document.querySelectorAll('tbody th')].map(cell=>cell.textContent)).toEqual(['2'])
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.value).toBe('gone')
+      input('gone again')
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(state.copies[0]?.text).toBe('id,label\n2,keep\n1,gone again\n3,other')
+      expect(state.posts).toEqual([])
+    } finally { act(()=>root.unmount()) }
+  })
+
+  it('a normalized multiline no-op and an invalid cell do not change source bytes or mark it dirty', async () => {
+    state.texts.set(path, source)
+    const { button, root }=await mountCopy()
+    try {
+      act(()=>button('Edit a copy')!.click())
+      select('Row 2, column 3: line\r\nbreak')
+      input('line\nbreak')
+      expect(button('Save edited copy…')!.getAttribute('aria-disabled')).toBe('true')
+      input('bad\0')
+      expect(document.body.textContent).toContain('The draft is unchanged.')
+      expect(button('Save edited copy…')!.getAttribute('aria-disabled')).toBe('true')
+      act(()=>button('Show Source')!.click())
+      expect(document.querySelector('pre')?.textContent).toBe(source)
+      expect(state.copies).toEqual([])
+    } finally { act(()=>root.unmount()) }
+  })
+
+  it('retains the draft after native cancel or failure and offers explicit Keep editing or Discard on leave', async () => {
+    state.texts.set(path, source)
+    const { button, root, requestLocalCopyLeave } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      let leave!:Promise<boolean>
+      act(() => { leave=requestLocalCopyLeave() })
+      expect(button('Keep editing')).toBeTruthy()
+      expect(await requestLocalCopyLeave()).toBe(false)
+      state.copyResult=false
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(button('Keep editing')).toBeTruthy()
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.value).toBe('new "quote"')
+      state.copyFails=true
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(document.body.textContent).toContain("Couldn't save the file.")
+      expect(state.copies.at(-1)?.text).toBe(edited)
+      act(() => button('Keep editing')!.click())
+      expect(await leave).toBe(false)
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.value).toBe('new "quote"')
+      act(() => { leave=requestLocalCopyLeave() })
+      act(() => button('Discard changes')!.click())
+      expect(await leave).toBe(true)
+      expect(document.querySelector('.file-viewer')).toBeNull()
+      expect(state.posts).toEqual([])
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('saves before leaving only on a successful local IPC result', async () => {
+    state.texts.set(path, source)
+    const { button, root, requestLocalCopyLeave } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      let leave!:Promise<boolean>
+      act(() => { leave=requestLocalCopyLeave() })
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(await leave).toBe(true)
+      expect(state.copies).toEqual([{ name:'data-edited.csv',text:edited }])
+      expect(state.posts).toEqual([])
+      expect(document.querySelector('.file-viewer')).toBeNull()
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('does not launch overlapping saves or permit dashboard leave while a native save is pending', async () => {
+    state.texts.set(path, source)
+    state.copyHeld=true
+    const { button, root, requestLocalCopyLeave } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      const save=button('Save edited copy…')!
+      act(() => { save.click(); save.click(); button('Done')!.click() })
+      await settle()
+      expect(await requestLocalCopyLeave()).toBe(false)
+      expect(state.copies).toHaveLength(1)
+      expect(button('Keep editing')).toBeUndefined()
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.disabled).toBe(true)
+      await act(async () => state.copyRelease!())
+      await settle()
+      expect(state.copies).toEqual([{ name:'data-edited.csv',text:edited }])
+      expect(state.posts).toEqual([])
+    } finally { act(() => root.unmount()) }
+  })
+
+  it.each(['lock','identity'])('clears the local snapshot and cancels a pending leave at the %s boundary', async boundary => {
+    state.texts.set(path, source)
+    const { button, root, requestLocalCopyLeave, lock, unlock, identity } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      let leave!:Promise<boolean>
+      act(() => { leave=requestLocalCopyLeave() })
+      if (boundary==='lock') { await lock(); await unlock() } else await identity('account-two')
+      expect(await leave).toBe(false)
+      expect(document.querySelector('.file-viewer')).toBeNull()
+      expect(document.body.textContent).not.toContain('new "quote"')
+      expect(await requestLocalCopyLeave()).toBe(true)
+      expect(state.copies).toEqual([])
+      expect(state.posts).toEqual([])
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('retired native save cannot reopen the locked editor or authorize the queued dashboard change', async () => {
+    state.texts.set(path, source)
+    state.copyHeld=true
+    const { button, root, requestLocalCopyLeave, lock, unlock }=await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      let leave!:Promise<boolean>
+      act(() => { leave=requestLocalCopyLeave() })
+      act(() => button('Save edited copy…')!.click())
+      await settle()
+      expect(state.copyRelease).toBeTruthy()
+      await lock()
+      expect(await leave).toBe(false)
+      await act(async () => state.copyRelease!())
+      await unlock()
+      expect(document.querySelector('.file-viewer')).toBeNull()
+      expect(document.body.textContent).not.toContain('Edited copy saved on this computer.')
+      expect(state.copies).toHaveLength(1)
+      expect(state.posts).toEqual([])
+      expect(await requestLocalCopyLeave()).toBe(true)
+    } finally { act(() => root.unmount()) }
+  })
+
+  it('uses Escape on the local modal to ask and then Keep editing', async () => {
+    state.texts.set(path, source)
+    const { button, root } = await mountCopy()
+    try {
+      act(() => button('Edit a copy')!.click())
+      select('Row 2, column 2: old, name')
+      input('new "quote"')
+      const modal=document.querySelector('.file-viewer')!
+      const esc=()=>act(()=>modal.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})))
+      esc()
+      expect(button('Keep editing')).toBeTruthy()
+      esc()
+      expect(button('Keep editing')).toBeUndefined()
+      expect(document.querySelector<HTMLTextAreaElement>('.dt-edit-field textarea')?.value).toBe('new "quote"')
+    } finally { act(() => root.unmount()) }
+  })
+
+  it.each(['malformed','wrongPath','wrongSize','truncated','binary'])('keeps an ineligible %s read in read-only fallback', async scenario => {
+    state.texts.set(path, scenario==='malformed' ? 'a,b\n1' : source)
+    if(scenario==='wrongPath')state.copyPreviewPath='/r/wrong.csv'
+    if(scenario==='wrongSize')state.copyByteSize=1
+    if(scenario==='truncated')state.copyTruncated=true
+    if(scenario==='binary')state.copyBinary=true
+    const { button, root }=await mountCopy()
+    try { expect(button('Edit a copy')).toBeUndefined() } finally { act(()=>root.unmount()) }
+  })
+
+  it('does not offer the copy editor outside the authenticated window owner', async () => {
+    state.texts.set(path, source)
+    const { button, root } = await mount({ path })
+    try { expect(button('Edit a copy')).toBeUndefined() } finally { act(()=>root.unmount()) }
   })
 })

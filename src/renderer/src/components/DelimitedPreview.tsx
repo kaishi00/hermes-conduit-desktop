@@ -11,22 +11,26 @@ type TableShown = { columns: number; source: boolean; header: boolean; query: st
 /** What one open file's table showed, kept by its viewer while the editor or another tab takes its place. */
 export type KeptTable = { current: TableShown | null }
 
-type Props = { path: string; text: string; truncated?: boolean; kept?: KeptTable; children: ReactNode }
+type CopyEditing = { onChange: (row: number, column: number, value: string) => void; saving: boolean }
+type Props = { path: string; text: string; truncated?: boolean; kept?: KeptTable; children: ReactNode; copyEditing?: CopyEditing }
 
 /** A view of the same read as Source. Edits and downloads still use the original file. */
-export function DelimitedPreview({ path, text, truncated, kept, children }: Props) {
+export function DelimitedPreview({ path, text, truncated, kept, children, copyEditing }: Props) {
   const rows = useMemo(() => truncated || isEnvironmentFile(path) ? null : delimitedRows(path, text), [path, text, truncated])
   if (!rows) return children
-  return <TableView key={path} rows={rows} kept={kept}>{children}</TableView>
+  return <TableView key={path} rows={rows} kept={kept} copyEditing={copyEditing}>{children}</TableView>
 }
 
-function TableView({ rows, kept, children }: { rows: string[][]; kept?: KeptTable; children: ReactNode }) {
+function TableView({ rows, kept, children, copyEditing }: { rows: string[][]; kept?: KeptTable; children: ReactNode; copyEditing?: CopyEditing }) {
   const [before] = useState(() => (kept?.current?.columns === rows[0].length ? kept.current : null))
   const [source, setSource] = useState(before?.source ?? false)
   const [wantsHeader, setHeader] = useState(before?.header ?? true)
   const [query, setQuery] = useState(before?.query ?? '')
   const [sort, setSort] = useState<TableSort>(before?.sort ?? null)
   const [page, setPage] = useState(before?.page ?? 0)
+  const [selection, setSelection] = useState<{ row: number; column: number } | null>(null)
+  const selected = copyEditing && selection ? rows[selection.row]?.[selection.column] : undefined
+  const label = (row: number, column: number) => t('Row {row}, column {column}', { row: row + 1, column: column + 1 })
   // A file of one row shows that row, whatever the switch says.
   const header = wantsHeader && rows.length > 1
   useLayoutEffect(() => {
@@ -77,6 +81,18 @@ function TableView({ rows, kept, children }: { rows: string[][]; kept?: KeptTabl
       </div>
       {source ? children : (
         <>
+          {copyEditing && selection && selected !== undefined ? (
+            <label className="dt-edit-field">
+              <span>{label(selection.row, selection.column)}</span>
+              <textarea key={selection.row + ':' + selection.column} rows={3} spellCheck={false} autoFocus
+                disabled={copyEditing.saving} value={selected.replace(/\r\n?/g, '\n')}
+                onChange={event => {
+                  // The browser normalizes CR and CRLF in a textarea. A no-op leaves the source bytes intact.
+                  const value = event.target.value
+                  if (value !== selected.replace(/\r\n?/g, '\n')) copyEditing.onChange(selection.row, selection.column, value)
+                }} />
+            </label>
+          ) : null}
           <div className="dt-scroll" role="region" tabIndex={0} aria-label={t('Table')} ref={scroll}>
             <table>
               <thead>
@@ -100,7 +116,12 @@ function TableView({ rows, kept, children }: { rows: string[][]; kept?: KeptTabl
                 {records.slice(shown * pageSize, (shown + 1) * pageSize).map(index => (
                   <tr key={index}>
                     <th scope="row">{index + 1}</th>
-                    {rows[index].map((value, column) => <td dir="auto" key={column}>{value}</td>)}
+                    {rows[index].map((value, column) => <td dir="auto" key={column}>{copyEditing ? (
+                      <button type="button" className="dt-cell" aria-label={label(index, column) + ': ' + value}
+                        aria-pressed={selection?.row === index && selection.column === column}
+                        disabled={copyEditing.saving}
+                        onClick={() => setSelection({ row: index, column })}>{value || '\u00a0'}</button>
+                    ) : value}</td>)}
                   </tr>
                 ))}
               </tbody>

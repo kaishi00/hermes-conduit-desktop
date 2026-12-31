@@ -583,6 +583,8 @@ export interface ConduitApi {
   linksOpenIn(): Promise<LinksOpenIn>
   setLinksOpenIn(where: LinksOpenIn): Promise<LinksOpenIn>
   /** Saves bytes already on hand (a picture's data) where the person picks; false when they didn't. */
+  setLocalCopyDirty(dirty: boolean): boolean
+  onReviewLocalCopy(listener: () => void): () => void
   saveBytes(name: string, bytes: ArrayBuffer): Promise<boolean>
   /** Puts a picture's bytes (PNG or JPEG) on the system clipboard as a picture; false when they aren't one the system reads. */
   copyImage(bytes: ArrayBuffer): Promise<boolean>
@@ -1186,6 +1188,8 @@ export const IPC = {
   cancelViewHostFile: 'conduit:cancel-view-host-file',
   viewStagedFile: 'conduit:view-staged-file',
   openHostPageInBrowser: 'conduit:open-host-page-in-browser',
+  localCopyDirty: 'conduit:local-copy-dirty',
+  reviewLocalCopy: 'conduit:review-local-copy',
   saveBytes: 'conduit:save-bytes',
   copyImage: 'conduit:copy-image',
   cardPicture: 'conduit:card-picture',

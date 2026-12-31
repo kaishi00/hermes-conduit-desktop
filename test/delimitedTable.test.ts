@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { delimitedRows, tableRecords } from '../src/renderer/src/state/delimitedTable'
+import { delimitedRows, replaceDelimitedCell, tableRecords } from '../src/renderer/src/state/delimitedTable'
 
 describe('a complete CSV or TSV read', () => {
   it('keeps quoted delimiters and newlines, escaped quotes, blanks and the last empty field', () => {
@@ -61,5 +61,35 @@ describe('a complete CSV or TSV read', () => {
     expect(tableRecords(rows, true, '', { column: 0, descending: false })).toEqual([4, 2, 1, 3])
     expect(tableRecords(rows, true, '', { column: 0, descending: true })).toEqual([1, 3, 2, 4])
     expect(tableRecords(rows, false, '', null)).toEqual([0, 1, 2, 3, 4])
+  })
+})
+
+describe('local edited copies', () => {
+  it('changes one source field after sorting while preserving BOM, mixed endings and quoting', () => {
+    const path = 'project.csv'
+    const source = '\uFEFFid,name,note\r\n10,"old, name","line\r\nbreak"\r2,other,\n'
+    const rows = delimitedRows(path, source)!
+    const shown = tableRecords(rows, true, '', { column: 0, descending: false })
+    expect(shown).toEqual([2, 1])
+    expect(replaceDelimitedCell(path, source, shown[1], 1, 'new "quote"')).toBe(
+      '\uFEFFid,name,note\r\n10,"new ""quote""","line\r\nbreak"\r2,other,\n'
+    )
+    expect(replaceDelimitedCell(path, source, shown[1], 1, 'old, name')).toBe(source)
+    expect(replaceDelimitedCell(path, source, 2, 2, '=SUM(A1:A2)')).toBe(source.slice(0, -1) + '=SUM(A1:A2)\n')
+  })
+  it('preserves a literal BOM in the first cell and selected-cell CR/LF', () => {
+    expect(replaceDelimitedCell('x.csv', 'x,y', 0, 0, '\uFEFFword')).toBe('"\uFEFFword",y')
+    const source = '\uFEFFa,b\r\n1,2'
+    const copy = replaceDelimitedCell('x.csv', source, 1, 0, 'line\r\nbreak')!
+    expect(delimitedRows('x.csv', copy)).toEqual([['a','b'],['line\r\nbreak','2']])
+    expect(replaceDelimitedCell('x.tsv','a\tb\n1\t2',1,1,'one\ttwo')).toBe('a\tb\n1\t"one\ttwo"')
+  })
+  it('does not repair malformed records or accept unsupported values and coordinates', () => {
+    for (const value of ['bad\0', '\ufffd','\ud800','x'.repeat(16_385)]) {
+      expect(replaceDelimitedCell('x.csv','a,b\n1,2',1,1,value)).toBeNull()
+    }
+    expect(replaceDelimitedCell('x.csv','a,b\n1',0,1,'x')).toBeNull()
+    expect(replaceDelimitedCell('x.csv','a,b',1,0,'x')).toBeNull()
+    expect(replaceDelimitedCell('x.csv','a,b',0,2,'x')).toBeNull()
   })
 })

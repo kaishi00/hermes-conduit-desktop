@@ -925,7 +925,8 @@ function registerStudioIpc(): void {
     await nodeProbe
     return JSON.stringify(mcpConfig(), null, 2)
   })
-  app.on('before-quit', () => {
+  app.on('before-quit', event => {
+    if (event.defaultPrevented) return
     for (const p of productions.values()) p.close()
     server?.stop()
   })

@@ -49,7 +49,8 @@ export function restartApp() {
 export function watchGraphics(onChange: () => void) {
   let quitting = false
   const watch = new GpuLoopWatch(process.platform, () => chooseGraphics('auto-off'))
-  app.on('before-quit', () => {
+  app.on('before-quit', event => {
+    if (event.defaultPrevented) return
     quitting = true
   })
   // Except after a failed save (saveFailed), a launch already in software

@@ -253,6 +253,7 @@ import { LiveWorkDock } from './components/LiveWorkDock'
 import { ChatCheckLine } from './components/ChatCheckLine'
 import { useLiveWork } from './state/useLiveWork'
 import { AppLockSetting, LockedScreen } from './components/AppLock'
+import { LocalCopyHost, requestLocalCopyLeave } from './components/LocalCopyHost'
 import { AskDashboardSetting, DashboardChoice } from './components/AskDashboard'
 import { CombineDashboardsSetting, HostBadgeMark } from './components/CombinedDashboards'
 import {
@@ -579,7 +580,7 @@ export function App() {
   usePetsOutWhileShellGone(inShell)
   if (!status) return <div className="app" />
   const switchTo = async (url: string) => {
-    if (!(await switchEndingCall(hostName(url)))) return
+    if (!(await switchEndingCallAfterCopy(hostName(url)))) return
     setRepairing(null)
     void window.conduit.switchHost(url)
   }
@@ -595,7 +596,9 @@ export function App() {
             },
             () => undefined
           )
-  const onRepair = () => status.url && setRepairing(savedHost(status.hosts, status.url))
+  const onRepair = () => {
+    if (status.url) void requestLocalCopyLeave().then(ok => ok && setRepairing(savedHost(status.hosts, status.url!)))
+  }
   const brand = {
     subtitle: signedOut ? undefined : status.hostLabel,
     // A dashboard window lists only its own Hermes: it neither switches nor opens others.
@@ -653,16 +656,18 @@ export function App() {
         />
       ) : (
         // Each host gets a fresh window state: its chats, bots and rooms are its own.
-        <SummaryHost.Provider value={status.url ?? ''}>
-          <Shell
-            key={status.url}
-            status={status}
-            onAddHost={() => void switchEndingCall(null).then(ok => ok && setAdding(true))}
-            onEditHost={host => void switchEndingCall(null).then(ok => ok && setEditing(host))}
-            onRepair={onRepair}
-            brand={brand}
-          />
-        </SummaryHost.Provider>
+        <LocalCopyHost key={JSON.stringify([status.url, status.username, status.method])} host={status.hostLabel ?? status.url ?? ''} enabled={!DASHBOARD_WINDOW}>
+          <SummaryHost.Provider value={status.url ?? ''}>
+            <Shell
+              key={status.url}
+              status={status}
+              onAddHost={() => void switchEndingCallAfterCopy(null).then(ok => ok && setAdding(true))}
+              onEditHost={host => void switchEndingCallAfterCopy(null).then(ok => ok && setEditing(host))}
+              onRepair={onRepair}
+              brand={brand}
+            />
+          </SummaryHost.Provider>
+        </LocalCopyHost>
       )}
       {/* Over whatever is on screen: a guest link opened beside a signed-in owner leaves the dashboard as it was. */}
       {guestJoin !== null ? (
@@ -689,6 +694,11 @@ export function App() {
 type Section = 'bots' | 'room' | 'chats' | 'tasks' | 'pulse' | 'artifacts' | 'inbox' | 'pages' | 'needs' | 'code' | 'settings' | 'plugin'
 
 const REOPEN_SECTION = 'conduit.reopen-section'
+
+/** The local edited snapshot must be explicitly saved or discarded before this authenticated dashboard leaves. */
+async function switchEndingCallAfterCopy(host: string | null): Promise<boolean> {
+  return await requestLocalCopyLeave() && await switchEndingCall(host)
+}
 
 /** Switches with something carried over (state/keptHosts' …AfterSwitch); a switch that didn't happen drops it. */
 function switchCarrying(url: string): void {
@@ -1170,7 +1180,7 @@ function Shell({
     // A notification's chat on a dashboard switched away from since, and not kept beside this one: this window goes back to it.
     if (ref.host && ref.host !== statusUrlRef.current && !DASHBOARD_WINDOW && !keptHosts.some(h => h.url === ref.host)) {
       const host = ref.host
-      void switchEndingCall(hostName(host)).then(goes => {
+      void switchEndingCallAfterCopy(hostName(host)).then(goes => {
         if (!goes) return
         openChatAfterSwitch(host, ref)
         switchCarrying(host)
@@ -1868,7 +1878,7 @@ function Shell({
         editProfile(bot)
         return
       }
-      if (!(await switchEndingCall(hostName(host)))) return
+      if (!(await switchEndingCallAfterCopy(hostName(host)))) return
       editProfileAfterSwitch({ host, bot })
       switchCarrying(host)
     },
@@ -4239,7 +4249,7 @@ function Shell({
     async (store: FeedStore, text: string) => {
       const chat = { text, profile: store.profile, sends: false }
       if (!store.host || store.host === statusUrl) return void openNewChatLink(chat)
-      if (!(await switchEndingCall(hostName(store.host)))) return
+      if (!(await switchEndingCallAfterCopy(hostName(store.host)))) return
       newChatAfterSwitch(store.host, chat)
       switchCarrying(store.host)
     },
@@ -4377,7 +4387,7 @@ function Shell({
         setSection('settings')
         return
       }
-      if (!(await switchEndingCall(hostName(tile.host)))) return
+      if (!(await switchEndingCallAfterCopy(hostName(tile.host)))) return
       reopenSettings()
       showProfileAfterSwitch({ host: tile.host, bot: tile.bot })
       switchCarrying(tile.host)
@@ -4405,7 +4415,7 @@ function Shell({
       setSection('room')
       return true
     }
-    if (!(await switchEndingCall(hostName(other.host)))) return false
+    if (!(await switchEndingCallAfterCopy(hostName(other.host)))) return false
     openRoomAfterSwitch(other)
     switchCarrying(other.host)
     return true
@@ -7142,7 +7152,7 @@ function Settings({
                         <span className="meta">{keptStateLabel(keptState(host.url)!)}</span>
                       ) : null}
                       {host.url === status.url ? null : (
-                        <button className="link" onClick={() => void switchEndingCall(hostName(host.url)).then(ok => ok && window.conduit.switchHost(host.url))}>
+                        <button className="link" onClick={() => void switchEndingCallAfterCopy(hostName(host.url)).then(ok => ok && window.conduit.switchHost(host.url))}>
                           {t('Switch')}
                         </button>
                       )}
@@ -7188,11 +7198,12 @@ function Settings({
               {DASHBOARD_WINDOW ? null : (
                 <button
                   className="link danger"
-                  onClick={() => {
+                  onClick={() => void requestLocalCopyLeave().then(ok => {
+                    if (!ok) return
                     composerDrafts.dropHost(status.url ?? '')
                     dropHost(status.url ?? '')
                     void window.conduit.signOut()
-                  }}
+                  })}
                 >
                   {(status.hosts?.length ?? 0) > 1 ? t('Sign out of {host}', { host: status.hostLabel ?? '' }) : t('Sign out')}
                 </button>

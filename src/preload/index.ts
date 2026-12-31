@@ -199,6 +199,8 @@ const api: ConduitApi = {
   openHostPageInBrowser: (path, profile, where) => ipcRenderer.invoke(IPC.openHostPageInBrowser, path, profile, where),
   linksOpenIn: () => ipcRenderer.invoke(IPC.linksOpenIn),
   setLinksOpenIn: where => ipcRenderer.invoke(IPC.setLinksOpenIn, where),
+  setLocalCopyDirty: dirty => ipcRenderer.sendSync(IPC.localCopyDirty, dirty) === true,
+  onReviewLocalCopy: listener => listen<void>(IPC.reviewLocalCopy, () => listener()),
   saveBytes: (name, bytes) => ipcRenderer.invoke(IPC.saveBytes, name, bytes),
   cardPicture: (html, width) => ipcRenderer.invoke(IPC.cardPicture, html, width),
   copyImage: bytes => ipcRenderer.invoke(IPC.copyImage, bytes),
