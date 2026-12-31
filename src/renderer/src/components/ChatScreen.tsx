@@ -348,7 +348,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const requests = useRequests()
   // A question the bot asked here that waits past its turn, as in the main window.
   const waitingProfiles = useMemo(() => [profile ?? ''], [profile])
-  const waiting = useWaiting(connected, waitingProfiles)
+  const waiting = useWaiting(connected, waitingProfiles, host, status.username ?? '')
   // The chat's requests, and the questions the plugin relays drawn from their rows, as in the main window.
   const openRequests = useMemo(
     () => [

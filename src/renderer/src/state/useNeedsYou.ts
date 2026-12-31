@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
@@ -77,9 +77,20 @@ export function useRequests(all = false): PendingRequest[] {
  * up to ten minutes); the list is unavailable only when every profile is missing.
  * Other errors keep what that profile last showed.
  */
-export function useWaiting(connected: boolean, profiles: readonly string[]) {
-  const [rows, setRows] = useState<WaitingRow[]>([])
-  const [available, setAvailable] = useState(true)
+export function useWaiting(connected: boolean, profiles: readonly string[], host = '', account = '') {
+  const scopeKey = JSON.stringify([host, account])
+  const profileKey = profiles.join('\n')
+  const readKey = JSON.stringify([scopeKey, connected, profileKey])
+  // A render can be suspended or abandoned. Its scope may affect what it renders, but it must not retire
+  // the currently committed reader or mutate its caches until that render actually commits.
+  const [previousOwner, setOwner] = useState(() => ({ scopeKey, readKey, scope: Symbol(), token: Symbol() }))
+  const owner = previousOwner.readKey === readKey ? previousOwner : {
+    scopeKey, readKey, scope: previousOwner.scopeKey === scopeKey ? previousOwner.scope : Symbol(), token: Symbol()
+  }
+  if (owner !== previousOwner) setOwner(owner)
+  const { scope, token } = owner
+  const [published, setRows] = useState<{ scope: symbol; rows: WaitingRow[] }>({ scope, rows: [] })
+  const [availability, setAvailable] = useState({ scope, available: true })
   /** Profiles whose plugin answered 404 / Not Found for the waiting list. */
   const missing = useRef(new Set<string>())
   const byProfile = useRef(new Map<string, WaitingRow[]>())
@@ -94,15 +105,40 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
   const publishedRevision = useRef(0)
   /** The running effect's reader, so `refresh` re-times the poll as every other trigger does. */
   const paced = useRef<(() => Promise<void>) | null>(null)
-  const profileKey = profiles.join('\n')
-  /** The profiles in the latest list, set during render: a read that lands afterwards checks it against what it read. */
-  const currentNames = useRef<readonly string[]>([])
-  currentNames.current = profileKey ? profileKey.split('\n') : ['']
+  /** The reader and profile membership owned by the last committed render. */
+  const currentNames = useRef<readonly string[]>(profileKey ? profileKey.split('\n') : [''])
+  const currentRead = useRef({ scope, token })
+  useLayoutEffect(() => {
+    const names = profileKey ? profileKey.split('\n') : ['']
+    if (currentRead.current.scope !== scope) {
+      // Never publish cached rows from a different observed host or account.
+      byProfile.current.clear()
+      missing.current.clear()
+      failedReads.current.clear()
+      missedReads.current.clear()
+      dueAt.current.clear()
+      landed.current.clear()
+    } else {
+      // Retire each removed profile before its delayed read can publish, including A → B → A.
+      for (const map of [byProfile.current, failedReads.current, missedReads.current, dueAt.current, landed.current, missing.current]) {
+        for (const name of map.keys()) if (!names.includes(name)) map.delete(name)
+      }
+      setRows(previous => previous.scope === scope && previous.rows.some(row => !names.includes(row.profile ?? ''))
+        ? { scope, rows: previous.rows.filter(row => names.includes(row.profile ?? '')) }
+        : previous)
+    }
+    currentNames.current = names
+    currentRead.current = { scope, token }
+    return () => { if (currentRead.current.token === token) currentRead.current = { scope, token: Symbol() } }
+  }, [profileKey, scope, token])
 
   /** Reads the profiles that are due (all of them when `all`); each is timed from its own rows and failures. */
   const read = useCallback(
-    async (all = true) => {
+    async (all = true, stillMounted: () => boolean = () => true) => {
+      const owns = () => connected && stillMounted() && currentRead.current.token === token
+      if (!owns()) return
       await chatsOpened()
+      if (!owns()) return
       const names = profileKey ? profileKey.split('\n') : ['']
       const now = Date.now()
       // A profile whose list is missing waits out its own, longer pace even when everything else is read (a turn
@@ -123,14 +159,24 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
           let result: WaitingRow[] | null = null
           let errorMessage: string | undefined
           try {
-            result = waitingFromResponse(await gateway.http('GET', waitingPath(name || undefined)), name || undefined)
+            const path = waitingPath(name || undefined)
+            const body = await (host ? gateway.http('GET', path, undefined, undefined, undefined, host) : gateway.http('GET', path))
+            // A successful transport with an error body (or no waiting list) says nothing about these waits.
+            const reply = body as { waiting?: unknown; ok?: unknown } | null
+            if (!reply || !Array.isArray(reply.waiting) || (reply.ok !== undefined && reply.ok !== true) ||
+              reply.waiting.some(row => !row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id.trim() ||
+                !['approval', 'question', 'workstream'].includes(row.kind) ||
+                (row.kind === 'workstream' && (typeof row.work !== 'string' || !row.work.trim())))) {
+              throw new Error('Invalid waiting list')
+            }
+            result = waitingFromResponse(body, name || undefined)
           } catch (e) {
             errorMessage = e instanceof Error ? e.message : String(e)
             // Quiet on other errors: the profile keeps what it showed. 404 is per-profile below.
             failed = true
           }
           // A profile that left the list while its read was in flight is not brought back by the answer.
-          if (!currentNames.current.includes(name)) return
+          if (!owns() || !currentNames.current.includes(name)) return
           // A read that started before one that already landed is older news: it changes nothing.
           if (seq < (landed.current.get(name) ?? 0)) return
           landed.current.set(name, seq)
@@ -153,8 +199,23 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
                   ? WAITING_HIDDEN_POLL_MS
                   : waitingPollDelay(byProfile.current.get(name) ?? [], failedReads.current.get(name) ?? 0))
           )
+          if (result) {
+            // An authoritative approval read needn't wait for an unrelated slow profile. Questions keep the
+            // full-pass ordering below: matching answered questions to their rows can claim an answer.
+            const approvals = (byProfile.current.get(name) ?? []).filter(row => row.kind === 'approval' && !rowGone(row))
+            setRows(previous => {
+              // The network sequence fences incoming reads, but a later failure does not replace accepted cache.
+              // Re-check the actual accepted snapshot when React applies this updater; a newer success or 404 does replace it.
+              if (!owns() || byProfile.current.get(name) !== result) return previous
+              const rows = previous.scope === scope ? previous.rows : []
+              const old = rows.filter(row => row.kind === 'approval' && (row.profile ?? '') === name)
+              if (previous.scope === scope && JSON.stringify(old) === JSON.stringify(approvals)) return previous
+              return { scope, rows: [...rows.filter(row => row.kind !== 'approval' || (row.profile ?? '') !== name), ...approvals].sort((a, b) => b.at - a.at) }
+            })
+          }
         })
       )
+      if (!owns()) return
       // Only the newest read prunes, with its own profile list (an older read would drop a profile added since). Every read
       // publishes what the cache holds now, so an older full read's accepted profiles show without waiting for another poll.
       if (seq === started.current) {
@@ -184,12 +245,13 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
       const revision = settlementRevision()
       const unchanged = revision === publishedRevision.current
       publishedRevision.current = revision
-      setRows(prev => (unchanged && JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged))
+      setRows(prev => !owns() || (prev.scope === scope && unchanged && JSON.stringify(prev.rows) === JSON.stringify(merged)) ? prev : { scope, rows: merged })
       // From the list as it is now: a read that started before a bot was added must not say the list is missing
       // on the strength of the bots it knew.
-      setAvailable(listAvailable(currentNames.current, missing.current))
+      const available = listAvailable(currentNames.current, missing.current)
+      setAvailable(prev => !owns() || (prev.scope === scope && prev.available === available) ? prev : { scope, available })
     },
-    [profileKey]
+    [profileKey, connected, host, scope, token]
   )
 
   useEffect(() => {
@@ -199,7 +261,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     // Whatever asked for a read, the next one is timed from the rows it returned: a card that just appeared speeds its profile's poll up.
     const run = async (all = true) => {
       try {
-        await read(all)
+        await read(all, () => !stopped)
       } finally {
         if (!stopped) {
           if (timer) clearTimeout(timer)
@@ -218,8 +280,22 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     const onChanged = () => void run()
     window.addEventListener(WAITING_CHANGED, onChanged)
     let soon: ReturnType<typeof setTimeout> | null = null
+    let settlementQueued = false
     const off = window.conduit.onEvent(event => {
-      if (event.type === 'message.complete' || event.type === 'request.cancel') {
+      if (stopped) return
+      if (!event.replayed && (event.type === 'approval.settled' || event.type === 'clarify.settled')) {
+        // The authority settled a prompt, not necessarily a turn. Read waiting truth now, not when its next reply ends.
+        // Coalesce a burst dispatched together; a replay isn't a new decision.
+        if (soon) clearTimeout(soon)
+        soon = null
+        if (!settlementQueued) {
+          settlementQueued = true
+          void Promise.resolve().then(() => {
+            settlementQueued = false
+            if (!stopped) void run()
+          })
+        }
+      } else if (event.type === 'message.complete' || event.type === 'request.cancel') {
         if (soon) clearTimeout(soon)
         soon = setTimeout(() => void run(), 800)
       }
@@ -250,7 +326,10 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
     []
   )
 
-  const refresh = useCallback(() => (paced.current ? paced.current() : read()), [read])
+  const refresh = useCallback(() => paced.current?.() ?? Promise.resolve(), [])
   // Always surface rows we have: one missing profile must not blank the others.
-  return { rows, available, refresh }
+  const names = profileKey ? profileKey.split('\n') : ['']
+  const rows = published.scope !== scope ? [] : published.rows.some(row => !names.includes(row.profile ?? ''))
+    ? published.rows.filter(row => names.includes(row.profile ?? '')) : published.rows
+  return { rows, available: availability.scope === scope ? availability.available : true, refresh }
 }

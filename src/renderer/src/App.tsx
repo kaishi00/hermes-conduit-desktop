@@ -3504,7 +3504,7 @@ function Shell({
     () => waitingProfileNames(list.rows ?? [], roster.bots ?? [], roster.hidden ?? []),
     [list.rows, roster.bots, roster.hidden]
   )
-  const waiting = useWaiting(connected, waitingProfiles)
+  const waiting = useWaiting(connected, waitingProfiles, status.url ?? '', status.username ?? '')
   const waitingRows = useMemo(() => unmatchedWaiting(waiting.rows, requests), [waiting.rows, requests])
   // The open chat's questions that wait past their turn, drawn over its transcript.
   const askedHere = useMemo(
