@@ -1244,6 +1244,8 @@ function Shell({
       // A terminal keeps Ctrl+B (readline, tmux's prefix) and Ctrl+K (readline's kill to the end): the key goes to the shell there.
       if ((action === 'toggle-workbench' || action === 'palette') && event.target instanceof Element && event.target.closest('.bench-terminal')) return
       event.preventDefault()
+      // Held down, ⌘K would open and close the palette over and over.
+      if (action === 'palette' && event.repeat) return
       runShortcut.current(action)
     }
     window.addEventListener('keydown', onKey)

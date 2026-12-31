@@ -23974,6 +23974,10 @@ html[data-window='voice'][data-platform='linux'] .voice-strip {
   color: var(--text-2);
 }
 
+.palette-empty:empty {
+  padding: 0;
+}
+
 /* The row Enter runs, which a contrast theme's dropped fill would hide. */
 @media (forced-colors: active) {
   .palette-row.on {

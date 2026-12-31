@@ -43,10 +43,12 @@ export function CommandPalette({ items, onClose }: { items: readonly PaletteItem
 
   const run = (item: PaletteItem) => {
     onClose()
+    const failed = (error: unknown) => console.error('[palette] a command threw', error)
     try {
-      ;(items.find(now => now.key === item.key) ?? item).run()
+      // A plugin's command can be async: its rejection is caught too.
+      void Promise.resolve((items.find(now => now.key === item.key) ?? item).run()).catch(failed)
     } catch (error) {
-      console.error('[palette] a command threw', error)
+      failed(error)
     }
   }
 
@@ -93,44 +95,44 @@ export function CommandPalette({ items, onClose }: { items: readonly PaletteItem
             spellCheck={false}
           />
         </div>
+        {/* Always there, so a screen reader says it when the last match goes. */}
+        <p className="palette-empty" role="status" aria-live="polite">
+          {results.length === 0 ? t('No matching commands') : ''}
+        </p>
         <div className="palette-list" id="palette-list" role="listbox" aria-label={t('Command Palette')}>
-          {results.length === 0 ? (
-            <p className="palette-empty">{t('No matching commands')}</p>
-          ) : (
-            sections.map(section => (
-              <div className="palette-group" key={section.group} role="group" aria-label={section.title}>
-                <h3>{section.title}</h3>
-                {section.items.map(item => {
-                  index += 1
-                  const at = index
-                  return (
-                    <div
-                      key={item.key}
-                      id={`palette-row-${at}`}
-                      role="option"
-                      aria-selected={at === selected}
-                      className={`palette-row${at === selected ? ' on' : ''}`}
-                      onMouseMove={() => {
-                        if (at !== selected) setSelected(at)
-                      }}
-                      onMouseDown={event => event.preventDefault()}
-                      onClick={() => run(item)}
-                    >
-                      <span className="palette-main">
-                        <span className="palette-title">
-                          {paletteMarks(item.title, query).map((part, i) =>
-                            part.mark ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>
-                          )}
-                        </span>
-                        {item.subtitle ? <span className="palette-sub">{item.subtitle}</span> : null}
+          {sections.map(section => (
+            <div className="palette-group" key={section.group} role="group" aria-label={section.title}>
+              <h3>{section.title}</h3>
+              {section.items.map(item => {
+                index += 1
+                const at = index
+                return (
+                  <div
+                    key={item.key}
+                    id={`palette-row-${at}`}
+                    role="option"
+                    aria-selected={at === selected}
+                    className={`palette-row${at === selected ? ' on' : ''}`}
+                    onMouseMove={() => {
+                      if (at !== selected) setSelected(at)
+                    }}
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => run(item)}
+                  >
+                    <span className="palette-main">
+                      <span className="palette-title">
+                        {paletteMarks(item.title, query).map((part, i) =>
+                          part.mark ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>
+                        )}
                       </span>
-                      {item.glyph ? <kbd>{item.glyph}</kbd> : null}
-                    </div>
-                  )
-                })}
-              </div>
-            ))
-          )}
+                      {item.subtitle ? <span className="palette-sub">{item.subtitle}</span> : null}
+                    </span>
+                    {item.glyph ? <kbd>{item.glyph}</kbd> : null}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </div>

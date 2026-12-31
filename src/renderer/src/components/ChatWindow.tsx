@@ -65,7 +65,7 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
       if (paletteOpenRef.current) {
         if (action === 'palette') {
           event.preventDefault()
-          setPaletteOpen(false)
+          if (!event.repeat) setPaletteOpen(false)
         }
         return
       }
@@ -73,8 +73,10 @@ export function ChatWindow({ chat: request }: { chat: ChatWindowRequest }) {
       if (action === 'palette') {
         event.preventDefault()
         // Docked, this page is the main window's pane: that window's palette has all of it.
+        // That window can't see a sheet open in here, so it's checked here.
+        if (event.repeat || sheetInFront()) return
         if (request.docked) window.conduit.dockedToPane('palette')
-        else if (!sheetInFront()) setPaletteOpen(true)
+        else setPaletteOpen(true)
       } else if (action === 'record') {
         event.preventDefault()
         pressRecord()

@@ -301,6 +301,12 @@ await check('the command palette runs what Enter picks, stays off another sheet 
   expect((await focus()).startsWith('textarea'), `after Escape the keyboard is on ${await focus()}`)
   await press('Control+k')
   await palette.waitFor()
+  // Nothing found is said, and Enter on it does nothing.
+  await page.keyboard.type('zzqqxx')
+  await palette.getByRole('status').filter({ hasText: 'No matching commands' }).waitFor()
+  await press('Enter')
+  expect(await palette.isVisible(), 'Enter on no match closed the palette')
+  await press('Backspace', 6)
   await page.keyboard.type('keyboard shortcuts')
   await press('Enter')
   const sheet = page.getByRole('dialog', { name: 'Keyboard Shortcuts' })
