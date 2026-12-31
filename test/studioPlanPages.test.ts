@@ -166,6 +166,26 @@ describe('the Plan in a production', () => {
     expect(v.facts[0]).toMatch(/^The Working Cut is version 3: it has 1 shot, /)
   })
 
+  it('sends a batch that names nobody (a phone’s Send all) to an agent it can wake, and a named one only there', async () => {
+    const p = production()
+    p.join({ kind: 'mcp', name: 'First' })
+    const second = p.join({ kind: 'mcp', name: 'Second' })
+    const poked: string[] = []
+    ;(p as unknown as { deps: { reach: AgentReach } }).deps.reach = {
+      capabilities: a => (a.name === 'First' ? { live: false, why: 'its session ended', gone: true } : { live: true, why: '' }),
+      poke: async a => (poked.push(a.name), { ok: true })
+    }
+    await p.addChange({ where: 'film', kind: 'change', text: 'Warmer' })
+    await p.submit(null, null)
+    expect(p.openNotes(second.id).notes).toHaveLength(1)
+    expect(poked).toEqual(['Second'])
+    const first = p.agentList().find(a => a.name === 'First')!
+    await p.addChange({ where: 'film', kind: 'change', text: 'Slower' })
+    await p.submit(null, first.id)
+    expect(p.view('', null).notes.find(n => n.text === 'Slower')?.to).toBe(first.id)
+    expect(poked).toEqual(['Second'])
+  })
+
   it('hands over Start here on join, or asks for one when there is none', () => {
     const p = production()
     expect(p.handover()).toMatchObject({ no_start_here: expect.stringContaining('studio_page'), plan_pages: [] })

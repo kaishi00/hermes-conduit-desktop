@@ -3814,8 +3814,15 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /** Who a batch that names nobody goes to (a phone's Send all): as the window picks, an agent Studio can wake, else one still here. */
+  private agentToSendTo(): string | null {
+    const here = Object.values(this.s.agents).map(a => ({ id: a.id, c: this.deps.reach.capabilities(a) })).filter(x => !x.c.gone)
+    return (here.find(x => x.c.live) ?? here[0])?.id ?? null
+  }
+
   /** Sends the given drafts (default: all with words) as one batch: one note each, one poke for all. */
-  async submit(ids: string[] | null, to: string | null): Promise<string | null> {
+  async submit(ids: string[] | null, named: string | null): Promise<string | null> {
+    const to = named ?? this.agentToSendTo()
     const list = this.s.changes.filter(c => (!ids || ids.includes(c.id)) && c.kind === 'change' && c.status === 'draft' && c.text.trim())
     if (!list.length) return null
     const batch = `B-${++this.s.seq.batch}`
