@@ -106,6 +106,8 @@ import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardP
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
+import { CONDUIT_CANVAS_TOOL_NAME, callCanvasBlock, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
+import { CanvasPane } from './CanvasPane'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 import { applyCorrections } from '../state/dictationVocabulary'
@@ -718,6 +720,12 @@ export function LocalLiveCall({
         if (leaving.current.modelEnds(event.id)) return answer(event.id, event.name, NOT_ENDED)
         answer(event.id, event.name, { status: 'ending' })
         return endCall()
+      case CONDUIT_CANVAS_TOOL_NAME: {
+        void workCallCanvas(event.args, { profile, sessionId: chatId ?? liveId ?? null }).then(
+          result => !ended.current && answer(event.id, event.name, result, true)
+        )
+        return
+      }
       default: {
         // One of the phone's reads the user lets Local Live make; the fast model speaks from its answer.
         const tool = phoneTool(phoneRef.current, event.name)
@@ -1213,12 +1221,12 @@ export function LocalLiveCall({
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
             const [asked, phoneReads, browser] = await Promise.all([askedQuestionsForCall(profile), loadPhoneReads(profile, 'local-live'), loadCallBrowser()])
             browserRef.current = browser
-            phoneRef.current = withCallBrowser(phoneReads, browser)
+            phoneRef.current = withCallCanvas(withCallBrowser(phoneReads, browser), true)
             setAgentMode(true)
             agentWith.current = {
               lookups: AGENT_LOOKUPS,
               announces: false,
-              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone),
+              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone) + callCanvasBlock(),
               language: language(),
               persona,
               asked: asked + (brief ? briefBlock(brief, false) : ''),
@@ -1632,6 +1640,7 @@ export function LocalLiveCall({
           freezing={freezingSnapshot}
           onStop={stopLiveVideo}
         />
+        <CanvasPane profile={profile} />
         <CallLines lines={lines} />
         <div className="voice-call-buttons">
           {pictureControls}
