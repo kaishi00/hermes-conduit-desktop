@@ -88,5 +88,7 @@ export function step(c: RoomChoices, a: RoomAgent, by: -1 | 1, agents: readonly 
   if (from < 0 || to < 0 || to >= shown.length) return c
   shown.splice(to, 0, ...shown.splice(from, 1))
   const here = [...shown, ...arranged(c, agents).filter(x => isHidden(c, x))].map(kept)
-  return { ...c, order: [...here, ...c.order.filter(o => !here.some(h => h.id === o.id || h.name === o.name))] }
+  // one of its name that wasn't in the order yet took its place; one that was is another agent
+  const joined = new Set(here.filter(h => !c.order.some(o => o.id === h.id)).map(h => h.name))
+  return { ...c, order: [...here, ...c.order.filter(o => !joined.has(o.name) && !here.some(h => h.id === o.id))] }
 }
