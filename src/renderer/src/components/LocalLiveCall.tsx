@@ -68,6 +68,7 @@ import {
   AGENT_LOOKUPS,
   FREEZE_SNAPSHOT_PROMPT,
   REQUEST_PHOTO,
+  photoSent,
   REQUEST_PHOTO_TOOL,
   STATUS_PATH,
   agentConfigure,
