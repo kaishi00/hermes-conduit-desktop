@@ -37,7 +37,7 @@ import { SettingsSearchField, SettingsSearchResults } from './components/Setting
 import { PageScope, ScopeNote, SettingsProfileName } from './components/SettingsScope'
 import { scopeLabel, settingScope, speaksWithScope } from './state/settingsScope'
 import { isShared } from './state/dictationVocabulary'
-import { SETTINGS_PAGES, searchSettings, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
+import { SETTINGS_PAGES, searchSettings, settingAvailable, settingsIndex, type IndexedSetting, type SettingsPage } from './state/settingsIndex'
 import { revealSetting } from './state/revealSetting'
 import { Composer } from './components/Composer'
 import { ModelPicker } from './components/ModelPicker'
@@ -1378,6 +1378,8 @@ function Shell({
   const feedsServed = usePluginServed(connected, status.url, keptHosts, FEEDS_CAPABILITY)
   const feeds = useFeeds(connected, pageStores, feedsServed.own, feedsServed.far)
   const chatSyncServed = usePluginServed(connected, status.url, [], CHAT_SYNC_CAPABILITY).own === true
+  const linksServed = usePluginServed(connected, status.url, [], ROOM_LINKS_CAPABILITY).own === true
+  const directoryServed = usePluginServed(connected, status.url, [], BOT_DIRECTORY_CAPABILITY).own === true
   useManagedWork(connected, status.url, usePluginServed(connected, status.url, keptHosts, MANAGED_WORK_CAPABILITY))
   const inboxOffered = inbox.available || feeds.offered
   const visiblePinnedRail = useMemo(
@@ -5264,12 +5266,10 @@ function Shell({
         run: () => openBot(bot)
       })
     }
+    const settingAvailability = { url: Boolean(status.url), hosts: status.hosts?.length ?? 0, links: linksServed, directory: directoryServed, mac: window.conduit.platform === 'darwin' }
     for (const entry of settingsIndex()) {
-      if (entry.page === 'main') continue
-      if (entry.needs === 'mac' && window.conduit.platform !== 'darwin') continue
-      if (entry.needs === 'dashboards' && (status.hosts?.length ?? 0) < 2) continue
-      if (entry.needs === 'host' && !status.url) continue
-      const page = SETTINGS_PAGES[entry.page].title()
+      if (!settingAvailable(entry, settingAvailability)) continue
+      const page = entry.page === 'main' ? t('Settings') : SETTINGS_PAGES[entry.page].title()
       items.push({
         key: `setting:${entry.id}`,
         group: 'settings',
@@ -6675,21 +6675,8 @@ function Settings({
   }, [searching, query])
   const results = useMemo(() => {
     if (!hasQuery) return []
-    const offered = settingsIndex().filter(entry =>
-      entry.page === 'main'
-        ? homeRows.has(entry.id)
-        : entry.needs === 'links'
-          ? linksServed && Boolean(status.url)
-          : entry.needs === 'directory'
-            ? directoryServed
-            : entry.needs === 'host'
-              ? Boolean(status.url)
-              : entry.needs === 'mac'
-                ? window.conduit.platform === 'darwin'
-                : entry.needs === 'dashboards'
-                  ? (status.hosts?.length ?? 0) > 1
-                  : true
-    )
+    const availability = { url: Boolean(status.url), hosts: status.hosts?.length ?? 0, links: linksServed, directory: directoryServed, mac: window.conduit.platform === 'darwin' }
+    const offered = settingsIndex().filter(entry => (entry.page === 'main' ? homeRows.has(entry.id) : settingAvailable(entry, availability)))
     return searchSettings(offered, query)
   }, [hasQuery, query, homeRows, linksServed, directoryServed, status.url, status.hosts])
   // Multiplayer's home link is off while disconnected, so its results are too.
