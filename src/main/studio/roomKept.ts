@@ -51,8 +51,9 @@ export function fitting(rooms: Rooms): Rooms {
   const out: Rooms = {}
   let bytes = 2
   for (const [film, c] of newestFirst(rooms)) {
-    bytes += Buffer.byteLength(JSON.stringify(film) + JSON.stringify(c)) + 2
-    if (bytes > MAX_SYNCED_BYTES) break
+    const size = Buffer.byteLength(JSON.stringify(film) + JSON.stringify(c)) + 2
+    if (bytes + size > MAX_SYNCED_BYTES) continue
+    bytes += size
     out[film] = c
   }
   return out
