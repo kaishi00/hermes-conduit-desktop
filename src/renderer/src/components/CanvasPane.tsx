@@ -166,26 +166,27 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
           {statusNote ? <span style={{ color: '#6EE7B7' }}>{statusNote}</span> : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button type="button" onClick={handleToggleAutoEnrich} title="Toggle optional background auto-enrich by Hermes">
+          <button type="button" className="secondary" onClick={handleToggleAutoEnrich} title="Toggle optional background auto-enrich by Hermes">
             {doc.auto_enrich ? 'Auto-enrich: On' : 'Auto-enrich: Off'}
           </button>
-          <button type="button" disabled={!doc.can_undo} onClick={() => void undoCanvas(doc.id, profile)}>
+          <button type="button" className="secondary" disabled={!doc.can_undo} onClick={() => void undoCanvas(doc.id, profile)}>
             Undo
           </button>
-          <button type="button" disabled={!doc.can_redo} onClick={() => void redoCanvas(doc.id, profile)}>
+          <button type="button" className="secondary" disabled={!doc.can_redo} onClick={() => void redoCanvas(doc.id, profile)}>
             Redo
           </button>
-          <button type="button" onClick={() => ctrlRef.current?.applyCamera({ mode: 'fit' })}>
+          <button type="button" className="secondary" onClick={() => ctrlRef.current?.applyCamera({ mode: 'fit' })}>
             Fit
           </button>
-          <button type="button" onClick={() => void handleSnapshot()}>
+          <button type="button" className="secondary" onClick={() => void handleSnapshot()}>
             Snapshot
           </button>
-          <button type="button" onClick={() => void handleSavePng()}>
+          <button type="button" className="secondary" onClick={() => void handleSavePng()}>
             Save PNG
           </button>
           <button
             type="button"
+            className="secondary"
             onClick={() => {
               $canvasOpen.set(false)
               onClose?.()
