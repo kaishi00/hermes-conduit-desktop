@@ -204,10 +204,11 @@ await check('a call hears the made-up caller and answers', async () => {
   // Hermes may still be answering the quick reply, which also matches the calendar script.
   // Atlas has no earlier calendar answer that could satisfy the check below (desktop#2768).
   await page.locator('.bot-side-bot', { hasText: 'Atlas' }).first().click()
-  await see('four shops every morning')
-  await page.locator('button[aria-label^="Voice call"]').first().click()
-  await see("What's on my calendar this afternoon?", 15000)
-  await see('Two things this afternoon', 15000)
+  const atlas = page.getByRole('main', { name: 'Atlas', exact: true })
+  await atlas.getByText('four shops every morning', { exact: false }).first().waitFor({ timeout: 8000 })
+  await atlas.getByRole('button', { name: /^Voice call/ }).click()
+  await atlas.getByText("What's on my calendar this afternoon?", { exact: false }).first().waitFor({ timeout: 15000 })
+  await atlas.locator('.assistant').getByText('Two things this afternoon', { exact: false }).first().waitFor({ timeout: 15000 })
 })
 
 // A Hermes Desktop plugin, served only when the address asks for it (demo/plugins/tide-table.js): its page, its
