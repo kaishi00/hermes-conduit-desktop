@@ -18984,7 +18984,7 @@ main.docked-pulse.pulse-page {
  * the chat stays under it too.
  */
 .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat {
-  margin-top: var(--chat-top, calc(var(--shell-gap) - 44px));
+  margin-top: calc(var(--shell-gap) - 44px);
 }
 
 .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft {
@@ -24531,7 +24531,7 @@ html[data-window='voice'][data-platform='linux'] .voice-strip {
     grid-area: 3 / 3;
     min-height: 0;
     /* Its header no longer shares the window's title bar. */
-    --chat-top: 0px;
+    margin-top: 0 !important;
   }
 
   > .chat ~ .column-divider {
