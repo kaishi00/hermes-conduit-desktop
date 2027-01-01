@@ -73,12 +73,13 @@ export function ConfigProfileBanner({
 
       {reviewOpen ? (
         <div
-          className="dialog-backdrop"
+          className="shortcuts-backdrop dialog-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="Configuration profile"
+          onClick={() => setReviewOpen(false)}
         >
-          <div className="dialog">
+          <div className="shortcuts-sheet conduit-dialog" onClick={e => e.stopPropagation()}>
             <h3>Configuration profile: {profile.name}</h3>
             <p className="muted">
               Version {profile.version}
@@ -105,11 +106,21 @@ export function ConfigProfileBanner({
                   {defaultItems.map(item => (
                     <li key={`default:${item.key}`}>
                       <strong>{item.title}</strong>: {item.actualDisplay} → {item.expectedDisplay}{' '}
-                      <button type="button" className="primary" onClick={() => onReapplyDefaults([item.key])}>
+                      <button
+                        type="button"
+                        className="primary"
+                        aria-label={`Re-apply default for ${item.title}`}
+                        onClick={() => onReapplyDefaults([item.key])}
+                      >
                         Re-apply default
                       </button>{' '}
                       {item.action !== 'kept' ? (
-                        <button type="button" className="secondary" onClick={() => onKeepDefaults([item.key])}>
+                        <button
+                          type="button"
+                          className="secondary"
+                          aria-label={`Keep mine for ${item.title}`}
+                          onClick={() => onKeepDefaults([item.key])}
+                        >
                           Keep mine
                         </button>
                       ) : null}

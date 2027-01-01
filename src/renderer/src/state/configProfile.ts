@@ -477,6 +477,16 @@ export function buildDesktopConfigProfileCatalog(
     return true
   }
 
+  const dispatchInWindow = (eventName: string, detail?: unknown) => {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+    try {
+      const event = detail !== undefined ? new CustomEvent(eventName, { detail }) : new Event(eventName)
+      window.dispatchEvent(event)
+    } catch {
+      // Ignore in non-DOM test environments.
+    }
+  }
+
   const profileLower = profileName.toLowerCase()
 
   return [
@@ -484,7 +494,11 @@ export function buildDesktopConfigProfileCatalog(
       key: 'voice.mode',
       title: 'Voice mode',
       read: () => readStr('conduit.voiceMode', 'classic'),
-      write: writeChoice('conduit.voiceMode', ['classic', 'gemini', 'qwen', 'gpt', 'grok', 'local'])
+      write: value => {
+        const ok = writeChoice('conduit.voiceMode', ['classic', 'gemini', 'qwen', 'gpt', 'grok', 'local'])(value)
+        if (ok) dispatchInWindow('conduit-voice-mode', value)
+        return ok
+      }
     },
     {
       key: 'voice.local.enabled',
@@ -492,8 +506,13 @@ export function buildDesktopConfigProfileCatalog(
       read: () => readStr('conduit.voiceMode', 'classic') === 'local',
       write: value => {
         if (typeof value !== 'boolean' || !storage) return false
-        if (value) storage.setItem('conduit.voiceMode', 'local')
-        else if (readStr('conduit.voiceMode', 'classic') === 'local') storage.setItem('conduit.voiceMode', 'classic')
+        if (value) {
+          storage.setItem('conduit.voiceMode', 'local')
+          dispatchInWindow('conduit-voice-mode', 'local')
+        } else if (readStr('conduit.voiceMode', 'classic') === 'local') {
+          storage.setItem('conduit.voiceMode', 'classic')
+          dispatchInWindow('conduit-voice-mode', 'classic')
+        }
         return true
       }
     },
@@ -599,7 +618,11 @@ export function buildDesktopConfigProfileCatalog(
         const raw = storage?.getItem('conduit.enterSends')
         return raw === null || raw === undefined ? true : raw !== 'off' && raw !== 'false'
       },
-      write: writeBool('conduit.enterSends', 'onOff')
+      write: value => {
+        const ok = writeBool('conduit.enterSends', 'onOff')(value)
+        if (ok) dispatchInWindow('conduit:enter-sends')
+        return ok
+      }
     },
     {
       key: 'app.take_over_chats',
