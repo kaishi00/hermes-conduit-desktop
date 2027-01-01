@@ -58,10 +58,10 @@ export function ConfigProfileBanner({
       {showBanner ? (
         <div className="banner" role="status" aria-label="Configuration profile notice">
           <span>{message}</span>
-          <button type="button" onClick={() => setReviewOpen(true)}>
+          <button type="button" className="primary" onClick={() => setReviewOpen(true)}>
             Review
           </button>
-          <button type="button" onClick={onDismiss}>
+          <button type="button" className="secondary" onClick={onDismiss}>
             Dismiss
           </button>
         </div>
@@ -101,11 +101,11 @@ export function ConfigProfileBanner({
                   {defaultItems.map(item => (
                     <li key={`default:${item.key}`}>
                       <strong>{item.title}</strong>: {item.actualDisplay} → {item.expectedDisplay}{' '}
-                      <button type="button" onClick={() => onReapplyDefaults([item.key])}>
+                      <button type="button" className="primary" onClick={() => onReapplyDefaults([item.key])}>
                         Re-apply default
                       </button>{' '}
                       {item.action !== 'kept' ? (
-                        <button type="button" onClick={() => onKeepDefaults([item.key])}>
+                        <button type="button" className="secondary" onClick={() => onKeepDefaults([item.key])}>
                           Keep mine
                         </button>
                       ) : null}
@@ -116,12 +116,13 @@ export function ConfigProfileBanner({
             ) : null}
 
             <div className="dialog-actions">
-              <button type="button" disabled={checking} onClick={onCheckNow}>
+              <button type="button" className="secondary" disabled={checking} onClick={onCheckNow}>
                 {checking ? 'Checking…' : 'Check profile now'}
               </button>
               <button
                 ref={closeButtonRef}
                 type="button"
+                className="primary"
                 onClick={() => {
                   setReviewOpen(false)
                   onDismiss()

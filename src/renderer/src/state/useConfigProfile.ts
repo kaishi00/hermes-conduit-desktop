@@ -102,6 +102,7 @@ export function useConfigProfile(
   const [checking, setChecking] = useState(false)
   const scopeRef = useRef(scope)
   scopeRef.current = scope
+  const genRef = useRef(0)
 
   useEffect(() => {
     setState(scope ? loadAllScopeStates()[scope] ?? null : null)
@@ -112,10 +113,11 @@ export function useConfigProfile(
     async (force: boolean) => {
       if (!connected || !supported || !scope) return
       if (!force && !shouldCheckConfigProfile(scope)) return
+      const gen = ++genRef.current
       setChecking(true)
       try {
         const raw = await gateway.http('GET', CONFIG_PROFILE_GET_PATH)
-        if (scopeRef.current !== scope) return
+        if (scopeRef.current !== scope || genRef.current !== gen) return
         const doc = parseConfigProfileResponse(raw)
         if (!doc) {
           setState(prev => (prev ? { ...prev, lastProfile: null, discrepancies: [] } : null))
@@ -125,7 +127,7 @@ export function useConfigProfile(
         const prevState = loadAllScopeStates()[scope]
         const isFirstApply = !prevState?.appliedProfileId
         const hostApplied = hasHostVoiceKeys(doc) ? await applyHostVoiceKeys(doc, isFirstApply) : []
-        if (scopeRef.current !== scope) return
+        if (scopeRef.current !== scope || genRef.current !== gen) return
 
         const catalog = buildDesktopConfigProfileCatalog(profileName || 'default')
         const { state: nextState, outcome } = reconcileConfigProfile(doc, catalog, scope)
@@ -149,7 +151,7 @@ export function useConfigProfile(
       } catch {
         // Silent on transient transport error; next scheduled check retries.
       } finally {
-        setChecking(false)
+        if (genRef.current === gen) setChecking(false)
       }
     },
     [connected, supported, scope, profileName]
