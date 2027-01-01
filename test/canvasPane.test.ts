@@ -1,10 +1,18 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { act, createElement, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '../src/renderer/src/gateway'
-import { CanvasPane } from '../src/renderer/src/components/CanvasPane'
 import { $activeCanvasDoc, $activeCanvasId, $canvasOpen, resetCanvasState, type CanvasDoc } from '../src/renderer/src/state/conduitCanvas'
+
+type PaneProps = { profile?: string; onClose?: () => void }
+let CanvasPane: ComponentType<PaneProps>
+
+beforeAll(async () => {
+  // Loaded by a variable path like the other renderer tests, so the node tsconfig never resolves the .tsx.
+  const path = '../src/renderer/src/components/CanvasPane.tsx'
+  ;({ CanvasPane } = (await import(/* @vite-ignore */ path)) as { CanvasPane: ComponentType<PaneProps> })
+})
 
 const doc: CanvasDoc = {
   id: 'c1',
