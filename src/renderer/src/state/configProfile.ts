@@ -315,15 +315,39 @@ export function reconcileConfigProfile(
     }
   }
 
+function redactProfileForStorage(profile: ConfigProfileDocument): ConfigProfileDocument {
+  const redactMap = (map: Record<string, ConfigProfileValue>) => {
+    const out: Record<string, ConfigProfileValue> = {}
+    for (const [k, v] of Object.entries(map)) {
+      out[k] = isSensitiveConfigKey(k) ? REDACTED_VALUE : v
+    }
+    return out
+  }
+  return {
+    ...profile,
+    defaults: redactMap(profile.defaults),
+    enforced: redactMap(profile.enforced)
+  }
+}
+
+function redactDiscrepancyForStorage(d: ConfigProfileDiscrepancy): ConfigProfileDiscrepancy {
+  if (!isSensitiveConfigKey(d.key)) return d
+  return {
+    ...d,
+    expected: REDACTED_VALUE,
+    actual: d.actual === null ? null : REDACTED_VALUE
+  }
+}
+
   const nextState: ConfigProfileScopeState = {
     appliedProfileId: profile.id,
     appliedProfileVersion: profile.version,
     appliedAt: isFirstApply || isVersionChange || appliedKeys.length > 0 ? nowSeconds : prev.appliedAt,
     lastCheckedAt: nowSeconds,
-    lastProfile: profile,
+    lastProfile: redactProfileForStorage(profile),
     appliedKeys,
     ignoredKeys,
-    discrepancies,
+    discrepancies: discrepancies.map(redactDiscrepancyForStorage),
     keptDefaultKeys
   }
   all[scope] = nextState
