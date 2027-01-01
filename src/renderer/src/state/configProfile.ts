@@ -604,7 +604,10 @@ export function buildDesktopConfigProfileCatalog(
     {
       key: 'app.take_over_chats',
       title: 'Take over chats automatically',
-      read: () => readBool('conduit.takeOverChatsAutomatically', false),
+      read: () => {
+        const raw = storage?.getItem('conduit.takeOverChatsAutomatically')
+        return raw === null || raw === undefined ? true : raw !== 'false'
+      },
       write: writeBool('conduit.takeOverChatsAutomatically')
     },
     {

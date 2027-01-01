@@ -42,6 +42,7 @@ describe('Configuration Profile reconciliation', () => {
   it('applies defaults and enforced settings on first onboarding and ignores unknown keys', () => {
     const storage = new MemoryStorage()
     storage.setItem('conduit.localLiveAgent', 'true')
+    storage.setItem('conduit.takeOverChatsAutomatically', 'false')
     const scope = configProfileScopeKey('https://alice.hermes.svc', 'default')
     const catalog = buildDesktopConfigProfileCatalog('default', storage)
 
@@ -187,6 +188,7 @@ describe('Configuration Profile reconciliation', () => {
           'voice.push_to_talk': true,
           'voice.continuous_conversation': false,
           'app.return_key_sends': false,
+          'app.take_over_chats': false,
           'voice.local.personality': true
         },
         enforced: {
@@ -200,6 +202,7 @@ describe('Configuration Profile reconciliation', () => {
     expect(storage.getItem('conduit.voice.pushToTalk')).toBe('on')
     expect(storage.getItem('conduit.voice.continuousConversation')).toBe('off')
     expect(storage.getItem('conduit.enterSends')).toBe('off')
+    expect(storage.getItem('conduit.takeOverChatsAutomatically')).toBe('false')
     expect(storage.getItem('conduit.localLivePersonality')).toBe('true')
     expect(outcome.ignoredKeys).toContain('voice.read_aloud_speed')
 
