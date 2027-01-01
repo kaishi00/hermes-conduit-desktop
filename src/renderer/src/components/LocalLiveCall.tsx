@@ -109,7 +109,7 @@ import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallB
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 import { applyCorrections } from '../state/dictationVocabulary'
-import { LocalLiveVideoSession, listVideoCameras, type LiveVideoSource, type VideoCameraDevice } from '../state/localLiveVideo'
+import { LocalLiveVideoSession, watchVideoSetting, listVideoCameras, type LiveVideoSource, type VideoCameraDevice } from '../state/localLiveVideo'
 import { CallPhotoRequestCard, CallVideoButton, CallVideoPreview } from './CallVideoControls'
 
 interface Props {
@@ -269,6 +269,8 @@ export function LocalLiveCall({
   const observedTurnsDone = useRef(turnsDone)
   const claimedTurnsDone = useRef(turnsDone)
   const videoSupportedRef = useRef(false)
+  const videoEpoch = useRef(0)
+  const unwatchVideo = useRef<(() => void) | null>(null)
   const [liveVideoSource, setLiveVideoSource] = useState<LiveVideoSource | null>(null)
   const [liveVideoStream, setLiveVideoStream] = useState<MediaStream | null>(null)
   const [liveVideoLabel, setLiveVideoLabel] = useState<string>('')
@@ -456,9 +458,26 @@ export function LocalLiveCall({
     source.onended = () => sources.current.delete(source)
   }
 
+  const applyVideo = (allowed: boolean) => {
+    if (allowed === videoSupportedRef.current) return
+    videoSupportedRef.current = allowed
+    setVideoSupported(allowed)
+    if (!allowed) {
+      ++videoEpoch.current
+      videoSession.current?.stop()
+      videoSession.current = null
+      if (!ended.current && ready.current) send({ ...videoStateFrame(false, 'camera'), revoked: true })
+    }
+  }
+
+  const disconnectVideo = () => {
+    unwatchVideo.current?.()
+    unwatchVideo.current = null
+    applyVideo(false)
+  }
+
   const teardown = () => {
-    videoSession.current?.stop()
-    videoSession.current = null
+    disconnectVideo()
     gap.current.cancel()
     leaving.current.cancel()
     save()
@@ -921,10 +940,12 @@ export function LocalLiveCall({
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
     setPhase('listening')
     deliverGap()
-    const activeVideoSource = videoSession.current?.active ? videoSession.current.currentSource : null
-    if (activeVideoSource && videoSupportedRef.current) {
-      send(videoStateFrame(true, activeVideoSource, videoSession.current?.currentLabel))
-    }
+    // No old camera or photo survives a reconnect. The new read restores
+    // only the button, never an active capture session.
+    unwatchVideo.current = watchVideoSetting(profile, async () => {
+      const path = dashboardProfilePath(`${STATUS_PATH}?video_only=true`, profile)
+      return localStatus(await gateway.http('GET', path, undefined, 3000), null).video
+    }, applyVideo)
     if (mutedRef.current) {
       send(audioStateFrame(true))
     }
@@ -1162,6 +1183,7 @@ export function LocalLiveCall({
       askTimer.current = undefined
       if (ready.current) {
         ready.current = false
+        disconnectVideo()
         responding.current = false
         stopPlayback()
         gate.current.replyEnded()
@@ -1198,10 +1220,7 @@ export function LocalLiveCall({
         context.current = ctx
         const statusBody = await gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, 30_000).catch(() => null)
         const parsedStatus = statusBody ? localStatus(statusBody, null) : null
-        if (parsedStatus?.video) {
-          videoSupportedRef.current = true
-          setVideoSupported(true)
-        }
+        if (over()) return
         if (localLiveAgent() || parsedStatus?.omniDirect) {
           // Agent mode when the host has a fast model or a speech server whose own model answers.
           // Direct-omni hosts have no separate speech server, so they always require conduit.agent.
@@ -1483,9 +1502,12 @@ export function LocalLiveCall({
 
   const startLiveVideo = (source: LiveVideoSource, deviceId?: string) => {
     setVideoError(null)
+    if (ended.current || !ready.current || !videoSupportedRef.current) return
+    const epoch = videoEpoch.current
     attemptingVideoSource.current = source
     videoSession.current ??= new LocalLiveVideoSession(
       (active, src, stream, label) => {
+        if (active && epoch !== videoEpoch.current) return
         setLiveVideoSource(active ? src : null)
         setLiveVideoStream(stream)
         setLiveVideoLabel(active ? (label ?? '') : '')
@@ -1494,10 +1516,10 @@ export function LocalLiveCall({
           setVideoError(null)
           if (src === 'camera') refreshVideoCameras()
         }
-        if (!ended.current && ready.current) send(videoStateFrame(active, src, label))
+        if (!ended.current && ready.current && epoch === videoEpoch.current) send(videoStateFrame(active, src, label))
       },
       (jpegB64, src) => {
-        if (!ended.current && ready.current && videoSupportedRef.current) {
+        if (!ended.current && ready.current && videoSupportedRef.current && epoch === videoEpoch.current) {
           send(videoDataFrame(jpegB64, src, false))
         }
       },
@@ -1516,6 +1538,7 @@ export function LocalLiveCall({
   /** Whether Hermes got the picture, and whether the call's model was sent it too. */
   const freezeAndSendSnapshot = async (prompt = FREEZE_SNAPSHOT_PROMPT): Promise<{ ok: boolean; seen: boolean }> => {
     setVideoError(null)
+    const epoch = videoEpoch.current
     const snap = videoSession.current?.captureHighResSnapshot()
     if (!snap || !onSendSnapshot) {
       if (!ended.current) setVideoError(t('Couldn’t send the snapshot.'))
@@ -1528,7 +1551,7 @@ export function LocalLiveCall({
         if (!ended.current) setVideoError(t('Couldn’t send the snapshot.'))
         return { ok: false, seen: false }
       }
-      const seen = !ended.current && ready.current && videoSupportedRef.current
+      const seen = !ended.current && ready.current && videoSupportedRef.current && epoch === videoEpoch.current
       if (seen) {
         send(videoDataFrame(snap.relayBase64, snap.source === 'screen' ? 'screenshot' : 'photo', true))
         if (agent.current) send(agentNote('[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]'))
@@ -1553,11 +1576,12 @@ export function LocalLiveCall({
       if (usedLiveVideo) {
         ;({ ok, seen } = await freezeAndSendSnapshot(prompt))
       } else {
+        const epoch = videoSupportedRef.current ? videoEpoch.current : null
         const shot = await window.conduit.screenshot().catch(() => null)
         if (shot && onSendSnapshot) {
           const relayFrame = videoSupportedRef.current ? await modelFrame(dataUrlBlob(shot)).catch(() => null) : null
           ok = await onSendSnapshot(shot, 'screenshot', prompt)
-          if (ok && relayFrame && !ended.current && ready.current && videoSupportedRef.current) {
+          if (ok && relayFrame && epoch === videoEpoch.current && !ended.current && ready.current && videoSupportedRef.current) {
             send(videoDataFrame(relayFrame, 'screenshot', true))
             seen = true
           }
