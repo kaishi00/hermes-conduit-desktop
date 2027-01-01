@@ -55,6 +55,8 @@ import { FilesPanel } from './components/FilesPanel'
 import { ColumnDivider } from './components/ColumnDivider'
 import { LastCallTrace } from './components/LastCallTrace'
 import { CrashReportBanner, DeviceReportsSetting } from './components/DeviceReports'
+import { ConfigProfileBanner } from './components/ConfigProfileBanner'
+import { useConfigProfile } from './state/useConfigProfile'
 import { UpdatesNotice, UpdatesSetting, useAppUpdate } from './components/UpdatesSetting'
 import { GlowContext, useGlowColors } from './components/GlowColors'
 import { useVoiceList, withVoice } from './state/voiceList'
@@ -423,7 +425,7 @@ import { ownerClient, type OwnerClient } from './state/guestReadiness'
 import { liveGuestShare } from './state/guestShare'
 import { GUESTS_CAPABILITY, isGuestPrivate, refreshGuestChats, useGuestChats, withGuestStarter, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
-import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
+import { connectLink, isConnectUrl, isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
 import { ChatRowsSetting } from './components/ChatRowsSetting'
@@ -468,7 +470,7 @@ export function App() {
     return off
   }, [])
 
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<boolean | string>(false)
   // Guest access (the main window only): Join as guest's text ('' for a blank card), the guest app over the full app
   // (Settings > Multiplayer > Shared with you), and the guest app's "Have your own Hermes?".
   const guestOwners = useGuestOwners()
@@ -635,7 +637,11 @@ export function App() {
       ) : editing ? (
         <SignIn editing={editing} onCancel={() => setEditing(null)} onDone={() => setEditing(null)} />
       ) : adding ? (
-        <SignIn onCancel={() => setAdding(false)} />
+        <SignIn
+          initialAddress={typeof adding === 'string' ? adding : undefined}
+          onCancel={() => setAdding(false)}
+          onDone={() => setAdding(false)}
+        />
       ) : repairing && status.phase !== 'open' ? (
         <SignIn
           key={repairing.url}
@@ -661,7 +667,7 @@ export function App() {
           <Shell
             key={status.url}
             status={status}
-            onAddHost={() => void switchEndingCall(null).then(ok => ok && setAdding(true))}
+            onAddHost={address => void switchEndingCall(null).then(ok => ok && setAdding(address || true))}
             onEditHost={host => void switchEndingCall(null).then(ok => ok && setEditing(host))}
             onRepair={onRepair}
             brand={brand}
@@ -743,7 +749,7 @@ function Shell({
   brand
 }: {
   status: ConnectionStatus
-  onAddHost: () => void
+  onAddHost: (initialAddress?: string) => void
   onEditHost: (host: HostSummary) => void
   onRepair: () => void
   /** The brand and Hermes switcher, at the top of the rail's island (Brand with `inRail`). */
@@ -1112,6 +1118,13 @@ function Shell({
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
         if (newChat) void openNewChatLink(newChat)
+        return
+      }
+      if (isConnectUrl(url)) {
+        const parsed = connectLink(url)
+        if (parsed) {
+          onAddHost(parsed.url)
+        }
         return
       }
       setLinkRequest({ url, at: Date.now() })
@@ -3381,6 +3394,7 @@ function Shell({
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
   const roomDrafts = useRoomDrafts(connected, status.url ?? '', roomInvites.capabilities)
+  const configProfile = useConfigProfile(connected, status.url ?? '', 'default', roomInvites.capabilities)
   const [newGroupOpen, setNewGroupOpen] = useState(false)
   const [openDraft, setOpenDraft] = useState<string | null>(null)
   const shownDraft = openDraft ? roomDrafts.drafts.find(d => d.id === openDraft) : undefined
@@ -5395,6 +5409,15 @@ function Shell({
         </div>
       ) : null}
       <CrashReportBanner />
+      <ConfigProfileBanner
+        state={configProfile.state}
+        dismissed={configProfile.dismissed}
+        onDismiss={configProfile.dismiss}
+        onReapplyDefaults={configProfile.reapplyDefaults}
+        onKeepDefaults={configProfile.keepDefaults}
+        onCheckNow={configProfile.checkNow}
+        checking={configProfile.checking}
+      />
       <div
         className={codeRoot ? 'body code-open' : 'body'}
         style={
@@ -6606,7 +6629,7 @@ function Settings({
   /** Settings > Appearance > Open on chose a page. */
   onOpensOn: (page: LaunchPage) => void
   status: ConnectionStatus
-  onAddHost: () => void
+  onAddHost: (initialAddress?: string) => void
   onEditHost: (host: HostSummary) => void
   bots: { name: string; title: string }[]
   /** Every bot, hidden ones too: Pulse can run in a hidden bot's profile, and its settings name it. */
@@ -7303,7 +7326,7 @@ function Settings({
                   </button>
                 </>
               ) : (
-                <button className="link add-host" onClick={onAddHost}>
+                <button className="link add-host" onClick={() => onAddHost()}>
                   {t('Add another Hermes…')}
                 </button>
               )}

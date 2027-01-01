@@ -58,6 +58,7 @@ function trackCopies<T>(target: string, pending: Promise<T>): Promise<T> {
  */
 export function SignIn({
   notice,
+  initialAddress,
   onCancel,
   editing,
   repairing,
@@ -65,6 +66,7 @@ export function SignIn({
   onJoinAsGuest
 }: {
   notice?: string
+  initialAddress?: string
   onCancel?: () => void
   /** Join as guest: someone else's shared bots, with no Hermes of one's own. */
   onJoinAsGuest?: () => void
@@ -72,7 +74,7 @@ export function SignIn({
   repairing?: boolean
   onDone?: () => void
 }) {
-  const [address, setAddress] = useState(editing?.url ?? '')
+  const [address, setAddress] = useState(editing?.url ?? initialAddress ?? '')
   const [url, setUrl] = useState<string | null>(null)
   const [methods, setMethods] = useState<SignInMethod[]>([])
   const [method, setMethod] = useState<SignInMethod>('password')
