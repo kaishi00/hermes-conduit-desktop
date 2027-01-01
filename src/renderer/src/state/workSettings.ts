@@ -19,6 +19,8 @@ export interface WatchBudget {
 export type WatchBudgetPreset = 'economy' | 'standard' | 'high'
 export type WatchBudgetChoice = WatchBudgetPreset | 'custom'
 
+export const AUTO_SEND_LIMITS = [4, 8, 16, 32] as const
+
 export const WATCH_BUDGET_LIMITS = {
   reads: { min: 1, max: 240 },
   wakeups: { min: 1, max: 120 }
@@ -109,6 +111,7 @@ export interface WorkSettings {
   quickStepsChoices: number[]
   coordination?: Coordination
   /** The bot's watch limits; undefined when the host is older or sent an invalid pair. */
+  autoSendLimit?: number
   watchBudget?: WatchBudget
   /** Undefined on a host that doesn't take one. */
   decision?: DecisionModel
@@ -237,6 +240,7 @@ export function parseWorkSettings(raw: unknown): WorkSettings {
     quickSteps: int(o.quick_steps),
     quickStepsChoices: (Array.isArray(o.quick_steps_choices) ? o.quick_steps_choices : []).filter((n): n is number => Number.isInteger(n) && (n as number) > 0),
     coordination: ['off', 'ask', 'auto'].includes(coordination) ? (coordination as Coordination) : undefined,
+    autoSendLimit: AUTO_SEND_LIMITS.find(limit => limit === o.auto_send_limit),
     watchBudget: parseWatchBudget(o.watch_budget) ?? undefined,
     decision: parseDecisionModel(o),
     managedWork: o.managed_work === 'on' ? true : o.managed_work === 'off' ? false : undefined,

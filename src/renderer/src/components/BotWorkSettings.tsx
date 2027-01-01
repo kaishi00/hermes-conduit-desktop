@@ -10,6 +10,7 @@ import { WORK, noteWorkLimits, workPath } from '../state/work'
 import { dashboardHost } from '../state/dashboardProfile'
 import {
   WATCH_BUDGET_LIMITS,
+  AUTO_SEND_LIMITS,
   WATCH_BUDGET_PRESETS,
   approvalsCaption,
   coordinationCaption,
@@ -117,11 +118,15 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
     const before = settings
     // Keep the committed pair visible until confirmed. In particular, don't
     // overwrite a custom draft on a failed save: Apply must be retryable.
-    if (!shown.watchBudget) setSettings({ ...settings, ...shown })
+    if (!shown.watchBudget && shown.autoSendLimit === undefined) setSettings({ ...settings, ...shown })
     setSaving(true)
     setSaveError(false)
     try {
       const saved = parseWorkSettings(await http('POST', path, change))
+      if (shown.autoSendLimit !== undefined && saved.autoSendLimit !== shown.autoSendLimit) {
+        setSaveError(true)
+        return false
+      }
       const expected = shown.watchBudget
       if (expected && (saved.watchBudget?.reads !== expected.reads || saved.watchBudget.wakeups !== expected.wakeups)) {
         setSaveError(true)
@@ -344,6 +349,23 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
               keyInTheOpen={readableOnTheWay(pageHost)}
               onSwitch={next => save({ impact_route: next ? 'on' : 'off' }, { decision: { ...settings.decision!, on: next } })}
             />
+          ) : null}
+          {settings.coordination !== 'off' && settings.autoSendLimit !== undefined ? (
+            <>
+              <div className="pset-row">
+                <span>{t('Automatic Updates per Hour')}</span>
+                <Select
+                  className="language-select"
+                  aria-label={t('Automatic Updates per Hour')}
+                  value={settings.autoSendLimit}
+                  disabled={saving}
+                  onChange={picked => void save({ auto_send_limit: Number(picked) }, { autoSendLimit: Number(picked) })}
+                >
+                  {AUTO_SEND_LIMITS.map(limit => <option key={limit} value={limit}>{String(limit)}</option>)}
+                </Select>
+              </div>
+              <p className="meta">{t('Each workstream can receive this many automatic updates in any hour (default: 8). Your messages don’t count. Higher limits can use more tokens and let loops run longer.')}</p>
+            </>
           ) : null}
           {settings.coordination !== 'off' && watchBudget ? (
             <>

@@ -156,14 +156,72 @@ function serve(rows: Record<string, Json>, options: { legacy?: boolean; stale?: 
       throw new Error('network down')
     }
     const change = body && typeof body === 'object' ? (body as Json) : {}
+    if (!state.legacy && !state.stale && 'auto_send_limit' in change) row.auto_send_limit = change.auto_send_limit
     if (!state.legacy && !state.stale && 'watch_budget' in change) row.watch_budget = clone(change.watch_budget)
     if ('coordination' in change) row.coordination = change.coordination
     if ('managed_work' in change) row.managed_work = change.managed_work
     const answer = clone(row)
     if (state.legacy) delete answer.watch_budget
+    if (state.legacy) delete answer.auto_send_limit
     return answer
   })
 }
+
+describe('Edit Bot > Work > Coordination automatic updates', () => {
+  const label = 'Automatic Updates per Hour'
+  it('saves only this bot’s limit, and reopens with the saved choice', async () => {
+    const row = baseSettings({ auto_send_limit: 8 })
+    serve({ [`${HOST_A}|worker`]: row })
+    const page = await render()
+    expect(page.container.textContent).toContain('let loops run longer')
+    for (const limit of [16, 32, 8, 4]) {
+      await choose(label, String(limit))
+      expect(posts().at(-1)?.body).toEqual({ auto_send_limit: limit })
+      expect(trigger(label)?.textContent).toContain(String(limit))
+    }
+    await page.dispose()
+    await render()
+    expect(trigger(label)?.textContent).toContain('4')
+    await choose('Watch Budget', 'High')
+    expect(posts().at(-1)?.body).toEqual({ watch_budget: { reads: 120, wakeups: 48 } })
+  })
+
+  it('hides unsupported limits and rolls back unconfirmed edits for retry', async () => {
+    for (const value of [undefined, '8', 8.5, 24, true]) {
+      serve({ [`${HOST_A}|worker`]: baseSettings({ auto_send_limit: value }) })
+      const page = await render()
+      expect(trigger(label)).toBeUndefined()
+      await page.dispose()
+    }
+    for (const options of [{ stale: true }, { legacy: true }, { failNext: true }]) {
+      const row = baseSettings({ auto_send_limit: 8 })
+      serve({ [`${HOST_A}|worker`]: row }, options)
+      const page = await render()
+      await choose(label, '16')
+      expect(page.container.textContent).toContain('Couldn’t save that change. Try again.')
+      expect(trigger(label)?.textContent).toContain('8')
+      serve({ [`${HOST_A}|worker`]: row })
+      await choose(label, '16')
+      expect(trigger(label)?.textContent).toContain('16')
+      await page.dispose()
+    }
+  })
+
+  it('ignores a delayed confirmation after switching bots', async () => {
+    let done!: (value: Json) => void
+    const late = new Promise<Json>(resolve => { done = resolve })
+    httpMock.mockImplementation(async (method: string, path: string) => method === 'POST'
+      ? late : baseSettings({ auto_send_limit: profileOf(path) === 'worker' ? 8 : 4 }))
+    const first = await render()
+    await choose(label, '32')
+    const Form = await Component()
+    await act(async () => {
+      first.root.render(createElement(Form as never, { bot: 'beta', botName: 'Beta', providers: null, host: HOST_B } as never))
+    })
+    await act(async () => { done(baseSettings({ auto_send_limit: 32 })); await settle() })
+    expect(trigger(label)?.textContent).toContain('4')
+  })
+})
 
 describe('Edit Bot > Work > Coordination watch budget', () => {
   it('saves presets as the exact full pair and leaves unrelated saves without it', async () => {
