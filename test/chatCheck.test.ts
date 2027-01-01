@@ -327,6 +327,44 @@ describe('the reads of an open chat', () => {
     hook.unmount()
   })
 
+  it.each(['before', 'after', 'accepted'])('keeps a send across a failed reconnect: %s the read', async order => {
+    const hook = await open()
+    const bridge = (window as unknown as { conduit: { rpcOutcome: (method: string) => Promise<Answer> } }).conduit
+    const rpc = bridge.rpcOutcome
+    let answer!: (result: Answer) => void
+    bridge.rpcOutcome = method => {
+      if (method !== 'prompt.submit') return rpc(method)
+      sent.push(method)
+      return new Promise(resolve => (answer = resolve))
+    }
+    act(() => void hook.result().send('Still here'))
+    await wait(10)
+    expect(texts(hook)).toEqual(['Write the report', 'Still here'])
+    hook.rerender({ id: 's1', connected: false })
+    let failOpen!: (result: Answer) => void
+    resume = () => new Promise(resolve => (failOpen = resolve))
+    hook.rerender({ id: 's1', connected: true })
+    await wait(10)
+    if (order === 'before') {
+      answer(lost)
+      await wait(10)
+    }
+    failOpen({ ok: false, code: 5001, error: 'storage_unavailable' })
+    await wait(300)
+    if (order !== 'before') {
+      answer(order === 'accepted' ? { ok: true, result: { status: 'queued' } } : lost)
+      await wait(10)
+    }
+    expect(texts(hook)).toEqual(['Write the report', 'Still here', ...(order === 'accepted' ? [] : ['Not sent: socket hang up'])])
+    expect(hook.result().check.get()).toBe('failed')
+    resume = async () => chat([first, second])
+    act(() => hook.result().checkAgain())
+    await wait(300)
+    expect(hook.result().chat.liveId).toBe('live-1')
+    expect(sent.filter(method => method === 'prompt.submit')).toHaveLength(1)
+    hook.unmount()
+  })
+
   it('counts an open as a check only once the chat has rows on screen', async () => {
     let answer: (a: Answer) => void = () => {}
     resume = () => new Promise(resolve => (answer = resolve))

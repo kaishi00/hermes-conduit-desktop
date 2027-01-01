@@ -516,6 +516,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** The open ended in Hermes' answer that the chat isn't there (its runtime and row are gone). */
   const [chatGone, setChatGone] = useState(false)
   const liveId = useRef<string | null>(null)
+  // A pending bubble can either be waiting for its submit receipt or, after
+  // acceptance, for a message.start the disconnected socket may never see.
+  const submitting = useRef(new Set<string>())
   /** Tool ids a completed history read could not settle, kept per chat for this window. */
   const readFailed = useRef(new Map<string, Set<string>>())
   const skippedIds = (key: string) => readFailed.current.get(key) ?? NO_IDS
@@ -639,6 +642,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const openFailed = useCallback((id: string, e: unknown) => {
     if (refusedByHermes(e)) {
       check.reset()
+      readFailed.current.delete(id)
       dispatch({ type: 'reset', state: emptyTranscript })
       if (copyWithdrawn(e)) void forgetSavedTranscript(id, profile, host)
     } else if (transcriptRef.current.items.length) check.fail()
@@ -850,7 +854,18 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         opening = false
         // Only Hermes' own refusal takes the chat off screen: a read the connection lost leaves the copy up.
         keepLateCopy = !refusedByHermes(e)
-        if (keepLateCopy) draw((standing && standIn(standing)) ?? emptyTranscript)
+        if (keepLateCopy && onScreen) {
+          // Use today's rows, not the snapshot at reconnect: a submit may
+          // have failed meanwhile. Keep its bubble for the keyed failure
+          // notice, but don't carry a stale stream or queue into Retry.
+          const current = transcriptRef.current
+          const items = current.items.map(item => {
+            if (item.kind === 'user' && item.pending && !submitting.current.has(item.key)) return { ...item, pending: false }
+            if ((item.kind === 'assistant' || item.kind === 'thinking') && item.streaming) return { ...item, streaming: false }
+            return item
+          })
+          draw({ running: false, items, plan: current.plan })
+        } else if (keepLateCopy) draw((standing && standIn(standing)) ?? emptyTranscript)
         openFailed(storedId, e)
       })
       .finally(() => {
@@ -1486,6 +1501,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         queueRef.current.some(row => row.status === 'started' || row.starting)
       // Hermes' receipt says `queued` for every send; only one into a running turn, or behind a turn a restart cut off, waits.
       let joinsRunningTurn = hadInFlightTurn || lostRows(queueRef.current).length > 0
+      submitting.current.add(key)
       dispatch({ type: 'pending', text: trimmed, attachments: shown, key })
       let sid = liveId.current
       let held: string[] = []
@@ -1700,6 +1716,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           // The Webapp's queue took it behind the running turn: it waits in the dock until its turn starts.
           // `hermes dashboard` forwards a send into a turn the gateway runs to the gateway's queue: it waits
           // there too, where the plugin's reads keep it (liveWork.ts).
+          // The receipt came after a failed reconnect. With no live
+          // subscription there's no start to settle a pending or held row.
+          // The next successful read supplies the authoritative queue.
+          if (!liveId.current && check.failed() && transcriptRef.current.items.some(item => item.key === key)) {
+            dispatch({ type: 'corrected', key, steer: false })
+            return
+          }
           const forwarded = !sessionAuthority && receipt?.forwarded === true
           if ((forwarded || (sessionAuthority && joinsRunningTurn)) && receipt?.status === 'queued' && typeof receipt.admission_id === 'string' && receipt.admission_id) {
             const admission = receipt.admission_id
@@ -1799,6 +1822,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (sid && held.length) await releaseHeldImages(sendRpc, sid, profile, held)
         dispatch({ type: 'failed', error: e instanceof Error ? e.message : String(e), key })
         return false
+      } finally {
+        submitting.current.delete(key)
       }
     },
     [profile, sessionAuthority, openSettled, sessionFor, takeOverChat, respondConnection, sendRpc, sendHttp, host]
