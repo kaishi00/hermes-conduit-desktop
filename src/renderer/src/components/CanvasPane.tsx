@@ -448,18 +448,19 @@ export function CanvasPane({ workspace, onAsk, running, onMessage }: {
       ) : null}
       {doc && <div className="canvas-tools">
         <div className="canvas-modes" role="group" aria-label={t('Canvas tools')}>
-          <button className="canvas-action" title={t('Select or move a box. Drag empty space to pan.')}
+          <button className="canvas-action" title={t('Use [ and ] to select a box and Shift + arrows to move it. Drag empty space to pan.')}
             aria-pressed={tool === 'select'} onClick={() => pick('select')}><Icon name="canvasPointer" />{t('Select')}</button>
-          {workspace.drawing && <button className="canvas-action" aria-pressed={draw}
-            onClick={() => pick(draw ? 'select' : 'draw')}><Icon name="canvasPen" />{t('Draw')}</button>}
-          <button className="canvas-action canvas-laser" aria-pressed={tool === 'laser'} title={t('Point at a box or connection for Hermes')}
-            onClick={() => pick(tool === 'laser' ? 'select' : 'laser')}><Icon name="canvasLaser" />{t('Laser')}</button>
           {workspace.drawing && <>
-            <input hidden ref={picker} type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
-              const file = event.target.files?.[0]
-              if (file) void workspace.insertImage(file, portrait)
-              event.target.value = ''
-            }} />
+            <button className="canvas-action" aria-pressed={draw}
+              onClick={() => pick(draw ? 'select' : 'draw')}><Icon name="canvasPen" />{t('Draw')}</button>
+            <button className="canvas-action canvas-laser" aria-pressed={tool === 'laser'} title={t('Point at a box or connection for Hermes')}
+              onClick={() => pick(tool === 'laser' ? 'select' : 'laser')}><Icon name="canvasLaser" />{t('Laser')}</button>
+            <input hidden ref={picker} type="file" aria-label={portrait ? t('Portrait') : t('Insert image')}
+              accept="image/png,image/jpeg,image/webp" onChange={event => {
+                const file = event.target.files?.[0]
+                if (file) void workspace.insertImage(file, portrait)
+                event.target.value = ''
+              }} />
             <button className="canvas-action" title={portrait ? t('Portrait') : t('Insert image')} onClick={() => picker.current?.click()}><Icon name="image" />{portrait ? t('Portrait') : t('Image')}</button>
           </>}
         </div>
@@ -494,7 +495,7 @@ export function CanvasPane({ workspace, onAsk, running, onMessage }: {
       </div>}
       <div className="canvas-board">
         {state.settling && <div aria-hidden="true" className="canvas-countdown" style={{ animationDuration: INK_SETTLE_MS + 'ms' }} key={state.settling} />}
-        <div className="canvas-stage" aria-keyshortcuts="[ ]" ref={stage} />
+        <div className="canvas-stage" aria-keyshortcuts="[ ] Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight" ref={stage} />
         {doc && node && tool === 'select' && !mode && editGoal !== undefined &&
           <form className="canvas-selection canvas-enrich" onSubmit={e => { e.preventDefault(); void ask(true, editGoal) }}>
             <label>{t('What should Hermes add?')}

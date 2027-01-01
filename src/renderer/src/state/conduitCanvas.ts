@@ -99,16 +99,6 @@ export interface CanvasDoc {
   updated_at: number
 }
 
-const CANVAS_DIRECTIVE_RE = /(?:^|(?<=\s))::canvas\{\s*id="([a-z0-9][a-z0-9_-]{1,63})"\s*\}/g
-
-export function parseCanvasDirectives(text: string): string[] {
-  const ids: string[] = []
-  for (const match of text.matchAll(CANVAS_DIRECTIVE_RE)) {
-    if (match[1]) ids.push(match[1])
-  }
-  return ids
-}
-
 export function canvasLink(value: string) {
   if (/^#[1-9][0-9]*$/.test(value)) {
     const id = Number(value.slice(1))
@@ -133,7 +123,7 @@ export function canvasToolDeclaration(): PhoneTool {
   }
 }
 
-export function withCallCanvas(reads: PhoneReads, enabled = true): PhoneReads {
+export function withCallCanvas(reads: PhoneReads, enabled: boolean): PhoneReads {
   if (!enabled) return reads
   return {
     ...reads,

@@ -87598,20 +87598,20 @@
     "zh-Hans": "即将保存…",
     "zh-Hant": "即將儲存…"
   },
-  "Select or move a box. Drag empty space to pan.": {
-    "de": "Box auswählen oder verschieben. Leere Fläche ziehen, um die Ansicht zu verschieben.",
-    "es": "Selecciona o mueve una caja. Arrastra el espacio vacío para desplazarte.",
-    "fr": "Sélectionnez ou déplacez une boîte. Faites glisser l'espace vide pour panoramiquer.",
-    "id": "Pilih atau pindahkan kotak. Seret ruang kosong untuk menggeser.",
-    "it": "Seleziona o sposta un riquadro. Trascina lo spazio vuoto per spostarti.",
-    "ja": "ボックスを選択または移動します。空白をドラッグしてパンします。",
-    "ko": "상자를 선택하거나 이동하세요. 빈 공간을 드래그하여 화면을 이동하세요.",
-    "pl": "Zaznacz lub przesuń pole. Przeciągnij pusty obszar, aby przesunąć widok.",
-    "pt-BR": "Selecione ou mova uma caixa. Arraste o espaço vazio para deslocar.",
-    "ru": "Выберите или переместите блок. Перетаскивайте пустое место для панорамирования.",
-    "tr": "Bir kutuyu seçin veya taşıyın. Kaydırmak için boş alanı sürükleyin.",
-    "zh-Hans": "选择或移动方框。拖拽空白处可平移。",
-    "zh-Hant": "選取或移動方塊。拖曳空白處以平移。"
+  "Use [ and ] to select a box and Shift + arrows to move it. Drag empty space to pan.": {
+    "de": "Mit [ und ] ein Feld auswählen und mit Umschalt + Pfeiltasten verschieben. Zum Schwenken auf der freien Fläche ziehen.",
+    "es": "Usa [ y ] para seleccionar una caja y Mayús + flechas para moverla. Arrastra el espacio vacío para desplazarte.",
+    "fr": "Sélectionnez une boîte avec [ et ] et déplacez-la avec Maj + les flèches. Faites glisser l’espace vide pour déplacer la vue.",
+    "id": "Gunakan [ dan ] untuk memilih kotak dan Shift + tombol panah untuk memindahkannya. Seret ruang kosong untuk menggeser tampilan.",
+    "it": "Usa [ e ] per selezionare un riquadro e Maiusc + frecce per spostarlo. Trascina lo spazio vuoto per spostare la vista.",
+    "ja": "[ と ] でボックスを選択し、Shift + 矢印キーで移動します。空白部分をドラッグして表示範囲を移動します。",
+    "ko": "[ 및 ] 키로 상자를 선택하고 Shift + 방향키로 이동하세요. 빈 공간을 드래그하면 화면이 이동합니다.",
+    "pl": "Wybierz pole klawiszami [ i ] i przesuń je za pomocą Shift + strzałek. Przeciągnij puste miejsce, aby przesunąć widok.",
+    "pt-BR": "Use [ e ] para selecionar uma caixa e Shift + setas para movê-la. Arraste o espaço vazio para deslocar a visualização.",
+    "ru": "Выберите блок клавишами [ и ] и перемещайте его с помощью Shift + стрелок. Перетаскивайте пустое место для панорамирования.",
+    "tr": "Bir kutuyu seçmek için [ ve ] tuşlarını, taşımak için Shift + ok tuşlarını kullanın. Görünümü kaydırmak için boş alanı sürükleyin.",
+    "zh-Hans": "按 [ 和 ] 选择方框，按 Shift + 方向键移动方框。拖动空白处可平移视图。",
+    "zh-Hant": "按 [ 和 ] 選取方塊，按 Shift + 方向鍵移動方塊。拖曳空白處可平移視圖。"
   },
   "Selected": {
     "de": "Ausgewählt",

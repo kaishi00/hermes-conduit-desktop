@@ -5,7 +5,6 @@ import {
   CanvasWorkspace,
   CONDUIT_CANVAS_TOOL_NAME,
   callCanvasBlock,
-  parseCanvasDirectives,
   withCallCanvas,
   workCallCanvas
 } from '../src/renderer/src/state/conduitCanvas'
@@ -22,9 +21,8 @@ describe('Conduit Canvas (Desktop)', () => {
     expect(callCanvasBlock()).toContain(CONDUIT_CANVAS_TOOL_NAME)
   })
 
-  it('parses ::canvas directives from chat messages', () => {
-    const ids = parseCanvasDirectives('Here is the diagram:\n::canvas{id="farm-net-a1b2c3d4"}\nLet me know.')
-    expect(ids).toEqual(['farm-net-a1b2c3d4'])
+  it('leaves phone reads alone when the call has no canvas capability', () => {
+    expect(withCallCanvas(NO_PHONE_READS, false)).toBe(NO_PHONE_READS)
   })
 
   it('restores stringified ops and camera args from Local Live tool calls', async () => {

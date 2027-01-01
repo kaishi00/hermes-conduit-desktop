@@ -164,6 +164,13 @@ describe('CanvasPane failures', () => {
 })
 
 describe('Canvas editing keeps the selected document and chat', () => {
+  it.each([false, true])('offers the laser only with view reporting (drawing=%s)', async supported => {
+    vi.spyOn(gateway, 'http').mockResolvedValue({ ok: true })
+    workspace.drawing = supported
+    await draw()
+    expect(!!host.querySelector('.canvas-laser')).toBe(supported)
+  })
+
   it.each(['open','read','commit','snapshot','restore'])('does not %s after an ink save fails', async action => {
     const http = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('offline'))
     workspace.stroke([[5,5],[8,9]], 2)
@@ -277,6 +284,7 @@ describe('Canvas editing keeps the selected document and chat', () => {
 })
 
 it('zooms smoothly from a very wide fitted Canvas', () => {
+  Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 500 } })
   const controller = runtime.mount(host)
   try {
     controller.update({ nodes: [{ id: 'a', pin: { x: 0, y: 0 } }, { id: 'b', pin: { x: 9500, y: 0 } }] })
@@ -286,8 +294,47 @@ it('zooms smoothly from a very wide fitted Canvas', () => {
     expect(fitted).toBeLessThan(0.15)
     controller.applyCamera({ mode: 'step', factor: 1.2 })
     expect(scale()).toBeCloseTo(fitted * 1.2, 5)
+    const x = () => Number((host.firstElementChild as HTMLElement).style.transform.match(/translate\(([-\d.]+)px/)?.[1])
+    const before = x()
     host.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }))
     expect(scale()).toBeCloseTo(fitted * 1.2 / 1.15, 5)
+    expect(x()).toBeCloseTo(400 - (400 - before) / 1.15, 5)
+  } finally {
+    controller.destroy()
+  }
+})
+
+it('keeps a pan or pinch steady across new graph bounds and changes of fingers', () => {
+  const controller = runtime.mount(host)
+  const update = (x: number) => controller.update({ id: 'a', nodes: [{ id: 'n', pin: { x, y: 0 } }] })
+  const transform = () => (host.firstElementChild as HTMLElement).style.transform
+  const pointer = (type: string, pointerId: number, clientX: number) =>
+    host.dispatchEvent(new PointerEvent(type, { pointerId, clientX, button: 0, bubbles: true }))
+  try {
+    update(0)
+    pointer('pointerdown', 1, 10)
+    pointer('pointermove', 1, 40)
+    const panned = transform()
+    update(-100)
+    const shifted = transform()
+    expect(shifted).not.toBe(panned)
+    pointer('pointermove', 1, 40)
+    expect(transform()).toBe(shifted)
+    pointer('pointerdown', 2, 140)
+    pointer('pointermove', 2, 165)
+    const pinched = transform()
+    update(-200)
+    const adjusted = transform()
+    expect(adjusted).not.toBe(pinched)
+    pointer('pointermove', 2, 165)
+    expect(transform()).toBe(adjusted)
+    pointer('pointerdown', 3, 450)
+    pointer('pointerup', 1, 40)
+    pointer('pointermove', 3, 450)
+    expect(transform()).toBe(adjusted)
+    pointer('pointerup', 3, 450)
+    pointer('pointermove', 2, 195)
+    expect(transform()).not.toBe(adjusted)
   } finally {
     controller.destroy()
   }
