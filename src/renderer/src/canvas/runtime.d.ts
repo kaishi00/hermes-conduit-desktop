@@ -11,7 +11,25 @@ export interface CanvasLayoutResult {
   bounds: CanvasLayoutBox
 }
 
+export type CanvasTool = 'select' | 'draw' | 'laser'
+export type CanvasTarget = { kind: 'node' | 'edge'; id: string }
+
+export interface CanvasView {
+  laser?: CanvasTarget | null
+  width: number
+  height: number
+  x: number
+  y: number
+  zoom: number
+  fit: boolean
+}
+
 export interface CanvasController {
+  setTool: (tool: CanvasTool) => void
+  setMultiple: (enabled: boolean) => void
+  clearTarget: () => void
+  removeSelection: () => void
+  setDrawing: (enabled: boolean) => void
   update: (doc: unknown) => void
   applyCamera: (camera: Record<string, unknown>) => void
   exportSvg: () => string
@@ -20,6 +38,7 @@ export interface CanvasController {
 }
 
 export interface ConduitCanvasRuntimeAPI {
+  nodeColors: (node: unknown, light?: boolean) => { fill: string; stroke: string; text: string; muted: string }
   measureNode: (node: unknown) => { w: number; h: number; shape: string }
   toElkGraph: (doc: unknown) => Record<string, unknown>
   computeLayout: (doc: unknown) => CanvasLayoutResult
@@ -28,8 +47,13 @@ export interface ConduitCanvasRuntimeAPI {
     container: HTMLElement,
     options?: {
       light?: boolean
-      onPin?: (id: string, x: number, y: number) => void
-      onSelect?: (id: string) => void
+      onPin?: (id: string, x: number, y: number, rev: number) => void
+      onView?: (view: CanvasView) => void
+      onStrokeStart?: () => void
+      onStroke?: (points: [number, number][], width: number) => void
+      onSelect?: (id: string | null, selection: string[]) => void
+      onLaser?: (target: CanvasTarget | null) => void
+      onRemove?: (id: string, rev: number) => void
     }
   ) => CanvasController
 }

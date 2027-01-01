@@ -3,9 +3,11 @@ import { act, createElement, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '../src/renderer/src/gateway'
-import { $activeCanvasDoc, $activeCanvasId, $canvasOpen, resetCanvasState, type CanvasDoc } from '../src/renderer/src/state/conduitCanvas'
+import { CanvasWorkspace, type CanvasDoc } from '../src/renderer/src/state/conduitCanvas'
 
-type PaneProps = { profile?: string; onClose?: () => void }
+type PaneProps = { workspace: CanvasWorkspace; onAsk: () => Promise<boolean>; running: boolean; onMessage: (id:number) => void }
+let workspace: CanvasWorkspace
+const onMessage = vi.fn()
 let CanvasPane: ComponentType<PaneProps>
 
 beforeAll(async () => {
@@ -38,7 +40,8 @@ let root: Root | null = null
 
 beforeEach(() => {
   vi.restoreAllMocks()
-  resetCanvasState()
+  workspace = new CanvasWorkspace('host', undefined, 's1', async () => 's1')
+  workspace.state.set({open:true,doc})
   host = document.createElement('div')
   document.body.appendChild(host)
 })
@@ -47,20 +50,17 @@ afterEach(() => {
   act(() => root?.unmount())
   root = null
   host.remove()
-  resetCanvasState()
+
   vi.useRealTimers()
 })
 
 const draw = async () => {
   root = createRoot(host)
-  await act(async () => root!.render(createElement(CanvasPane)))
+  await act(async () => root!.render(createElement(CanvasPane, {workspace, onAsk: async () => true, running:false, onMessage})))
 }
 
 describe('CanvasPane failures', () => {
   it('catches a failed canvas poll, alerts once, and aborts the request when the pane closes', async () => {
-    $activeCanvasId.set('c1')
-    $activeCanvasDoc.set(doc)
-    $canvasOpen.set(true)
     const spy = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('gateway down'))
     vi.useFakeTimers()
     await draw()
@@ -68,7 +68,7 @@ describe('CanvasPane failures', () => {
       await vi.advanceTimersByTimeAsync(1300)
     })
     expect(spy).toHaveBeenCalledTimes(1)
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Sync paused. Retrying…')
     // The next failing tick keeps the one alert instead of stacking another.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1300)
@@ -83,9 +83,6 @@ describe('CanvasPane failures', () => {
   })
 
   it('keeps one poll in flight while the first request is still running', async () => {
-    $activeCanvasId.set('c1')
-    $activeCanvasDoc.set(doc)
-    $canvasOpen.set(true)
     let release: (() => void) | null = null
     const spy = vi.spyOn(gateway, 'http').mockImplementation(
       () =>
@@ -104,16 +101,14 @@ describe('CanvasPane failures', () => {
       release?.()
       await Promise.resolve()
     })
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: HTTP 409')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Sync paused. Retrying…')
   })
 
   it('shows an alert when a snapshot request fails instead of rejecting unhandled', async () => {
-    $activeCanvasId.set('c1')
-    $activeCanvasDoc.set(doc)
-    $canvasOpen.set(true)
     vi.spyOn(gateway, 'http').mockRejectedValue(new Error('HTTP 409'))
     await draw()
-    const snapshot = [...host.querySelectorAll('button')].find(button => button.textContent === 'Snapshot')!
+    await act(async () => host.querySelector<HTMLButtonElement>('button.canvas-save')!.click())
+    const snapshot = host.querySelector<HTMLButtonElement>('button[type=submit]')!
     await act(async () => {
       snapshot.click()
       await new Promise(done => setTimeout(done, 0))
@@ -122,23 +117,20 @@ describe('CanvasPane failures', () => {
   })
 
   it('clears a sync failure when the pane closes and does not show it again on reopen', async () => {
-    $activeCanvasId.set('c1')
-    $activeCanvasDoc.set(doc)
-    $canvasOpen.set(true)
     const spy = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('gateway down'))
     vi.useFakeTimers()
     await draw()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1300)
     })
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Sync paused. Retrying…')
     await act(async () => {
-      $canvasOpen.set(false)
+      workspace.close(); root!.render(null)
     })
     expect(host.innerHTML).toBe('')
     spy.mockResolvedValue({ ok: true, canvas: doc })
     await act(async () => {
-      $canvasOpen.set(true)
+      workspace.state.set({open:true,doc});root!.render(createElement(CanvasPane, {workspace, onAsk:async () => true, running:false, onMessage}))
     })
     expect(host.querySelector('[role="alert"]')).toBeNull()
     await act(async () => {
@@ -148,17 +140,15 @@ describe('CanvasPane failures', () => {
   })
 
   it('shows the sync failure again once a transient action error has cleared', async () => {
-    $activeCanvasId.set('c1')
-    $activeCanvasDoc.set(doc)
-    $canvasOpen.set(true)
     vi.spyOn(gateway, 'http').mockRejectedValue(new Error('gateway down'))
     vi.useFakeTimers()
     await draw()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1300)
     })
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
-    const snapshot = [...host.querySelectorAll('button')].find(button => button.textContent === 'Snapshot')!
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Sync paused. Retrying…')
+    await act(async () => host.querySelector<HTMLButtonElement>('button.canvas-save')!.click())
+    const snapshot = host.querySelector<HTMLButtonElement>('button[type=submit]')!
     await act(async () => {
       snapshot.click()
       await Promise.resolve()
@@ -168,6 +158,119 @@ describe('CanvasPane failures', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000)
     })
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Sync paused. Retrying…')
+  })
+})
+
+describe('Canvas editing keeps the selected document and chat', () => {
+  it.each(['open','read','commit','snapshot','restore'])('does not %s after an ink save fails', async action => {
+    const http = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('offline'))
+    workspace.stroke([[5,5],[8,9]], 2)
+    const result = await workspace.act({action, canvas_id: ['snapshot','restore'].includes(action) ? doc.id : 'other'})
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(http.mock.calls[0][1]).toContain('/c1/commit')
+    expect(result.status).toBe('error')
+    expect(workspace.state.get().ink).toHaveLength(1)
+    expect(workspace.state.get().doc?.id).toBe('c1')
+    expect(workspace.state.get().inkId).toBe('c1')
+  })
+
+  it('keeps failed ink available on returning to a chat without a call', async () => {
+    const {renderHook} = await import('./hookHarness')
+    const path = '../src/renderer/src/components/CanvasPane.tsx'
+    const {useCanvas} = await import(/* @vite-ignore */ path)
+    const scope = {host:'h',id:'s1',running:false,connected:false,turnsDone:0,ensure:async () => 's1'}
+    const hook = renderHook((s: typeof scope) => useCanvas(s).workspace as CanvasWorkspace,scope)
+    try {
+      const original = hook.result()
+      act(() => original.state.set({open:true,doc,inkId:doc.id,ink:[{id:'ink',label:''}]}))
+      hook.rerender({...scope,id:'other'})
+      expect(hook.result().state.get().ink).toBeUndefined()
+      hook.rerender(scope)
+      expect(hook.result()).toBe(original)
+      expect(original.state.get().ink).toHaveLength(1)
+    } finally { hook.unmount() }
+  })
+
+  it('drops a snapshot form when the active diagram changes', async () => {
+    await draw()
+    await act(async () => host.querySelector<HTMLButtonElement>('button.canvas-save')!.click())
+    expect(host.querySelector('form')).toBeTruthy()
+    await act(async () => workspace.state.set({open:true,doc:{...doc,id:'c2'}}))
+    expect(host.querySelector('form')).toBeNull()
+  })
+
+  it('keeps a fresh open distinct from resume and forwards the poll signal', async () => {
+    const http = vi.spyOn(gateway,'http').mockResolvedValue({ok:true,canvas:doc})
+    const abort = new AbortController()
+    await workspace.poll(abort.signal)
+    expect(http.mock.calls[0][4]).toBe(abort.signal)
+    await workspace.act({action:'open'},'live')
+    expect(http.mock.calls[1][2]).not.toHaveProperty('canvas_id')
+    await workspace.act({action:'open',canvas_id:'c1'},'live')
+    expect(http.mock.calls[2][2]).toMatchObject({canvas_id:'c1'})
+  })
+
+  it('keeps a late voice result in its own workspace without reopening on hangup', async () => {
+    vi.spyOn(gateway,'http').mockResolvedValue({ok:true,canvas:doc,path:'preview'})
+    const call = new CanvasWorkspace('host',undefined,'s1',async () => 's1',async () => 'data:image/png;base64,AA==')
+    call.beginCall()
+    const operation = call.act({action:'open'},'live')
+    await call.endCall()
+    expect((await operation).status).toBe('ok')
+    expect(call.state.get().open).toBe(false)
+    expect(call.inCall).toBe(false)
+  })
+
+  it('refuses an offscreen draft and retains its workspace after a normal send claims it', async () => {
+    const {renderHook} = await import('./hookHarness')
+    const path = '../src/renderer/src/components/CanvasPane.tsx'
+    const {useCanvas} = await import(/* @vite-ignore */ path)
+    const ensure = vi.fn(async () => 'wrong-chat')
+    const scope = {host:'h',id:null as string|null,chatKey:'draft-1',draft:1,running:false,connected:false,turnsDone:0,ensure}
+    const hook = renderHook((s: typeof scope) => useCanvas(s).workspace as CanvasWorkspace,scope)
+    try {
+      const original = hook.result()
+      original.beginCall()
+      hook.rerender({...scope,id:'other',chatKey:'other'})
+      expect((await original.act({action:'open'},'live')).status).toBe('error')
+      expect(ensure).not.toHaveBeenCalled()
+      hook.rerender({...scope,id:'claimed'})
+      expect(hook.result()).toBe(original)
+      expect(original.sessionId).toBe('claimed')
+    } finally { hook.unmount() }
+  })
+
+  it('opens sources only on request, resolves message IDs and saves a link without replacing the note', async () => {
+    onMessage.mockClear()
+    const linked = (link:string) => ({...doc,nodes:[{...doc.nodes[0],info:{note:'existing',link}}]})
+    workspace.state.set({open:true,doc:linked('#131')})
+    const http = vi.spyOn(gateway,'http').mockResolvedValue({ok:true,canvas:linked('https://en.wikipedia.org/wiki/Justin_Trudeau')})
+    await draw()
+    const stage = host.querySelector('.canvas-stage')!
+    // happy-dom stops parsing SVG at the embedded stylesheet on an update.
+    const html = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!
+    Object.defineProperty(stage.firstElementChild!, 'innerHTML', {
+      set(value: string) { html.set!.call(this, value.replace(/<style>.*?<\/style>/s, '')) }
+    })
+    await act(async () => { stage.dispatchEvent(new KeyboardEvent('keydown',{key:']',bubbles:true})) })
+    const button = (label:string) => [...host.querySelectorAll('button')].find(b => b.textContent?.trim()===label)!
+    expect(onMessage).not.toHaveBeenCalled()
+    await act(async () => button('Message #131').click())
+    expect(onMessage).toHaveBeenCalledWith(131)
+    await act(async () => button('Link').click())
+    const input = host.querySelector<HTMLInputElement>('.canvas-link input')!
+    const type = async (value:string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    const submit = host.querySelector<HTMLButtonElement>('.canvas-link button[type=submit]')!
+    await type('javascript:bad')
+    expect(submit.disabled).toBe(true)
+    await type('https://en.wikipedia.org/wiki/Justin_Trudeau')
+    await act(async () => submit.click())
+    expect(http.mock.calls[0][2]).toMatchObject({ops:[{op:'patch_info',id:'gw',info:{link:'https://en.wikipedia.org/wiki/Justin_Trudeau'}}]})
+    expect(host.querySelector('a')?.href).toBe('https://en.wikipedia.org/wiki/Justin_Trudeau')
+    expect(host.querySelector('.canvas-detail')?.textContent).toBe('existing')
   })
 })

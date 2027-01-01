@@ -36,6 +36,7 @@ import { GeminiLiveCall } from './GeminiLiveCall'
 import { GrokLiveCall } from './GrokLiveCall'
 import { LocalLiveCall } from './LocalLiveCall'
 import { VoiceCall } from './VoiceCall'
+import type { CanvasWorkspace } from '../state/conduitCanvas'
 import type { CallBrief } from '../state/callBrief'
 
 const NO_ITEMS: TranscriptItem[] = []
@@ -50,6 +51,7 @@ const turnsOf = (items: TranscriptItem[]) =>
   )
 
 export interface ChatCallOptions {
+  canvas?: CanvasWorkspace
   /** The chat's profile and stored id (null for a new chat, which a call's first message makes). */
   profile: string | undefined
   chatId: string | null
@@ -895,6 +897,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
       <GrokLiveCall key={callMode} {...live} />
     ) : calling && callMode === 'local' ? (
       <LocalLiveCall
+        canvas={options.canvas}
         key={callMode}
         {...live}
         liveId={side ? sideData?.liveId ?? null : liveId}

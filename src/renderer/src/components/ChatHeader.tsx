@@ -52,6 +52,7 @@ export function ChatHeader({
   newWindow,
   browser,
   screen,
+  canvas,
   bench,
   panel,
   pin,
@@ -75,6 +76,7 @@ export function ChatHeader({
   /** The bot's browser: beside the chat or in its own window, as Settings › Browser & this computer picks. */
   browser?: HeaderButton
   screen?: HeaderButton
+  canvas?: HeaderButton
   /** The workbench's toggle, on a chat with a folder. */
   bench?: HeaderButton
   /** The side panel's toggle, with its work dot. */
@@ -88,7 +90,7 @@ export function ChatHeader({
 }) {
   const more = useHeaderMenu()
   const [headRef, width] = useElementWidth<HTMLDivElement>()
-  const fold = headerFold(width)
+  const fold = headerFold(canvas && width !== null ? width - 82 : width)
   // Folded, the buttons that don't fit come first in the menu, each as its own line;
   // a disabled one is left out, as a menu line can't be greyed.
   const foldLine = (key: string, button: HeaderButton | undefined): HeaderMenuItem | null =>
@@ -97,7 +99,7 @@ export function ChatHeader({
   const menuHasWindow = !!menu?.some(line => line.key === 'window')
   const folded: HeaderMenuItem[] =
     fold === 'folded'
-      ? [foldLine('fold-window', menuHasWindow ? undefined : newWindow), foldLine('fold-browser', browser), foldLine('fold-screen', screen), foldLine('fold-bench', bench)].filter(
+      ? [foldLine('fold-window', menuHasWindow ? undefined : newWindow), foldLine('fold-browser', browser), foldLine('fold-screen', screen), foldLine('fold-canvas', canvas), foldLine('fold-bench', bench)].filter(
           (item): item is HeaderMenuItem => item !== null
         )
       : []
@@ -202,6 +204,11 @@ export function ChatHeader({
         {screen && shows(screen) ? (
           <button className={`chat-head-toggle${screen.on ? ' on' : ''}`} aria-label={screen.label} aria-pressed={!!screen.on} title={screen.title ?? screen.label} onClick={screen.onClick}>
             <Icon name="screen" />
+          </button>
+        ) : null}
+        {canvas && shows(canvas) ? (
+          <button data-canvas-toggle className={`chat-head-toggle canvas-toggle${canvas.on ? ' on' : ''}`} aria-label={canvas.label} aria-pressed={!!canvas.on} title={canvas.label} onClick={canvas.onClick}>
+            <Icon name="canvas" /><span>{t('Canvas')}</span>
           </button>
         ) : null}
         {bench && shows(bench) ? (

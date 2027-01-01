@@ -1,3 +1,4 @@
+import { CanvasPane, useCanvas } from './CanvasPane'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '@shared/i18n'
 import type { ChatWindowRequest, ConnectionStatus, DockedCallStart } from '@shared/ipc'
@@ -254,6 +255,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     error,
     chatGone,
     send,
+    sessionFor,
     stop,
     command,
     notice,
@@ -467,11 +469,21 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   // The header's Browser button, beside the chat or in its own window (desktop issue 1155).
   const browserOpens = useBrowserOpens()
   // A docked chat's browser opens beside it too: the main window says where the frame sits (desktop#1088).
+  const canvas = useCanvas({
+    liveId: chat.liveId,
+    host, profile, connected: connected && !embedded, id: chatId, running, turnsDone,
+    ensure: async () => {
+      const made = await sessionFor()
+      if (!made.storedId) throw new Error('Open a saved chat before editing a canvas.')
+      return made.storedId
+    }
+  })
+  useEffect(() => { if (canvas.open) setPanelOpen(null) }, [canvas.open])
   const openTab = useCallback((tab: PanelTab | null) => {
-    if (tab) lastTab.current = tab
+    if (tab) { canvas.workspace.close(); lastTab.current = tab }
     setPanelOpen(tab)
     writeBotPanelTab(panelBot, tab)
-  }, [panelBot])
+  }, [panelBot, canvas.workspace])
   const togglePanel = () => openTab(shownTab ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]!)
   const togglePanelRef = useRef(togglePanel)
   togglePanelRef.current = togglePanel
@@ -570,6 +582,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const calls = docked || callWindow
   const endCallRef = useRef<() => void>(() => undefined)
   const chatCall = useChatCall({
+    canvas: canvas.workspace,
     profile,
     chatId,
     liveId: chat.liveId,
@@ -1240,6 +1253,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 ? undefined
                 : { text: botTitle }
           }
+          canvas={canvas.button}
           call={calls ? chatCall.header : undefined}
           newWindow={
             docked && windowId
@@ -1480,7 +1494,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
             writeWidth(BROWSER_COLUMN, width)
           }}
         />
-      ) : shownTab ? (
+      ) : shownTab || (canvas.open && !embedded) ? (
         <ColumnDivider
           label={t('Side panel width')}
           bounds={PANEL_COLUMN}
@@ -1494,6 +1508,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           }}
         />
       ) : null}
+      {canvas.open && !embedded ? <CanvasPane onMessage={message => { if (chatId) showInChat(chatId, message) }} workspace={canvas.workspace} onAsk={cardSend} running={running || drafting || !connected} /> : null}
       {shownTab === 'chat' && chatId ? (
         <ArtifactsPanel
           profile={profile}

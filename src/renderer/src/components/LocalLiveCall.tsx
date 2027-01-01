@@ -106,8 +106,7 @@ import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardP
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
-import { CONDUIT_CANVAS_TOOL_NAME, callCanvasBlock, resetCanvasState, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
-import { CanvasPane } from './CanvasPane'
+import { CONDUIT_CANVAS_TOOL_NAME, type CanvasWorkspace, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 import { applyCorrections } from '../state/dictationVocabulary'
@@ -115,6 +114,7 @@ import { LocalLiveVideoSession, listVideoCameras, type LiveVideoSource, type Vid
 import { CallPhotoRequestCard, CallVideoButton, CallVideoPreview } from './CallVideoControls'
 
 interface Props {
+  canvas?: CanvasWorkspace
   profile?: string
   /** The chat's saved session, which keeps the call's transcript when it ends. */
   chatId?: string | null
@@ -214,6 +214,7 @@ interface Follow {
  * hands Conduit each turn the server asks for.
  */
 export function LocalLiveCall({
+  canvas: chatCanvas,
   profile,
   chatId,
   liveId,
@@ -411,6 +412,8 @@ export function LocalLiveCall({
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
   const resumed = useRef(resume)
+  // A call can continue while the user reads a different chat.
+  const canvas = useRef(chatCanvas).current
   const saved = useRef(false)
   // What the user said is saved with their corrections made (issue 4858).
   const keep = (role: CallTurn['role'], text: string) =>
@@ -418,6 +421,7 @@ export function LocalLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
+    void canvas?.endCall()
     // A reply still arriving when the call ends is saved as what was heard of it.
     keep('assistant', reply.current.ended())
     void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
@@ -426,6 +430,12 @@ export function LocalLiveCall({
   const send = (message: Record<string, unknown>) => {
     if (socket.current) window.conduit.liveSend(socket.current, JSON.stringify(message))
   }
+
+  useEffect(() => canvas?.laserNote.listen(note => {
+    if (ready.current && !ended.current && agent.current) {
+      send(agentNote(note ?? '[Canvas laser cleared. Quiet context only.]'))
+    }
+  }), [canvas])
 
   const playing = () => (context.current ? context.current.currentTime < playUntil.current : false)
 
@@ -474,8 +484,6 @@ export function LocalLiveCall({
     stopPlayback()
     void context.current?.close().catch(() => undefined)
     context.current = null
-    // The canvas pane belonged to this call: the next call starts with none.
-    resetCanvasState()
   }
 
   const fail = (message: string) => {
@@ -723,7 +731,8 @@ export function LocalLiveCall({
         answer(event.id, event.name, { status: 'ending' })
         return endCall()
       case CONDUIT_CANVAS_TOOL_NAME: {
-        void workCallCanvas(event.args, { profile, sessionId: chatId ?? liveId ?? null }).then(
+        if (!canvas?.supported) return answer(event.id, event.name, UNKNOWN_TOOL)
+        void workCallCanvas(event.args, canvas).then(
           result => !ended.current && answer(event.id, event.name, result, true)
         )
         return
@@ -926,6 +935,8 @@ export function LocalLiveCall({
     attempt.current = 0
     if (ready.current) return
     ready.current = true
+    const laser = canvas?.laserNote.get()
+    if (agent.current && laser) send(agentNote(laser))
     window.clearTimeout(askTimer.current)
     askTimer.current = undefined
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
@@ -1111,6 +1122,7 @@ export function LocalLiveCall({
     ending.current = false
     // The first run's teardown saved its empty call: the real call saves again when it ends.
     saved.current = false
+    canvas?.beginCall()
     let gone = false
     const over = () => gone || ended.current
     let readyTimer = 0
@@ -1223,12 +1235,14 @@ export function LocalLiveCall({
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
             const [asked, phoneReads, browser] = await Promise.all([askedQuestionsForCall(profile), loadPhoneReads(profile, 'local-live'), loadCallBrowser()])
             browserRef.current = browser
-            phoneRef.current = withCallCanvas(withCallBrowser(phoneReads, browser), true)
+            const diagram = await canvas?.instructions()
+            if (over()) return
+            phoneRef.current = withCallCanvas(withCallBrowser(phoneReads, browser), !!diagram)
             setAgentMode(true)
             agentWith.current = {
               lookups: AGENT_LOOKUPS,
               announces: false,
-              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone) + callCanvasBlock(),
+              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone) + (diagram ?? ''),
               language: language(),
               persona,
               asked: asked + (brief ? briefBlock(brief, false) : ''),
@@ -1641,13 +1655,6 @@ export function LocalLiveCall({
           onFreeze={onSendSnapshot ? () => void freezeAndSendSnapshot() : undefined}
           freezing={freezingSnapshot}
           onStop={stopLiveVideo}
-        />
-        <CanvasPane
-          profile={profile}
-          onClose={() => {
-            if (muteButtonRef.current && !muteButtonRef.current.disabled) muteButtonRef.current.focus()
-            else document.querySelector<HTMLButtonElement>('.voice-call-round.end')?.focus()
-          }}
         />
         <CallLines lines={lines} />
         <div className="voice-call-buttons">
