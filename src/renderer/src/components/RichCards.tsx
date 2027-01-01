@@ -1,9 +1,10 @@
 import { useContext, useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
-import { drawnImage, list, number, strings, text, type Card } from '../state/boards'
+import { drawnImage, hostImage, list, number, strings, text, type Card } from '../state/boards'
 import { mapsDirections, mapsPlace, weatherCondition } from '../state/richCards'
-import { PictureProfile } from './Picture'
+import { Icon } from './icons'
+import { GatewayPicture, PictureProfile } from './Picture'
 
 /**
  * The card kinds the phone draws that this app drew as their Markdown until desktop issue 1397 (a chat asked for every
@@ -123,7 +124,8 @@ export function MediaCard({ card }: { card: Card }) {
     <div className="shown-media">
       {list(card.media).map((item, index) => {
         const url = text(item.url)
-        if (!drawnImage(url)) return null
+        const hostPath = item.kind === 'image' ? hostImage(url) : null
+        if (!hostPath && !drawnImage(url)) return null
         const title = text(item.title) || (MEDIA_KINDS[text(item.kind)] ?? MEDIA_KINDS.image!)()
         const by = text(item.by)
         const caption = text(item.caption)
@@ -139,7 +141,29 @@ export function MediaCard({ card }: { card: Card }) {
             {caption ? <span className="meta">{caption}</span> : null}
           </div>
         )
-        if (item.kind === 'image')
+        if (item.kind === 'image') {
+          if (hostPath) {
+            const name = caption || title || hostPath.split(/[\\/]/).pop()!
+            const waiting = (
+              <span className="shown-composed-image waiting" role="img" aria-label={caption || title || undefined}>
+                <Icon name="image" />
+              </span>
+            )
+            const picture = <GatewayPicture path={hostPath} name={name} fallback={waiting} />
+            const page = webPage(item.page)
+            return (
+              <figure key={index}>
+                {page ? (
+                  <a href={page} target="_blank" rel="noreferrer">
+                    {picture}
+                  </a>
+                ) : (
+                  picture
+                )}
+                {item.title || caption || by ? words : null}
+              </figure>
+            )
+          }
           return (
             <figure key={index}>
               <a href={webPage(item.page) ?? url} target="_blank" rel="noreferrer">
@@ -148,10 +172,16 @@ export function MediaCard({ card }: { card: Card }) {
               {item.title || caption || by ? words : null}
             </figure>
           )
+        }
         const artwork = text(item.artwork)
+        const artworkPath = hostImage(artwork)
         return (
           <div key={index} className="shown-media-row">
-            {drawnImage(artwork) ? <img src={artwork} alt="" referrerPolicy="no-referrer" /> : null}
+            {artworkPath ? (
+              <GatewayPicture path={artworkPath} name={title} fallback={null} />
+            ) : drawnImage(artwork) ? (
+              <img src={artwork} alt="" referrerPolicy="no-referrer" />
+            ) : null}
             {words}
             {item.kind === 'video' ? (
               <a className="secondary-link" href={webPage(item.page) ?? url} target="_blank" rel="noreferrer">
