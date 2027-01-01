@@ -33,7 +33,7 @@ export function WindowBar({ window: w, language, now = Date.now() }: { window: Q
 export function Quota({ quota, language, now = Date.now() }: { quota: ProviderQuota; language?: string; now?: number }) {
   const shown = liveQuota(quota, now)
   const accounts = shown.accounts.filter(account => !(account.agedOut && account.windows.length === 0))
-  if (!shown.limit && shown.windows.length === 0 && accounts.length === 0) return null
+  if (!shown.limit && shown.windows.length === 0 && accounts.length === 0 && shown.details.length === 0) return null
   return (
     <div className="usage-quota">
       <strong className="usage-quota-title">
@@ -55,6 +55,11 @@ export function Quota({ quota, language, now = Date.now() }: { quota: ProviderQu
       ) : null}
       {shown.windows.map(w => (
         <WindowBar key={w.label} window={w} language={language} now={now} />
+      ))}
+      {shown.details.map(line => (
+        <div className="meta usage-detail" key={line}>
+          {line}
+        </div>
       ))}
       {accounts.map((account, index) => {
         const state = accountStateText(account, language)

@@ -176,6 +176,7 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
 
   const cost = report ? reportCost(report) : 0
   const estimate = report ? reportCostIsEstimate(report) : false
+  const quotaCards = quotas ? quotas.filter(quota => quotaSummary(quota, quotaNow) || quota.details.length > 0) : []
 
   return (
     <div className="pset usage">
@@ -269,10 +270,10 @@ export function UsagePage({ bots, profile: initialProfile, onBack }: Props) {
         <PageLoading />
       )}
 
-      {quotas && quotas.some(quota => quotaSummary(quota, quotaNow)) ? (
+      {quotaCards.length ? (
         <section className="pset-section">
           <h2>{t('Provider quota')}</h2>
-          {quotas.filter(quota => quotaSummary(quota, quotaNow)).map(quota => (
+          {quotaCards.map(quota => (
             <Quota key={quota.slug} quota={quota} language={language} now={quotaNow} />
           ))}
           <p className="meta">

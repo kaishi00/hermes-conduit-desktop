@@ -193,6 +193,8 @@ export interface ProviderQuota {
   windows: QuotaWindow[]
   accounts: QuotaAccount[]
   limit: RateLimit | null
+  /** Non-window lines Hermes reports for the provider, such as credit balances. */
+  details: string[]
 }
 
 export const windowFraction = (w: QuotaWindow) => Math.min(Math.max(w.usedPercent / 100, 0), 1)
@@ -230,6 +232,25 @@ function limit(value: unknown): RateLimit | null {
 
 const STATES: AccountState[] = ['ready', 'limited', 'unknown', 'unavailable']
 
+/** One line's length and the count kept: a provider's details are a summary, not a log. */
+const DETAIL_CHARS = 200
+const DETAIL_LINES = 10
+
+/** A provider row's non-window detail lines: strings only, trimmed, no repeats. */
+function details(value: unknown): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of Array.isArray(value) ? value : []) {
+    if (typeof item !== 'string') continue
+    const line = item.trim().slice(0, DETAIL_CHARS).trim()
+    if (!line || seen.has(line)) continue
+    seen.add(line)
+    out.push(line)
+    if (out.length >= DETAIL_LINES) break
+  }
+  return out
+}
+
 /** One model.options provider row's quota, or null when it reports none. */
 export function quotaFromRow(row: Row): ProviderQuota | null {
   const slugValue = [row.slug, row.id, row.name].find(v => typeof v === 'string' && v.trim()) as string | undefined
@@ -253,9 +274,10 @@ export function quotaFromRow(row: Row): ProviderQuota | null {
   })
   const own = windows(usage.windows)
   const rateLimit = limit(row.limit)
-  if (!own.length && !accounts.length && !rateLimit) return null
+  const lines = details(usage.details)
+  if (!own.length && !accounts.length && !rateLimit && !lines.length) return null
   const name = typeof row.name === 'string' ? row.name.trim() : ''
-  return { slug, title: name || slug, windows: own, accounts, limit: rateLimit }
+  return { slug, title: name || slug, windows: own, accounts, limit: rateLimit, details: lines }
 }
 
 /** What a provider's row in a model list says of its quota: 0 through 1 left of its tightest window, or null when limited. */
@@ -309,7 +331,8 @@ export function liveQuota(quota: ProviderQuota, now = Date.now()): ProviderQuota
     ...quota,
     windows: quota.windows.filter(window => stillAhead(window.resetsAt, now)),
     accounts: quota.accounts.map(account => liveAccount(account, now)),
-    limit: liveLimit(quota.limit, now)
+    limit: liveLimit(quota.limit, now),
+    details: quota.details ?? []
   }
 }
 

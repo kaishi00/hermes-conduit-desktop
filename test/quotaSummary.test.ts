@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { accountStateText, liveQuota, providerQuotaLine, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
+import { accountStateText, liveQuota, parseQuotas, providerQuotaLine, quotaFromRow, quotaLine, quotaSummary, type ProviderQuota } from '../src/renderer/src/state/usage'
 
-const quota = (over: Partial<ProviderQuota>): ProviderQuota => ({ slug: 'p', title: 'P', windows: [], accounts: [], limit: null, ...over })
+const quota = (over: Partial<ProviderQuota>): ProviderQuota => ({ slug: 'p', title: 'P', windows: [], accounts: [], limit: null, details: [], ...over })
 const NOW = Date.parse('2026-11-20T12:00:00Z')
 
 describe("a model list's provider quota", () => {
@@ -86,5 +86,65 @@ describe("a model list's provider quota", () => {
     const aged = liveQuota(quota({ accounts: [{ id: 'a', label: 'Work', state: 'limited', windows: [], resetsAt: past }] }), NOW).accounts[0]!
     expect(accountStateText(aged, 'en')).toBeNull()
     expect(accountStateText({ id: 'b', label: '', state: 'unknown', windows: [] }, 'en')).toBe('Not reported yet')
+  })
+})
+
+describe('provider quota details', () => {
+  it("reads a row's usage.details, trimming them and dropping empty, non-string and repeated lines", () => {
+    const parsed = quotaFromRow({
+      slug: 'vercel-ai-gateway',
+      name: 'Vercel AI Gateway',
+      usage: {
+        details: ['  AI Gateway credits: $4.60  ', '', '   ', 42, null, { line: 'x' }, ['nested'], 'AI Gateway credits: $4.60', 'Top-ups: $10.00']
+      }
+    })
+    expect(parsed).toEqual({
+      slug: 'vercel-ai-gateway',
+      title: 'Vercel AI Gateway',
+      windows: [],
+      accounts: [],
+      limit: null,
+      details: ['AI Gateway credits: $4.60', 'Top-ups: $10.00']
+    })
+    // Details aren't a quota window: a provider reporting only them has no summary.
+    expect(quotaSummary(parsed!, NOW)).toBeNull()
+  })
+
+  it('keeps a provider that reports only details, and one that reports details beside windows', () => {
+    const quotas = parseQuotas({
+      providers: [
+        { slug: 'vercel-ai-gateway', name: 'Vercel AI Gateway', usage: { details: ['AI Gateway credits: $4.60'] } },
+        {
+          slug: 'openai-codex',
+          name: 'ChatGPT',
+          usage: { windows: [{ label: 'Weekly', used_percent: 4 }], details: ['Credits: $2.00'] }
+        },
+        { slug: 'plain', name: 'Plain' },
+        { slug: 'empty', name: 'Empty', usage: { details: ['', '   ', 7] } }
+      ]
+    })
+    expect(quotas.map(q => q.slug)).toEqual(['vercel-ai-gateway', 'openai-codex'])
+    expect(quotas[0]!.details).toEqual(['AI Gateway credits: $4.60'])
+    expect(quotas[1]!.details).toEqual(['Credits: $2.00'])
+    expect(quotas[1]!.windows.map(w => w.label)).toEqual(['Weekly'])
+  })
+
+  it('caps each detail line at 200 characters and keeps at most ten', () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`)
+    expect(quotaFromRow({ slug: 'many', usage: { details: lines } })?.details).toEqual(lines.slice(0, 10))
+    expect(quotaFromRow({ slug: 'long', usage: { details: [`  ${'x'.repeat(250)}  `] } })?.details).toEqual(['x'.repeat(200)])
+  })
+
+  it('gives a row without details an empty list, and liveQuota keeps the details', () => {
+    const plain = quotaFromRow({ slug: 'plain', usage: { windows: [{ label: 'Weekly', used_percent: 4 }] } })!
+    expect(plain.details).toEqual([])
+    const described = quota({
+      windows: [{ label: 'Session', usedPercent: 100, modelScoped: false, resetsAt: NOW - 1 }],
+      details: ['AI Gateway credits: $4.60', 'Top-ups: $10.00']
+    })
+    const live = liveQuota(described, NOW)
+    expect(live.windows).toEqual([])
+    expect(live.details).toEqual(['AI Gateway credits: $4.60', 'Top-ups: $10.00'])
+    expect(quotaSummary(described, NOW)).toBeNull()
   })
 })
