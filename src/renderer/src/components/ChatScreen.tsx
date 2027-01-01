@@ -1126,7 +1126,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
   // One shared control for both the pop-out's header Category › menu and its Manage Categories sheet.
   const chatCategories = useChatCategories(host, menuActive, categoriesHttp)
-  const placement = usePanelPlacement()
+  const placement = usePanelPlacement(!embedded && !request.studio)
   const headerMenu = useWindowChatMenu({
     id: storedId,
     profile,
@@ -1573,7 +1573,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       ) : shownTab === 'browser' && browserBot ? (
         <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => openTab(null)} />
       ) : null}
-      {!embedded && !request.studio ? placement.divider : null}
+      {placement.divider}
     </div>
   )
 }

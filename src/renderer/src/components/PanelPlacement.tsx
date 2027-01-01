@@ -17,8 +17,8 @@ function readAbove() {
 
 /** Each window starts with the last layout picked on this device. Changing it
  * doesn't remount either the chat or the panel, including the native browser. */
-export function usePanelPlacement() {
-  const [above, setAbove] = useState(readAbove)
+export function usePanelPlacement(enabled = true) {
+  const [above, setAbove] = useState(() => enabled && readAbove())
   function toggle() {
     setAbove(!above)
     try {
@@ -33,7 +33,7 @@ export function usePanelPlacement() {
       { key: 'panel-placement', label: above ? t('Show panels beside chat') : t('Show panels above chat'), onClick: toggle },
       ...(items ?? [])
     ],
-    divider: above ? <PanelHeight /> : null
+    divider: enabled && above ? <PanelHeight /> : null
   }
 }
 
@@ -45,11 +45,14 @@ function PanelHeight() {
   // The host can have a title bar or a connection banner. Measure the
   // remaining space, keeping room for the chat's header and composer.
   useLayoutEffect(() => {
-    const host = holder.current!.parentElement!
-    const measure = () => setRoom(Math.max(1, host.clientHeight - 10))
+    const line = holder.current!
+    const host = line.parentElement!
+    const measure = () => setRoom(Math.max(1, host.clientHeight - line.offsetHeight))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(host)
+    // The row disappears when the last panel closes, even if the window stays the same size.
+    observer.observe(line)
     return () => observer.disconnect()
   }, [])
   const min = Math.max(1, Math.min(180, Math.floor(room * 0.4)))

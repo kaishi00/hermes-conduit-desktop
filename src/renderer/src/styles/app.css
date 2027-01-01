@@ -19013,7 +19013,8 @@ main.docked-pulse.pulse-page {
  * them under the caption buttons, and with nothing beside the chat its
  * header stops short of them (3 × 46 px, and a gap).
  */
-[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
+/* A panel in its own row stays under the drag region. Its reported height includes the whole panel. */
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section:not(:has(> .panel-height)) > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
@@ -24515,7 +24516,7 @@ html[data-window='voice'][data-platform='linux'] .voice-strip {
 :is(.chats-section, .chat-window-page):has(> .panel-height):has(> .panel-motion > :is(.ws-panel, .bench), > .ws-panel) {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
-  grid-template-rows: var(--panel-height, 50%) 10px minmax(0, 1fr);
+  grid-template-rows: var(--panel-height, 50%) auto minmax(0, 1fr);
 
   > .list-keeper > * {
     grid-column: 1;
@@ -24552,6 +24553,7 @@ html[data-window='voice'][data-platform='linux'] .voice-strip {
 
   > .panel-height {
     display: block;
+    height: 10px;
     grid-area: 2 / 3;
   }
 }
