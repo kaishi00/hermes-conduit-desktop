@@ -8,7 +8,7 @@
 import { atom } from 'nanostores'
 import { gateway } from '../gateway'
 import { dashboardProfilePath } from './dashboardProfile'
-import type { PhoneReads, PhoneTool } from './phoneReads'
+import { restoredArgs, type PhoneReads, type PhoneTool } from './phoneReads'
 import canvasSchema from '../canvas/canvas-schema.json'
 
 export const CANVAS_CAPABILITY = 'canvas-v1'
@@ -215,9 +215,14 @@ export async function uploadCanvasRaster(canvasId: string, pngDataUrl: string, p
  * and returns the tool result JSON for the model.
  */
 export async function workCallCanvas(
-  args: Record<string, unknown>,
+  rawArgs: Record<string, unknown>,
   ctx: { profile?: string; sessionId?: string | null }
 ): Promise<Record<string, string>> {
+  const stringArgs: Record<string, string> = {}
+  for (const [k, v] of Object.entries(rawArgs ?? {})) {
+    stringArgs[k] = typeof v === 'string' ? v : JSON.stringify(v)
+  }
+  const args = restoredArgs(stringArgs, canvasSchema.tool.parameters as Record<string, unknown>)
   const action = String(args.action ?? '').trim().toLowerCase()
   const cid = String(args.canvas_id ?? $activeCanvasId.get() ?? '').trim()
   try {
@@ -327,6 +332,22 @@ export async function workCallCanvas(
         return { status: 'ok', result: JSON.stringify({ canvas_id: cid, rev: res.rev }) }
       }
       return { status: 'error', error: `Canvas ${action} failed.` }
+    }
+
+    if (action === 'export') {
+      const fmt = String(args.export_as ?? 'svg').trim().toLowerCase()
+      if (fmt === 'svg') {
+        const svg = await gateway.http('GET', profilePath(`/${encodeURIComponent(cid)}/svg`, ctx.profile))
+        return { status: 'ok', result: JSON.stringify({ canvas_id: cid, format: 'svg', bytes: typeof svg === 'string' ? svg.length : 0 }) }
+      }
+      return {
+        status: 'ok',
+        result: JSON.stringify({
+          canvas_id: cid,
+          format: fmt,
+          hint: 'Use the Save PNG button on the Canvas pane or ask Hermes to run conduit_canvas export for Live Page / Live Card.'
+        })
+      }
     }
 
     return { status: 'error', error: `Unsupported canvas action '${action}'.` }

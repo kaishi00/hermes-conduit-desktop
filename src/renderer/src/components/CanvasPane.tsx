@@ -41,6 +41,7 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const ctrlRef = useRef<CanvasController | null>(null)
+  const lastAppliedKeyRef = useRef<string | null>(null)
   const [statusNote, setStatusNote] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,17 +56,23 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
     })
     ctrlRef.current = ctrl
     const current = $activeCanvasDoc.get()
-    if (current) ctrl.update(current)
+    if (current) {
+      ctrl.update(current)
+      lastAppliedKeyRef.current = `${current.id}:${current.rev}`
+    }
     return () => {
       ctrl.destroy()
       ctrlRef.current = null
+      lastAppliedKeyRef.current = null
     }
   }, [open, profile])
 
   useEffect(() => {
-    if (open && doc && ctrlRef.current) {
-      ctrlRef.current.update(doc)
-    }
+    if (!open || !doc || !ctrlRef.current) return
+    const key = `${doc.id}:${doc.rev}`
+    if (lastAppliedKeyRef.current === key) return
+    lastAppliedKeyRef.current = key
+    ctrlRef.current.update(doc)
   }, [open, doc])
 
   // Keep canvas synced with concurrent Hermes commits while panel is visible
@@ -100,8 +107,8 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
 
   const handleSnapshot = async () => {
     const name = `snap-rev-${doc.rev}`
-    await saveCanvasSnapshot(doc.id, name, profile)
-    setStatusNote(`Bookmarked ${name}`)
+    const saved = await saveCanvasSnapshot(doc.id, name, profile)
+    setStatusNote(saved ? `Bookmarked ${name}` : 'Snapshot failed')
     window.setTimeout(() => setStatusNote(null), 2200)
   }
 
