@@ -42,7 +42,7 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const ctrlRef = useRef<CanvasController | null>(null)
   const lastAppliedKeyRef = useRef<string | null>(null)
-  const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [statusNote, setStatusNote] = useState<{ text: string; error?: boolean } | null>(null)
 
   useEffect(() => {
     if (!open || !stageRef.current) return
@@ -97,10 +97,10 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
     try {
       const png = await ctrlRef.current.exportPng(2)
       const res = await uploadCanvasRaster(doc.id, png, profile)
-      setStatusNote(res ? `Saved PNG (${Math.round(res.bytes / 1024)} KB)` : 'Raster upload failed')
+      setStatusNote(res ? { text: `Saved PNG (${Math.round(res.bytes / 1024)} KB)` } : { text: 'Raster upload failed', error: true })
       window.setTimeout(() => setStatusNote(null), 2600)
     } catch {
-      setStatusNote('Could not rasterize canvas')
+      setStatusNote({ text: 'Could not rasterize canvas', error: true })
       window.setTimeout(() => setStatusNote(null), 2600)
     }
   }
@@ -108,7 +108,7 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
   const handleSnapshot = async () => {
     const name = `snap-rev-${doc.rev}`
     const saved = await saveCanvasSnapshot(doc.id, name, profile)
-    setStatusNote(saved ? `Bookmarked ${name}` : 'Snapshot failed')
+    setStatusNote(saved ? { text: `Bookmarked ${name}` } : { text: 'Snapshot failed', error: true })
     window.setTimeout(() => setStatusNote(null), 2200)
   }
 
@@ -170,7 +170,15 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
           >
             {actorBadge.text}
           </span>
-          {statusNote ? <span style={{ color: '#6EE7B7' }}>{statusNote}</span> : null}
+          {statusNote ? (
+            <span
+              role={statusNote.error ? 'alert' : 'status'}
+              aria-live={statusNote.error ? 'assertive' : 'polite'}
+              style={{ color: statusNote.error ? '#FCA5A5' : '#6EE7B7' }}
+            >
+              {statusNote.text}
+            </span>
+          ) : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button type="button" className="secondary" onClick={handleToggleAutoEnrich} title="Toggle optional background auto-enrich by Hermes">

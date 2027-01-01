@@ -1640,7 +1640,13 @@ export function LocalLiveCall({
           freezing={freezingSnapshot}
           onStop={stopLiveVideo}
         />
-        <CanvasPane profile={profile} onClose={() => muteButtonRef.current?.focus()} />
+        <CanvasPane
+          profile={profile}
+          onClose={() => {
+            if (muteButtonRef.current && !muteButtonRef.current.disabled) muteButtonRef.current.focus()
+            else document.querySelector<HTMLButtonElement>('.voice-call-round.end')?.focus()
+          }}
+        />
         <CallLines lines={lines} />
         <div className="voice-call-buttons">
           {pictureControls}
