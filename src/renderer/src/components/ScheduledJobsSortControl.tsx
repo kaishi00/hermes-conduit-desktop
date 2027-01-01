@@ -4,6 +4,7 @@ import { Select } from './Select'
 
 /** The sort selector and direction switch for Tasks > Scheduled. */
 export function ScheduledJobsSortControl({ sort, onChange }: { sort: CronSort; onChange: (sort: CronSort) => void }) {
+  const directionLabel = `${t('Sort direction')}: ${sort.direction === 'asc' ? t('ascending') : t('descending')}`
   return (
     <div className="scheduled-jobs-sort-controls">
       <Select
@@ -19,8 +20,8 @@ export function ScheduledJobsSortControl({ sort, onChange }: { sort: CronSort; o
       </Select>
       <button
         className="round scheduled-jobs-sort-direction"
-        aria-label={t('Sort direction')}
-        title={t('Sort direction')}
+        aria-label={directionLabel}
+        title={directionLabel}
         onClick={() => onChange({ ...sort, direction: sort.direction === 'asc' ? 'desc' : 'asc' })}
       >
         {sort.direction === 'asc' ? '↑' : '↓'}

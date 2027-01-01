@@ -256,8 +256,8 @@ export function sortCronJobs(jobs: CronJob[], key: CronSortKey = 'name', directi
   const factor = direction === 'desc' ? -1 : 1
   return [...jobs].sort((a, b) => {
     if (key === 'nextRun') {
-      const at = a.nextRunAt ? parseDate(a.nextRunAt)?.getTime() : undefined
-      const bt = b.nextRunAt ? parseDate(b.nextRunAt)?.getTime() : undefined
+      const at = isActive(a) && a.nextRunAt ? parseDate(a.nextRunAt)?.getTime() : undefined
+      const bt = isActive(b) && b.nextRunAt ? parseDate(b.nextRunAt)?.getTime() : undefined
       if (at === undefined && bt === undefined) return displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' })
       if (at === undefined) return 1
       if (bt === undefined) return -1

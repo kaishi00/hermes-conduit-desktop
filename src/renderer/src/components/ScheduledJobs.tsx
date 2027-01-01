@@ -286,7 +286,7 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
           </div>
         ) : null}
         <div className="chatlist-main">
-        <div className="chatlist-head">
+        <div className="chatlist-head scheduled-jobs-head">
           {segment ?? <h1>{t('Scheduled')}</h1>}
           <div className="scheduled-jobs-head-actions">
             <ScheduledJobsSortControl sort={sort} onChange={setSort} />

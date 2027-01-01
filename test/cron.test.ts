@@ -54,12 +54,23 @@ describe('scheduled jobs', () => {
 
   it('sorts by next run in either direction, keeping jobs without a run time last', () => {
     const raw = [
-      { id: 'b', name: 'Zeta', next_run_at: '2026-11-18T15:00:00Z' },
-      { id: 'a', name: 'alpha', next_run_at: '2026-11-18T10:00:00Z' },
+      { id: 'b', name: 'Zeta', enabled: true, next_run_at: '2026-11-18T15:00:00Z' },
+      { id: 'a', name: 'alpha', enabled: true, next_run_at: '2026-11-18T10:00:00Z' },
       { id: 'c', name: 'Beta' }
     ]
     expect(parseJobs(raw, { key: 'nextRun', direction: 'asc' }).map(j => j.id)).toEqual(['a', 'b', 'c'])
     expect(parseJobs(raw, { key: 'nextRun', direction: 'desc' }).map(j => j.id)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('keeps paused and finished jobs last when sorting by next run', () => {
+    const raw = [
+      { id: 'early', name: 'Alpha', enabled: true, next_run_at: '2026-11-18T10:00:00Z' },
+      { id: 'late', name: 'Beta', enabled: true, next_run_at: '2026-11-18T15:00:00Z' },
+      { id: 'paused', name: 'Paused', enabled: false, next_run_at: '2026-11-18T09:00:00Z' },
+      { id: 'finished', name: 'Finished', enabled: true, state: 'completed', next_run_at: '2026-11-18T08:00:00Z' }
+    ]
+    expect(parseJobs(raw, { key: 'nextRun', direction: 'asc' }).map(j => j.id)).toEqual(['early', 'late', 'finished', 'paused'])
+    expect(parseJobs(raw, { key: 'nextRun', direction: 'desc' }).map(j => j.id)).toEqual(['late', 'early', 'finished', 'paused'])
   })
 
   it('sorts by schedule text and by name in either direction', () => {

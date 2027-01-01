@@ -21809,6 +21809,36 @@
     "zh-Hans": "已静音",
     "zh-Hant": "已靜音"
   },
+  "ascending": {
+    "de": "Aufsteigend",
+    "es": "Ascendente",
+    "fr": "Croissant",
+    "id": "Naik",
+    "it": "Crescente",
+    "ja": "昇順",
+    "ko": "오름차순",
+    "pl": "Rosnąco",
+    "pt-BR": "Crescente",
+    "ru": "По возрастанию",
+    "tr": "Artan",
+    "zh-Hans": "升序",
+    "zh-Hant": "升序"
+  },
+  "descending": {
+    "de": "Absteigend",
+    "es": "Descendente",
+    "fr": "Décroissant",
+    "id": "Menurun",
+    "it": "Decrescente",
+    "ja": "降順",
+    "ko": "내림차순",
+    "pl": "Malejąco",
+    "pt-BR": "Decrescente",
+    "ru": "По убыванию",
+    "tr": "Azalan",
+    "zh-Hans": "降序",
+    "zh-Hant": "降序"
+  },
   "Sort": {
     "de": "Sortieren",
     "es": "Ordenar",
