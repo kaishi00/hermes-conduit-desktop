@@ -1465,12 +1465,12 @@ function Shell({
   const codeBotPicked = useRef(false)
   // The picker a pick draws takes the focus; one drawn by coming to Code later doesn't.
   useEffect(() => { codeBotPicked.current = false }, [codeBot, section])
-  const codeBotPicker = section === 'code' && (roster.bots?.length ?? 0) > 1 ? (
+  const codeBotPicker = section === 'code' && (codeBot || (roster.bots?.length ?? 0) > 1) ? (
     <CodeBotPicker
       bots={roster.bots ?? []}
       hidden={roster.hidden}
       profile={codeBot ?? codeOwnBot}
-      connected={connected}
+      own={codeOwnBot}
       focused={codeBotPicked.current}
       onPick={profile => {
         codeBotPicked.current = true

@@ -5,13 +5,15 @@ import { Select } from './Select'
 
 /**
  * Whose terminals Code shows. Picking a bot here leaves the open chat as it is.
+ * It stays usable while the connection is down: the page waits for it, and the field keeps the focus.
  * A pick draws another screen with a picker of its own: `focused` hands that one the focus.
  */
-export function CodeBotPicker({ bots, hidden, profile, connected, focused, onPick }: {
+export function CodeBotPicker({ bots, hidden, profile, own, focused, onPick }: {
   bots: readonly Bot[]
   hidden: readonly Bot[]
   profile: string
-  connected: boolean
+  /** The open chat's bot. */
+  own: string
   focused: boolean
   onPick: (profile: string) => void
 }) {
@@ -20,11 +22,11 @@ export function CodeBotPicker({ bots, hidden, profile, connected, focused, onPic
   useEffect(() => {
     if (takes.current) field.current?.querySelector('button')?.focus()
   }, [])
-  // A chat can be with a bot the list hides: it stays pickable while it's the one shown.
-  const listed = bots.some(bot => bot.name === profile) ? bots : [...bots, ...hidden.filter(bot => bot.name === profile)]
+  // A hidden bot is listed while its terminals show, or while it's the chat's, so there's always a way back.
+  const listed = [...bots, ...hidden.filter(bot => bot.name === profile || bot.name === own)]
   return (
     <span className="code-bot" ref={field}>
-      <Select className="language-select" aria-label={t('Bot')} value={profile} disabled={!connected} onChange={onPick}>
+      <Select className="language-select" aria-label={t('Bot')} value={profile} onChange={onPick}>
         {listed.map(bot => <option key={bot.name} value={bot.name}>{bot.title}</option>)}
       </Select>
     </span>

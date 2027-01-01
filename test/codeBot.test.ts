@@ -45,7 +45,7 @@ describe('the bot picker in Code', () => {
   const draw = (props: Record<string, unknown> = {}) => {
     const root = createRoot(div)
     const onPick = vi.fn()
-    act(() => root.render(createElement(CodeBotPicker, { bots, hidden: [bot('quiet', 'Quiet')], profile: 'dev', connected: true, focused: false, onPick, ...props })))
+    act(() => root.render(createElement(CodeBotPicker, { bots, hidden: [bot('quiet', 'Quiet')], profile: 'dev', own: 'dev', focused: false, onPick, ...props })))
     const field = div.querySelector('button')!
     const options = () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
     return { root, onPick, field, options }
@@ -62,7 +62,7 @@ describe('the bot picker in Code', () => {
     act(() => root.unmount())
   })
 
-  it("lists a hidden bot only while it's the one shown", () => {
+  it("lists a hidden bot only while it's the one shown or the chat's", () => {
     const { root, field, options } = draw({ profile: 'quiet' })
     expect(field.textContent).toContain('Quiet')
     act(() => field.click())
@@ -70,11 +70,18 @@ describe('the bot picker in Code', () => {
     act(() => root.unmount())
   })
 
-  it('waits for the connection, and takes the focus only when a pick drew it', () => {
-    const off = draw({ connected: false })
-    expect(off.field.disabled).toBe(true)
-    expect(document.activeElement).not.toBe(off.field)
-    act(() => off.root.unmount())
+  it('keeps the way back when the picked bot is the only one the list shows', () => {
+    const { root, onPick, field, options } = draw({ bots: [bots[2]], hidden: [bots[1]], profile: 'research' })
+    act(() => field.click())
+    act(() => options().find(o => o.textContent === 'Development')!.click())
+    expect(onPick.mock.calls).toEqual([['dev']])
+    act(() => root.unmount())
+  })
+
+  it('takes the focus only when a pick drew it', () => {
+    const still = draw()
+    expect(document.activeElement).not.toBe(still.field)
+    act(() => still.root.unmount())
     const picked = draw({ focused: true })
     expect(document.activeElement).toBe(picked.field)
     act(() => picked.root.unmount())
