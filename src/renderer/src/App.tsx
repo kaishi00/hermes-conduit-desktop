@@ -1365,7 +1365,7 @@ function Shell({
     return () => window.removeEventListener(BADGE_MODE_EVENT, follow)
   }, [])
   // Under Urgent and due only the number needs Pulse's feed with the window hidden too.
-  const pulse = usePulse(connected, section === 'pulse', badgeMode === 'urgent')
+  const pulse = usePulse(connected, section === 'pulse', badgeMode === 'urgent', JSON.stringify([status.url, status.username, status.method]))
   // The Inbox's scheduled jobs read the Chats list's profile, or every profile All lists, as its feeds do (hermes-conduit issue 4615).
   // Show in All changing here or in another window reads the left-out list again.
   const [leftOutSeen, setLeftOutSeen] = useState(0)

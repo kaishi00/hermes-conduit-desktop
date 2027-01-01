@@ -14,17 +14,19 @@ export type PulseAvailability = 'unknown' | 'on' | 'off' | 'missing'
  * leave Pulse's own chat out. `whileHidden`: also with the window hidden, for
  * the app icon's number.
  */
-export function usePulse(connected: boolean, shown: boolean, whileHidden = false) {
+export function usePulse(connected: boolean, shown: boolean, whileHidden = false, owner = '') {
   const [feed, setFeed] = useState<PulseFeed | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [availability, setAvailability] = useState<PulseAvailability>('unknown')
   const generation = useRef(0)
+  const [readFor, setReadFor] = useState<string>()
 
   const load = useCallback(async () => {
     const mine = ++generation.current
     try {
       const [raw, state] = await Promise.all([gateway.http('GET', `${PULSE}/feed?looks=1&proposals=1`), gateway.http('GET', PULSE).catch(() => null)])
       if (mine !== generation.current) return
+      setReadFor(owner)
       setFeed(parseFeed(raw))
       setError(null)
       const enabled = (state as { enabled?: unknown } | null)?.enabled
@@ -36,9 +38,10 @@ export function usePulse(connected: boolean, shown: boolean, whileHidden = false
         setFeed(null)
       } else setError(e instanceof Error ? e.message : String(e))
     }
-  }, [])
+  }, [owner])
 
   useEffect(() => {
+    setReadFor(undefined)
     if (!connected) return
     void load()
     let read = Date.now()
@@ -51,7 +54,7 @@ export function usePulse(connected: boolean, shown: boolean, whileHidden = false
       },
       shown ? SHOWN_MS : HIDDEN_MS
     )
-    return () => clearInterval(timer)
+    return () => { generation.current++; clearInterval(timer) }
   }, [connected, shown, whileHidden, load])
 
   const post = useCallback(
@@ -67,6 +70,7 @@ export function usePulse(connected: boolean, shown: boolean, whileHidden = false
 
   return {
     feed,
+    backgroundOwner: connected && readFor === owner ? owner : undefined,
     error,
     availability,
     reload: load,
