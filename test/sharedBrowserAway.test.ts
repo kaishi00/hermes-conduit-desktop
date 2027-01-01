@@ -116,6 +116,23 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
+describe('session authority browser handshake', () => {
+  it('claims only the right chat and lets the event open the page once', async () => {
+    const params = { session_id: A.sessionId, profile: 'furina', action: 'claim', room_id: '' }
+    expect(app.request(HOST, 'preview.tab', params)).toBeNull()
+    show(A)
+    expect(app.request('https://other.example', 'preview.tab', params)).toBeNull()
+    for (const change of [{ session_id: B.sessionId }, { profile: 'raiden' }, { room_id: 'room' }, { action: 'close' }]) {
+      expect(app.request(HOST, 'preview.tab', { ...params, ...change })).toBeNull()
+    }
+    expect(await app.request(HOST, 'preview.tab', params)).toEqual({ value: 'claimed' })
+    expect(fake.browser!.openForBot).not.toHaveBeenCalled()
+    event('preview.open', A.sessionId, { payload: { url: 'https://a.example/' } })
+    expect(fake.browser!.openForBot).toHaveBeenCalledTimes(1)
+    expect(sent.filter(s => s.channel === IPC.browserReveal)).toHaveLength(1)
+  })
+})
+
 /** Furina used her browser with her chat on screen, then the user opened Raiden's. */
 const leave = async () => {
   show(A)
@@ -127,6 +144,8 @@ describe('a browser task whose chat left the screen (desktop issue 2007)', () =>
   it('goes on in its own browser, and brings nothing up', async () => {
     await leave()
     sent.length = 0
+    const claim = { session_id: A.sessionId, profile: 'furina', action: 'claim' }
+    expect(await app.request(HOST, 'preview.tab', claim)).toEqual({ value: 'claimed' })
     expect(await press('s-a')).toMatchObject({ success: true })
     app.event(HOST, { type: 'preview.open', session_id: 's-a', payload: { url: 'https://a.example/next' } } as never)
     expect(fake.browser!.openForBot).toHaveBeenCalledWith(A.key, 'https://a.example/next', undefined)

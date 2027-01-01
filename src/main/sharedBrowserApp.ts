@@ -56,7 +56,7 @@ import { createBrowserWindow } from './sharedBrowserWindows'
 import { copySignins, foundBrowsers, thisComputer } from './browserSignins'
 
 /** Hermes' requests the shared browser answers. */
-export const BROWSER_REQUEST_METHODS: readonly string[] = ['preview.read', 'preview.act']
+export const BROWSER_REQUEST_METHODS: readonly string[] = ['preview.read', 'preview.act', 'preview.tab']
 
 const BOT_METHODS = new Set(BROWSER_REQUEST_METHODS)
 
@@ -1264,6 +1264,15 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     },
     request(host, method, params, id) {
       if (!BOT_METHODS.has(method)) return null
+      // The session authority asks before publishing preview.open/close.
+      // Claim only a chat we can serve. The event below still owns the tab
+      // operation and the close report, so this check must be side-effect free.
+      if (method === 'preview.tab') {
+        if (params.action !== 'claim' || params.room_id) return null
+        const found = browserFor(host, params.session_id) ?? awayTask(host, params.session_id)
+        if (!found || (params.profile && parseBrowserKey(found.key)?.profile !== params.profile)) return null
+        return Promise.resolve({ value: 'claimed' })
+      }
       // A vault fill's steps: the bot's come with its chat, the user's own with none.
       if (method === 'preview.act' && params.action === 'vault') return vault(host, params, id)
       // A step Hermes sends again after a reconnect is the one it sent before: it's done once, and answered with what that did.
