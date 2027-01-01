@@ -1,5 +1,5 @@
 import type { PlanAlert } from '../state/planLimits'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { ContextWindow } from '../state/context'
 import { Icon } from './icons'
 import { $contributions } from '../plugins/contributions'
@@ -12,15 +12,16 @@ import { Orb } from './Orb'
 import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, joinedWithPaste, pastePreview, restagePaste, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
 import { stageFile } from '../state/picture'
-import { useRecorder } from '../state/useRecorder'
+import { useRecorder, type Recording } from '../state/useRecorder'
 import type { BusyMode } from '../state/busyMode'
 import { blobToBase64, durationLabel, heardWords, streamedWords, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
 import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, suggestionKey, type DraftGuesses, type SuggestionItem } from '../state/predictive'
-import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
+import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft, type WordsGo } from '../state/composerDrafts'
+import { followWords, movedPlace, withWords, wordsInstead, type WordsIn, type WordsPlace } from '../state/dictatedWords'
 import { SummaryHost } from '../state/useStepSummaries'
-import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
-import { forgetDictated, learnCorrection, noteDictated, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
+import { ClipInbox, KEEP_UNHEARD_FROM_S, indexedClipStore, keepsAfter, memoryClipStore, withRetries, type DictationClip } from '../state/dictationClips'
+import { applyCorrections, forgetDictated, learnCorrection, noteDictated, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
 import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
@@ -108,7 +109,7 @@ interface Props {
   canReferenceWorkspace?: boolean
   /** Where else a dropped file attaches (the chat around the composer). */
   dropZone?: RefObject<HTMLElement | null>
-  /** Told whether anything shows above the field (files, a reply, suggestions), so a small window can make room. */
+  /** Told whether anything shows above the field (files, a reply, suggestions) or a dictation fills it, so a small window can make room. */
   onStagedChange?: (staged: boolean) => void
   /** Why the staged files can't go with this message, checked on Send, or null. */
   checkAttachments?: (attachments: StagedAttachment[]) => string | null
@@ -184,8 +185,37 @@ interface Props {
 const quoteTitle = (quote: ReplyReference) =>
   [t('Replying to {name}', { name: quote.author }), quote.text, quote.comment?.trim() ? `${t('Comment')}: ${quote.comment.trim()}` : ''].filter(Boolean).join('\n\n')
 
-/** The newest of a recording's live words, as much as the strip has room for. */
-export const liveTail = (words: string, room = 120) => (words.length > room ? `…${words.slice(-room).trimStart()}` : words)
+/** A dictation from the start of its recording until its words are in. Changed in place, since what waits on it outlives a render. */
+interface Dictation {
+  /** Its recording's id, once that is kept (DictationClip). */
+  id: string
+  /** The draft it is said to, by its key, followed when the draft moves. */
+  key: string
+  host: string
+  profile: string
+  /** Where its words go: the caret as the recording started, or the end. */
+  place: WordsPlace
+  /** Hermes' words so far, in the text box and nowhere else until it ends (state/dictatedWords.ts). */
+  words: string
+  /** Dictate was clicked: its last words are on their way. */
+  stopped?: boolean
+  /** Hermes stopped hearing it before it ended (a dropped connection), so its words so far are only its first part. */
+  partly?: boolean
+  /** Ended before they came, so they go nowhere: Cancel keeps the recording for Retry, typing over its words drops it unless they're only part of it. */
+  over?: 'cancelled' | 'typed'
+}
+
+const newClipId = () => `clip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+
+const clipOf = async (said: Dictation, recording: Recording): Promise<DictationClip> => ({
+  id: said.id,
+  host: said.host,
+  profile: said.profile,
+  mime: recording.mime,
+  base64: await blobToBase64(recording.blob),
+  duration: recording.duration,
+  created: Date.now()
+})
 
 /** Hermes dictations whose words haven't reached a draft, kept on this computer (the phone's DictationClipStore). */
 export const dictationClips = new ClipInbox(typeof indexedDB === 'undefined' ? memoryClipStore() : indexedClipStore())
@@ -310,6 +340,8 @@ export function Composer({
   const focusTimer = useRef<number | null>(null)
   const recorder = useRecorder()
   const [transcribing, setTranscribing] = useState(false)
+  const dictation = useRef<Dictation | null>(null)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
   // The recording's meter moves on the page each frame, not through a draw of the composer (desktop#545).
   const meterOff = useRef<(() => void) | null>(null)
   const meter = useCallback(
@@ -370,8 +402,181 @@ export function Composer({
   // can still send.
   // Each holds the key of its draft, moved with the draft, so the lock goes with the send that took it.
   const pluginsReading = useRef(new Set<{ key: string }>())
+
+  // What the text box holds: the draft, with a dictation's words in it until it ends. Everything else reads `text`,
+  // which never has them: they're not sent, kept, synced, recalled or matched before they're final.
+  // A chat just opened still has the last one's text for its first draw.
+  const settled = previousKey.current === storeKey
+  const said = settled && dictation.current?.key === storeKey ? dictation.current : null
+  if (said) said.place = movedPlace(said.place, text)
+  const box = withWords(text, said ? said.place.at : text.length, said?.words ?? '')
+  const saying = box.end > box.start
+  // Gray while Hermes may still change them; Dictate turns them the text's own colour at once.
+  const gray = saying && !said?.stopped
+  const boxNow = useRef<WordsIn & { draft: WordsIn }>({ ...box, draft: box })
+  boxNow.current = { ...box, draft: { text, start: said?.place.at ?? text.length, end: said?.place.at ?? text.length } }
+  /** A caret in the box as an offset in the draft, and the other way round: the same while no dictated words are in it. */
+  const caretInDraft = (at: number) => followWords(at, boxNow.current, boxNow.current.draft)
+  const caretInBox = (at: number) => followWords(at, boxNow.current.draft, boxNow.current)
+
+  // Tall enough for its lines, up to the most app.css gives it at any text size. Chromium gives scrollHeight and
+  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
+  // A dictation's words are written in again on each update, which would drop the caret at the
+  // end and lose the scroll: both are put back, the end of the dictated words kept in view unless the reader scrolled up.
+  const ink = useRef<HTMLDivElement>(null)
+  const inkWords = useRef<HTMLSpanElement>(null)
+  const beforeWords = useRef<{ box: WordsIn; now?: WordsIn; start: number; end: number; direction: 'forward' | 'backward' | 'none'; top: number } | null>(null)
+  const following = useRef(true)
+  const scrolledTo = useRef(0)
+  /** Where the dictated words end, from the top of the text: its bottom, or measured where more follows them (null once they aren't drawn apart, or with none). */
+  const wordsEnd = (el: HTMLTextAreaElement, { start, end, text: shown }: WordsIn): number | null => {
+    if (end === start) return null
+    if (end === shown.length) return el.scrollHeight
+    return inkWords.current ? inkWords.current.offsetTop + inkWords.current.offsetHeight + 2 : null
+  }
+  const fit = () => {
+    const el = area.current
+    if (!el) return
+    const was = beforeWords.current
+    const top = was?.top ?? el.scrollTop
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+    const { start: from, end: to } = boxNow.current
+    if (from === to && !was) return
+    const end = following.current ? wordsEnd(el, was?.now ?? boxNow.current) : null
+    el.scrollTop = end === null ? top : end > top + el.clientHeight ? end - el.clientHeight : Math.min(top, Math.max(0, end - 23))
+    scrolledTo.current = el.scrollTop
+    if (!ink.current) return
+    // A scrollbar of its own, not drawn, takes the room the field's does: at any text size, both wrap alike.
+    ink.current.style.overflowY = el.scrollHeight > el.clientHeight ? 'scroll' : 'hidden'
+    ink.current.scrollTop = el.scrollTop
+  }
+  const fitNow = useRef(fit)
+  fitNow.current = fit
+  useLayoutEffect(() => {
+    fit()
+    const el = area.current
+    const was = beforeWords.current
+    if (!el || !was) return
+    const now = was.now ?? boxNow.current
+    const start = followWords(was.start, was.box, now)
+    // Words picked out to copy stay picked out; only a bare caret goes along with the newest word.
+    const end = was.end === was.start ? start : Math.min(followWords(was.end, was.box, now), was.end === was.box.end ? was.end : Infinity)
+    if (el.selectionStart !== start || el.selectionEnd !== end) el.setSelectionRange(start, end, was.direction)
+  }, [box.text, gray])
+  // For the draw it was noted for only, whether or not that changed the text: never a later keystroke's.
+  useLayoutEffect(() => void (beforeWords.current = null))
+  // Another text size, or a pane of another width, wraps the lines anew, and the gray words drawn over them.
   useEffect(() => {
-    recorder.cancel()
+    const el = area.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitNow.current()
+      // Someone typing at the end of a draft that outgrew its box still sees where they are.
+      if (!inkWords.current && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+
+  /** Changes the dictation's words, or ends it (`now`: what the box holds then), noting where the caret and the scroll are for the draw that follows. */
+  function redrawWords(change: () => void, now?: WordsIn) {
+    const el = area.current
+    if (el) beforeWords.current = { box: boxNow.current, now, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection, top: el.scrollTop }
+    change()
+    redraw()
+  }
+
+  /** Puts what a dictation has so far in the draft on screen, as the box reads. */
+  function takeWords(ended: Dictation): string {
+    const draft = shownDraft.current.text
+    const kept = withWords(draft, movedPlace(ended.place, draft).at, ended.words).text
+    noteDictated(ended.key, kept)
+    shownDraft.current = { ...shownDraft.current, text: kept }
+    return kept
+  }
+
+  /** The dictation is over and the words it has so far are its draft's, in the text's own colour. */
+  function keepWords(ended: Dictation) {
+    if (dictation.current === ended) dictation.current = null
+    redraw()
+    if (!ended.words) return
+    // Its chat isn't the one here any more: they go to the draft kept for it.
+    if (held.current.mounted && ended.key === shownKey.current && ended.key === previousKey.current) setText(takeWords(ended))
+    else composerDrafts.addWords(ended.key, ended.words, { place: ended.place })
+  }
+
+  /**
+   * A recording that ended with speech its words so far don't have (none had come, or Hermes stopped hearing it partway)
+   * waits above the composer for Retry, unless it was a slip of the finger.
+   */
+  async function keepUnheard(ended: Dictation, taken: Promise<Recording | null>) {
+    const recording = await taken
+    if (!recording || (ended.words && recording.heard) || recording.duration < KEEP_UNHEARD_FROM_S) return
+    await dictationClips.keep(await clipOf(ended, recording))
+    noteLeft(ended)
+  }
+
+  /** Notes the words it left in its draft with its kept recording, for Retry's to replace. */
+  const noteLeft = (ended: Dictation) => {
+    if (ended.words) void dictationClips.leave(ended.id, { key: ended.key, words: ended.words })
+  }
+
+  /**
+   * The person is changing the text (a key, a paste, a cut, an @ mention, an accepted suggestion): a dictation ends
+   * there and keeps its words, as on the phone (ComposerDictationService.yieldToTyping), and one whose words are all
+   * still to come after Dictate goes on. Answers what the box holds, for the change to be made to.
+   */
+  function yieldToTyping(): string {
+    const ended = dictation.current
+    const reads = boxNow.current.text
+    beforeWords.current = null
+    if (!ended || ended.key !== shownKey.current) return reads
+    if (ended.stopped) {
+      if (!ended.words) return reads
+      ended.over = 'typed'
+      setTranscribing(false)
+      busyWith(ended.id, false)
+      if (ended.partly) noteLeft(ended)
+      else void dictationClips.release(ended.id)
+    } else void keepUnheard(ended, recorder.letGo())
+    setSpoken(true)
+    keepWords(ended)
+    return reads
+  }
+
+  /**
+   * The chat is being left while it records: the words so far stay in its draft, as the phone's do. Runs before the
+   * draft is saved under its chat, and before the recorder goes with a composer that is closing.
+   */
+  const leaveRecording = useRef<() => boolean>(() => false)
+  leaveRecording.current = () => {
+    const ended = dictation.current
+    if (!ended || ended.stopped) return false
+    dictation.current = null
+    void keepUnheard(ended, recorder.letGo())
+    if (!ended.words) return false
+    takeWords(ended)
+    return true
+  }
+  useLayoutEffect(() => () => void leaveRecording.current(), [storeKey])
+  // A window closing is left too: its composer isn't taken down, so its draft is saved here.
+  useEffect(() => {
+    const leave = () => {
+      if (!leaveRecording.current()) return
+      composerDrafts.save(shownKey.current, shownDraft.current)
+      composerDrafts.flush()
+    }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [])
+
+  useEffect(() => {
+    // One that Dictate stopped goes on to its own chat's draft.
+    if (!dictation.current?.stopped) recorder.cancel()
     // A key shown again is a draft of its own again (a tab's next New Chat), not the chat it once became.
     movedKeys.current.delete(storeKey)
     // A send from a New Chat made the chat: what waits here, and the sends still out, belong to the chat now, and the
@@ -389,6 +594,7 @@ export function Composer({
       carried = composerDrafts.carry(from, storeKey)
       carryHistory(from, storeKey)
       for (const out of outSends.current) if (out.key === from) out.key = storeKey
+      if (dictation.current?.key === from) dictation.current.key = storeKey
       // A send waiting on the plugins, or an attach entry still answering, follows the draft too.
       movedKeys.current.set(from, storeKey)
       for (const reading of pluginsReading.current) if (reading.key === from) reading.key = storeKey
@@ -418,12 +624,7 @@ export function Composer({
         setReferences(draft.references ?? [])
         setQuotes(draft.quotes)
       },
-      typeIn: words => {
-        // Kept now too, so a chat change before the next render saves the words rather than the field before them.
-        const kept = shownDraft.current
-        shownDraft.current = { ...kept, text: kept.text ? `${kept.text} ${words}` : words }
-        typeInRef.current(words)
-      },
+      typeIn: (words, go) => typeInRef.current(words, go),
       replace: draft => {
         // Another window's edit or the host's newer words/clear: keep the field in step so closing can't put the old draft back.
         shownDraft.current = draft
@@ -504,6 +705,7 @@ export function Composer({
       const el = area.current
       const at = el ? el.selectionStart : text.length
       const end = el ? el.selectionEnd : text.length
+      yieldToTyping()
       setText(current => {
         const before = current.slice(0, at)
         const pad = before && !/\s$/.test(before) ? ' ' : ''
@@ -513,37 +715,15 @@ export function Composer({
       })
       el?.focus()
       return
-    } else setText(current => insertQuote(quote.text, current))
+    } else {
+      yieldToTyping()
+      setText(current => insertQuote(quote.text, current))
+    }
     const el = area.current
     if (!el) return
     el.focus()
     requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
   }, [quote])
-
-  // Tall enough for its lines, up to the most app.css gives it at any text size. Chromium gives scrollHeight and
-  // clientWidth in the field's own pixels, before its zoom, as `height` is: two lines are 40 at 80% and at 170%.
-  const fitField = useRef(() => {
-    const el = area.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-  })
-  useEffect(() => fitField.current(), [text])
-  // Another text size, or a pane of another width, wraps the lines anew.
-  useEffect(() => {
-    const el = area.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    let width = el.clientWidth
-    const watch = new ResizeObserver(() => {
-      if (el.clientWidth === width) return
-      width = el.clientWidth
-      fitField.current()
-      // Someone typing at the end of a draft that outgrew its box still sees where they are.
-      if (document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
-    })
-    watch.observe(el)
-    return () => watch.disconnect()
-  }, [])
 
   async function stage(files: File[]) {
     if (!files.length) return
@@ -713,6 +893,7 @@ export function Composer({
     setViewingId(null)
     setNotice(null)
     setAttachments(current => current.filter(a => a.id !== item.id))
+    yieldToTyping()
     setText(current => joinedWithPaste(current, words))
     area.current?.focus()
   }
@@ -738,12 +919,13 @@ export function Composer({
   }
 
   // `/` and the start of a name: Hermes' commands that fit, until a space or Esc.
-  const suggestions = commands?.length && /^\/[^\s/]*$/.test(text) && text !== dismissed ? suggestCommands(commands, text) : []
+  // Neither list is offered while dictated words are in the box: they'd be matched against a draft without them.
+  const suggestions = commands?.length && !saying && /^\/[^\s/]*$/.test(text) && text !== dismissed ? suggestCommands(commands, text) : []
   const picked = suggestions[Math.min(highlight, suggestions.length - 1)]
   // `@` and the start of a name, where the caret is: the bots (or a room's members) that fit, until a space or Esc.
   const [caret, setCaret] = useState(0)
   const choices = useMemo(() => mentions ?? (mentionBots ? botMentionChoices(mentionBots) : []), [mentions, mentionBots])
-  const tagging = choices.length && !picked && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
+  const tagging = choices.length && !picked && !saying && text !== dismissed ? mentionQueryAt(text, Math.min(caret, text.length)) : null
   const tagged = tagging ? filterMentionChoices(choices, tagging.query).slice(0, 8) : []
   const pickedTag = tagged[Math.min(highlight, tagged.length - 1)]
   /** Which choice the open list's keys are on, or -1 with no list. */
@@ -916,9 +1098,6 @@ export function Composer({
       window.removeEventListener('storage', stored)
     }
   }, [])
-  useEffect(() => {
-    onStagedChange?.(staged)
-  }, [staged, onStagedChange])
 
   /** A row picked from the @ list: its tag in place of the `@` being typed, the caret after it. */
   function pickMention(choice: MentionChoice) {
@@ -927,6 +1106,7 @@ export function Composer({
     const tag = `@${choice.tag} `
     const next = text.slice(0, tagging.start) + tag + text.slice(end).replace(/^\s/, '')
     const at = tagging.start + tag.length
+    yieldToTyping()
     setText(next)
     setCaret(at)
     requestAnimationFrame(() => {
@@ -937,7 +1117,7 @@ export function Composer({
 
   /** Mention a Bot: the same tag the @ list puts in, at the end of the draft. */
   function mentionBot(bot: Bot) {
-    const next = insertingMention(text, bot)
+    const next = insertingMention(yieldToTyping(), bot)
     setText(next)
     setCaret(next.length)
     requestAnimationFrame(() => {
@@ -948,6 +1128,7 @@ export function Composer({
 
   /** A pick only puts the command in the field, with a space for its words. */
   function pick(command: SlashCommand) {
+    yieldToTyping()
     setText(`/${command.name} `)
     area.current?.focus()
   }
@@ -1141,8 +1322,8 @@ export function Composer({
   // `host.composer` reaches this box while it shows the main window's chat, the chat beside it or a chat window's (plugins/composerBus.ts).
   const busSessions = pluginSessions?.filter(Boolean).join('\n')
   // The ids live with the send, so an address and the chat it sends from never come from different renders.
-  const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions })
-  bus.current = { text, disabled, submitFromPlugin, setText, setCaret, sessions: busSessions }
+  const bus = useRef({ text, disabled, submitFromPlugin, setText, setCaret, caretInDraft, caretInBox, sessions: busSessions })
+  bus.current = { text, disabled, submitFromPlugin, setText, setCaret, caretInDraft, caretInBox, sessions: busSessions }
   const surfaceRef = useRef<ComposerSurface | null>(null)
   useEffect(() => {
     if (busSessions === undefined) return
@@ -1150,8 +1331,9 @@ export function Composer({
       bus.current.setText(next)
       bus.current.setCaret(at)
       requestAnimationFrame(() => {
+        const caret = bus.current.caretInBox(at)
         area.current?.focus()
-        area.current?.setSelectionRange(at, at)
+        area.current?.setSelectionRange(caret, caret)
       })
     }
     const surface: ComposerSurface = {
@@ -1163,7 +1345,7 @@ export function Composer({
       insertText: (words, mode) => {
         const el = area.current
         const current = bus.current.text
-        const at = el && document.activeElement === el ? el.selectionStart : current.length
+        const at = el && document.activeElement === el ? bus.current.caretInDraft(el.selectionStart) : current.length
         const next = insertedDraft(current, words, mode, at)
         place(next.text, next.caret)
       },
@@ -1193,33 +1375,71 @@ export function Composer({
     else if (recorder.error) setNotice(recorder.error)
   }, [recorder.error])
 
-  /** Words typed in where the caret is. */
+  /** Words typed in where the caret is, or where `go` says. */
   const typeInRef = useRef(typeIn)
   typeInRef.current = typeIn
-  function typeIn(words: string) {
+  function typeIn(words: string, go: WordsGo = {}) {
     const el = area.current
-    setText(current => {
-      const at = el && document.activeElement === el ? el.selectionStart : current.length
-      const before = current.slice(0, at)
-      const pad = before && !/\s$/.test(before) ? ' ' : ''
-      const next = `${before}${pad}${words}${current.slice(at)}`
-      const caret = at + pad.length + words.length
+    const draft = shownDraft.current.text
+    const here = !!el && document.activeElement === el
+    const at = go.place ? movedPlace(go.place, draft).at : here ? caretInDraft(el.selectionStart) : draft.length
+    const put = wordsInstead(draft, go.left ?? '', words) ?? withWords(draft, at, words)
+    // Kept now too, so a chat change before the next render saves the words rather than the field before them.
+    shownDraft.current = { ...shownDraft.current, text: put.text }
+    if (go.place) {
+      // The words were followed to where they are; the box keeps that scroll as it takes the focus.
+      const followed = boxNow.current.end > boxNow.current.start
+      redrawWords(() => setText(put.text), put)
+      // Someone writing elsewhere in the box while the words came writes on there.
+      if (here) return
       requestAnimationFrame(() => {
-        el?.focus()
-        el?.setSelectionRange(caret, caret)
+        el?.focus({ preventScroll: followed })
+        el?.setSelectionRange(put.end, put.end)
       })
-      return next
+      return
+    }
+    setText(put.text)
+    requestAnimationFrame(() => {
+      const caret = caretInBox(put.end)
+      el?.focus()
+      el?.setSelectionRange(caret, caret)
     })
   }
 
   // Kept recordings for this host and profile, offered above the composer with Retry and Delete.
   const clipProfile = voice?.profile ?? ''
-  /** Hermes' words so far while a recording streams to it, shown in the strip (liveDictation.ts). */
-  const [liveWords, setLiveWords] = useState('')
+  /** The recording asked for: its id, and whether the caret was in the box, where its words go then. */
+  const asked = useRef<{ id: string; inBox: boolean } | null>(null)
   const startRecording = () => {
-    setLiveWords('')
-    return recorder.start({ live: { host, profile: voice?.profile, onPartial: setLiveWords } })
+    const id = newClipId()
+    asked.current = { id, inBox: document.activeElement === area.current }
+    // With the person's corrections made, as the last words' are, since typing can keep these (issue 4858).
+    const onPartial = (heard: string) => {
+      const words = applyCorrections(heard)
+      if (dictation.current?.id === id && dictation.current.words !== words) redrawWords(() => (dictation.current!.words = words))
+    }
+    return recorder.start({ live: { host, profile: voice?.profile, onPartial }, onCapped: recording => cappedRef.current(recording) })
   }
+  /** What a screen reader hears last: a dictation that has ended, its words in the box. */
+  const [spoken, setSpoken] = useState(false)
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!recorder.recording) {
+      // Ended with nothing recorded to send on: what was heard stays, as when typing ends it.
+      const ended = dictation.current
+      if (!ended || ended.stopped) return
+      if (ended.words) setSpoken(true)
+      redrawWords(() => keepWords(ended), boxNow.current)
+      return
+    }
+    const inBox = asked.current?.inBox ?? document.activeElement === el
+    const at = el && inBox ? el.selectionStart : text.length
+    dictation.current = { id: asked.current?.id ?? newClipId(), key: storeKey, host, profile: clipProfile, place: { draft: text, at }, words: '' }
+    following.current = true
+    setSpoken(false)
+    // The recording's key put the focus in the box: its caret goes where the words will.
+    if (!inBox && document.activeElement === el) el?.setSelectionRange(at, at)
+  }, [recorder.recording])
   useEffect(() => void dictationClips.load(), [])
   useSyncExternalStore(
     listener => dictationClips.subscribe(listener),
@@ -1227,6 +1447,14 @@ export function Composer({
   )
   const [uploading, setUploading] = useState<ReadonlySet<string>>(new Set())
   const offeredClips = voice ? dictationClips.offered(host, clipProfile, uploading) : []
+  // A dictation makes room as it fills the box, kept until its words are sent or cleared and no recording waits for Retry.
+  const dictatedHere = useRef(false)
+  if (recorder.recording || transcribing) dictatedHere.current = true
+  else if (!text && !offeredClips.length) dictatedHere.current = false
+  const roomy = staged || dictatedHere.current
+  useEffect(() => {
+    onStagedChange?.(roomy)
+  }, [roomy, onStagedChange])
   const busyWith = (id: string, on: boolean) =>
     setUploading(current => {
       const next = new Set(current)
@@ -1234,63 +1462,112 @@ export function Composer({
       else next.delete(id)
       return next
     })
-  /** The dictation Transcribing waits on; Cancel lets it go (its recording stays for Retry). */
-  const waitingOn = useRef<string | null>(null)
 
   /**
-   * One upload of a kept recording. Its words go to the draft that was on
-   * screen when it started, even if another chat opened meanwhile; a
-   * recording Hermes heard nothing in goes when short and stays when long.
+   * One upload of a kept recording, `fresh` for a dictation Transcribing waits on. Its words go to the draft that was on
+   * screen when it started, even if another chat opened meanwhile; a recording Hermes heard nothing in goes when short
+   * and stays when long. One that ended before its words came (Cancel, or typing over the live ones) takes none.
    */
-  async function deliver(clip: DictationClip, retries: boolean, live?: Promise<string | null>) {
+  async function deliver(clip: DictationClip, fresh?: Dictation, live?: Promise<string | null>) {
     const forKey = storeKey
+    const over = () => !!fresh?.over
+    const ended = () => {
+      if (!fresh) return
+      if (dictation.current === fresh) dictation.current = null
+      setTranscribing(false)
+    }
     busyWith(clip.id, true)
     try {
-      const upload = () => transcribe(clip.base64, clip.mime, clip.profile || undefined)
+      const upload = () => (over() ? Promise.resolve('') : transcribe(clip.base64, clip.mime, clip.profile || undefined))
       // Its live words when it streamed, else the upload (with retries for a fresh dictation).
-      const words = await heardWords(live, () => (retries ? withRetries(upload, sleep) : upload()))
-      const cancelled = retries && waitingOn.current !== clip.id
+      const words = await heardWords(live, () => (fresh ? withRetries(upload, sleep) : upload()))
+      if (over()) return
+      ended()
       if (!words) {
+        // Heard live and then nothing: the live words stay, for a long recording's Retry to replace.
+        if (!fresh?.words) setNotice(t("Hermes didn't hear any words."))
+        if (fresh) leaveWords(fresh)
         if (!keepsAfter(words, clip.duration)) await dictationClips.release(clip.id)
-        if (!cancelled) setNotice(t("Hermes didn't hear any words."))
         return
       }
-      await dictationClips.release(clip.id)
-      if (forKey === storeKey) dictatedInto.current = forKey
+      const key = fresh?.key ?? forKey
+      dictatedInto.current = key
       // By its chat, like a failed send: this composer may have closed or been replaced since (desktop#1112).
-      composerDrafts.addWords(forKey, words)
+      composerDrafts.addWords(key, words, fresh ? { place: fresh.place } : { left: clip.left?.key === key ? clip.left.words : undefined })
+      setSpoken(true)
       setNotice(null)
+      await dictationClips.release(clip.id)
     } catch (e) {
+      if (over()) return
+      ended()
       setNotice(t("Hermes couldn't transcribe that: {error}", { error: e instanceof Error ? e.message : String(e) }))
+      if (fresh) leaveWords(fresh)
     } finally {
-      busyWith(clip.id, false)
+      // One that ended early let its mark go then; a Retry since may hold it.
+      if (!over()) busyWith(clip.id, false)
     }
   }
 
-  /** The recording's words, typed in where the caret is. It's written to this computer before it goes to Hermes. */
+  /** Its last words didn't come: the live ones stay in the draft, noted with the recording for Retry's to replace. */
+  function leaveWords(ended: Dictation) {
+    keepWords(ended)
+    noteLeft(ended)
+  }
+  // Until they're edited or sent: the same words written there later aren't them.
+  useEffect(() => {
+    if (!settled) return
+    for (const { id, left } of dictationClips.offered(host, clipProfile)) {
+      if (left?.key === storeKey && !wordsInstead(text, left.words, '')) void dictationClips.leave(id, undefined)
+    }
+  }, [text, storeKey])
+
+  /** Ends the recording for its words, which go in where it started. */
   async function dictate() {
-    const recording = await recorder.stop()
-    if (!recording) return
-    const clip: DictationClip = {
-      id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      host,
-      profile: clipProfile,
-      mime: recording.mime,
-      base64: await blobToBase64(recording.blob),
-      duration: recording.duration,
-      created: Date.now()
-    }
+    const mine = dictation.current
+    if (!mine || mine.stopped) return
+    mine.stopped = true
     setTranscribing(true)
-    waitingOn.current = clip.id
-    try {
-      await dictationClips.keep(clip)
-      await deliver(clip, true, recording.live)
-    } finally {
-      if (waitingOn.current === clip.id) {
-        waitingOn.current = null
-        setTranscribing(false)
-      }
+    await finishDictation(mine, await recorder.stop())
+  }
+
+  /** A stopped recording's last words. It's written to this computer before it goes to Hermes. */
+  async function finishDictation(mine: Dictation, recording: Recording | null) {
+    const over = () => mine.over
+    // Typed over, and its words are in the draft: the recording isn't needed, unless they're only part of it.
+    const unneeded = () => over() === 'typed' && !mine.partly
+    mine.partly = !recording?.live
+    const clip = recording && (await clipOf(mine, recording).catch(() => null))
+    if (!clip) {
+      if (over()) return
+      keepWords(mine)
+      setTranscribing(false)
+      return
     }
+    if (unneeded()) return
+    if (!over()) busyWith(mine.id, true)
+    await dictationClips.keep(clip)
+    if (unneeded()) return void dictationClips.release(clip.id)
+    if (over() === 'typed') return noteLeft(mine)
+    if (!over()) await deliver(clip, mine, recording?.live)
+  }
+  // At the longest a recording runs it stops by itself, as if Dictate were clicked, so what was said isn't lost (as on the phone).
+  const cappedRef = useRef((_: Recording) => {})
+  cappedRef.current = recording => {
+    const mine = dictation.current
+    if (!mine || mine.stopped) return
+    mine.stopped = true
+    setTranscribing(true)
+    void finishDictation(mine, recording)
+  }
+
+  /** Cancel: the dictated words go. While it records so does the recording; after Dictate that stays for Retry. */
+  function cancelDictation() {
+    const mine = dictation.current
+    redrawWords(() => (dictation.current = null), boxNow.current.draft)
+    if (!mine?.stopped) return recorder.cancel()
+    mine.over = 'cancelled'
+    busyWith(mine.id, false)
+    setTranscribing(false)
   }
 
   /**
@@ -1301,8 +1578,14 @@ export function Composer({
    */
   async function sendVoice() {
     const files = attachments
+    // Its live words leave the box: they go with the audio, as what Hermes heard in it.
+    const mine = dictation.current
+    redrawWords(() => (dictation.current = null), boxNow.current.draft)
     const recording = await recorder.stop()
-    if (!recording) return
+    if (!recording) {
+      if (mine) keepWords(mine)
+      return
+    }
     setTranscribing(true)
     // The note goes to the chat the message goes to, not to the one this composer shows once Hermes has heard it
     // (desktop issue 1523), and to the chat's own key once Hermes named the chat a New Chat's send made.
@@ -1329,6 +1612,7 @@ export function Composer({
       }
       if (file.size > attachmentLimitBytes()) {
         setNotice(voiceTooLargeMessage())
+        if (mine) keepWords(mine)
         return
       }
       // Words help every model; without them the file still goes, as the phone sends it. Whether Hermes writes them
@@ -1426,11 +1710,12 @@ export function Composer({
       }
     }
     // Up at the very start of the box, and Down from the end of a recalled message, walk what was sent (desktop#1403).
-    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.nativeEvent.isComposing && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !saying && !event.nativeEvent.isComposing && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       const field = event.currentTarget
       const recalled = recallStep(storeKey, text, event.key === 'ArrowUp' ? -1 : 1, { start: field.selectionStart, end: field.selectionEnd })
       if (recalled !== null) {
         event.preventDefault()
+        yieldToTyping()
         setText(recalled)
         // Up lands at the start so the next Up goes on; Down lands at the end so the next Down does.
         const at = event.key === 'ArrowUp' ? 0 : recalled.length
@@ -1507,7 +1792,7 @@ export function Composer({
       }
     })
   }
-  const paused = draftGuess && draftGuess.draft === text && onSuggestion && !chips && !staged && !running && !disabled ? draftGuess : null
+  const paused = draftGuess && draftGuess.draft === text && onSuggestion && !chips && !saying && !staged && !running && !disabled ? draftGuess : null
   // Every suggestion sits in one list inside the composer (Eric 2026-12-16, mockup F): continuations, then replies.
   const trayItems: SuggestionItem[] | null = chips
     ? chips.map(reply => ({ kind: 'reply' as const, text: reply }))
@@ -1521,9 +1806,12 @@ export function Composer({
   }, [trayKey])
   const pickSuggestion = (item: SuggestionItem, edit = false) => {
     if (performance.now() - trayShownAt.current < TAP_GUARD_MS) return
-    if (item.kind === 'next') fill(text + item.text)
-    else if (edit) fill(item.text)
-    else {
+    if (item.kind === 'next') fill(yieldToTyping() + item.text)
+    else if (edit) {
+      // In place of what was typed, but after a dictation's words, which it would otherwise wipe.
+      const kept = yieldToTyping()
+      fill(kept === text ? item.text : withWords(kept, kept.length, item.text).text)
+    } else {
       setText('')
       sendSuggestion!(item.text)
       // A row picked with the mouse leaves focus in the field, so Alt+1 sends from the next list too.
@@ -1736,14 +2024,14 @@ export function Composer({
               >
                 {t('Dictation saved · {duration}', { duration: durationLabel(clip.duration) })}
               </button>
-              <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip, false)}>
+              <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip)}>
                 {t('Retry')}
               </button>
             </div>
           ) : (
           <div key={clip.id} className="composer-notice dictation-clip" role="status">
             <span>{t("Your {duration} dictation wasn't transcribed. Its recording is saved.", { duration: durationLabel(clip.duration) })}</span>
-            <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip, false)}>
+            <button className="secondary" disabled={uploading.size > 0 || transcribing} onClick={() => void deliver(clip)}>
               {t('Retry')}
             </button>
             <button
@@ -1815,24 +2103,22 @@ export function Composer({
         <label className="sr-only" htmlFor={fieldId}>
           {t('Message')}
         </label>
+        {/* Said as it changes: the strip's clock and the live words would be read out over and over. */}
+        {voice ? (
+          <span className="sr-only" role="status">
+            {transcribing ? t('Transcribing') : recorder.recording ? t('Listening') : spoken ? t('Done') : ''}
+          </span>
+        ) : null}
         {recorder.recording || transcribing ? (
-          <div className="voice-strip" role="status">
+          <div className={`voice-strip${saying ? ' saying' : ''}`}>
             {transcribing ? (
               <>
                 <span className="voice-busy">
                   <Spinner />
                   {t('Transcribing')}
                 </span>
-                {liveWords ? <span className="voice-live">{liveTail(liveWords)}</span> : null}
-                {waitingOn.current ? (
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      // Its recording stays for Retry; words that come later still reach this draft.
-                      waitingOn.current = null
-                      setTranscribing(false)
-                    }}
-                  >
+                {dictation.current ? (
+                  <button className="secondary" onClick={cancelDictation}>
                     {t('Cancel')}
                   </button>
                 ) : null}
@@ -1844,8 +2130,7 @@ export function Composer({
                 <span className="voice-meter" role="img" aria-label={t('Microphone input level')}>
                   <span ref={meter} />
                 </span>
-                {liveWords ? <span className="voice-live">{liveTail(liveWords)}</span> : null}
-                <button className="secondary" onClick={recorder.cancel}>
+                <button className="secondary" onClick={cancelDictation}>
                   {t('Cancel')}
                 </button>
                 <button className="secondary" onClick={() => void dictate()} title={t('Type out what you said')}>
@@ -1860,26 +2145,46 @@ export function Composer({
             )}
           </div>
         ) : null}
-        <textarea
-          id={fieldId}
-          ref={area}
-          dir="auto"
-          rows={1}
-          value={text}
-          placeholder={placeholder}
-          // The suggestions' keys stay in the field, so it names the choice they're on: a screen reader says it.
-          aria-autocomplete="list"
-          aria-controls={choiceAt < 0 ? undefined : `${fieldId}-list`}
-          aria-activedescendant={choiceAt < 0 ? undefined : `${fieldId}-choice-${choiceAt}`}
-          onChange={e => {
-            setText(e.target.value)
-            setCaret(e.target.selectionStart)
-          }}
-          onSelect={e => setCaret(e.currentTarget.selectionStart)}
-          onFocus={() => surfaceRef.current && noteComposerFocus(surfaceRef.current)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
+        <div className="composer-field">
+          <textarea
+            id={fieldId}
+            ref={area}
+            className={gray ? 'dictating' : undefined}
+            dir="auto"
+            rows={1}
+            value={box.text}
+            placeholder={placeholder}
+            // The suggestions' keys stay in the field, so it names the choice they're on: a screen reader says it.
+            aria-autocomplete="list"
+            aria-controls={choiceAt < 0 ? undefined : `${fieldId}-list`}
+            aria-activedescendant={choiceAt < 0 ? undefined : `${fieldId}-choice-${choiceAt}`}
+            onChange={e => {
+              yieldToTyping()
+              setText(e.target.value)
+              setCaret(e.target.selectionStart)
+            }}
+            onSelect={e => setCaret(e.currentTarget.selectionStart)}
+            onScroll={e => {
+              const el = e.currentTarget
+              if (ink.current) ink.current.scrollTop = el.scrollTop
+              if (!saying || el.scrollTop === scrolledTo.current) return
+              // Scrolling up stops following the newest words, to read earlier ones; back at them starts it again.
+              following.current = el.scrollTop > scrolledTo.current && el.scrollTop + el.clientHeight >= (wordsEnd(el, boxNow.current) ?? Infinity) - 4
+              scrolledTo.current = el.scrollTop
+            }}
+            onFocus={() => surfaceRef.current && noteComposerFocus(surfaceRef.current)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+          {/* A text box has one colour: while words are gray its own text is see-through and drawn here, laid out alike. */}
+          {gray ? (
+            <div className="composer-ink" ref={ink} dir="auto" aria-hidden="true">
+              {box.text.slice(0, box.start)}
+              <span ref={inkWords}>{box.text.slice(box.start, box.end)}</span>
+              {`${box.text.slice(box.end)}\u200b`}
+            </div>
+          ) : null}
+        </div>
         <div className="composer-row" ref={row}>
           {canAttach ? (
             <>
@@ -1919,7 +2224,8 @@ export function Composer({
               // clicked from.
               const now = held.current
               if (!now.mounted || now.storeKey !== followKey(storeKey)) return
-              fill(now.text && !/\s$/.test(now.text) ? `${now.text} ${words}` : now.text + words)
+              const current = yieldToTyping()
+              fill(current && !/\s$/.test(current) ? `${current} ${words}` : current + words)
             }}
           />
           <PluginComposerSlot slot="leading" />
@@ -1958,6 +2264,10 @@ export function Composer({
               title={t('Record: dictate, or send a voice message')}
               data-tip-keys={glyphs('record', onMac())}
               disabled={disabled || recorder.recording || transcribing}
+              // A caret in the box stays there: the words go in there.
+              onMouseDown={e => {
+                if (document.activeElement === area.current) e.preventDefault()
+              }}
               onClick={() => {
                 setNotice(null)
                 recorder.clearError()

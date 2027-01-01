@@ -16,6 +16,7 @@ vi.mock('../src/renderer/src/state/useRecorder', () => ({
     error: null,
     start: async () => undefined,
     stop,
+    letGo: async () => null,
     cancel: () => undefined,
     clearError: () => undefined
   })

@@ -51,6 +51,8 @@
   --text-2: rgba(235, 235, 245, 0.75);
   --text-3: rgba(235, 235, 245, 0.6);
   --text-4: rgba(235, 235, 245, 0.45);
+  /* Dictated words still coming, in the message box: gray, and read at length, so darker than --text-3 in light. */
+  --dictating: rgba(235, 235, 245, 0.6);
   --code-bg: rgba(255, 255, 255, 0.06);
   /* A dropdown's open list: solid, since Windows draws it on white when the field's background is see-through. */
   --menu: #1c1f26;
@@ -102,6 +104,7 @@
     --text-2: rgba(30, 32, 40, 0.8);
     --text-3: rgba(60, 60, 67, 0.65);
     --text-4: rgba(60, 60, 67, 0.5);
+    --dictating: rgba(60, 60, 67, 0.74);
     --code-bg: rgba(0, 0, 0, 0.05);
     --menu: #ffffff;
     --bubble-shadow: 0 6px 14px rgba(185, 131, 31, 0.18);
