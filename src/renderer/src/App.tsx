@@ -470,7 +470,7 @@ export function App() {
     return off
   }, [])
 
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<boolean | string>(false)
   // Guest access (the main window only): Join as guest's text ('' for a blank card), the guest app over the full app
   // (Settings > Multiplayer > Shared with you), and the guest app's "Have your own Hermes?".
   const guestOwners = useGuestOwners()
@@ -637,7 +637,11 @@ export function App() {
       ) : editing ? (
         <SignIn editing={editing} onCancel={() => setEditing(null)} onDone={() => setEditing(null)} />
       ) : adding ? (
-        <SignIn onCancel={() => setAdding(false)} />
+        <SignIn
+          initialAddress={typeof adding === 'string' ? adding : undefined}
+          onCancel={() => setAdding(false)}
+          onDone={() => setAdding(false)}
+        />
       ) : repairing && status.phase !== 'open' ? (
         <SignIn
           key={repairing.url}
@@ -663,7 +667,7 @@ export function App() {
           <Shell
             key={status.url}
             status={status}
-            onAddHost={() => void switchEndingCall(null).then(ok => ok && setAdding(true))}
+            onAddHost={address => void switchEndingCall(null).then(ok => ok && setAdding(address || true))}
             onEditHost={host => void switchEndingCall(null).then(ok => ok && setEditing(host))}
             onRepair={onRepair}
             brand={brand}
@@ -745,7 +749,7 @@ function Shell({
   brand
 }: {
   status: ConnectionStatus
-  onAddHost: () => void
+  onAddHost: (initialAddress?: string) => void
   onEditHost: (host: HostSummary) => void
   onRepair: () => void
   /** The brand and Hermes switcher, at the top of the rail's island (Brand with `inRail`). */
@@ -1119,7 +1123,7 @@ function Shell({
       if (isConnectUrl(url)) {
         const parsed = connectLink(url)
         if (parsed) {
-          setSection('settings')
+          onAddHost(parsed.url)
         }
         return
       }
@@ -6625,7 +6629,7 @@ function Settings({
   /** Settings > Appearance > Open on chose a page. */
   onOpensOn: (page: LaunchPage) => void
   status: ConnectionStatus
-  onAddHost: () => void
+  onAddHost: (initialAddress?: string) => void
   onEditHost: (host: HostSummary) => void
   bots: { name: string; title: string }[]
   /** Every bot, hidden ones too: Pulse can run in a hidden bot's profile, and its settings name it. */
@@ -7322,7 +7326,7 @@ function Settings({
                   </button>
                 </>
               ) : (
-                <button className="link add-host" onClick={onAddHost}>
+                <button className="link add-host" onClick={() => onAddHost()}>
                   {t('Add another Hermes…')}
                 </button>
               )}

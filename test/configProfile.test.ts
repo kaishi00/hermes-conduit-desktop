@@ -170,4 +170,41 @@ describe('Configuration Profile reconciliation', () => {
     expect(report.platform).toBe('desktop')
     expect(report.profile_version).toBe('2')
   })
+
+  it('writes app-native on/off conventions and surfaces rejected values in ignoredKeys', () => {
+    const storage = new MemoryStorage()
+    const scope = configProfileScopeKey('https://alice.hermes.svc', 'default')
+    const catalog = buildDesktopConfigProfileCatalog('default', storage)
+
+    const doc = parseConfigProfileResponse({
+      ok: true,
+      configured: true,
+      profile: {
+        id: 'farm-default',
+        name: 'Farm',
+        version: '3',
+        defaults: {
+          'voice.push_to_talk': true,
+          'voice.continuous_conversation': false,
+          'app.return_key_sends': false,
+          'voice.local.personality': true
+        },
+        enforced: {
+          'voice.speech_output': 'server',
+          'voice.read_aloud_speed': 3.5
+        }
+      }
+    })!
+
+    const { outcome } = reconcileConfigProfile(doc, catalog, scope, { nowSeconds: 1000, storage })
+    expect(storage.getItem('conduit.voice.pushToTalk')).toBe('on')
+    expect(storage.getItem('conduit.voice.continuousConversation')).toBe('off')
+    expect(storage.getItem('conduit.enterSends')).toBe('off')
+    expect(storage.getItem('conduit.localLivePersonality')).toBe('true')
+    expect(outcome.ignoredKeys).toContain('voice.read_aloud_speed')
+
+    // Re-checking enforced 'server' speech_output does not loop as a discrepancy
+    const second = reconcileConfigProfile(doc, catalog, scope, { nowSeconds: 5000, storage })
+    expect(second.outcome.discrepancies).toEqual([])
+  })
 })

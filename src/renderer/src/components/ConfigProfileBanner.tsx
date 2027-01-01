@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { HeldButton } from './HeldButton'
 import {
   type ConfigProfileDiscrepancy,
   type ConfigProfileScopeState
@@ -46,12 +47,15 @@ export function ConfigProfileBanner({
 
   const enforcedItems = (state?.discrepancies ?? []).filter(d => d.mode === 'enforced')
   const defaultItems = (state?.discrepancies ?? []).filter(d => d.mode === 'default')
+  const openDefaultItems = defaultItems.filter(d => d.action !== 'kept')
 
   const showBanner = !dismissed && visibleDiscrepancies.length > 0
   const message =
-    enforcedItems.length > 0
-      ? `${profile.name} re-applied ${enforcedItems.length} managed setting${enforcedItems.length === 1 ? '' : 's'}.`
-      : `${profile.name} has ${visibleDiscrepancies.length} setting difference${visibleDiscrepancies.length === 1 ? '' : 's'}.`
+    enforcedItems.length > 0 && openDefaultItems.length > 0
+      ? `${profile.name} re-applied ${enforcedItems.length} managed setting${enforcedItems.length === 1 ? '' : 's'} and found ${openDefaultItems.length} default difference${openDefaultItems.length === 1 ? '' : 's'}.`
+      : enforcedItems.length > 0
+        ? `${profile.name} re-applied ${enforcedItems.length} managed setting${enforcedItems.length === 1 ? '' : 's'}.`
+        : `${profile.name} has ${visibleDiscrepancies.length} setting difference${visibleDiscrepancies.length === 1 ? '' : 's'}.`
 
   return (
     <>
@@ -116,9 +120,9 @@ export function ConfigProfileBanner({
             ) : null}
 
             <div className="dialog-actions">
-              <button type="button" className="secondary" disabled={checking} onClick={onCheckNow}>
+              <HeldButton type="button" className="secondary" held={checking} onClick={onCheckNow}>
                 {checking ? 'Checking…' : 'Check profile now'}
-              </button>
+              </HeldButton>
               <button
                 ref={closeButtonRef}
                 type="button"

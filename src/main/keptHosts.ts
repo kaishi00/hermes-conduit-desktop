@@ -71,8 +71,7 @@ export const KEPT_WRITE_PATHS: readonly string[] = [
   '/api/plugins/conduit_push/bots/read',
   // A call ringing on another combined dashboard is answered and declined through its own connection (desktop#1237).
   '/api/plugins/conduit_push/calls/presence',
-  '/api/plugins/conduit_push/calls/outcomes',
-  '/api/plugins/conduit_push/config-profile/report'
+  '/api/plugins/conduit_push/calls/outcomes'
 ]
 const KEPT_WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 const KEPT_PIN_SESSION_KEYS = new Set(['pinned', 'profile', 'request_id', 'expected_revision', 'expected_generation'])

@@ -210,6 +210,30 @@ export function saveAllScopeStates(
   }
 }
 
+function redactProfileForStorage(profile: ConfigProfileDocument): ConfigProfileDocument {
+  const redactMap = (map: Record<string, ConfigProfileValue>) => {
+    const out: Record<string, ConfigProfileValue> = {}
+    for (const [k, v] of Object.entries(map)) {
+      out[k] = isSensitiveConfigKey(k) ? REDACTED_VALUE : v
+    }
+    return out
+  }
+  return {
+    ...profile,
+    defaults: redactMap(profile.defaults),
+    enforced: redactMap(profile.enforced)
+  }
+}
+
+function redactDiscrepancyForStorage(d: ConfigProfileDiscrepancy): ConfigProfileDiscrepancy {
+  if (!isSensitiveConfigKey(d.key)) return d
+  return {
+    ...d,
+    expected: REDACTED_VALUE,
+    actual: d.actual === null ? null : REDACTED_VALUE
+  }
+}
+
 export function shouldCheckConfigProfile(scope: string, nowSeconds = Date.now() / 1000, storage = defaultStorage()): boolean {
   const state = loadAllScopeStates(storage)[scope]
   if (!state || !state.lastCheckedAt) return true
@@ -262,8 +286,10 @@ export function reconcileConfigProfile(
       continue
     }
     const actual = desc.read()
-    if (!valuesEqual(actual, expected)) {
-      if (desc.write(expected)) {
+    const normalizedExpected =
+      key === 'voice.speech_output' && expected === 'server' ? 'speechServer' : expected
+    if (!valuesEqual(actual, normalizedExpected)) {
+      if (desc.write(normalizedExpected)) {
         appliedKeys.push(key)
         if (!isFirstApply) {
           discrepancies.push({
@@ -271,18 +297,21 @@ export function reconcileConfigProfile(
             title: desc.title,
             mode: 'enforced',
             action: 'reapplied',
-            expected,
+            expected: normalizedExpected,
             actual,
-            expectedDisplay: desc.displayValue ? desc.displayValue(expected) : formatConfigValue(key, expected),
+            expectedDisplay: desc.displayValue ? desc.displayValue(normalizedExpected) : formatConfigValue(key, normalizedExpected),
             actualDisplay: actual !== null && desc.displayValue ? desc.displayValue(actual) : formatConfigValue(key, actual)
           })
         }
+      } else {
+        ignoredKeys.push(key)
       }
     }
   }
 
   // 2. Default settings: applied on initial onboarding or newly added key on version bump.
   for (const key of Object.keys(profile.defaults).sort()) {
+    if (key in profile.enforced) continue
     const expected = profile.defaults[key]
     const desc = byKey.get(key)
     if (!desc) {
@@ -290,15 +319,19 @@ export function reconcileConfigProfile(
       continue
     }
     const actual = desc.read()
-    if (valuesEqual(actual, expected)) {
+    const normalizedExpected =
+      key === 'voice.speech_output' && expected === 'server' ? 'speechServer' : expected
+    if (valuesEqual(actual, normalizedExpected)) {
       const idx = keptDefaultKeys.indexOf(key)
       if (idx >= 0) keptDefaultKeys.splice(idx, 1)
       continue
     }
     const isNewDefaultKey = isVersionChange && !(key in previousDefaults)
     if (isFirstApply || isNewDefaultKey) {
-      if (desc.write(expected)) {
+      if (desc.write(normalizedExpected)) {
         appliedKeys.push(key)
+      } else {
+        ignoredKeys.push(key)
       }
     } else {
       const kept = keptDefaultKeys.includes(key)
@@ -307,37 +340,13 @@ export function reconcileConfigProfile(
         title: desc.title,
         mode: 'default',
         action: kept ? 'kept' : 'detected',
-        expected,
+        expected: normalizedExpected,
         actual,
-        expectedDisplay: desc.displayValue ? desc.displayValue(expected) : formatConfigValue(key, expected),
+        expectedDisplay: desc.displayValue ? desc.displayValue(normalizedExpected) : formatConfigValue(key, normalizedExpected),
         actualDisplay: actual !== null && desc.displayValue ? desc.displayValue(actual) : formatConfigValue(key, actual)
       })
     }
   }
-
-function redactProfileForStorage(profile: ConfigProfileDocument): ConfigProfileDocument {
-  const redactMap = (map: Record<string, ConfigProfileValue>) => {
-    const out: Record<string, ConfigProfileValue> = {}
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = isSensitiveConfigKey(k) ? REDACTED_VALUE : v
-    }
-    return out
-  }
-  return {
-    ...profile,
-    defaults: redactMap(profile.defaults),
-    enforced: redactMap(profile.enforced)
-  }
-}
-
-function redactDiscrepancyForStorage(d: ConfigProfileDiscrepancy): ConfigProfileDiscrepancy {
-  if (!isSensitiveConfigKey(d.key)) return d
-  return {
-    ...d,
-    expected: REDACTED_VALUE,
-    actual: d.actual === null ? null : REDACTED_VALUE
-  }
-}
 
   const nextState: ConfigProfileScopeState = {
     appliedProfileId: profile.id,
@@ -497,7 +506,7 @@ export function buildDesktopConfigProfileCatalog(
     {
       key: 'voice.local.personality',
       title: 'Local Live personality',
-      read: () => readBool('conduit.localLivePersonality', true),
+      read: () => readBool('conduit.localLivePersonality', false),
       write: writeBool('conduit.localLivePersonality')
     },
     {
@@ -537,26 +546,33 @@ export function buildDesktopConfigProfileCatalog(
       key: 'voice.read_aloud_speed',
       title: 'Read aloud speed',
       read: () => {
+        const supported = [1, 1.25, 1.5, 1.75, 2]
         const n = Number(storage?.getItem('conduit.voice.readAloudSpeed') ?? '1')
-        return Number.isFinite(n) ? n : 1
+        return supported.find(v => Math.abs(v - n) < 0.001) ?? 1
       },
       write: value => {
+        const supported = [1, 1.25, 1.5, 1.75, 2]
         if (typeof value !== 'number' || !Number.isFinite(value) || !storage) return false
-        storage.setItem('conduit.voice.readAloudSpeed', String(Math.max(0.5, Math.min(2, value))))
+        const matched = supported.find(v => Math.abs(v - value) < 0.001)
+        if (matched === undefined) return false
+        storage.setItem('conduit.voice.readAloudSpeed', String(matched))
         return true
       }
     },
     {
       key: 'voice.continuous_conversation',
       title: 'Continuous conversation',
-      read: () => readBool('conduit.voice.continuousConversation', false),
-      write: writeBool('conduit.voice.continuousConversation')
+      read: () => {
+        const raw = storage?.getItem('conduit.voice.continuousConversation')
+        return raw === null || raw === undefined ? true : raw !== 'off' && raw !== 'false'
+      },
+      write: writeBool('conduit.voice.continuousConversation', 'onOff')
     },
     {
       key: 'voice.push_to_talk',
       title: 'Push to talk',
-      read: () => readBool('conduit.voice.pushToTalk', false),
-      write: writeBool('conduit.voice.pushToTalk')
+      read: () => storage?.getItem('conduit.voice.pushToTalk') === 'on',
+      write: writeBool('conduit.voice.pushToTalk', 'onOff')
     },
     {
       key: 'voice.live.save_calls',
@@ -579,8 +595,11 @@ export function buildDesktopConfigProfileCatalog(
     {
       key: 'app.return_key_sends',
       title: 'Enter sends',
-      read: () => readBool('conduit.enterSends', true),
-      write: writeBool('conduit.enterSends')
+      read: () => {
+        const raw = storage?.getItem('conduit.enterSends')
+        return raw === null || raw === undefined ? true : raw !== 'off' && raw !== 'false'
+      },
+      write: writeBool('conduit.enterSends', 'onOff')
     },
     {
       key: 'app.take_over_chats',
