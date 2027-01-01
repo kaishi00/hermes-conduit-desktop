@@ -25,6 +25,8 @@ type Props = {
   onOpen?: () => void
   children: ReactNode
   disabled?: boolean
+  /** A menu awaiting confirmation: keep the trigger focused, but don't reopen. */
+  held?: boolean
   className?: string
   title?: string
   id?: string
@@ -140,7 +142,7 @@ function Segments({ value, onChange, children, disabled, title, id, ...aria }: P
   )
 }
 
-function Menu({ value, onChange, onOpen, children, disabled, className, title, id, shownLabel, ...aria }: Props) {
+function Menu({ value, onChange, onOpen, children, disabled, held, className, title, id, shownLabel, ...aria }: Props) {
   const rows = selectOptions(children)
   const current = String(value)
   const shown = shownOption(rows, current)
@@ -154,7 +156,7 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
   const valueId = useId()
 
   function openMenu() {
-    if (disabled || rows.length === 0) return
+    if (disabled || held || rows.length === 0) return
     onOpen?.()
     const at = rows.findIndex(row => row.value === current)
     setActive(at >= 0 && !rows[at].disabled ? at : stepOption(rows, -1, 1))
@@ -169,7 +171,7 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
 
   function pick(index: number) {
     const row = rows[index]
-    if (!row || row.disabled) return
+    if (held || !row || row.disabled) return
     close(true)
     if (row.value !== current) onChange(row.value)
   }
@@ -263,6 +265,7 @@ function Menu({ value, onChange, onOpen, children, disabled, className, title, i
         className={className ? `conduit-select ${className}` : 'conduit-select'}
         title={title}
         disabled={disabled}
+        aria-disabled={held || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

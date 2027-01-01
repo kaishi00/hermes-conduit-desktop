@@ -207,6 +207,28 @@ describe('Edit Bot > Work > Coordination automatic updates', () => {
     }
   })
 
+  it('holds focus through a delayed refusal without accepting a second pick', async () => {
+    let finish!: (value: Json) => void
+    const late = new Promise<Json>(resolve => { finish = resolve })
+    const old = baseSettings({ auto_send_limit: 8 })
+    httpMock.mockImplementation(async (method: string) => method === 'POST' ? late : old)
+    const page = await render()
+    const button = trigger(label)!
+    button.focus()
+    await choose(label, '16')
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(button)
+    expect(page.container.querySelector('[role="status"]')?.textContent).toContain('Saving…')
+    await click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => { finish(old); await settle() })
+    expect(document.activeElement).toBe(button)
+    expect(button.hasAttribute('aria-disabled')).toBe(false)
+    expect(page.container.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t save that change.')
+    expect(button.textContent).toContain('8')
+  })
+
   it('ignores a delayed confirmation after switching bots', async () => {
     let done!: (value: Json) => void
     const late = new Promise<Json>(resolve => { done = resolve })

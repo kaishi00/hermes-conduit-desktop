@@ -64,6 +64,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [saveError, setSaveError] = useState(false)
+  const [limitStatus, setLimitStatus] = useState<'saving' | 'failed' | null>(null)
   const [saving, setSaving] = useState(false)
   const [customBudgetOpen, setCustomBudgetOpen] = useState(false)
   // The preset on its way to the host. The numbers below stay the host's until it answers.
@@ -121,10 +122,12 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
     if (!shown.watchBudget && shown.autoSendLimit === undefined) setSettings({ ...settings, ...shown })
     setSaving(true)
     setSaveError(false)
+    const limitEdit = shown.autoSendLimit !== undefined
+    setLimitStatus(limitEdit ? 'saving' : null)
     try {
       const saved = parseWorkSettings(await http('POST', path, change))
-      if (shown.autoSendLimit !== undefined && saved.autoSendLimit !== shown.autoSendLimit) {
-        setSaveError(true)
+      if (limitEdit && saved.autoSendLimit !== shown.autoSendLimit) {
+        setLimitStatus('failed')
         return false
       }
       const expected = shown.watchBudget
@@ -132,11 +135,13 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
         setSaveError(true)
         return false
       }
+      setLimitStatus(null)
       setSettings(saved)
       return true
     } catch {
       setSettings(before)
-      setSaveError(true)
+      if (limitEdit) setLimitStatus('failed')
+      else setSaveError(true)
       return false
     } finally {
       setSaving(false)
@@ -358,12 +363,14 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost, opensHelper
                   className="language-select"
                   aria-label={t('Automatic Updates per Hour')}
                   value={settings.autoSendLimit}
-                  disabled={saving}
+                  held={saving}
                   onChange={picked => void save({ auto_send_limit: Number(picked) }, { autoSendLimit: Number(picked) })}
                 >
                   {AUTO_SEND_LIMITS.map(limit => <option key={limit} value={limit}>{String(limit)}</option>)}
                 </Select>
               </div>
+              {limitStatus === 'failed' ? <p role="alert" className="error-text">{t('Couldn’t save that change. Try again.')}</p> : null}
+              {limitStatus === 'saving' ? <p role="status" className="meta">{t('Saving…')}</p> : null}
               <p className="meta">{t('Each workstream can receive this many automatic updates in any hour (default: 8). Your messages don’t count. Higher limits can use more tokens and let loops run longer.')}</p>
             </>
           ) : null}

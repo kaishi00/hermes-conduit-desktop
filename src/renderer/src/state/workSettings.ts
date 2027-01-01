@@ -110,8 +110,9 @@ export interface WorkSettings {
   quickSteps?: number
   quickStepsChoices: number[]
   coordination?: Coordination
-  /** The bot's watch limits; undefined when the host is older or sent an invalid pair. */
+  /** Automatic updates to each workstream per hour, if the host supports it. */
   autoSendLimit?: number
+  /** The bot's watch limits; undefined when the host is older or sent an invalid pair. */
   watchBudget?: WatchBudget
   /** Undefined on a host that doesn't take one. */
   decision?: DecisionModel
