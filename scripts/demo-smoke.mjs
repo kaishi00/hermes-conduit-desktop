@@ -201,6 +201,10 @@ await check('Conduit Studio, off in the demo (no computer to run it): not on the
 })
 await check('a call hears the made-up caller and answers', async () => {
   await rail('Bots')
+  // Hermes may still be answering the quick reply, which also matches the calendar script.
+  // Atlas has no earlier calendar answer that could satisfy the check below (desktop#2768).
+  await page.locator('.bot-side-bot', { hasText: 'Atlas' }).first().click()
+  await see('four shops every morning')
   await page.locator('button[aria-label^="Voice call"]').first().click()
   await see("What's on my calendar this afternoon?", 15000)
   await see('Two things this afternoon', 15000)
