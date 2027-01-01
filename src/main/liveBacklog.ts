@@ -8,7 +8,12 @@
  * rather than holding them without end. Dropped audio alone says it too: a
  * socket that lets nothing go for STALLED_AUDIO_MS while the microphone is
  * dropped is closed the same way, or a call with nothing else to send would
- * sit on Listening unheard (hermes-conduit issue 5207).
+ * sit on Listening unheard (hermes-conduit issue 5207). Replaceable live
+ * video yields to the microphone: after a dropped microphone frame it stays
+ * out until the microphone has gone MICROPHONE_RECOVERY_MS without another
+ * drop, so a narrow but still draining link carries speech instead of
+ * admitting a video frame as the audio queue dips under its limit
+ * (desktop#2759).
  */
 
 /** About two seconds of a call's microphone frames (24 kHz PCM16 as base64 JSON). */
@@ -17,6 +22,8 @@ export const AUDIO_BACKLOG_BYTES = 192 * 1024
 export const STALLED_BYTES = 2 * 1024 * 1024
 /** Audio dropped this long with nothing leaving the socket: it stopped taking frames. */
 export const STALLED_AUDIO_MS = 5_000
+/** Replaceable video stays out this long after a dropped microphone frame. */
+export const MICROPHONE_RECOVERY_MS = 5_000
 export { STALLED_CLOSE_CODE, STALLED_REASON } from '../shared/liveReconnect'
 
 const AUDIO_PREFIXES = ['{"type":"input_audio_buffer.append"', '{"realtimeInput":{"audio":']
@@ -33,17 +40,20 @@ export function liveSendDecision(buffered: number, data: string | Uint8Array): '
 /** One live socket's sends: `liveSendDecision`, with dropped audio that goes on too long read as a stopped socket. */
 export class LiveUplink {
   /** The dropping run going on: when it began, and what the socket held then. */
-  private dropping: { since: number; held: number; last: number } | null = null
+  private dropping: { since: number; held: number } | null = null
+  /** When a microphone frame was last dropped; replaceable video waits out the recovery window after it. */
+  private lastAudioDrop: number | null = null
 
   decide(buffered: number, data: string | Uint8Array, now: number): 'send' | 'drop' | 'stalled' {
     const decision = liveSendDecision(buffered, data)
     // The camera adds a frame every second, not evidence that the previous
-    // one left. While speech is being dropped, skip replaceable frames rather
-    // than letting them keep restarting the timeout. Never skip pinned stills.
-    // A single silence frame on mute must not pause video indefinitely.
+    // one left. Until the microphone has gone MICROPHONE_RECOVERY_MS without
+    // a dropped frame, skip replaceable video rather than letting it crowd
+    // speech out or restart the timeout. Never skip pinned stills. A single
+    // silence frame on mute holds video only for that window, not forever.
     if (
-      decision === 'send' && this.dropping && now - this.dropping.last <= 1000 &&
-      buffered > AUDIO_BACKLOG_BYTES && typeof data === 'string' &&
+      decision === 'send' && this.lastAudioDrop !== null && now - this.lastAudioDrop < MICROPHONE_RECOVERY_MS &&
+      typeof data === 'string' &&
       data.startsWith('{"type":"conduit.video.frame",') && data.includes('"pinned":false')
     ) {
       return 'drop'
@@ -53,8 +63,8 @@ export class LiveUplink {
       this.dropping = null
       return decision
     }
-    if (!this.dropping || buffered < this.dropping.held) this.dropping = { since: now, held: buffered, last: now }
-    else this.dropping.last = now
+    if (typeof data === 'string' && isAudioFrame(data)) this.lastAudioDrop = now
+    if (!this.dropping || buffered < this.dropping.held) this.dropping = { since: now, held: buffered }
     return now - this.dropping.since >= STALLED_AUDIO_MS ? 'stalled' : 'drop'
   }
 }
