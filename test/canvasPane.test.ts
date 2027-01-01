@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import runtime from '../src/renderer/src/canvas/runtime'
 import { act, createElement, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -273,4 +274,21 @@ describe('Canvas editing keeps the selected document and chat', () => {
     expect(host.querySelector('a')?.href).toBe('https://en.wikipedia.org/wiki/Justin_Trudeau')
     expect(host.querySelector('.canvas-detail')?.textContent).toBe('existing')
   })
+})
+
+it('zooms smoothly from a very wide fitted Canvas', () => {
+  const controller = runtime.mount(host)
+  try {
+    controller.update({ nodes: [{ id: 'a', pin: { x: 0, y: 0 } }, { id: 'b', pin: { x: 9500, y: 0 } }] })
+    const scale = () => Number((host.firstElementChild as HTMLElement).style.transform.match(/scale\(([\d.]+)\)/)?.[1])
+    const fitted = scale()
+    expect(fitted).toBeGreaterThan(0.01)
+    expect(fitted).toBeLessThan(0.15)
+    controller.applyCamera({ mode: 'step', factor: 1.2 })
+    expect(scale()).toBeCloseTo(fitted * 1.2, 5)
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }))
+    expect(scale()).toBeCloseTo(fitted * 1.2 / 1.15, 5)
+  } finally {
+    controller.destroy()
+  }
 })
