@@ -2,7 +2,7 @@
 import { act, createElement, StrictMode, type ComponentType, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PANEL_CLOSE_MS, panelKeyframes, swapKeyframes, usePanelPresence, type PanelEdge } from '../src/renderer/src/state/panelMotion'
+import { PANEL_CLOSE_MS, PANEL_OPEN_MS, panelKeyframes, swapKeyframes, usePanelPresence, type PanelEdge } from '../src/renderer/src/state/panelMotion'
 
 let PanelPresence: ComponentType<{ edge: PanelEdge; children?: ReactNode }>
 beforeAll(async () => {
@@ -187,6 +187,23 @@ describe('PanelPresence', () => {
     expect(host.querySelector('[data-name="Work"]')).not.toBeNull()
     expect(started).toHaveLength(1)
     expect(started[0].options.direction).toBe('normal')
+  })
+
+  it('fades the panel above chat in and out without moving it across the list', () => {
+    const { host, render } = draw('end', null)
+    const divider = document.createElement('div')
+    divider.className = 'panel-height'
+    host.appendChild(divider)
+    const fade = [{ opacity: 0 }, { opacity: 1 }]
+    render(panel('Work'))
+    expect(started[0].keyframes).toEqual(fade)
+    expect(started[0].options).toMatchObject({ direction: 'normal', duration: PANEL_OPEN_MS })
+    act(() => finish(started[0]))
+    render(null)
+    expect(started[1].keyframes).toEqual(fade)
+    expect(started[1].options).toMatchObject({ direction: 'reverse', duration: PANEL_CLOSE_MS })
+    act(() => finish(started[1]))
+    expect(host.querySelector('.ws-panel')).toBeNull()
   })
 
   it('holds a closing panel, inert, until its slide out ends', () => {

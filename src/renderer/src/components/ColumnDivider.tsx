@@ -16,8 +16,11 @@ export function ColumnDivider({
   width,
   onLive,
   onCommit,
-  onCollapse
+  onCollapse,
+  horizontal = false
 }: {
+  /** A row divider takes a measured height and follows vertical movement. */
+  horizontal?: boolean
   label: string
   bounds: ColumnBounds
   sign: 1 | -1
@@ -28,7 +31,10 @@ export function ColumnDivider({
   /** Hides the column, for a drag well past its least width. */
   onCollapse?: () => void
 }) {
-  const drag = useRef<{ x: number; start: number; moved: number | null; shut: boolean } | null>(null)
+  const axis = (e: { clientX: number; clientY: number }) => horizontal ? e.clientY : e.clientX
+  const increase = horizontal ? 'ArrowDown' : 'ArrowRight'
+  const decrease = horizontal ? 'ArrowUp' : 'ArrowLeft'
+  const drag = useRef<{ origin: number; start: number; moved: number | null; shut: boolean } | null>(null)
   const line = useRef<HTMLDivElement>(null)
   // At the standard width the separator still says how wide the column is: a focusable separator needs a value.
   const [measured, setMeasured] = useState<number | null>(null)
@@ -67,7 +73,7 @@ export function ColumnDivider({
       ref={line}
       className="column-divider"
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={horizontal ? 'horizontal' : 'vertical'}
       aria-label={label}
       aria-valuemin={bounds.min}
       aria-valuemax={bounds.max}
@@ -77,15 +83,16 @@ export function ColumnDivider({
         if (e.button !== 0) return
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { x: e.clientX, start: columnWidth(e.currentTarget), moved: null, shut: false }
+        drag.current = { origin: axis(e), start: columnWidth(e.currentTarget), moved: null, shut: false }
         e.currentTarget.classList.add('dragging')
         document.body.classList.add('resizing-columns')
       }}
       onPointerMove={e => {
         const state = drag.current
         if (!state) return
-        state.moved = storedAfterDrag(state.start, e.clientX - state.x, sign, bounds)
-        state.shut = !!onCollapse && snapsShut(state.start, e.clientX - state.x, sign, bounds)
+        const delta = axis(e) - state.origin
+        state.moved = storedAfterDrag(state.start, delta, sign, bounds)
+        state.shut = !!onCollapse && snapsShut(state.start, delta, sign, bounds)
         e.currentTarget.classList.toggle('closing', state.shut)
         if (state.moved !== null) onLive(state.moved)
       }}
@@ -98,7 +105,7 @@ export function ColumnDivider({
       onKeyDown={e => {
         const current = columnWidth(e.currentTarget)
         let next: number | null | undefined
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') next = storedAfterStep(current, (e.key === 'ArrowRight') === (sign === 1), bounds)
+        if (e.key === increase || e.key === decrease) next = storedAfterStep(current, (e.key === increase) === (sign === 1), bounds)
         else if (e.key === 'Home') next = bounds.min
         else if (e.key === 'End') next = bounds.max
         else if (e.key === 'Enter') next = null

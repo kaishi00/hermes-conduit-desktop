@@ -6,6 +6,7 @@ import { PANEL_COLUMN, type ColumnBounds } from '../src/renderer/src/state/colum
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 type Props = {
+  horizontal?: boolean
   label: string
   bounds: ColumnBounds
   sign: 1 | -1
@@ -68,6 +69,34 @@ it("measures the side panel past a closed panel's empty slide holder", () => {
   // For a trailing column, the left arrow widens it by a step from its measured width.
   act(() => line.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
   expect(onCommit).toHaveBeenCalledWith(440)
+  act(() => root.unmount())
+  host.remove()
+})
+
+it('resizes a panel above the chat vertically and leaves the horizontal keys alone', () => {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const onCommit = vi.fn()
+  const onLive = vi.fn()
+  const bounds = { key: 'height', min: 180, max: 550 }
+  act(() => root.render(createElement(ColumnDivider, { label: 'Panel height', horizontal: true, bounds, sign: 1, width: 360, onLive, onCommit })))
+  const line = host.querySelector<HTMLElement>('[aria-orientation="horizontal"]')!
+  const key = (key: string) => act(() => { line.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+  key('ArrowLeft')
+  expect(onCommit).not.toHaveBeenCalled()
+  for (const name of ['ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter']) key(name)
+  expect(onCommit.mock.calls.map(([size]) => size)).toEqual([320, 400, 180, 550, null])
+  line.setPointerCapture = vi.fn()
+  line.hasPointerCapture = () => false
+  const move = (type: string, x: number, y: number) => act(() => {
+    line.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y }))
+  })
+  move('pointerdown', 300, 200)
+  move('pointermove', 700, 170)
+  expect(onLive).toHaveBeenCalledWith(330)
+  move('pointerup', 700, 170)
+  expect(onCommit).toHaveBeenLastCalledWith(330)
   act(() => root.unmount())
   host.remove()
 })

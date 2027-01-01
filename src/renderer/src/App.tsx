@@ -53,6 +53,7 @@ import { PulseHostChips, PulsePage } from './components/PulsePage'
 import { PulseSettings } from './components/PulseSettings'
 import { FilesPanel } from './components/FilesPanel'
 import { ColumnDivider } from './components/ColumnDivider'
+import { usePanelPlacement } from './components/PanelPlacement'
 import { LastCallTrace } from './components/LastCallTrace'
 import { CrashReportBanner, DeviceReportsSetting } from './components/DeviceReports'
 import { UpdatesNotice, UpdatesSetting, useAppUpdate } from './components/UpdatesSetting'
@@ -3935,6 +3936,7 @@ function Shell({
   // resolved one's too, which a link opens without its card being read.
   const isWorkChat = !!workItem || (!!selected.id && !!work.snapshot?.sessionIds.includes(selected.id))
   const guideBot = section === 'chats' && !dockedChat && !isWorkChat ? rosterBot : undefined
+  const placement = usePanelPlacement()
   const headerMenu =
     openRow && section === 'chats' && !dockedChat
       ? [...menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }), ...(guideBot ? [{ key: 'discover', label: guideTitle(), onClick: () => askGuide('workstreams') }] : [])]
@@ -5679,7 +5681,7 @@ function Shell({
                       }
                     : undefined
                 }
-                menu={headerMenu}
+                menu={section === 'chats' ? placement.menu(headerMenu) : headerMenu}
               />
               {/* A question the bot asked here that waits past its turn. */}
               <DockMotion chatKey={selected.id ?? 'new'}>
@@ -6095,6 +6097,7 @@ function Shell({
               />
             ) : null}
             </PanelPresence>
+            {!groupInChats && !dockedChat && !codeRoot ? placement.divider : null}
           </KeptPane>
         ) : null}
         {/* A group chat, New Bot and Edit Bot keep the bots beside them, as an open Bot Chat does, hidden and shown with it (its « and the rail's »). */}

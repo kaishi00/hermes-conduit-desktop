@@ -123,6 +123,10 @@ function slide(element: HTMLElement, edge: PanelEdge, opening: boolean, beside =
     direction: opening ? 'normal' : 'reverse',
     fill: opening ? 'none' : 'forwards'
   }
+  // A panel above the chat already fills its row. Avoid sliding over the list.
+  if (edge === 'end' && element.parentElement?.parentElement?.querySelector(':scope > .panel-height')) {
+    return [element.animate([{ opacity: 0 }, { opacity: 1 }], timing)]
+  }
   const sheet = edge === 'pop' && element.classList.contains('shortcuts-backdrop') ? (element.firstElementChild as HTMLElement | null) : null
   if (sheet && typeof sheet.animate === 'function') {
     return [
