@@ -427,12 +427,24 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export const jobPrompt = (instructions: string) =>
   `[Background job started from a Conduit voice conversation. Nobody is watching this chat live, so work on it on your own. When you are done, end your final message with a plain-language summary that can be read aloud: what you found or did, with the key details.]\n\n${instructions}`
 
+// Call-local only. Neither the ledger nor another call inherits a timer or a prompt.
+class JobProgress {
+  current?: { id?: string; name?: string }
+  timer?: ReturnType<typeof setTimeout>
+  told?: string
+  waiting = new Set<string>()
+  settled = new Set<string>()
+  legacyWait = false
+  lastSeq = -1
+}
+
 /**
  * One call's jobs. `onChange` redraws the call screen; `onOutcome` hands a
  * settled job's notice to the call, which tells it at the next quiet moment.
  */
 export class VoiceJobs {
   jobs: VoiceJob[] = []
+  private progress = new Map<string, JobProgress>()
   private count = 0
   private text = new Map<string, string>()
   private unsubscribe: (() => void) | null = null
@@ -462,7 +474,22 @@ export class VoiceJobs {
     private surface: { report: typeof reportTurnSurface; discard: typeof discardTurnSurface } = { report: reportTurnSurface, discard: discardTurnSurface },
     private onProgress?: (note: string, job: VoiceJob) => void
   ) {
-    this.unsubscribe = listen(event => this.event(event))
+    const off = listen(event => this.event(event))
+    // Legacy server requests come through Needs you rather than gateway events.
+    const offRequests = onProgress && typeof window !== 'undefined' && window.conduit?.onRequests?.(requests => {
+      for (const job of this.jobs) {
+        if (!job.sid || job.status !== 'running') continue
+        const waiting = requests.some(r => !r.authority && r.sessionId === job.sid && (r.method === 'approval' || r.method === 'clarify'))
+        const state = this.progressFor(job.id)
+        if (state.legacyWait === waiting) continue
+        state.legacyWait = waiting
+        this.checkProgress(job.id, true)
+      }
+    })
+    this.unsubscribe = () => {
+      off()
+      if (offRequests) offRequests()
+    }
   }
 
   /** The call ended: running jobs go on in their chats, kept in the ledger for the next call there; nothing more is told here. */
@@ -470,6 +497,8 @@ export class VoiceJobs {
     this.save()
     this.unsubscribe?.()
     this.unsubscribe = null
+    for (const state of this.progress.values()) clearTimeout(state.timer)
+    this.progress.clear()
     if (this.poll) clearInterval(this.poll)
     this.poll = null
   }
@@ -566,6 +595,10 @@ export class VoiceJobs {
   }
 
   private update(id: string, change: Partial<VoiceJob>) {
+    if (change.status && change.status !== 'running') {
+      clearTimeout(this.progress.get(id)?.timer)
+      this.progress.delete(id)
+    }
     this.jobs = this.jobs.map(job => (job.id === id ? { ...job, ...change } : job))
     this.onChange(this.jobs)
     this.save()
@@ -692,7 +725,31 @@ export class VoiceJobs {
   /** Jobs whose chat said anything of a turn. */
   private heard = new Set<string>()
 
-  private event(event: { type: string; session_id?: string; payload?: unknown }) {
+  private progressFor(id: string) {
+    let state = this.progress.get(id)
+    if (!state) this.progress.set(id, (state = new JobProgress()))
+    return state
+  }
+
+  private checkProgress(id: string, afterReceipt = false) {
+    const state = this.progress.get(id)
+    if (!state) return
+    clearTimeout(state.timer)
+    const job = this.jobs.find(j => j.id === id)
+    if (!this.onProgress || !state.current || state.legacyWait || state.waiting.size || job?.status !== 'running' || !job.step || state.told === job.step) return
+    const now = Date.now()
+    const due = job.lastProgressAt == null ? (job.sentAt ?? now) + 12_000 : job.lastProgressAt + 20_000
+    // Let a completion delivered alongside settlement retire the step first.
+    if (afterReceipt || now < due) {
+      state.timer = setTimeout(() => this.checkProgress(id), Math.max(0, due - now))
+      return
+    }
+    state.told = job.step
+    this.update(id, { lastProgressAt: now })
+    this.onProgress(backgroundProgressNote(job.title, job.step), { ...job, lastProgressAt: now })
+  }
+
+  private event(event: { type: string; session_id?: string; payload?: unknown; seq?: number; replayed?: boolean }) {
     const job = this.jobs.find(j => j.sid && j.sid === event.session_id)
     if (!job || job.status !== 'running') return
     const payload = (event.payload ?? {}) as Row
@@ -705,18 +762,40 @@ export class VoiceJobs {
       return
     }
     this.heard.add(job.id)
-    if (event.type === 'tool.start') {
-      const toolName = str(payload.tool_name) ?? str(payload.name) ?? str(payload.tool)
-      const step = progressStepLabel(toolName)
-      const now = Date.now()
-      const shouldNotify =
-        job.lastProgressAt == null
-          ? now - (job.sentAt ?? now) >= 12_000
-          : now - job.lastProgressAt >= 20_000
-      this.update(job.id, { step, ...(shouldNotify ? { lastProgressAt: now } : {}) })
-      if (shouldNotify) {
-        this.onProgress?.(backgroundProgressNote(job.title, step), { ...job, step, lastProgressAt: now })
+    const toolName = str(payload.tool_name) || str(payload.name) || str(payload.tool)
+    const toolId = str(payload.tool_id) || str(payload.tool_call_id) || str(payload.call_id)
+    if (this.onProgress && ['approval.request', 'approval.settled', 'clarify.request', 'clarify.settled', 'tool.start', 'tool.complete'].includes(event.type)) {
+      const state = this.progressFor(job.id)
+      if (event.seq != null) {
+        if (event.seq <= state.lastSeq) return
+        state.lastSeq = event.seq
       }
+      if (event.type === 'tool.start') {
+        state.current = { id: toolId, name: toolName }
+      } else if (event.type === 'tool.complete') {
+        const step = state.current
+        if (!step || (step.id && toolId ? step.id !== toolId : step.name && toolName && step.name !== toolName)) return
+        state.current = undefined
+        clearTimeout(state.timer)
+        return
+      } else {
+        const prompt = str(payload.prompt_id) || str(payload.request_id)
+        if (!prompt) return
+        const key = `${event.type.split('.')[0]}:${prompt}`
+        if (event.type.endsWith('.request')) {
+          if (!state.settled.has(key)) state.waiting.add(key)
+        } else {
+          state.settled.add(key)
+          if (!state.waiting.delete(key)) return
+          if (payload.reason && payload.reason !== 'resolved') state.current = undefined
+        }
+        this.checkProgress(job.id, true)
+        return
+      }
+    }
+    if (event.type === 'tool.start') {
+      this.update(job.id, { step: progressStepLabel(toolName) })
+      this.checkProgress(job.id, event.replayed)
       return
     }
     if (event.type === 'message.delta') {

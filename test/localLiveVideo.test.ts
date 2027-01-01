@@ -216,6 +216,74 @@ describe('MiniCPM Local Live settings, video capture and background sync', () =>
     expect(errors).toHaveLength(1)
   })
 
+  it.each(['approval', 'clarify'])('restores one held step after %s settlement, not a stale or finished step', async kind => {
+    vi.useFakeTimers()
+    let requests!: (list: { id: string; sessionId: string; method: string }[]) => void
+    vi.stubGlobal('conduit', { onRequests: (take: typeof requests) => { requests = take } })
+    const listeners: Array<(ev: { type: string; session_id?: string; payload?: unknown }) => void> = []
+    const progressNotes: string[] = []
+    const jobs = new VoiceJobs(
+      'default',
+      () => undefined,
+      () => true,
+      vi.fn(async (method: string) => (method === 'session.create' ? { session_id: 'sid-1', stored_session_id: 'sid-1' } : { admission_id: 'adm-1' })),
+      handler => {
+        listeners.push(handler)
+        return () => undefined
+      },
+      vi.fn(async () => 'redirected' as const),
+      async () => true,
+      async () => undefined,
+      { report: async () => null, discard: () => undefined },
+      note => progressNotes.push(note)
+    )
+
+    await jobs.start('Inspect logs')
+    const emit = (type: string, payload: Record<string, unknown>) => listeners[0]!({ type, session_id: 'sid-1', payload })
+    try {
+      emit('tool.start', { name: 'terminal', tool_id: 'a' })
+      emit(`${kind}.request`, { prompt_id: 'p', execution_generation: 1 })
+      vi.advanceTimersByTime(13_000)
+      emit(`${kind}.settled`, { prompt_id: 'old', execution_generation: 1 })
+      emit('tool.complete', { name: 'read_file' })
+      vi.advanceTimersByTime(1_000)
+      expect(progressNotes).toEqual([])
+      emit(`${kind}.settled`, { prompt_id: 'p', execution_generation: 1 })
+      vi.advanceTimersByTime(1_000)
+      expect(progressNotes).toHaveLength(1)
+      expect(progressNotes[0]).toContain('running terminal commands')
+      emit(`${kind}.request`, { prompt_id: 'p', execution_generation: 1 })
+      emit('tool.start', { name: 'web_search', tool_id: 'b' })
+      vi.advanceTimersByTime(21_000)
+      expect(progressNotes).toHaveLength(2)
+      expect(progressNotes[1]).toContain('searching and browsing')
+      emit('tool.start', { name: 'read_file', tool_id: 'c' })
+      emit(`${kind}.request`, { prompt_id: 'q' })
+      vi.advanceTimersByTime(21_000)
+      emit('tool.complete', { name: 'read_file' })
+      emit(`${kind}.settled`, { prompt_id: 'q' })
+      vi.advanceTimersByTime(1_000)
+      expect(progressNotes).toHaveLength(2)
+      emit('tool.start', { name: 'terminal', tool_id: 'd' })
+      expect(progressNotes).toHaveLength(3)
+      emit('tool.start', { name: 'read_file', tool_id: 'e' })
+      requests([{ id: 'legacy', sessionId: 'sid-1', method: kind }])
+      vi.advanceTimersByTime(21_000)
+      expect(progressNotes).toHaveLength(3)
+      requests([])
+      vi.advanceTimersByTime(1_000)
+      expect(progressNotes).toHaveLength(4)
+      emit('tool.start', { name: 'terminal', tool_id: 'f' })
+      jobs.dispose()
+      vi.advanceTimersByTime(21_000)
+      expect(progressNotes).toHaveLength(4)
+    } finally {
+      jobs.dispose()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it('enriches list_jobs with live step and elapsed time and emits rate-limited quiet progress notes', async () => {
     expect(progressStepLabel('terminal')).toBe('running terminal commands')
     expect(progressStepLabel('read_file')).toBe('inspecting files')
