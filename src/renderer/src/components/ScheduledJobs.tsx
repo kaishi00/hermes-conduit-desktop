@@ -26,9 +26,11 @@ import {
   pushOutcomeText,
   runTime,
   scheduleText,
+  sortCronJobs,
   statusLabel,
   type CronJob,
   type CronRun,
+  type CronSort,
   type DeliveryTarget,
   type IntervalUnit,
   type JobDraft,
@@ -49,6 +51,7 @@ import { ModelCatalogNote, RefreshModelsButton } from './ModelCatalogNote'
 import { ask } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { Select } from './Select'
+import { ScheduledJobsSortControl } from './ScheduledJobsSortControl'
 import { PageLoading } from './PageLoading'
 
 interface Props {
@@ -119,6 +122,7 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
   // on it keeps it (desktop #948), and the own face or All goes back.
   const pickFar = (tile: MixedTile) => setFar({ host: tile.host, name: tile.bot.name })
   const [pins, setPins] = useState(readPins)
+  const [sort, setSort] = useState<CronSort>({ key: 'name', direction: 'asc' })
   const [pane, setPane] = useState<Pane>(null)
   const [menu, setMenu] = useState<{ job: CronJob; x: number; y: number } | null>(null)
   const menuFit = useFittedMenu(menu)
@@ -140,7 +144,7 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
 
   useEffect(() => setPane(null), [profile, shownFar?.host, shownFar?.name])
 
-  const jobs = cron.jobs ?? []
+  const jobs = useMemo(() => sortCronJobs(cron.jobs ?? [], sort.key, sort.direction), [cron.jobs, sort])
   const pinned = useMemo(() => pins.flatMap(key => jobs.filter(job => pinKey(job) === key)), [pins, jobs])
   const others = useMemo(() => jobs.filter(job => !pins.includes(pinKey(job))), [pins, jobs])
   const selected = pane?.kind === 'job' ? jobs.find(job => jobKey(job) === pane.key) ?? null : null
@@ -284,9 +288,12 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
         <div className="chatlist-main">
         <div className="chatlist-head">
           {segment ?? <h1>{t('Scheduled')}</h1>}
-          <button className="round" aria-label={t('New job')} title={t('New job')} disabled={!connected} onClick={() => setPane({ kind: 'edit', job: null })}>
-            <Icon name="plus" />
-          </button>
+          <div className="scheduled-jobs-head-actions">
+            <ScheduledJobsSortControl sort={sort} onChange={setSort} />
+            <button className="round" aria-label={t('New job')} title={t('New job')} disabled={!connected} onClick={() => setPane({ kind: 'edit', job: null })}>
+              <Icon name="plus" />
+            </button>
+          </div>
         </div>
         {tiles.length > 1 && !showColumn ? (
           <ProfileMenu tiles={tiles} profile={shownFar ? null : profile} otherProfile={shownFar} onProfile={pickProfile} onOther={pickFar} badgeFor={badgeFor} />

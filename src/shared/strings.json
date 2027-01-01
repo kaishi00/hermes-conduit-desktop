@@ -21809,6 +21809,36 @@
     "zh-Hans": "已静音",
     "zh-Hant": "已靜音"
   },
+  "Sort": {
+    "de": "Sortieren",
+    "es": "Ordenar",
+    "fr": "Trier",
+    "id": "Urutkan",
+    "it": "Ordina",
+    "ja": "並び替え",
+    "ko": "정렬",
+    "pl": "Sortuj",
+    "pt-BR": "Ordenar",
+    "ru": "Сортировка",
+    "tr": "Sırala",
+    "zh-Hans": "排序",
+    "zh-Hant": "排序"
+  },
+  "Sort direction": {
+    "de": "Sortierrichtung",
+    "es": "Dirección de ordenación",
+    "fr": "Sens du tri",
+    "id": "Arah pengurutan",
+    "it": "Direzione ordinamento",
+    "ja": "並び替えの方向",
+    "ko": "정렬 방향",
+    "pl": "Kierunek sortowania",
+    "pt-BR": "Direção da ordenação",
+    "ru": "Направление сортировки",
+    "tr": "Sıralama yönü",
+    "zh-Hans": "排序方向",
+    "zh-Hant": "排序方向"
+  },
   "Name": {
     "de": "Name",
     "es": "Nombre",
