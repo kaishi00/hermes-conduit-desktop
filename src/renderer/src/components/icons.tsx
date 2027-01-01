@@ -1,5 +1,23 @@
 /** The line icons from the mockups (24-unit grid, 1.7 stroke). */
 const paths = {
+  canvasSave: <path d="M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 3v6h8V3M7 21v-7h10v7" />,
+  canvasFit: <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8v6H8z" />,
+  canvasExport: <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />,
+  canvasPointer: <path d="M4 3l16 8-7 2-3 7z" />,
+  canvasPen: <path d="M4 16L16.5 3.5a2.8 2.8 0 014 4L8 20l-5 1zM14 6l4 4M4 16l4 4" />,
+  canvasLaser: (
+    <>
+      <circle cx="15" cy="9" r="3.2" />
+      <path d="M4 20l7-7m4-11v1m6 6h1m-2-5l1-1M9 3l1 1m10 10l1 1" />
+    </>
+  ),
+  canvas: (
+    <>
+      <rect x="3" y="3" width="7" height="6" rx="1.5" />
+      <path d="M6.5 9v6a3 3 0 0 0 3 3H14M13 6h5v5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
   chats: <path d="M4 6a2 2 0 012-2h12a2 2 0 012 2v9a2 2 0 01-2 2H9l-5 4z" />,
   bots: (
     <>

@@ -2688,6 +2688,13 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     seekRow,
     transcriptStore,
     chat: chatWithMode,
+    sessionFor: async () => {
+      const ticket = request.current
+      await openSettled()
+      if (ticket !== request.current) throw new ChatMovedOn()
+      if (liveId.current) return { sid: liveId.current, storedId: created.current ?? chatRef.current.storedId }
+      return createSession()
+    },
     react,
     check,
     checkAgain,

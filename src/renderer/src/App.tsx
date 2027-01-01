@@ -1,3 +1,5 @@
+import { CanvasPane, useCanvas } from './components/CanvasPane'
+import type { CanvasWorkspace } from './state/conduitCanvas'
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
 import type { SendExtras } from './state/voice'
 import { approvalMark } from './state/approvalMode'
@@ -899,6 +901,7 @@ function Shell({
     check,
     checkAgain,
     send,
+    sessionFor,
     stop,
     command,
     notice,
@@ -1592,7 +1595,12 @@ function Shell({
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
   // started in: another chat opening doesn't end it, and CallChatBridge below keeps that chat's session,
   // transcript and send alive while another chat is on screen.
-  const [callTarget, setCallTarget] = useState<CallChatTarget | null>(null)
+  type CallTarget = CallChatTarget & { canvas: CanvasWorkspace }
+  const [callTarget, setCallTarget] = useState<CallTarget | null>(null)
+  // A call's first send may claim its draft in the bridge while a different chat is visible.
+  useEffect(() => {
+    if (callTarget?.id) callTarget.canvas.claimSession(callTarget.id)
+  }, [callTarget])
   const [bridgeCall, setBridgeCall] = useState<CallChatData | null>(null)
   const [callTurnsDone, setCallTurnsDone] = useState(0)
   const callWasRunning = useRef(false)
@@ -1661,7 +1669,24 @@ function Shell({
   if (callTarget && callWorkSame && work.snapshot) callWorkRemembered.current = work.snapshot
   if (callTarget && !callWorkSame && callOwnWork.snapshot) callWorkRemembered.current = callOwnWork.snapshot
   const callWorkSnapshot = callWorkSame ? work.snapshot : callOwnWork.snapshot ?? callWorkRemembered.current
+  const canvas = useCanvas({
+    liveId: chat.liveId,
+    host: status.url ?? '', profile: selectedProfile, connected: connected && !dockedChat && !groupInChats && !codeRoot, running, turnsDone,
+    id: selected.id, draft: selected.draft, chatKey: petChatKey(selected, claimedDrafts.current),
+    ensure: async () => {
+      const { storedId: created } = await sessionFor()
+      if (!created) throw new Error('Open a saved chat before editing a canvas.')
+      if (!selected.id) {
+        setCallTarget(current => current && !current.id && current.draft === selected.draft ? { ...current, id: created } : current)
+        setSelected(s => claimSentSelectionKeepingDraft(s, selected.draft, created, claimedDrafts.current))
+        setDraftClaim({ id: created })
+        void list.refresh()
+      }
+      return created
+    }
+  })
   const chatCall = useChatCall({
+    canvas: callTarget?.canvas ?? canvas.workspace,
     startScope: { host: status.url ?? '', profile: selected.profile },
     profile: callProfile,
     chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
@@ -1701,7 +1726,8 @@ function Shell({
     if (callWasRunning.current && !callData.running) setCallTurnsDone(n => n + 1)
     callWasRunning.current = callData.running
   }, [callData.running, callSource, callTarget])
-  const callTargetForSelection = (): CallChatTarget => ({
+  const callTargetForSelection = (): CallTarget => ({
+    canvas: canvas.workspace,
     id: selected.id,
     profile: selected.profile,
     title: selected.title ?? chat.title,
@@ -2177,7 +2203,7 @@ function Shell({
     panelPicked.current = true
     // A pick that changed nothing renders nothing, so it mustn't wait for a later move to another bot.
     setTimeout(() => (panelPicked.current = false), 0)
-    if (tab) lastTab.current = tab
+    if (tab) { canvas.workspace.close(); lastTab.current = tab }
     // The side panel and the workbench share the room beside the chat: one at a time.
     if (tab && benchShown) showBench(false)
     setArtifactsOpen(tab === 'chat')
@@ -2187,6 +2213,15 @@ function Shell({
     setStudioPanelOpen(tab === 'studio')
     setPaneOpen(paneOfTab(tab))
   }
+  useEffect(() => {
+    if (canvas.open) {
+      if (benchShown) showBench(false)
+      if (shownTab) openTab(null)
+    }
+  }, [canvas.open])
+  useEffect(() => {
+    if (benchShown) canvas.workspace.close()
+  }, [benchShown])
   const togglePanel = () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0])
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
@@ -5652,6 +5687,7 @@ function Shell({
                       }
                     : undefined
                 }
+                canvas={section === 'chats' ? canvas.button : undefined}
                 browser={browserBot && section === 'chats' ? browserHeaderButton(browserOpens, browserBot, { shown: browserShown, show: open => openTab(open ? 'browser' : null) }) : undefined}
                 screen={
                   screenHosts[screenProfile]
@@ -5941,7 +5977,9 @@ function Shell({
                 mentionBots={mentionBots}
               />
             </main>
-            {benchShown && benchRoot ? (
+            {canvas.open && !dockedChat && !groupInChats && !codeRoot ? (
+              <ColumnDivider label={t('Canvas width')} bounds={PANEL_COLUMN} sign={-1} width={panelWidth} onLive={setPanelLive} onCommit={commitPanel} />
+            ) : benchShown && benchRoot ? (
               <ColumnDivider label={t('Workbench width')} bounds={BENCH_COLUMN} sign={-1} width={benchWidth} onLive={setBenchLive} onCommit={commitBench} />
             ) : dockedChat ? null : browserShown ? (
               <ColumnDivider label={t('Browser width')} bounds={browserBounds(browserRoom)} sign={-1} width={browserWidth} onLive={setBrowserLive} onCommit={commitBrowser} />
@@ -5971,7 +6009,9 @@ function Shell({
               ) : null}
             </PanelPresence>
             <PanelPresence edge="end">
-            {dockedChat || benchShown ? null : artifactsOpen && selected.id ? (
+            {dockedChat || benchShown || groupInChats || codeRoot ? null : canvas.open ? (
+              <CanvasPane onMessage={message => { if (selected.id) showInChat(selected.id, message) }} workspace={canvas.workspace} onAsk={cardSend} running={running || drafting || !connected} />
+            ) : artifactsOpen && selected.id ? (
               <ArtifactsPanel
                 profile={selected.profile}
                 sessionIds={[selected.id]}

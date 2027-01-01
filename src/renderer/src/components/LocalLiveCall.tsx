@@ -106,6 +106,7 @@ import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardP
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
+import { CONDUIT_CANVAS_TOOL_NAME, type CanvasWorkspace, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
 import { applyCorrections } from '../state/dictationVocabulary'
@@ -113,6 +114,7 @@ import { LocalLiveVideoSession, watchVideoSetting, listVideoCameras, type LiveVi
 import { CallPhotoRequestCard, CallVideoButton, CallVideoPreview } from './CallVideoControls'
 
 interface Props {
+  canvas?: CanvasWorkspace
   profile?: string
   /** The chat's saved session, which keeps the call's transcript when it ends. */
   chatId?: string | null
@@ -213,6 +215,7 @@ interface Follow {
  * hands Conduit each turn the server asks for.
  */
 export function LocalLiveCall({
+  canvas: chatCanvas,
   profile,
   chatId,
   liveId,
@@ -414,6 +417,8 @@ export function LocalLiveCall({
   // The call's finished turns, kept with the chat when it ends.
   const record = useRef<CallTurn[]>([])
   const resumed = useRef(resume)
+  // A call can continue while the user reads a different chat.
+  const canvas = useRef(chatCanvas).current
   const saved = useRef(false)
   // What the user said is saved with their corrections made (issue 4858).
   const keep = (role: CallTurn['role'], text: string) =>
@@ -421,6 +426,7 @@ export function LocalLiveCall({
   const save = () => {
     if (saved.current) return
     saved.current = true
+    void canvas?.endCall()
     // A reply still arriving when the call ends is saved as what was heard of it.
     keep('assistant', reply.current.ended())
     void saveCall(profile, callId.current, 'local-live', record.current, live.current.chatId, resumed.current?.from ?? 0, ringId, live.current.sideChatId)
@@ -429,6 +435,12 @@ export function LocalLiveCall({
   const send = (message: Record<string, unknown>) => {
     if (socket.current) window.conduit.liveSend(socket.current, JSON.stringify(message))
   }
+
+  useEffect(() => canvas?.laserNote.listen(note => {
+    if (ready.current && !ended.current && agent.current) {
+      send(agentNote(note ?? '[Canvas laser cleared. Quiet context only.]'))
+    }
+  }), [canvas])
 
   const playing = () => (context.current ? context.current.currentTime < playUntil.current : false)
 
@@ -749,6 +761,13 @@ export function LocalLiveCall({
         if (leaving.current.modelEnds(event.id)) return answer(event.id, event.name, NOT_ENDED)
         answer(event.id, event.name, { status: 'ending' })
         return endCall()
+      case CONDUIT_CANVAS_TOOL_NAME: {
+        if (!canvas?.supported) return answer(event.id, event.name, UNKNOWN_TOOL)
+        void workCallCanvas(event.args, canvas).then(
+          result => !ended.current && answer(event.id, event.name, result, true)
+        )
+        return
+      }
       default: {
         // One of the phone's reads the user lets Local Live make; the fast model speaks from its answer.
         const tool = phoneTool(phoneRef.current, event.name)
@@ -947,6 +966,8 @@ export function LocalLiveCall({
     attempt.current = 0
     if (ready.current) return
     ready.current = true
+    const laser = canvas?.laserNote.get()
+    if (agent.current && laser) send(agentNote(laser))
     window.clearTimeout(askTimer.current)
     askTimer.current = undefined
     trace.current?.step(agent.current ? 'Session ready (agent mode, server VAD)' : 'Session ready (Hermes answers each turn, server VAD)')
@@ -1138,23 +1159,36 @@ export function LocalLiveCall({
     ending.current = false
     // The first run's teardown saved its empty call: the real call saves again when it ends.
     saved.current = false
+    canvas?.beginCall()
     let gone = false
     const over = () => gone || ended.current
     let readyTimer = 0
     let keepalive = 0
+    let stopBinding: (() => void) | undefined
     const stopListening = window.conduit.onLive(event => {
       if (event.id !== socket.current) return
       if (event.type === 'open') {
         trace.current?.step('Socket open, setup sent')
         // Told asking first as the call's switch is now, a reconnect included.
-        if (agent.current) send(agentConfigure(agentWith.current ? liveInstructions({ ...agentWith.current, asksFirst: askFirst.current.on }) : agent.current, [
+        if (agent.current) {
+          send(agentConfigure(agentWith.current ? liveInstructions({ ...agentWith.current, asksFirst: askFirst.current.on }) : agent.current, [
             ...FUNCTION_TOOLS,
             REQUEST_PHOTO_TOOL,
             ...phoneRef.current.tools.map(tool => ({ type: 'function', ...tool }))
           ]))
+          // Bind this socket once to the original workspace's stored chat,
+          // immediately or when a draft is claimed. Notifier delivers the notes.
+          if (!stopBinding && canvas?.supported && phoneTool(phoneRef.current, CONDUIT_CANVAS_TOOL_NAME)) {
+            stopBinding = canvas.onSession(id => {
+              if (!over() && event.id === socket.current) send({ type: 'conduit.canvas.bind', session_id: id })
+            })
+          }
+        }
         send(sessionUpdate())
       } else if (event.type === 'message') onFrame(event.data)
       else if (event.type === 'close') {
+        stopBinding?.()
+        stopBinding = undefined
         socket.current = null
         trace.current?.step(`Socket closed (${event.code ?? 'no code'})`)
         if (over()) return
@@ -1254,12 +1288,14 @@ export function LocalLiveCall({
             const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
             const [asked, phoneReads, browser] = await Promise.all([askedQuestionsForCall(profile), loadPhoneReads(profile, 'local-live'), loadCallBrowser()])
             browserRef.current = browser
-            phoneRef.current = withCallBrowser(phoneReads, browser)
+            const diagram = await canvas?.instructions()
+            if (over()) return
+            phoneRef.current = withCallCanvas(withCallBrowser(phoneReads, browser), !!diagram)
             setAgentMode(true)
             agentWith.current = {
               lookups: AGENT_LOOKUPS,
               announces: false,
-              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone),
+              extra: AGENT_INSTRUCTIONS + clockInstructions(new Date(), timeZone) + (diagram ?? ''),
               language: language(),
               persona,
               asked: asked + (brief ? briefBlock(brief, false) : ''),
@@ -1306,6 +1342,7 @@ export function LocalLiveCall({
       window.clearTimeout(readyTimer)
       window.clearTimeout(askTimer.current)
       window.clearInterval(keepalive)
+      stopBinding?.()
       stopListening()
       gone = true
       ended.current = true
