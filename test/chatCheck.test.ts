@@ -327,6 +327,56 @@ describe('the reads of an open chat', () => {
     hook.unmount()
   })
 
+  it('clears the tool ids remembered under the stored id a refusal was not asked by', async () => {
+    // Opened by an alias, Hermes answers with another stored id: the page leaves the tool's
+    // answer out, so that id is remembered under the stored id, not the alias.
+    const call = { role: 'assistant', tool_calls: [{ id: 'c1', function: { name: 'terminal', arguments: '{"command":"ls"}' } }] }
+    const answer = { role: 'tool', tool_call_id: 'c1', content: 'a.txt' }
+    const toolRow = { role: 'tool', tool_call_id: 'c1', name: 'terminal', content: '' }
+    const pages: string[] = []
+    let withAnswer = false
+    resume = async () => ({
+      ok: true,
+      result: { session_id: 'live-1', stored_session_id: 'canonical', running: false, messages: [toolRow] }
+    })
+    const bridge = (window as unknown as { conduit: { httpOutcome: (_method: string, path: string) => Promise<unknown> } }).conduit
+    bridge.httpOutcome = async (_method, path) => {
+      if (!path.startsWith('/api/sessions/canonical/messages')) return { ok: false, error: 'not here', code: 404 }
+      pages.push(path)
+      return { ok: true, result: { messages: withAnswer ? [call, answer] : [call] } }
+    }
+    const hook = await open('alias')
+    const tool = () => hook.result().transcriptStore.get().items.find(item => item.kind === 'tool') as { result?: string } | undefined
+    expect(pages).toHaveLength(1)
+    expect(tool()?.result).toBeUndefined()
+    // An ordinary reopen does not ask again for the answer the first page had not (issue 464).
+    hook.rerender({ id: 'alias', connected: false })
+    await wait(300)
+    hook.rerender({ id: 'alias', connected: true })
+    await wait(300)
+    expect(pages).toHaveLength(1)
+    // The next open through the alias is refused: the remembered ids must go, though they
+    // were remembered under the stored id the alias was opened as.
+    hook.rerender({ id: 'alias', connected: false })
+    await wait(300)
+    resume = async () => ({ ok: false, code: 4001, reason: 'permission_denied', error: 'permission_denied' })
+    hook.rerender({ id: 'alias', connected: true })
+    await wait(300)
+    expect(texts(hook)).toEqual([])
+    // Access returns with the answer present: the detail loads instead of being skipped.
+    resume = async () => ({
+      ok: true,
+      result: { session_id: 'live-1', stored_session_id: 'canonical', running: false, messages: [toolRow] }
+    })
+    withAnswer = true
+    hook.rerender({ id: 'alias', connected: false })
+    await wait(300)
+    hook.rerender({ id: 'alias', connected: true })
+    await wait(300)
+    expect(tool()?.result).toBe('a.txt')
+    hook.unmount()
+  })
+
   it.each(['before', 'after', 'accepted'])('keeps a send across a failed reconnect: %s the read', async order => {
     const hook = await open()
     const bridge = (window as unknown as { conduit: { rpcOutcome: (method: string) => Promise<Answer> } }).conduit

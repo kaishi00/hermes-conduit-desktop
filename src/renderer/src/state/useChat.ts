@@ -642,7 +642,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const openFailed = useCallback((id: string, e: unknown) => {
     if (refusedByHermes(e)) {
       check.reset()
-      readFailed.current.delete(id)
+      // Ids remembered for this chat can sit under another stored id Hermes answered for
+      // it (a chat opened by an alias), so a refusal drops them all, not only `id`.
+      readFailed.current.clear()
       dispatch({ type: 'reset', state: emptyTranscript })
       if (copyWithdrawn(e)) void forgetSavedTranscript(id, profile, host)
     } else if (transcriptRef.current.items.length) check.fail()
