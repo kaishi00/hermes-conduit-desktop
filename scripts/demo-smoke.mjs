@@ -142,7 +142,7 @@ await check('selecting text in a reply offers quick reply: Enter accumulates and
   await popover.waitFor({ state: 'detached' })
   await page.locator('.quote-chip').first().waitFor()
   if (shots) await page.screenshot({ path: join(shots, 'selection-quick-reply-accumulated.png') })
-  // Triple-click selects the whole paragraph, opens Reply, and Ctrl+Enter sends right away.
+  // Triple-click selects the whole paragraph, opens Reply, and Cmd/Ctrl+Enter sends right away.
   const box2 = await para.boundingBox()
   if (!box2) throw new Error('reply paragraph has no bounding box after quote chip')
   await page.mouse.click(box2.x + 80, box2.y + 10, { clickCount: 3 })
@@ -150,7 +150,7 @@ await check('selecting text in a reply offers quick reply: Enter accumulates and
   await pill.getByRole('button', { name: 'Reply to selection' }).click()
   await popover.waitFor()
   await page.keyboard.type('Yes, add it to my calendar!')
-  await page.keyboard.press('Control+Enter')
+  await page.keyboard.press('ControlOrMeta+Enter')
   await popover.waitFor({ state: 'detached' })
   await page.locator('.quoted-part').first().waitFor({ timeout: 8000 })
   if (shots) await page.screenshot({ path: join(shots, 'selection-quick-reply-sent.png') })
@@ -299,14 +299,15 @@ await check("its theme recolors Conduit, and Conduit's own look comes back", asy
   if ((await backdrop()) !== own) throw new Error("Conduit's own backdrop did not come back")
 })
 await check('its command is in Keyboard Shortcuts and its shortcut opens its page', async () => {
-  await page.keyboard.press('Control+/')
+  await page.keyboard.press('ControlOrMeta+/')
   const command = page.locator('[data-plugin-commands]').getByRole('button', { name: 'Open Tide Table' })
   await command.waitFor()
-  await page.locator('[data-plugin-commands] kbd', { hasText: 'Ctrl+Alt+T' }).waitFor()
+  const mac = await page.evaluate(() => window.conduit.platform === 'darwin')
+  await page.locator('[data-plugin-commands] kbd', { hasText: mac ? '⌥⌘T' : 'Ctrl+Alt+T' }).waitFor()
   await command.click()
   await see('Listening for the harbor gauge')
   await rail('Chats')
-  await page.keyboard.press('Control+Alt+t')
+  await page.keyboard.press('ControlOrMeta+Alt+t')
   await see('Listening for the harbor gauge')
 })
 await check("its pieces sit around the message box and on the chat list's rows", async () => {

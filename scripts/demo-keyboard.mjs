@@ -243,10 +243,10 @@ await check('the introduction to workstreams says itself when asked for, and giv
 
 await check('a section opened by its shortcut has the keyboard', async () => {
   await box.focus()
-  await press('Control+,')
+  await press('ControlOrMeta+,')
   await page.waitForTimeout(300)
   expect((await focus()) === 'main: Settings', `the keyboard is on ${await focus()}`)
-  await press('Control+2')
+  await press('ControlOrMeta+2')
   await page.waitForTimeout(500)
   expect((await focus()).startsWith('textarea'), `back in Chats the keyboard is on ${await focus()}`)
 })
@@ -280,7 +280,7 @@ await check('a chat’s row: its menu, a rename left by Escape, and Delete’s q
 
 await check('Keyboard Shortcuts keeps Tab inside and goes back to the message box', async () => {
   await box.focus()
-  await press('Control+/')
+  await press('ControlOrMeta+/')
   await page.locator('[role="dialog"][aria-modal="true"]').waitFor()
   await press('Tab', 3)
   expect(await page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]')), `Tab went to ${await focus()}`)
@@ -291,7 +291,7 @@ await check('Keyboard Shortcuts keeps Tab inside and goes back to the message bo
 await check('the command palette runs what Enter picks, stays off another sheet and gives the keyboard back', async () => {
   const palette = page.getByRole('dialog', { name: 'Command Palette' })
   await box.focus()
-  await press('Control+k')
+  await press('ControlOrMeta+k')
   await palette.waitFor()
   expect((await focus()).startsWith('input'), `it opened with the keyboard on ${await focus()}`)
   await press('Tab', 3)
@@ -299,7 +299,7 @@ await check('the command palette runs what Enter picks, stays off another sheet 
   await press('Escape')
   await palette.waitFor({ state: 'detached' })
   expect((await focus()).startsWith('textarea'), `after Escape the keyboard is on ${await focus()}`)
-  await press('Control+k')
+  await press('ControlOrMeta+k')
   await palette.waitFor()
   // Nothing found is said, and Enter on it does nothing.
   await page.keyboard.type('zzqqxx')
@@ -313,7 +313,7 @@ await check('the command palette runs what Enter picks, stays off another sheet 
   await sheet.waitFor()
   expect(await page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]')), `the command's sheet left the keyboard on ${await focus()}`)
   // From the shortcut sheet the palette takes its place, so nothing acts behind it.
-  await press('Control+k')
+  await press('ControlOrMeta+k')
   await palette.waitFor()
   await sheet.waitFor({ state: 'detached' })
   await press('Escape')

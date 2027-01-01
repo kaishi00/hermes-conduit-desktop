@@ -10,8 +10,9 @@
  * app with nothing set: a listener that never fires, a call that does nothing
  * (updates is the exception: Settings > Updates has a pretend state to show).
  */
-import type { ConduitApi, ConnectionStatus, GatewayEventMessage, RpcOutcome } from '../../shared/ipc'
+import type { ConduitApi, ConnectionStatus, GatewayEventMessage, MenuAction, RpcOutcome } from '../../shared/ipc'
 import type { UpdateState } from '../../shared/updates'
+import { shortcutFor } from '../src/state/shortcuts'
 import { demoAsks, installDemoAsks } from './asks'
 import { DemoHermes, demoUpdate } from './hermes'
 import { installPretendMicrophone } from './microphone'
@@ -21,6 +22,7 @@ const HOST = 'https://demo.hermesconduit.app'
 function listeners<T>() {
   const set = new Set<(value: T) => void>()
   return {
+    get size() { return set.size },
     add(listener: (value: T) => void) {
       set.add(listener)
       return () => void set.delete(listener)
@@ -73,8 +75,20 @@ export function createDemoBridge(): ConduitApi {
   }
   const nothing = () => () => {}
 
+  const mac = /Mac/i.test(navigator.platform)
+  const menu = listeners<MenuAction>()
+  // Mac renderers expect commands from Electron's menu. The website has no menu,
+  // so relay a single keydown to all menu subscribers. Other platforms handle keydown in App.
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return
+    const action = shortcutFor(event, true)
+    if (!action) return
+    event.preventDefault()
+    if (action === 'palette' && event.repeat) return
+    menu.emit(action)
+  }
   const answered: Partial<ConduitApi> = {
-    platform: /Mac/i.test(navigator.platform) ? 'darwin' : /Win/i.test(navigator.platform) ? 'win32' : 'linux',
+    platform: mac ? 'darwin' : /Win/i.test(navigator.platform) ? 'win32' : 'linux',
     language: { choice: 'system', resolved: 'en' },
     theme: prefersDark() ? 'dark' : 'light',
     appIcon: prefersDark() ? 'dark' : 'light',
@@ -91,6 +105,15 @@ export function createDemoBridge(): ConduitApi {
     status: async () => status,
     onStatus: nothing,
     onEvent: listener => events.add(listener),
+    onMenu(listener) {
+      if (!mac) return nothing()
+      if (!menu.size) window.addEventListener('keydown', onKey)
+      const off = menu.add(listener)
+      return () => {
+        off()
+        if (!menu.size) window.removeEventListener('keydown', onKey)
+      }
+    },
     keptHosts: async () => [],
     onKeptHosts: nothing,
     ...demoAsks,
