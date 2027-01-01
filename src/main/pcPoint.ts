@@ -99,8 +99,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:600 1
 let pieces: BrowserWindow[] = []
 let fade: ReturnType<typeof setTimeout> | null = null
 let ownEscape = false
+let outlineGeneration = 0
 
 function clearOutline() {
+  outlineGeneration++
   if (fade) clearTimeout(fade)
   fade = null
   if (ownEscape) globalShortcut.unregister('Escape')
@@ -173,10 +175,17 @@ export const screenOutline: Outline = {
 
 /** The click's ask: its target outlined (no timer) while it's up, gone with its answer. */
 export function outlineWhileAsking(box: Box | null) {
-  if (!box) return () => undefined
+  if (!box) return { isCurrent: () => false, clear: () => undefined }
   watchPower()
   showOutline(box, '', 0, false)
-  return clearOutline
+  const generation = outlineGeneration
+  const owned = pieces
+  return {
+    isCurrent: () => generation === outlineGeneration && owned.length > 0 && owned.every(win => !win.isDestroyed() && win.isVisible()),
+    clear: () => {
+      if (generation === outlineGeneration) clearOutline()
+    }
+  }
 }
 
 /** Where the click's ask goes: just below the outlined target, or above it, kept on its screen. */

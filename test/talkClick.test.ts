@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parseVoiceRequest } from '../src/shared/voiceCommands'
 import { setLanguage } from '../src/shared/i18n'
 import { gate, matchInstant, parseChord, planIntent, routeUtterance } from '../src/shared/talkClick'
 import { runTalk, type TalkMemory } from '../src/main/talkClick'
@@ -25,6 +26,36 @@ describe('Talk, it clicks: the instant grammar', () => {
     expect(matchInstant('type "see you at 5, ok"', mac)).toEqual({ kind: 'type', text: 'see you at 5, ok' })
     expect(matchInstant('open Safari', mac)).toEqual({ kind: 'open', name: 'Safari' })
     expect(matchInstant('open the Downloads folder', mac)).toEqual({ kind: 'open', name: 'Downloads' })
+  })
+
+  it.each([
+    ['scroll up one step', -1],
+    ['scroll down two steps', 2],
+    ['scroll up by three lines', -3],
+    ['scroll down four times', 4],
+    ['Please scroll up by five.', -5]
+  ] as const)('plans the spoken count in "%s" exactly like digits', (words, count) => {
+    const intent = matchInstant(words, { ...mac, panelCounts: true })
+    expect(intent).toEqual({ kind: 'scroll', notches: count })
+    expect(intent).toEqual(matchInstant('scroll ' + (count < 0 ? 'up ' : 'down ') + Math.abs(count), mac))
+  })
+
+  it('keeps panel-only words out of Voice Control’s immediate scroll path', () => {
+    for (const words of ['click Play', 'can you scroll up one step']) {
+      expect(parseVoiceRequest(words, ['en'])).toEqual({ kind: 'hermes', text: words })
+      expect(matchInstant(words)?.kind).not.toBe('scroll')
+    }
+    expect(parseVoiceRequest('scroll up three', ['en'])).toEqual({ kind: 'scroll', text: 'scroll up 3', up: true })
+  })
+
+  it('does not guess counts from homophones, fractions or longer tasks', () => {
+    for (const text of ['scroll down to steps', 'scroll down for times', 'scroll up for',
+      'scroll down two and click Play', 'scroll down three times in Mail', 'scroll up one or two', 'scroll up by two?', 'scroll up one half',
+      'scroll down two step', 'scroll up zero', 'scroll up thirty one', 'scroll down 31', 'scroll down a']) {
+      expect(matchInstant(text, { ...mac, panelCounts: true })).toBeNull()
+    }
+    expect(matchInstant('scroll down a little', mac)).toEqual({ kind: 'scroll', notches: 1 })
+    expect(matchInstant('scroll up by five screens', mac)).toEqual({ kind: 'scroll', notches: 0, pages: -5 })
   })
 
   it('leaves anything that reads like a task to Hermes', () => {

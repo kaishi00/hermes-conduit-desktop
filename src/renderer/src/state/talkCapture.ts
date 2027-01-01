@@ -18,11 +18,12 @@ export function createTalkCapture(deps: {
   const update = (next: typeof phase) => { phase = next; deps.onPhase(next) }
   const cancel = () => {
     clearTimeout(timer)
-    if (!session) return
+    if (!session) return false
     session.abort()
     session = null
     deps.cancel()
     update('idle')
+    return true
   }
   return {
     async press() {
@@ -58,6 +59,11 @@ export function createTalkCapture(deps: {
       }
     },
     cancelHold() { if (phase === 'opening' || phase === 'listening') cancel() },
+    interruptHold() {
+      if (phase !== 'opening' && phase !== 'listening') return
+      cancel()
+      deps.onError()
+    },
     cancel
   }
 }

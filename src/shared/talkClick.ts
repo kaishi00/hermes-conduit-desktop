@@ -59,6 +59,8 @@ const ARTICLE = /^(a|an|the|my|some|this|that|new)\b/i
 const OPEN_NAME = /^[\w .'&+~/-]+$/
 const POLITE = /^(?:please\s+|hey\s+conduit[,\s]+|conduit[,\s]+|can you\s+|could you\s+)+/i
 const SCROLL = /^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$/i
+// Offline speech returns words. Accept exact counts only, never homophones like “to” or “for”.
+const SPOKEN_SCROLL = /^scroll\s+(up|down)\s+(?:by\s+)?(?:(one)(?:\s+(?:time|notch|step|line))?|(two|three|four|five)(?:\s+(?:times|notches|steps|lines))?)$/i
 const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }
 const PAGE_SCROLL =
   /^(?:scroll|go|move)\s+(up|down)\s+(?:by\s+)?(?:(half)\s+(?:a\s+|of\s+a\s+)?|(a|one|two|three|four|five|\d{1,2})\s+(?:full\s+|whole\s+|entire\s+)?)(?:page|screen)s?$/i
@@ -114,7 +116,7 @@ const printable = (s: string) => !/[\u0000-\u001f\u007f]/.test(s)
  */
 export function matchInstant(
   text: string,
-  options: { lastScroll?: { at: number; notches: number } | null; now?: number; platform?: string } = {}
+  options: { lastScroll?: { at: number; notches: number } | null; now?: number; platform?: string; panelCounts?: boolean } = {}
 ): TalkIntent | null {
   if (typeof text !== 'string' || text.trim().includes('\n') || text.length > MAX_TYPE_CHARS + 16) return null
   const s = clean(text)
@@ -161,6 +163,13 @@ export function matchInstant(
       if (notches < 1 || notches > MAX_NOTCHES) return null
     } else if (m[3]) notches = m[3].includes('lot') ? 8 : m[3] === 'more' ? DEFAULT_NOTCHES : 1
     return { kind: 'scroll', notches: sign * notches }
+  }
+
+  // Voice Control has its own count grammar and can scroll without a preview.
+  m = options.panelCounts ? SPOKEN_SCROLL.exec(low) : null
+  if (m) {
+    const count = NUM[m[2] ?? m[3]]
+    return { kind: 'scroll', notches: m[1] === 'down' ? count : -count }
   }
 
   m = PAGE_SCROLL.exec(low)
@@ -221,6 +230,18 @@ export function matchInstant(
 export function routeUtterance(text: string, options: Parameters<typeof matchInstant>[1] = {}): TalkRoute {
   const intent = matchInstant(text, options)
   return intent ? { route: 'instant', intent } : { route: 'hermes', prompt: text.trim() }
+}
+
+/** undefined: not a named click. null: a click request we must not reinterpret. */
+export function namedClickText(text: string): string | null | undefined {
+  const request = clean(text)
+  const match = /^click\s+([\s\S]+)$/i.exec(request)
+  if (!match || CLICK.test(request)) return undefined
+  const target = (quoted(match[1]!) ?? match[1]!).trim()
+  return target.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{N}\p{M} '-]*$/u.test(target) &&
+    !/\b(?:and|then|or|before|after|until|when|unless)\b/i.test(target) && !RISKY.test(target)
+    ? target
+    : null
 }
 
 export class InstantError extends Error {}

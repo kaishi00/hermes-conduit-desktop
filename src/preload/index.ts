@@ -129,6 +129,8 @@ const api: ConduitApi = {
   setInterfaceSize: size => ipcRenderer.invoke(IPC.setInterfaceSize, size),
   onInterfaceSize: listener => listen<number>(IPC.interfaceSizeChanged, listener),
   wake: {
+    localTalk: (id, action, scope, keepModel) => ipcRenderer.send(IPC.localTalk, id, action, scope, keepModel),
+    onLocalTalk: listener => listen(IPC.localTalkEvent, listener),
     guestListen: (id, action) => ipcRenderer.send(IPC.guestListen, id, action),
     onGuestHeard: listener => listen(IPC.guestHeard, listener),
     models: installedOnly => ipcRenderer.invoke(IPC.wakeModels, installedOnly),

@@ -74,7 +74,7 @@ export class WakeModels {
   }
 
   /** The kept model, for the listener. */
-  read(): Promise<Buffer> {
+  read(): Promise<Buffer<ArrayBuffer>> {
     return readFile(this.archive)
   }
 
