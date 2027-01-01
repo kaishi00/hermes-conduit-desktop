@@ -170,6 +170,23 @@ await check('the task board draws its lanes', async () => {
   await see('Draft the Q3 newsletter')
   await see('Renew car insurance')
 })
+await check('the scheduled sort controls stay inside a narrow job list', async () => {
+  await rail('Tasks')
+  await page.getByRole('tab', { name: 'Scheduled', exact: true }).click()
+  await page.evaluate(() => {
+    const list = document.querySelector('.scheduled-jobs-head-actions')?.closest('.chatlist')
+    if (list) list.style.width = '240px'
+  })
+  const overflow = await page.evaluate(() => {
+    const list = document.querySelector('.scheduled-jobs-head-actions')?.closest('.chatlist')
+    const plus = document.querySelector('.scheduled-jobs-head-actions .round:last-child')
+    if (!list || !plus) throw new Error('missing scheduled list or new-job button')
+    const l = list.getBoundingClientRect()
+    const p = plus.getBoundingClientRect()
+    return p.right > l.right + 1 || p.left < l.left - 1
+  })
+  if (overflow) throw new Error('the new-job button leaves the narrow list')
+})
 await check('Pulse shows its cards', async () => {
   await rail('Pulse')
   await see('Tables for two at 20:30')

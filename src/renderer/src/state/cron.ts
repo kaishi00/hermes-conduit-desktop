@@ -247,13 +247,41 @@ export function parseJob(raw: unknown): CronJob | null {
   }
 }
 
-/** `GET /api/cron/jobs`: an array, or one under `jobs`; sorted by name. */
-export function parseJobs(raw: unknown): CronJob[] {
+/** `GET /api/cron/jobs`: an array, or one under `jobs`; sorted by name unless a sort is requested. */
+export type CronSortKey = 'name' | 'schedule' | 'nextRun'
+export type CronSortDirection = 'asc' | 'desc'
+export type CronSort = { key: CronSortKey; direction: CronSortDirection }
+
+export function sortCronJobs(jobs: CronJob[], key: CronSortKey = 'name', direction: CronSortDirection = 'asc'): CronJob[] {
+  const factor = direction === 'desc' ? -1 : 1
+  return [...jobs].sort((a, b) => {
+    if (key === 'nextRun') {
+      const at = isActive(a) && a.nextRunAt ? parseDate(a.nextRunAt)?.getTime() : undefined
+      const bt = isActive(b) && b.nextRunAt ? parseDate(b.nextRunAt)?.getTime() : undefined
+      if (at === undefined && bt === undefined) return displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' })
+      if (at === undefined) return 1
+      if (bt === undefined) return -1
+      return (at - bt) * factor || displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' })
+    }
+    if (key === 'schedule') {
+      const at = scheduleText(a) ?? ''
+      const bt = scheduleText(b) ?? ''
+      if (!at && !bt) return displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' })
+      if (!at) return 1
+      if (!bt) return -1
+      return at.localeCompare(bt, undefined, { sensitivity: 'base' }) * factor || displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' })
+    }
+    return displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' }) * factor
+  })
+}
+
+export function parseJobs(raw: unknown, sort?: CronSort): CronJob[] {
   const values = Array.isArray(raw) ? raw : Array.isArray((raw as { jobs?: unknown })?.jobs) ? (raw as { jobs: unknown[] }).jobs : []
-  return values
-    .map(parseJob)
-    .filter((job): job is CronJob => job !== null)
-    .sort((a, b) => displayName(a).localeCompare(displayName(b), undefined, { sensitivity: 'base' }))
+  return sortCronJobs(
+    values.map(parseJob).filter((job): job is CronJob => job !== null),
+    sort?.key,
+    sort?.direction
+  )
 }
 
 /** `GET /api/cron/jobs/{id}/runs`: `{runs}` (or an array), newest first. */

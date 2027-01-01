@@ -343,6 +343,21 @@ main[tabindex='-1']:focus-visible,
   font-weight: 700;
 }
 
+.scheduled-jobs-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scheduled-jobs-head-actions,
+.scheduled-jobs-sort-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .round {
   width: 34px;
   height: 34px;
