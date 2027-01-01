@@ -42,7 +42,9 @@ export function useCanvas(scope: Scope) {
       { chatKey: scope.chatKey, draft: scope.draft, workspace: new CanvasWorkspace(scope.host, scope.profile, scope.id, scope.ensure) }
   }
   const workspace = ref.current!.workspace
-  if (scope.id) workspace.sessionId = scope.id
+  useEffect(() => {
+    if (scope.id) workspace.claimSession(scope.id)
+  }, [scope.id, workspace])
   workspace.ensureSession = async () => {
     if (ref.current?.workspace !== workspace) throw new Error('Return to the call chat before starting a canvas.')
     return scope.ensure()

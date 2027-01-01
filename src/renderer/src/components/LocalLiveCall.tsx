@@ -1164,19 +1164,31 @@ export function LocalLiveCall({
     const over = () => gone || ended.current
     let readyTimer = 0
     let keepalive = 0
+    let stopBinding: (() => void) | undefined
     const stopListening = window.conduit.onLive(event => {
       if (event.id !== socket.current) return
       if (event.type === 'open') {
         trace.current?.step('Socket open, setup sent')
         // Told asking first as the call's switch is now, a reconnect included.
-        if (agent.current) send(agentConfigure(agentWith.current ? liveInstructions({ ...agentWith.current, asksFirst: askFirst.current.on }) : agent.current, [
+        if (agent.current) {
+          send(agentConfigure(agentWith.current ? liveInstructions({ ...agentWith.current, asksFirst: askFirst.current.on }) : agent.current, [
             ...FUNCTION_TOOLS,
             REQUEST_PHOTO_TOOL,
             ...phoneRef.current.tools.map(tool => ({ type: 'function', ...tool }))
           ]))
+          // Bind this socket once to the original workspace's stored chat,
+          // immediately or when a draft is claimed. Notifier delivers the notes.
+          if (!stopBinding && canvas?.supported && phoneTool(phoneRef.current, CONDUIT_CANVAS_TOOL_NAME)) {
+            stopBinding = canvas.onSession(id => {
+              if (!over() && event.id === socket.current) send({ type: 'conduit.canvas.bind', session_id: id })
+            })
+          }
+        }
         send(sessionUpdate())
       } else if (event.type === 'message') onFrame(event.data)
       else if (event.type === 'close') {
+        stopBinding?.()
+        stopBinding = undefined
         socket.current = null
         trace.current?.step(`Socket closed (${event.code ?? 'no code'})`)
         if (over()) return
@@ -1330,6 +1342,7 @@ export function LocalLiveCall({
       window.clearTimeout(readyTimer)
       window.clearTimeout(askTimer.current)
       window.clearInterval(keepalive)
+      stopBinding?.()
       stopListening()
       gone = true
       ended.current = true

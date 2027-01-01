@@ -1,4 +1,5 @@
 import { CanvasPane, useCanvas } from './components/CanvasPane'
+import type { CanvasWorkspace } from './state/conduitCanvas'
 import { ROOM_RULES_CAPABILITY } from './state/roomChoices'
 import type { SendExtras } from './state/voice'
 import { approvalMark } from './state/approvalMode'
@@ -1594,7 +1595,12 @@ function Shell({
   // The chat's call (components/ChatCall.tsx), drawn over the chat below. A call belongs to the chat it
   // started in: another chat opening doesn't end it, and CallChatBridge below keeps that chat's session,
   // transcript and send alive while another chat is on screen.
-  const [callTarget, setCallTarget] = useState<CallChatTarget | null>(null)
+  type CallTarget = CallChatTarget & { canvas: CanvasWorkspace }
+  const [callTarget, setCallTarget] = useState<CallTarget | null>(null)
+  // A call's first send may claim its draft in the bridge while a different chat is visible.
+  useEffect(() => {
+    if (callTarget?.id) callTarget.canvas.claimSession(callTarget.id)
+  }, [callTarget])
   const [bridgeCall, setBridgeCall] = useState<CallChatData | null>(null)
   const [callTurnsDone, setCallTurnsDone] = useState(0)
   const callWasRunning = useRef(false)
@@ -1680,7 +1686,7 @@ function Shell({
     }
   })
   const chatCall = useChatCall({
-    canvas: canvas.workspace,
+    canvas: callTarget?.canvas ?? canvas.workspace,
     startScope: { host: status.url ?? '', profile: selected.profile },
     profile: callProfile,
     chatId: callTarget ? callData.storedId ?? callTarget.id : selected.id,
@@ -1720,7 +1726,8 @@ function Shell({
     if (callWasRunning.current && !callData.running) setCallTurnsDone(n => n + 1)
     callWasRunning.current = callData.running
   }, [callData.running, callSource, callTarget])
-  const callTargetForSelection = (): CallChatTarget => ({
+  const callTargetForSelection = (): CallTarget => ({
+    canvas: canvas.workspace,
     id: selected.id,
     profile: selected.profile,
     title: selected.title ?? chat.title,

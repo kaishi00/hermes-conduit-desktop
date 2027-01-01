@@ -215,14 +215,28 @@ export class CanvasWorkspace {
   private settle?: ReturnType<typeof setTimeout>
   private analyzing?: AbortController
   private images = new Map<string, Promise<string>>()
+  private readonly storedChat = atom<string | null>(null)
 
   constructor(
     readonly host: string,
     readonly profile: string | undefined,
-    public sessionId: string | null,
+    sessionId: string | null,
     public ensureSession: () => Promise<string>,
     private readonly renderPng = rasterize
-  ) {}
+  ) {
+    if (sessionId) this.claimSession(sessionId)
+  }
+
+  get sessionId() { return this.storedChat.get() }
+
+  /** A draft can acquire its own stored chat once, from a send or the first Canvas action. */
+  claimSession(id: string) {
+    if (!this.sessionId && id.trim()) this.storedChat.set(id)
+  }
+
+  onSession(listener: (id: string) => void) {
+    return this.storedChat.subscribe(id => { if (id) listener(id) })
+  }
 
   private patch(change: Partial<ReturnType<typeof this.state.get>>) {
     const next = { ...this.state.get(), ...change }
@@ -239,7 +253,7 @@ export class CanvasWorkspace {
   }
 
   private async session() {
-    if (!this.sessionId) this.sessionId = await this.ensureSession()
+    if (!this.sessionId) this.claimSession(await this.ensureSession())
     if (!this.sessionId) throw new Error('Open a chat before saving a canvas.')
     return this.sessionId
   }

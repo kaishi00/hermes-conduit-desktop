@@ -17,7 +17,8 @@ vi.mock('../src/renderer/src/state/voiceSave', async original => ({
   saveCall: async () => undefined
 }))
 
-it('a direct omni call resumes the graph, edits it and hands off on teardown, even with the pane hidden', async () => {
+it.each(['saved', 'draft', 'first tool', 'unsupported'])('binds the original Canvas chat per socket and hands off edits (%s)', async scenario => {
+  http.mockClear()
   const doc = { id: 'sample', rev: 7, nodes: [{ id: 'db', label: 'Store' }] }
   const changed = { ...doc, rev: 8, nodes: [{ id: 'db', label: 'Database' }] }
   http.mockImplementation(async (_method: string, url: string) => {
@@ -27,8 +28,9 @@ it('a direct omni call resumes the graph, edits it and hands off on teardown, ev
     return {}
   })
   const raster = vi.fn(async () => 'data:image/png;base64,test')
-  const canvas = new CanvasWorkspace('host', undefined, 'c1', async () => 'c1', raster)
-  canvas.supported = canvas.handoff = true
+  const initial = scenario === 'draft' || scenario === 'first tool' ? null : 'c1'
+  const canvas = new CanvasWorkspace('host', undefined, initial, async () => 'c1', raster)
+  canvas.supported = canvas.handoff = scenario !== 'unsupported'
   const track = { stop() {}, getSettings: () => ({}), label: 'mic', enabled: true }
   vi.stubGlobal('AudioContext', class {
     sampleRate = 24000
@@ -41,13 +43,15 @@ it('a direct omni call resumes the graph, edits it and hands off on teardown, ev
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
     getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] })
   } })
-  const frames: string[] = []
+  let opened = 0
+  const frames: { socket: string; type: string; session_id?: string }[] = []
+  const binds = () => frames.filter(frame => frame.type === 'conduit.canvas.bind')
   type LiveEvent = { id: string; type: string; data?: string }
   let receive!: (event: LiveEvent) => void
   vi.stubGlobal('conduit', {
-    liveOpen: async () => ({ ok: true, id: 'live' }),
+    liveOpen: async () => ({ ok: true, id: 'live' + ++opened }),
     liveClose: () => {},
-    liveSend: (_id: string, data: string) => frames.push(data),
+    liveSend: (socket: string, data: string) => frames.push({ socket, ...JSON.parse(data) }),
     onLive: (fn: typeof receive) => { receive = fn; return () => {} },
     onEvent: () => () => {},
     httpOutcome: async () => ({ ok: true, result: {} })
@@ -56,17 +60,42 @@ it('a direct omni call resumes the graph, edits it and hands off on teardown, ev
   const { LocalLiveCall } = await import(/* @vite-ignore */ path)
   const root = createRoot(document.createElement('div'))
   try {
-    const props = { chatId: 'c1', liveId: 's', items: [], onSay() {}, running: false, turnsDone: 0, lastReply: '', onEnd() {}, requests: [], canvas }
+    const props = { chatId: initial, liveId: 's', requestChatId: 'side', items: [], onSay() {}, running: false, turnsDone: 0, lastReply: '', onEnd() {}, requests: [], canvas }
     act(() => root.render(createElement(LocalLiveCall, props)))
     for (let i = 0; i < 6; i++) await settle()
-    await act(async () => receive({ id: 'live', type: 'open' }))
-    expect(frames.join('')).toContain('canvas_id=sample')
-    expect(frames.join('')).toContain('"name":"conduit_canvas"')
-    await act(async () => receive({ id: 'live', type: 'message', data: JSON.stringify({
+    await act(async () => receive({ id: 'live1', type: 'open' }))
+    if (scenario === 'unsupported') {
+      expect(binds()).toEqual([])
+      expect(JSON.stringify(frames)).not.toContain('"name":"conduit_canvas"')
+      return
+    }
+    const first = { socket: 'live1', type: 'conduit.canvas.bind', session_id: 'c1' }
+    expect(binds()).toEqual(initial ? [first] : [])
+    if (initial) expect(JSON.stringify(frames)).toContain('canvas_id=sample')
+    expect(JSON.stringify(frames)).toContain('"name":"conduit_canvas"')
+    const other = new CanvasWorkspace('host', undefined, 'other', async () => 'other')
+    act(() => root.render(createElement(LocalLiveCall, { ...props, chatId: 'other', canvas: other })))
+    expect(binds()).toEqual(initial ? [first] : [])
+    if (scenario === 'draft') {
+      canvas.claimSession('c1')
+      expect(binds()).toEqual([first])
+    }
+    await act(async () => receive({ id: 'live1', type: 'message', data: JSON.stringify({
       type: 'conduit.tool.call', name: 'conduit_canvas', call_id: 'edit',
-      arguments: { action: 'commit', ops: [{ op: 'upsert_node', id: 'db', label: 'Database' }] }
+      arguments: { action: 'commit', ...(initial ? {} : { canvas_id: 'sample' }), ops: [{ op: 'upsert_node', id: 'db', label: 'Database' }] }
     }) }))
+    canvas.claimSession('other')
+    expect(binds()).toEqual([first])
+    expect(frames[0].type).toBe('conduit.agent')
     expect(canvas.state.get()).toMatchObject({ open: true, doc: changed })
+    // Complete the readiness check, then simulate a transient disconnect.
+    for (const type of ['session.updated', 'error']) {
+      await act(async () => receive({ id: 'live1', type: 'message', data: JSON.stringify({ type }) }))
+    }
+    await act(async () => receive({ id: 'live1', type: 'close' }))
+    await act(async () => receive({ id: 'live2', type: 'open' }))
+    expect(binds()).toEqual([first, { ...first, socket: 'live2' }])
+    expect(frames.some(f => f.type === 'conduit.agent.note')).toBe(false)
     canvas.close()
   } finally {
     act(() => root.unmount())
