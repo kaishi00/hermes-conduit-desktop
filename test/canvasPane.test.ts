@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import runtime from '../src/renderer/src/canvas/runtime'
-import { act, createElement, type ComponentType } from 'react'
+import { act, createElement, StrictMode, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '../src/renderer/src/gateway'
@@ -55,9 +55,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const draw = async () => {
+const draw = async (onAsk = async () => true) => {
   root = createRoot(host)
-  await act(async () => root!.render(createElement(CanvasPane, {workspace, onAsk: async () => true, running:false, onMessage})))
+  await act(async () => root!.render(createElement(CanvasPane, {workspace, onAsk, running:false, onMessage})))
 }
 
 describe('CanvasPane failures', () => {
@@ -274,12 +274,82 @@ describe('Canvas editing keeps the selected document and chat', () => {
     })
     const submit = host.querySelector<HTMLButtonElement>('.canvas-link button[type=submit]')!
     await type('javascript:bad')
-    expect(submit.disabled).toBe(true)
-    await type('https://en.wikipedia.org/wiki/Justin_Trudeau')
+    expect(submit.getAttribute('aria-disabled')).toBe('true')
     await act(async () => submit.click())
+    expect(http).not.toHaveBeenCalled()
+    await type('https://en.wikipedia.org/wiki/Justin_Trudeau')
+    submit.focus()
+    await act(async () => submit.click())
+    expect(document.activeElement).toBe(stage)
     expect(http.mock.calls[0][2]).toMatchObject({ops:[{op:'patch_info',id:'gw',info:{link:'https://en.wikipedia.org/wiki/Justin_Trudeau'}}]})
     expect(host.querySelector('a')?.href).toBe('https://en.wikipedia.org/wiki/Justin_Trudeau')
     expect(host.querySelector('.canvas-detail')?.textContent).toBe('existing')
+  })
+})
+
+describe('Canvas keyboard focus', () => {
+  it.each(['Link', 'Enrich'])('leaves the %s input focused during StrictMode setup', async name => {
+    root = createRoot(host)
+    await act(async () => root!.render(createElement(StrictMode, null,
+      createElement(CanvasPane, { workspace, onAsk: async () => true, running: false, onMessage }))))
+    const stage = await selectNode()
+    await press([...host.querySelectorAll('button')].find(b => b.textContent?.trim() === name)!)
+    const input = host.querySelector<HTMLInputElement>('.canvas-selection input')!
+    expect(document.activeElement === input).toBe(true)
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(document.activeElement).toBe(stage)
+  })
+
+  async function selectNode() {
+    const stage = host.querySelector<HTMLElement>('.canvas-stage')!
+    stage.focus()
+    await act(async () => { stage.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true })) })
+    return stage
+  }
+
+  async function press(button: HTMLButtonElement) {
+    button.focus()
+    await act(async () => button.click())
+  }
+
+  it.each([
+    ['Link', '.canvas-link input'],
+    ['Fill', '.canvas-paint input[type=text]'],
+    ['Border', '.canvas-paint input[type=text]'],
+    ['Enrich', '.canvas-enrich input']
+  ])('returns the keyboard to the diagram on Escape from %s', async (name, selector) => {
+    await draw()
+    const stage = await selectNode()
+    await press([...host.querySelectorAll('button')].find(b => b.textContent?.trim() === name)!)
+    const input = host.querySelector<HTMLInputElement>(selector)!
+    input.focus()
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(host.querySelector(selector)).toBeNull()
+    expect(document.activeElement).toBe(stage)
+  })
+
+  it.each([false, true])('returns focus on Enrich completion unless the user moved on (moved=%s)', async moved => {
+    let finish!: (sent: boolean) => void
+    await draw(() => new Promise(resolve => { finish = resolve }))
+    const stage = await selectNode()
+    await press([...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Enrich')!)
+    await press(host.querySelector<HTMLButtonElement>('.canvas-enrich button[type=submit]')!)
+    const draft = host.appendChild(document.createElement('textarea'))
+    draft.setAttribute('aria-label', 'Message')
+    if (moved) draft.focus()
+    await act(async () => finish(true))
+    expect(host.querySelector('.canvas-enrich')).toBeNull()
+    expect(document.activeElement).toBe(moved ? draft : stage)
+  })
+
+  it.each(['Keep ink', 'Apply changes'])('returns focus after choosing %s', async name => {
+    vi.spyOn(gateway, 'http').mockResolvedValue({ ok: true, canvas: doc })
+    workspace.state.set({ open: true, doc, review: { id: doc.id, rev: doc.rev,
+      plan: { ops: [], summary: ['A box'], retained: 0, review: true } } })
+    await draw()
+    await press([...host.querySelectorAll<HTMLButtonElement>('.canvas-review button')].find(b => b.textContent === name)!)
+    expect(host.querySelector('.canvas-review')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('.canvas-stage'))
   })
 })
 

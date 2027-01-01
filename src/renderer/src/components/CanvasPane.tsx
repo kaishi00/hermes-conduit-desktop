@@ -4,6 +4,7 @@ import Runtime, { type CanvasView, type CanvasTarget, type CanvasTool } from '..
 import { canvasLink, CanvasWorkspace, CANVAS_CAPABILITY, INK_SETTLE_MS, type CanvasSummary, type CanvasNode } from '../state/conduitCanvas'
 import { onPluginMayHaveChanged, pluginServes } from '../state/turnSurface'
 import { Icon } from './icons'
+import { HeldButton } from './HeldButton'
 import '../styles/canvas.css'
 
 interface Scope {
@@ -114,6 +115,21 @@ const swatches = ['#181C24', '#475569', '#F8FAFC', '#BFDBFE', '#99F6E4', '#FDE68
 
 type Paint = 'fill' | 'stroke' | 'color'
 
+/** Wait for actual removal. StrictMode also detaches refs during setup,
+ * and a late save must leave focus alone if the user moved on. */
+function restoreStageOnClose(sheet: HTMLElement | null) {
+  if (!sheet) return
+  return () => {
+    if (!sheet.contains(document.activeElement)) return
+    const stage = sheet.closest('.canvas-pane')?.querySelector<HTMLElement>('.canvas-stage')
+    queueMicrotask(() => {
+      if (!sheet.isConnected && stage?.isConnected && document.activeElement === document.body) {
+        stage.focus({ preventScroll: true })
+      }
+    })
+  }
+}
+
 function NodeTools({ saveLink, onMessage, node, busy, paint, remove, clear, ask, running, count, multiple, toggleMultiple, edge }: {
   count: number
   multiple: boolean
@@ -182,7 +198,7 @@ function NodeTools({ saveLink, onMessage, node, busy, paint, remove, clear, ask,
         disabled={busy} onClick={remove}><Icon name="trash" />{t('Delete')}</button>}
       <button className="canvas-action" title={t('Deselect')} aria-label={t('Deselect')} onClick={clear}><Icon name="close" /></button>
     </div>
-    {!edge && count === 1 && editingLink !== undefined && <form className="canvas-link" onSubmit={async event => {
+    {!edge && count === 1 && editingLink !== undefined && <form ref={restoreStageOnClose} className="canvas-link" onSubmit={async event => {
       event.preventDefault()
       const value = editingLink.trim()
       if (!busy && (!value || canvasLink(value)) && await saveLink(value)) editLink(undefined)
@@ -190,11 +206,11 @@ function NodeTools({ saveLink, onMessage, node, busy, paint, remove, clear, ask,
       <input autoFocus type="text" spellCheck={false} aria-label={t('Link')} placeholder="https://…  /  #123" maxLength={2048}
         value={editingLink} onChange={event => editLink(event.target.value)}
         aria-invalid={!!editingLink.trim() && !canvasLink(editingLink.trim())} />
-      <button className="canvas-save" type="submit" disabled={busy || (!!editingLink.trim() && !canvasLink(editingLink.trim()))}>{t('Save')}</button>
+      <HeldButton className="canvas-save" type="submit" held={busy || (!!editingLink.trim() && !canvasLink(editingLink.trim()))}>{t('Save')}</HeldButton>
       <button className="canvas-action" type="button" onClick={() => editLink(undefined)}>{t('Cancel')}</button>
     </form>}
     {count === 1 && !field && node.info?.note && <div className="canvas-detail">{node.info.note}</div>}
-    {count === 1 && field && <div className="canvas-paint">
+    {count === 1 && field && <div ref={restoreStageOnClose} className="canvas-paint">
       <div className="canvas-palette">
         {swatches.map(color => <button key={color} className="canvas-swatch" title={color} aria-label={names[field] + ' ' + color}
           disabled={busy} aria-pressed={value(field).toUpperCase() === color} onClick={() => apply(color)}>
@@ -486,7 +502,7 @@ export function CanvasPane({ workspace, onAsk, running, onMessage }: {
           title={t('Let the profile vision model replace each clear sketch with a shape or text. Undo restores ink.')}
           onClick={() => workspace.setTidy(!state.tidy)}><Icon name="sparkles" />{t('Auto-tidy')} {state.tidy ? t('On') : t('Off')}</button>
       </div>}
-      {!mode && state.review && <div className="canvas-sheet canvas-review" role="region" aria-label={t('Review ink')}>
+      {!mode && state.review && <div ref={restoreStageOnClose} className="canvas-sheet canvas-review" role="region" aria-label={t('Review ink')}>
         <strong>{t('Review ink')}</strong>
         <span>{state.review.plan.summary.join(' · ')}</span>
         {!!state.review.plan.retained && <small>{t('Strokes left unchanged')} · {state.review.plan.retained}</small>}
@@ -499,14 +515,14 @@ export function CanvasPane({ workspace, onAsk, running, onMessage }: {
         {state.settling && <div aria-hidden="true" className="canvas-countdown" style={{ animationDuration: INK_SETTLE_MS + 'ms' }} key={state.settling} />}
         <div className="canvas-stage" aria-keyshortcuts="[ ] Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight" ref={stage} />
         {doc && node && tool === 'select' && !mode && editGoal !== undefined &&
-          <form className="canvas-selection canvas-enrich" onSubmit={e => { e.preventDefault(); void ask(true, editGoal) }}>
+          <form ref={restoreStageOnClose} className="canvas-selection canvas-enrich" onSubmit={e => { e.preventDefault(); void ask(true, editGoal) }}>
             <label>{t('What should Hermes add?')}
               <input autoFocus maxLength={600} value={editGoal} onChange={e => setEditGoal(e.target.value)} />
             </label>
             <small>{selection.map(id => doc.nodes.find(n => n.id === id)?.label || id).join(' · ')}</small>
             <div className="canvas-selection-tools">
               <button type="button" className="canvas-action" onClick={() => setEditGoal(undefined)}>{t('Cancel')}</button>
-              <button type="submit" disabled={!!busy || running || asking} className="canvas-save"><Icon name="sparkles" />{t('Enrich')} ({selection.length})</button>
+              <HeldButton type="submit" held={!!busy || running || asking} className="canvas-save"><Icon name="sparkles" />{t('Enrich')} ({selection.length})</HeldButton>
             </div>
           </form>}
         {doc && node && tool === 'select' && !mode && editGoal === undefined && <NodeTools key={doc.id + ':' + node.id} onMessage={onMessage}
