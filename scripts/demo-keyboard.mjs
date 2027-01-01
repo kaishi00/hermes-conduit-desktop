@@ -206,6 +206,34 @@ await check('the suggestions name the choice the keys are on', async () => {
   await box.fill('')
 })
 
+await check('showing the Work panel above the chat and adjusting the horizontal divider', async () => {
+  const place = async label => {
+    await page.locator('main.chat .chat-head-toggle[aria-label="More"]').first().focus()
+    await press('Enter')
+    await page.getByRole('menuitem', { name: label }).focus()
+    await press('Enter')
+  }
+  await page.locator('button[aria-label^="Show side panel"]').first().focus()
+  await press('Enter')
+  const panel = page.locator('aside.work-panel')
+  await panel.waitFor()
+  await place('Show panels above chat')
+  const line = page.getByRole('separator', { name: 'Panel height' })
+  await line.focus()
+  const before = await panel.boundingBox()
+  const chat = await page.locator('main.chat').first().boundingBox()
+  expect(before.y + before.height <= chat.y && Math.abs(before.width - chat.width) < 2, 'the panel should span the chat above it')
+  await press('ArrowDown')
+  expect((await panel.boundingBox()).height === before.height + 40, 'Down should give the panel another 40 pixels')
+  await press('Enter')
+  expect((await panel.boundingBox()).height === before.height, 'Enter should restore the half split')
+  await place('Show panels beside chat')
+  expect(!(await line.isVisible()), 'the row divider stayed in the side layout')
+  await panel.getByRole('button', { name: /^Close/ }).first().focus()
+  await press('Enter')
+  await page.waitForTimeout(500)
+})
+
 await check('a workstream opened from the Work panel goes back to its card, and closing the panel to the message box', async () => {
   await page.locator('button[aria-label^="Show side panel"]').first().focus()
   await press('Enter')

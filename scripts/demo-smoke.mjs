@@ -78,6 +78,28 @@ await check('a workstream in the Work panel keeps the chat screen, its tasks lin
   // Back returns to the work list.
   await pane.getByRole('button', { name: 'Back' }).click()
   await page.getByRole('button', { name: /^W1/ }).first().waitFor()
+  // Switch an open panel in place. The browser page follows the same row as Work.
+  const chat = page.locator('main.chat').first()
+  // The workstream swap animates the panel's old width. Measure after it settles.
+  const settle = panel => panel.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)))
+  const move = async label => {
+    await chat.getByRole('button', { name: 'More', exact: true }).first().click()
+    await page.getByRole('menuitem', { name: label }).click()
+  }
+  await move('Show panels above chat')
+  await page.getByRole('separator', { name: 'Panel height' }).waitFor()
+  await settle(page.locator('aside.work-panel'))
+  if (shots) await page.screenshot({ path: join(shots, 'work-above-chat.png') })
+  await page.getByRole('tab', { name: 'Browser' }).click()
+  await page.locator('.sb-panel .sb-page').waitFor()
+  const browserPanel = page.locator('aside.sb-panel')
+  await settle(browserPanel)
+  const browserBox = await browserPanel.boundingBox()
+  const chatBox = await chat.boundingBox()
+  if (browserBox.y + browserBox.height > chatBox.y || Math.abs(browserBox.width - chatBox.width) > 1)
+    throw new Error('Browser should span the chat above it')
+  await page.getByRole('tab', { name: /^Work/ }).click()
+  await move('Show panels beside chat')
   await page.locator('button[aria-label^="Hide side panel"]').first().click()
 })
 await check('coming back to a bot with a workstream open beside its chat leaves the window where it is', async () => {

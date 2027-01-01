@@ -74,6 +74,7 @@ import { botPanelKey, readBotPanelTab, writeBotPanelTab } from '../state/botPane
 import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
+import { usePanelPlacement } from './PanelPlacement'
 import { SharedBrowserPanel } from './SharedBrowser'
 import { BrowserElsewhere } from './BrowserElsewhere'
 import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
@@ -1125,6 +1126,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
   const categoriesHttp = useMemo(() => shownHostHttp(host), [host])
   // One shared control for both the pop-out's header Category › menu and its Manage Categories sheet.
   const chatCategories = useChatCategories(host, menuActive, categoriesHttp)
+  const placement = usePanelPlacement()
   const headerMenu = useWindowChatMenu({
     id: storedId,
     profile,
@@ -1279,7 +1281,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                   onClick: toggleOnTop
                 }
           }
-          menu={headerMenu}
+          menu={placement.menu(headerMenu)}
           trailing={
             docked ? null : (
               // A narrow window shows its icon instead, so the title keeps its room (app.css, .open-main).
@@ -1571,6 +1573,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       ) : shownTab === 'browser' && browserBot ? (
         <SharedBrowserPanel bot={browserBot} tabs={panelTabBar} onClose={() => openTab(null)} />
       ) : null}
+      {!embedded && !request.studio ? placement.divider : null}
     </div>
   )
 }
