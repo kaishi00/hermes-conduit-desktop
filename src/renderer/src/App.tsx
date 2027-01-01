@@ -1668,16 +1668,15 @@ function Shell({
     host: status.url ?? '', profile: selectedProfile, connected: connected && !dockedChat && !groupInChats && !codeRoot, running, turnsDone,
     id: selected.id, draft: selected.draft, chatKey: petChatKey(selected, claimedDrafts.current),
     ensure: async () => {
-      const { storedId } = await sessionFor()
-      if (!storedId) throw new Error('Open a saved chat before editing a canvas.')
-      const id = storedId
+      const { storedId: created } = await sessionFor()
+      if (!created) throw new Error('Open a saved chat before editing a canvas.')
       if (!selected.id) {
-        setCallTarget(current => current && !current.id && current.draft === selected.draft ? { ...current, id } : current)
-        setSelected(s => claimSentSelectionKeepingDraft(s, selected.draft, id, claimedDrafts.current))
-        setDraftClaim({ id })
+        setCallTarget(current => current && !current.id && current.draft === selected.draft ? { ...current, id: created } : current)
+        setSelected(s => claimSentSelectionKeepingDraft(s, selected.draft, created, claimedDrafts.current))
+        setDraftClaim({ id: created })
         void list.refresh()
       }
-      return id
+      return created
     }
   })
   const chatCall = useChatCall({
