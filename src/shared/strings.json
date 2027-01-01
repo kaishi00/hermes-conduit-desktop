@@ -44519,6 +44519,21 @@
     "zh-Hans": "{done} / {all}",
     "zh-Hant": "{done} / {all}"
   },
+  "Open transcript": {
+    "de": "Transkript öffnen",
+    "es": "Abrir transcripción",
+    "fr": "Ouvrir la transcription",
+    "id": "Buka transkrip",
+    "it": "Apri trascrizione",
+    "ja": "文字起こしを開く",
+    "ko": "대화 내용 열기",
+    "pl": "Otwórz transkrypcję",
+    "pt-BR": "Abrir transcrição",
+    "ru": "Открыть расшифровку",
+    "tr": "Transkripti aç",
+    "zh-Hans": "打开文字记录",
+    "zh-Hant": "打開逐字稿"
+  },
   "{duration} · Open transcript": {
     "de": "{duration} · Transkript öffnen",
     "es": "{duration} · Abrir transcripción",

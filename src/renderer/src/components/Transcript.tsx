@@ -1214,20 +1214,24 @@ function DelegationCard({ title, entries, at }: { title: string; entries: Delega
 
 /** A voice call saved with this chat, where it started, after the phone's VoiceCallMarkerCard. */
 function CallCard({ startedAt, endedAt, onOpen }: { startedAt: number; endedAt: number; onOpen?: () => void }) {
-  const length = callLength(endedAt - startedAt)
+  // The host reports first and last transcript times. One saved turn gives no
+  // measurable duration, even if the call ran for minutes (#2772).
+  const elapsed = endedAt - startedAt
+  const length = elapsed >= 500 ? callLength(elapsed) : null
+  const started = t('Started {time}', { time: clock(startedAt) })
   return (
     <button
       className="call-card"
       onClick={onOpen}
       disabled={!onOpen}
-      aria-label={`${t('Voice call')}, ${length}, ${t('Started {time}', { time: clock(startedAt) })}`}
+      aria-label={[t('Voice call'), length, started].filter(Boolean).join(', ')}
     >
       <span className="call-card-icon" aria-hidden="true">
         <Icon name="phone" />
       </span>
       <span className="call-card-text">
         <strong>{t('Voice call')}</strong>
-        <span className="meta">{t('{duration} · Open transcript', { duration: length })}</span>
+        <span className="meta">{length ? t('{duration} · Open transcript', { duration: length }) : t('Open transcript')}</span>
       </span>
       <span className="call-card-time">{clock(startedAt)}</span>
       <Icon name="chevron" />
