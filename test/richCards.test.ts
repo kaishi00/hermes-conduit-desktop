@@ -68,6 +68,55 @@ describe('the card kinds the desktop declares (desktop issue 1397)', () => {
     expect(await draw(board)).not.toContain('file:///')
   })
 
+  it('draws host MEDIA: images in media cards without relaxing web URL checks', async () => {
+    const localOnly = boardFrom(
+      'conduit_show',
+      {
+        ok: true,
+        cards: [
+          {
+            type: 'media',
+            title: 'Local Photos',
+            media: [{ kind: 'image', url: 'MEDIA:/tmp/example.jpg', title: 'Example', caption: 'Desk shot' }]
+          }
+        ]
+      },
+      undefined
+    )!
+    const localHtml = await draw(localOnly)
+    expect(localHtml).toContain('<figure>')
+    expect(localHtml).toContain('Example')
+    expect(localHtml).toContain('Desk shot')
+    expect(localHtml).toContain('role="img"')
+    expect(localHtml).not.toContain('href="MEDIA:')
+
+    const mixed = boardFrom(
+      'conduit_show',
+      {
+        ok: true,
+        cards: [
+          {
+            type: 'media',
+            title: 'Mixed',
+            media: [
+              { kind: 'image', url: 'MEDIA:/tmp/local.jpg', title: 'Local', page: 'https://example.com/item' },
+              { kind: 'image', url: 'https://example.com/web.jpg', title: 'Remote' },
+              { kind: 'image', url: 'http://example.com/insecure.jpg', title: 'Insecure' },
+              { kind: 'image', url: 'file:///etc/passwd', title: 'File' }
+            ]
+          }
+        ]
+      },
+      undefined
+    )!
+    const mixedHtml = await draw(mixed)
+    expect(mixedHtml).toContain('Local')
+    expect(mixedHtml).toContain('href="https://example.com/item"')
+    expect(mixedHtml).toContain('src="https://example.com/web.jpg"')
+    expect(mixedHtml).not.toContain('insecure.jpg')
+    expect(mixedHtml).not.toContain('file:///')
+  })
+
   it('links a picture’s page only over http(s), else the picture itself', async () => {
     const page = (link: string) => ({ ...media, media: [{ kind: 'image', url: 'https://example.com/a.jpg', page: link }] })
     const unsafe = await draw(boardFrom('conduit_show', { ok: true, cards: [page('javascript:alert(1)')] }, undefined)!)
