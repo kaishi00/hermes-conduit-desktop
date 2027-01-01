@@ -47,6 +47,7 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
   let starts = 0
   vi.spyOn(LocalLiveVideoSession.prototype, 'start').mockImplementation(async function (this: any) {
     starts++
+    stopped = false
     this.onState(true, 'camera', null)
     emit = () => this.onFrame('QUJD', 'camera')
     return true
@@ -55,6 +56,7 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
     stopped = true
     this.onState(false, 'camera', null)
   })
+  vi.spyOn(LocalLiveVideoSession.prototype, 'active', 'get').mockImplementation(() => starts > 0 && !stopped)
   const div = document.createElement('div')
   document.body.append(div)
   const root = createRoot(div)
@@ -113,6 +115,7 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
 
     expect(mic.stopped).toBe(0)
     expect(stopped).toBe(true)
+    expect(div.querySelector('[role="alert"]')?.textContent).toContain('Live video stopped')
     expect.soft(sent.join('')).not.toContain('conduit.video.frame')
     expect(div.querySelector('[aria-label="Start live video"]')).toBeNull()
     expect(sent.some((text) => JSON.parse(text).revoked === true)).toBe(true)

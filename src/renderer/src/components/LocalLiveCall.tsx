@@ -472,6 +472,9 @@ export function LocalLiveCall({
           focused?.closest('.call-video-control, .call-video-preview:not(.call-photo-request)')) {
         muteButtonRef.current?.focus()
       }
+      if (!ended.current && ready.current && videoSession.current?.active) {
+        setVideoError(t('Live video stopped. Check video access before sharing again.'))
+      }
       ++videoEpoch.current
       videoSession.current?.stop()
       videoSession.current = null
