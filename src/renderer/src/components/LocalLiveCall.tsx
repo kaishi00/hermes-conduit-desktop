@@ -147,6 +147,7 @@ interface Props {
   pictureControls?: ReactNode
   /** A picture shown or taken off the call's chat, for the call to hear about (and Gemini and Qwen to see). */
   pictureNote?: PictureNote | null
+  videoGrant?: { current: symbol | null }
   /** Ends this call and starts a Classic one in its place. */
   onClassic: () => void
   /** Requests for the chat still waiting to be sent when the call ends. */
@@ -230,6 +231,7 @@ export function LocalLiveCall({
   modeMenu,
   pictureControls,
   pictureNote,
+  videoGrant,
   onClassic,
   onLeft,
   requests = [],
@@ -270,6 +272,7 @@ export function LocalLiveCall({
   const claimedTurnsDone = useRef(turnsDone)
   const videoSupportedRef = useRef(false)
   const videoEpoch = useRef(0)
+  const legacyOmni = useRef(false)
   const unwatchVideo = useRef<(() => void) | null>(null)
   const [liveVideoSource, setLiveVideoSource] = useState<LiveVideoSource | null>(null)
   const [liveVideoStream, setLiveVideoStream] = useState<MediaStream | null>(null)
@@ -460,9 +463,15 @@ export function LocalLiveCall({
 
   const applyVideo = (allowed: boolean) => {
     if (allowed === videoSupportedRef.current) return
+    if (videoGrant) videoGrant.current = allowed ? Symbol() : null
     videoSupportedRef.current = allowed
     setVideoSupported(allowed)
     if (!allowed) {
+      const focused = document.activeElement
+      if (focused?.closest('.voice-call') === muteButtonRef.current?.closest('.voice-call') &&
+          focused?.closest('.call-video-control, .call-video-preview:not(.call-photo-request)')) {
+        muteButtonRef.current?.focus()
+      }
       ++videoEpoch.current
       videoSession.current?.stop()
       videoSession.current = null
@@ -944,7 +953,11 @@ export function LocalLiveCall({
     // only the button, never an active capture session.
     unwatchVideo.current = watchVideoSetting(profile, async () => {
       const path = dashboardProfilePath(`${STATUS_PATH}?video_only=true`, profile)
-      return localStatus(await gateway.http('GET', path, undefined, 3000), null).video
+      const status = await gateway.http<{ video?: boolean; speech_server?: {protocol?: string; video?: boolean} }>('GET', path, undefined, 3000)
+      // New hosts answer for this socket. Legacy full status describes
+      // configuration only, not whether MiniCPM dialled in audio mode.
+      if (status.speech_server?.protocol === 'map.realtime') return legacyOmni.current && status.speech_server.video === true
+      return status.video === true
     }, applyVideo)
     if (mutedRef.current) {
       send(audioStateFrame(true))
@@ -1152,7 +1165,13 @@ export function LocalLiveCall({
         else fail(reason ? refusedLine(reason) : t('The connection to Hermes dropped.'))
       }
     })
-    const openSocket = async (): Promise<boolean> => {
+    const openSocket = async (initial?: unknown): Promise<boolean> => {
+      const status = initial === undefined
+        ? await gateway.http('GET', dashboardProfilePath(STATUS_PATH, profile), undefined, 3000).catch(() => null)
+        : initial
+      if (over()) return false
+      const server = (status as {speech_server?: {protocol?: string; video?: boolean}} | null)?.speech_server
+      legacyOmni.current = server?.protocol === 'map.realtime' && server.video === true
       trace.current?.step('Opening the socket')
       const opened = await window.conduit.liveOpen(SOCKET_PATH, dashboardProfileQuery(profile))
       if (!opened.ok) {
@@ -1250,7 +1269,7 @@ export function LocalLiveCall({
           }
           if (over()) return
         }
-        if (!(await openSocket())) return
+        if (!(await openSocket(statusBody ?? null))) return
         const source = ctx.createMediaStreamSource(stream)
         const node = ctx.createScriptProcessor(2048, 1, 1)
         processor.current = node
@@ -1460,7 +1479,8 @@ export function LocalLiveCall({
   // A picture on the call's chat: vision-capable Local Live calls receive it as a pinned video frame.
   useEffect(() => {
     if (!pictureNote || ended.current) return
-    const seen = pictureNote.change === 'shown' && !!pictureNote.frame && videoSupportedRef.current && ready.current && !!socket.current
+    const sameGrant = !videoGrant || (videoGrant.current !== null && pictureNote.videoGrant === videoGrant.current)
+    const seen = sameGrant && pictureNote.change === 'shown' && !!pictureNote.frame && videoSupportedRef.current && ready.current && !!socket.current
     if (seen) {
       send(videoDataFrame(pictureNote.frame!, pictureNote.kind === 'screenshot' ? 'screenshot' : 'photo', true))
     }

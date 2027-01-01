@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { fakeLiveCalls, MODES, sent, mic, hear, frame } from './liveCallScreens'
 import { settle } from './hookHarness'
 import { LocalLiveVideoSession, savingVideoSetting, watchVideoSetting } from '../src/renderer/src/state/localLiveVideo'
-const host = vi.hoisted(() => ({ video: true, writes: 0 }))
+const host = vi.hoisted(() => ({ video: true, writes: 0, legacy: false }))
 vi.mock('../src/renderer/src/gateway', () => ({
   gateway: {
     http: async (method: string, path: string, body: any) => {
@@ -13,6 +13,9 @@ vi.mock('../src/renderer/src/gateway', () => ({
         return {
           available: true,
           video: host.video,
+          ...(host.legacy
+            ? { speech_server: { protocol: 'map.realtime', video: host.video, available: true, url: 'ws://localhost/realtime' } }
+            : {}),
           front_model: { configured: true, available: true },
           omni: { vision: host.video }
         }
@@ -34,6 +37,7 @@ vi.mock('../src/renderer/src/state/voiceSave', async (original) => ({
 }))
 it('stops an active camera and refuses a late frame on saved Off', async () => {
   fakeLiveCalls()
+  const videoGrant = { current: null as symbol | null }
   localStorage.setItem('conduit.localLiveAgent', '1')
   const load = async (name: string) => (await import(/* @vite-ignore */ `../src/renderer/src/components/${name}.tsx`))[name]
   const Call = await load('LocalLiveCall'),
@@ -70,6 +74,7 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
             lastReply: '',
             onEnd: () => {},
             requests: [],
+            videoGrant,
             pictureNote
           }),
           createElement(Settings, {
@@ -95,6 +100,7 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
     await flush()
     emit()
     expect(sent.join('')).toContain('conduit.video.frame')
+    const originalGrant = videoGrant.current
     sent.length = 0
     click([...div.querySelectorAll('label')].find((el) => el.textContent?.includes('See live video'))!.querySelector('input'))
     click(div.querySelector('.local-live-buttons .primary'))
@@ -107,16 +113,18 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
 
     expect(mic.stopped).toBe(0)
     expect(stopped).toBe(true)
-    expect(sent.join('')).not.toContain('conduit.video.frame')
+    expect.soft(sent.join('')).not.toContain('conduit.video.frame')
     expect(div.querySelector('[aria-label="Start live video"]')).toBeNull()
     expect(sent.some((text) => JSON.parse(text).revoked === true)).toBe(true)
     click([...div.querySelectorAll('label')].find((el) => el.textContent?.includes('See live video'))!.querySelector('input'))
     click(div.querySelector('.local-live-buttons .primary'))
     await flush()
     expect(host.video).toBe(true)
+    draw({ id: 'delayed', change: 'shown', kind: 'photo', frame: 'REVG', videoGrant: originalGrant })
+    await flush()
     expect(starts).toBe(1)
     emit()
-    expect(sent.join('')).not.toContain('conduit.video.frame')
+    expect.soft(sent.join('')).not.toContain('conduit.video.frame')
     click(div.querySelector('[aria-label="Start live video"]'))
     click([...div.querySelectorAll('button')].find((el) => el.textContent === 'Share camera'))
     await flush()
@@ -125,7 +133,16 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
     expect(sent.join('')).toContain('conduit.video.frame')
     sent.length = 0
     stopped = false
+    const focused = div.querySelector<HTMLButtonElement>('[aria-label="Live video options"]')!
+    focused.focus()
+    expect(document.activeElement).toBe(focused)
     host.video = false
+    host.legacy = true
+    await act(async () => {
+      await savingVideoSetting('default', async () => {})
+    })
+    expect.soft(document.activeElement === div.querySelector('[aria-label="Mute microphone"]')).toBe(true)
+    sent.length = 0
     await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
     await flush()
     expect(stopped).toBe(true)
@@ -138,6 +155,12 @@ it('stops an active camera and refuses a late frame on saved Off', async () => {
     await flush()
     expect(div.querySelector('[aria-label="Start live video"]')).toBeNull()
     expect(sent.join('')).not.toContain('conduit.video.')
+    host.video = true
+    await act(async () => {
+      await savingVideoSetting('default', async () => {})
+    })
+    await flush()
+    expect(div.querySelector('[aria-label="Start live video"]') === null).toBe(true)
     expect(mic.stopped).toBe(0)
   } finally {
     act(() => root.unmount())

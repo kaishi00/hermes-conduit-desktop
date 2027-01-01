@@ -81,8 +81,9 @@ export function LocalLiveAgentSettings({
         if (omniChange) next = withLocalLiveOmni(next, omniChange)
         return next
       })
-      if (omniChange?.vision !== undefined) await savingVideoSetting(profile, saveConfig)
-      else await saveConfig()
+      if (omniChange?.vision !== undefined || FRONT_MODEL_KEYS.baseUrl in values || FRONT_MODEL_KEYS.model in values) {
+        await savingVideoSetting(profile, saveConfig)
+      } else await saveConfig()
       setKey('')
       onSaved()
     } catch (e) {
