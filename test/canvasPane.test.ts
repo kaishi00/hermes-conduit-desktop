@@ -82,7 +82,7 @@ describe('CanvasPane failures', () => {
     expect(signal.aborted).toBe(true)
   })
 
-  it('keeps one poll in flight and shows an alert when a user action is refused', async () => {
+  it('keeps one poll in flight while the first request is still running', async () => {
     $activeCanvasId.set('c1')
     $activeCanvasDoc.set(doc)
     $canvasOpen.set(true)
@@ -119,5 +119,55 @@ describe('CanvasPane failures', () => {
       await new Promise(done => setTimeout(done, 0))
     })
     expect(host.querySelector('[role="alert"]')?.textContent).toBe('Snapshot failed: HTTP 409')
+  })
+
+  it('clears a sync failure when the pane closes and does not show it again on reopen', async () => {
+    $activeCanvasId.set('c1')
+    $activeCanvasDoc.set(doc)
+    $canvasOpen.set(true)
+    const spy = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('gateway down'))
+    vi.useFakeTimers()
+    await draw()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1300)
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
+    await act(async () => {
+      $canvasOpen.set(false)
+    })
+    expect(host.innerHTML).toBe('')
+    spy.mockResolvedValue({ ok: true, canvas: doc })
+    await act(async () => {
+      $canvasOpen.set(true)
+    })
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1300)
+    })
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('shows the sync failure again once a transient action error has cleared', async () => {
+    $activeCanvasId.set('c1')
+    $activeCanvasDoc.set(doc)
+    $canvasOpen.set(true)
+    vi.spyOn(gateway, 'http').mockRejectedValue(new Error('gateway down'))
+    vi.useFakeTimers()
+    await draw()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1300)
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
+    const snapshot = [...host.querySelectorAll('button')].find(button => button.textContent === 'Snapshot')!
+    await act(async () => {
+      snapshot.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Snapshot failed: gateway down')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000)
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas sync failed: gateway down')
   })
 })

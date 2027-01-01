@@ -47,6 +47,8 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
   const lastAppliedKeyRef = useRef<string | null>(null)
   const noteTimerRef = useRef<number | null>(null)
   const [statusNote, setStatusNote] = useState<{ text: string; error?: boolean } | null>(null)
+  // A poll failure stays up while the polls keep failing; a transient action note never hides it for long.
+  const [syncError, setSyncError] = useState<string | null>(null)
 
   const clearNoteTimer = () => {
     if (noteTimerRef.current !== null) {
@@ -55,11 +57,10 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
     }
   }
 
-  // A note in the header; `sticky` keeps an error up until a successful poll clears it.
-  const showNote = (text: string, error = false, sticky = false) => {
+  // A note in the header, for an action's result.
+  const showNote = (text: string, error = false) => {
     clearNoteTimer()
     setStatusNote({ text, error })
-    if (sticky) return
     noteTimerRef.current = window.setTimeout(() => {
       noteTimerRef.current = null
       setStatusNote(null)
@@ -123,19 +124,17 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
         const fresh = await fetchCanvas(canvasId, profile, stop.signal)
         if (!live || stop.signal.aborted) return
         if (fresh) {
-          if (failing) {
-            failing = false
-            setStatusNote(current => (current?.error && current.text.startsWith(syncFailed) ? null : current))
-          }
+          failing = false
+          setSyncError(null)
         } else if (!failing) {
           failing = true
-          showNote(syncFailed, true, true)
+          setSyncError(syncFailed)
         }
       } catch (err) {
         if (!live || stop.signal.aborted) return
         if (!failing) {
           failing = true
-          showNote(`${syncFailed}: ${reason(err)}`, true, true)
+          setSyncError(`${syncFailed}: ${reason(err)}`)
         }
       } finally {
         inFlight = false
@@ -146,6 +145,8 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
       live = false
       stop.abort()
       window.clearInterval(timer)
+      // This canvas is no longer on screen: its sync error goes with it.
+      setSyncError(null)
     }
   }, [open, canvasId, profile])
 
@@ -212,6 +213,8 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
         ? { text: 'Voice sketching', color: '#06B6D4' }
         : { text: 'Interactive', color: '#94A3B8' }
 
+  const note = statusNote ?? (syncError ? { text: syncError, error: true } : null)
+
   return (
     <section
       aria-label={`Conduit Canvas: ${doc.title}`}
@@ -255,13 +258,13 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
           >
             {actorBadge.text}
           </span>
-          {statusNote ? (
+          {note ? (
             <span
-              role={statusNote.error ? 'alert' : 'status'}
-              aria-live={statusNote.error ? 'assertive' : 'polite'}
-              style={{ color: statusNote.error ? '#FCA5A5' : '#6EE7B7' }}
+              role={note.error ? 'alert' : 'status'}
+              aria-live={note.error ? 'assertive' : 'polite'}
+              style={{ color: note.error ? '#FCA5A5' : '#6EE7B7' }}
             >
-              {statusNote.text}
+              {note.text}
             </span>
           ) : null}
         </div>
