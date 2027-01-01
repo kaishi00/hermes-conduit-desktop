@@ -88,7 +88,7 @@ import { readChatAhead } from '../state/readAhead'
 import { makeBranch } from '../state/makeBranch'
 import { useWork } from '../state/useWork'
 import { holdPanelChat } from '../state/panelChat'
-import { shownTitle, type WorkItem } from '../state/work'
+import { shownTitle, startsWorkstreams, type WorkItem } from '../state/work'
 import { pathForDraft } from '../state/workspace'
 import { useLinkOpener } from '../state/linkOpener'
 import { useRevealRow } from '../state/revealRow'
@@ -1330,6 +1330,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 followedUp={followedUp}
                 onReact={chat.liveId ? react : undefined}
                 onBranch={chat.liveId && !running ? branchFrom : undefined}
+                startsWork={botChat && startsWorkstreams(work.snapshot)}
                 onRemoveNote={removeNote}
                 replySpeeds={replySpeeds.rows}
                 onLoadOlder={loadOlder}

@@ -23,7 +23,7 @@ import { ClipInbox, indexedClipStore, keepsAfter, memoryClipStore, withRetries, 
 import { forgetDictated, learnCorrection, noteDictated, takeCorrections, type DictationCorrection } from '../state/dictationVocabulary'
 import { botMentionChoices, filterMentionChoices, insertingMention, mentionQueryAt, mentionTag, type MentionChoice } from '../state/botMentions'
 import type { Bot } from '../state/bots'
-import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { addingQuote, carriesReply, quoteIndex, excerpt, insertQuote, leadingWith, quotedMessage, type QuoteRequest, type ReplyReference } from '../state/quote'
 import type { QuoteDesk } from '../state/quoteDesk'
 import { ask } from '../state/dialogs'
 import { FileViewer } from './FileViewer'
@@ -496,7 +496,12 @@ export function Composer({
         area.current?.focus({ preventScroll: true })
         return
       }
-      if (manyQuotes) {
+      const lead = quote.lead
+      if (lead) {
+        // What to do with the quote goes in the message itself: the cursor lands after its opening words.
+        setEditingQuote(null)
+        setText(current => leadingWith(lead, current))
+      } else if (manyQuotes) {
         setEditingQuote(quoteIndex(next, quote.reply))
         return
       }

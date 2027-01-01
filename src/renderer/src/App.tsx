@@ -324,7 +324,7 @@ import { useChatCall } from './components/ChatCall'
 import { CallChatBridge, type CallChatData, type CallChatTarget } from './components/CallChatBridge'
 import { screenKey } from '@shared/screenWindows'
 import { useWork, useWorkSessions, type BotWork } from './state/useWork'
-import { shownTitle, type WorkItem, type WorkSnapshot } from './state/work'
+import { shownTitle, startsWorkstreams, type WorkItem, type WorkSnapshot } from './state/work'
 import { workChat, workOnScreen, type WorkBot, type WorkMatch } from './state/workSide'
 import { landsWithBots, openWorkLink } from './state/workLinks'
 import { HermesCallSettings } from './components/HermesCallSettings'
@@ -5720,6 +5720,7 @@ function Shell({
                       pins={pinControls}
                       onReact={chat.liveId ? reactTo : undefined}
                       onBranch={chat.liveId && !running ? branchFrom : undefined}
+                      startsWork={inBotChat && startsWorkstreams(work.snapshot)}
                       onRemoveNote={removeNote}
                       onLoadOlder={loadOlder}
                       onSeekRow={seekRow}

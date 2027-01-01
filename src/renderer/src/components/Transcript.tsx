@@ -99,17 +99,6 @@ export function MessageActions({ copy, menu = [], react, read }: { copy: string;
     return () => clearTimeout(timer)
   }, [copied])
   useEffect(() => {
-    if (!open) return
-    const close = () => setOpen(false)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('click', close)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('click', close)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-  useEffect(() => {
     if (!picking) return
     const close = () => setPicking(false)
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
@@ -183,42 +172,82 @@ export function MessageActions({ copy, menu = [], react, read }: { copy: string;
           <Icon name={read.reading ? 'stop' : 'speaker'} />
         </button>
       ) : null}
-      {menu.length ? (
-        <span className="message-more">
-          <button
-            className="message-action"
-            aria-label={t('More')}
-            title={t('More')}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            onClick={e => {
-              e.stopPropagation()
-              setPicking(false)
-              setOpen(o => !o)
-            }}
-          >
-            <Icon name="more" />
-          </button>
-          {open ? (
-            <div className="host-menu message-menu" role="menu">
-              {menu.map(item => (
-                <button
-                  key={item.label}
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false)
-                    item.onSelect()
-                  }}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </span>
-      ) : null}
+      <MoreMenu
+        menu={menu}
+        open={open}
+        onOpen={next => {
+          if (next) setPicking(false)
+          setOpen(next)
+        }}
+      />
     </div>
   )
+}
+
+/** ⋯ and its menu, in a message's row and on a scheduled job's report; nothing without items. */
+function MoreMenu({ menu, open, onOpen }: { menu: MessageMenuItem[]; open: boolean; onOpen: (open: boolean) => void }) {
+  const latest = useRef(onOpen)
+  latest.current = onOpen
+  useEffect(() => {
+    if (!open) return
+    const close = () => latest.current(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  if (!menu.length) return null
+  return (
+    <span className="message-more">
+      <button
+        className="message-action"
+        aria-label={t('More')}
+        title={t('More')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={e => {
+          e.stopPropagation()
+          onOpen(!open)
+        }}
+      >
+        <Icon name="more" />
+      </button>
+      {open ? (
+        <div className="host-menu message-menu" role="menu">
+          {menu.map(item => (
+            <button
+              key={item.label}
+              role="menuitem"
+              onClick={() => {
+                onOpen(false)
+                item.onSelect()
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * ⋯'s lines that take a whole reply or report to the composer: Quote, and in a Bot Chat whose bot runs
+ * workstreams, Start a workstream. That one only writes the message: the bot starts it once it's sent, or goes on
+ * with one it already has for this (the plugin's work_start holds a new task against the open ones).
+ */
+function quoteMenu(reply: ReplyReference, onQuote: ((request: QuoteRequest) => void) | undefined, startsWork?: boolean): MessageMenuItem[] {
+  if (!onQuote) return []
+  return [
+    { label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply })) },
+    ...(startsWork
+      ? [{ label: t('Start a workstream'), onSelect: () => onQuote(quoteRequest({ reply, lead: t('Start a workstream with this as context.') })) }]
+      : [])
+  ]
 }
 
 /** A reply's reactions and the pick that changes yours (null takes it back). */
@@ -358,7 +387,8 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
       for (const mark of marks) {
         // Only a drawn row: a mark never opens the window or unpins the reader from the latest.
         const drawn = drawnRowElement(container, mark.source)
-        const row = drawn?.matches('.cron-report') ? drawn.querySelector<HTMLElement>('[data-quote-source]') : drawn
+        // A passage is looked for in the card's opened report; a whole one is marked on its card, folded too.
+        const row = mark.passage && drawn?.matches('.cron-report') ? drawn.querySelector<HTMLElement>('[data-quote-source]') : drawn
         if (!row) continue
         const range = mark.passage ? passageRange(row, mark.text, mark.at) : null
         if (mark.passage && !range) continue
@@ -696,7 +726,7 @@ function SelectionQuickReply({
 
 let quoteIds = 0
 /** A fresh quote request. */
-export function quoteRequest(content: { text: string } | { reply: ReplyReference; quiet?: true; sendNow?: true } | { draft: string } | { insert: string }): QuoteRequest {
+export function quoteRequest(content: { text: string } | { reply: ReplyReference; quiet?: true; sendNow?: true; lead?: string } | { draft: string } | { insert: string }): QuoteRequest {
   return { id: ++quoteIds, ...content } as QuoteRequest
 }
 
@@ -1159,6 +1189,8 @@ interface ItemProps {
   onReact?: (emoji: string | null) => void
   /** ⋯'s Branch: a new chat with the turns through this reply. */
   onBranch?: () => void
+  /** ⋯'s Start a workstream, on a finished reply or a scheduled job's report. */
+  startsWork?: boolean
 }
 
 /** A reply's Copy and ⋯, with Read Aloud (Stop reading response while it plays). */
@@ -1260,8 +1292,21 @@ function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
   )
 }
 
+interface CronReportCardProps {
+  rowKey: string
+  job: string
+  report: string
+  acted?: boolean
+  at?: number
+  author?: string
+  /** ⋯'s Quote takes the whole report, folded or not; without it there is no ⋯. */
+  onQuote?: (request: QuoteRequest) => void
+  startsWork?: boolean
+}
+
 /** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
-export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: string; job: string; report: string; acted?: boolean; at?: number }) {
+export function CronReportCard({ rowKey, job, report, acted, at, author = 'Hermes', onQuote, startsWork }: CronReportCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false)
   // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
   const opensInFull = useCronReportsOpenInFull()
   const [tapped, setTapped] = useState<boolean | null>(null)
@@ -1295,7 +1340,12 @@ export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: str
           {report ? <div className="cron-report-body" data-quote-source={open ? rowKey : undefined}>{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
           <div className="cron-report-foot">
             <span className="meta">{meta}</span>
-            {report ? <ReportReadButton read={read} /> : null}
+            {report ? (
+              <span className="cron-report-actions">
+                <ReportReadButton read={read} />
+                <MoreMenu menu={quoteMenu({ author, text: shown, source: rowKey }, onQuote, startsWork)} open={menuOpen} onOpen={setMenuOpen} />
+              </span>
+            ) : null}
           </div>
           <ReadProblem problem={read.problem} />
         </>
@@ -1476,7 +1526,8 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     offered(a.onFollowUp, b.onFollowUp) &&
     offered(a.onOpenCall, b.onOpenCall) &&
     offered(a.onReact, b.onReact) &&
-    offered(a.onBranch, b.onBranch)
+    offered(a.onBranch, b.onBranch) &&
+    offered(a.startsWork, b.startsWork)
   )
 }
 /** The newest item's key, past the steps of a turn that has said nothing yet. */
@@ -1512,6 +1563,7 @@ const Item = memo(function Item({
   inboundAuthor,
   onReact,
   onBranch,
+  startsWork,
   speed,
   servedBy
 }: ItemProps) {
@@ -1626,7 +1678,7 @@ const Item = memo(function Item({
               text={item.text}
               react={onReact ? { reactions: item.reactions ?? [], onPick: onReact } : undefined}
               menu={[
-                ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: withoutBoardLines(item.text), source: item.key } })) }] : []),
+                ...quoteMenu({ author, text: withoutBoardLines(item.text), source: item.key }, onQuote, startsWork),
                 ...(onBranch ? [{ label: t('Branch'), onSelect: onBranch }] : []),
                 ...(onRetry ? [{ label: t('Retry'), onSelect: onRetry }] : []),
                 ...(pinToggle ? [pinToggle] : []),
@@ -1745,7 +1797,7 @@ const Item = memo(function Item({
     case 'call':
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
-      return <CronReportCard rowKey={item.key} job={item.job} report={item.report} acted={item.acted} at={item.at} />
+      return <CronReportCard rowKey={item.key} job={item.job} report={item.report} acted={item.acted} at={item.at} author={author} onQuote={onQuote} startsWork={startsWork} />
     case 'event':
       return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
@@ -2090,6 +2142,7 @@ export function Transcript({
   inboundAuthor,
   onReact,
   onBranch,
+  startsWork = false,
   onRemoveNote,
   onLoadOlder,
   loadingOlder = false,
@@ -2147,6 +2200,8 @@ export function Transcript({
   onReact?: (key: string, emoji: string | null) => void
   /** ⋯'s Branch on a reply; left out while a turn runs or the chat isn't open. */
   onBranch?: (key: string) => void
+  /** ⋯'s Start a workstream on replies and scheduled jobs' reports: a Bot Chat whose bot runs them (startsWorkstreams). */
+  startsWork?: boolean
   /** Right-click's Remove on one of the chat's own notes (a command's output), which this computer keeps (issue 3696). */
   onRemoveNote?: (key: string) => void
   /** Reads the stored page before the rows the chat holds; a chat opened on its newest page has more behind it (desktop#291). */
@@ -2716,6 +2771,7 @@ export function Transcript({
       inboundAuthor={item.kind === 'user' && item.inbound ? inboundAuthor : undefined}
       onReact={onReact && reactable(item) ? forItem(item.key).react : undefined}
       onBranch={onBranch && item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? forItem(item.key).branch : undefined}
+      startsWork={startsWork && (item.kind === 'cron' || (item.kind === 'assistant' && !item.commentaryOf && !item.streaming))}
       pinToggle={
         pins && item.kind === 'assistant' && !item.commentaryOf && !item.streaming
           ? { label: pinnedKeys.has(item.key) ? t('Unpin reply') : t('Pin reply'), onSelect: forItem(item.key).pin }

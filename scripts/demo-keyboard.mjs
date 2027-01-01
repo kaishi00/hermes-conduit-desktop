@@ -181,6 +181,21 @@ await check("the chat's menu and a message's menu work by the arrow keys, and Es
   await throughMenu(page.locator('.assistant button[aria-haspopup="menu"][aria-label="More"]').last())
 })
 
+await check("a reply's Start a workstream writes the message over what was typed, keeps the keyboard in it, and sends nothing", async () => {
+  await box.fill('Keep it under an hour.')
+  await page.locator('.assistant button[aria-label="More"]').first().focus()
+  await press('Enter')
+  await page.getByRole('menuitem', { name: 'Start a workstream' }).focus()
+  await press('Enter')
+  await page.locator('.quote-chip').waitFor()
+  // Sending would empty the box and take the chip.
+  const draft = await box.inputValue()
+  expect(draft === 'Start a workstream with this as context.\n\nKeep it under an hour.', `the draft is ${JSON.stringify(draft)}`)
+  expect((await focus()).startsWith('textarea'), `the keyboard is on ${await focus()}`)
+  await page.locator('.quote-chip button').last().click()
+  await box.fill('')
+})
+
 await check("a menu's second page keeps the keyboard", async () => {
   await page.locator('main.chat .chat-head-toggle[aria-label="More"]').first().focus()
   await press('Enter')

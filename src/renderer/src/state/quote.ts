@@ -43,6 +43,12 @@ export function insertQuote(quote: string, draft: string): string {
   return kept ? `${kept}\n\n${quote}\n\n` : `${quote}\n\n`
 }
 
+/** The draft opening with `lead`, what was typed in a paragraph under it as written; one that opens with it already stays as it is. */
+export function leadingWith(lead: string, draft: string): string {
+  if (draft.trimStart().startsWith(lead)) return draft
+  return draft.trim() ? `${lead}\n\n${draft}` : `${lead} `
+}
+
 /** A one-line plain preview of a Markdown reply, for the chip and the card. */
 export function excerpt(markdown: string, limit = 200): string {
   const words: string[] = []
@@ -437,7 +443,8 @@ function passageMatch(reply: string, passage: string): { at?: number } | null {
  */
 export type QuoteRequest =
   | { id: number; text: string }
-  | { id: number; reply: ReplyReference; quiet?: true; sendNow?: true }
+  /** `lead` opens the draft over the quote, ahead of anything typed (Start a workstream): its words wait for Send. */
+  | { id: number; reply: ReplyReference; quiet?: true; sendNow?: true; lead?: string }
   | { id: number; draft: string; quotes?: ReplyReference[] }
   /** Words put in at the caret, as typed: a file's path. */
   | { id: number; insert: string }

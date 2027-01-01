@@ -411,6 +411,9 @@ export function onWorkLimits(told: (host: string, bot: string) => void): () => v
   return () => void limitWatchers.delete(told)
 }
 
+/** Whether the bot's Bot Chat can start a workstream, going by its work as last read: not before that, nor turned off. */
+export const startsWorkstreams = (snapshot: Pick<WorkSnapshot, 'policy'> | null): boolean => !!snapshot?.policy && snapshot.policy !== 'off'
+
 export function parseWork(raw: unknown): WorkSnapshot {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Row
   const counts = (o.counts && typeof o.counts === 'object' ? o.counts : {}) as Row

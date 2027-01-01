@@ -33524,6 +33524,36 @@
     "zh-Hans": "开始新对话",
     "zh-Hant": "開始新對話"
   },
+  "Start a workstream": {
+    "de": "Workstream starten",
+    "es": "Iniciar un flujo de trabajo",
+    "fr": "Lancer un flux de travail",
+    "id": "Mulai alur kerja",
+    "it": "Avvia un flusso di lavoro",
+    "ja": "ワークストリームを開始",
+    "ko": "작업 스트림 시작",
+    "pl": "Zacznij wątek pracy",
+    "pt-BR": "Iniciar um fluxo de trabalho",
+    "ru": "Запустить рабочий поток",
+    "tr": "İş akışı başlat",
+    "zh-Hans": "启动工作流",
+    "zh-Hant": "啟動工作流程"
+  },
+  "Start a workstream with this as context.": {
+    "de": "Starte einen Workstream mit diesem Kontext.",
+    "es": "Inicia un flujo de trabajo con esto como contexto.",
+    "fr": "Lance un flux de travail avec ceci comme contexte.",
+    "id": "Mulai alur kerja dengan ini sebagai konteks.",
+    "it": "Avvia un flusso di lavoro con questo come contesto.",
+    "ja": "これをコンテキストとしてワークストリームを開始してください。",
+    "ko": "이 내용을 바탕으로 작업 스트림을 시작해 주세요.",
+    "pl": "Zacznij wątek pracy z tym jako kontekstem.",
+    "pt-BR": "Inicie um fluxo de trabalho com isto como contexto.",
+    "ru": "Запусти рабочий поток с этим в качестве контекста.",
+    "tr": "Bunu bağlam olarak kullanarak bir iş akışı başlat.",
+    "zh-Hans": "以此为上下文启动一个工作流。",
+    "zh-Hant": "以此為上下文啟動一個工作流程。"
+  },
   "Start asking after": {
     "de": "Fragen ab",
     "es": "Empezar a preguntar tras",
