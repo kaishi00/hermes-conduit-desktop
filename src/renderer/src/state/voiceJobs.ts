@@ -17,6 +17,7 @@
  * call in the same chat gets them back: a settled one is told at once, and
  * a running one is read from its chat until its reply is there.
  */
+import { isNeedsYouRequest } from '../../../shared/ipc'
 import { GatewayError, gateway } from '../gateway'
 import { tagVoiceSession } from './voiceList'
 import { namingFiles } from './media'
@@ -435,6 +436,9 @@ class JobProgress {
   waiting = new Set<string>()
   settled = new Set<string>()
   legacyWait = false
+  // No choice or tool ID comes with a broadcast approval settlement.
+  unknownApproval = false
+  denial?: string
   lastSeq = -1
 }
 
@@ -479,8 +483,10 @@ export class VoiceJobs {
     const offRequests = onProgress && typeof window !== 'undefined' && window.conduit?.onRequests?.(requests => {
       for (const job of this.jobs) {
         if (!job.sid || job.status !== 'running') continue
-        const waiting = requests.some(r => !r.authority && r.sessionId === job.sid && (r.method === 'approval' || r.method === 'clarify'))
+        const legacy = requests.filter(r => !r.authority && r.sessionId === job.sid && isNeedsYouRequest(r))
+        const waiting = legacy.length > 0
         const state = this.progressFor(job.id)
+        if (legacy.some(r => r.method === 'approval')) state.unknownApproval = true
         if (state.legacyWait === waiting) continue
         state.legacyWait = waiting
         this.checkProgress(job.id, true)
@@ -736,17 +742,20 @@ export class VoiceJobs {
     if (!state) return
     clearTimeout(state.timer)
     const job = this.jobs.find(j => j.id === id)
-    if (!this.onProgress || !state.current || state.legacyWait || state.waiting.size || job?.status !== 'running' || !job.step || state.told === job.step) return
+    if (!this.onProgress || !state.current || state.denial || state.legacyWait || state.waiting.size || job?.status !== 'running' || !job.step || state.told === job.step) return
     const now = Date.now()
     const due = job.lastProgressAt == null ? (job.sentAt ?? now) + 12_000 : job.lastProgressAt + 20_000
     // Let a completion delivered alongside settlement retire the step first.
     if (afterReceipt || now < due) {
-      state.timer = setTimeout(() => this.checkProgress(id), Math.max(0, due - now))
+      state.timer = setTimeout(() => this.checkProgress(id), Math.max(state.unknownApproval && afterReceipt ? 750 : 0, due - now))
       return
     }
     state.told = job.step
     this.update(id, { lastProgressAt: now })
-    this.onProgress(backgroundProgressNote(job.title, job.step), { ...job, lastProgressAt: now })
+    const note = state.unknownApproval
+      ? `[Background progress only — do not speak or interrupt. Hermes job "${job.title}" last reported: ${job.step}. No completion received. The approval outcome is unknown; do not assume permission or execution.]`
+      : backgroundProgressNote(job.title, job.step)
+    this.onProgress(note, { ...job, lastProgressAt: now })
   }
 
   private event(event: { type: string; session_id?: string; payload?: unknown; seq?: number; replayed?: boolean }) {
@@ -762,6 +771,21 @@ export class VoiceJobs {
       return
     }
     this.heard.add(job.id)
+    if (event.type === 'conduit.approval.denial') {
+      const state = this.progress.get(job.id)
+      const id = str(payload.id)
+      if (!state || !id) return
+      if (payload.state === 'sending') {
+        state.denial = id
+      } else if (state.denial === id) {
+        if (payload.state === 'sent') {
+          state.waiting.delete(`approval:${id}`)
+          state.settled.add(`approval:${id}`)
+        } else state.denial = undefined
+      }
+      this.checkProgress(job.id, true)
+      return
+    }
     const toolName = str(payload.tool_name) || str(payload.name) || str(payload.tool)
     const toolId = str(payload.tool_id) || str(payload.tool_call_id) || str(payload.call_id)
     if (this.onProgress && ['approval.request', 'approval.settled', 'clarify.request', 'clarify.settled', 'tool.start', 'tool.complete'].includes(event.type)) {
@@ -772,9 +796,22 @@ export class VoiceJobs {
       }
       if (event.type === 'tool.start') {
         state.current = { id: toolId, name: toolName }
+        state.unknownApproval = false
+        state.denial = undefined
       } else if (event.type === 'tool.complete') {
         const step = state.current
-        if (!step || (step.id && toolId ? step.id !== toolId : step.name && toolName && step.name !== toolName)) return
+        if (!step) return
+        const distinct = step.id && toolId ? step.id !== toolId : step.name && toolName && step.name !== toolName &&
+          ![step.name, toolName].some(name => name.trim().toLowerCase() === 'tool_call')
+        if (distinct) {
+          // The refused tool ended, but an overlapping step remains open.
+          if (state.denial) {
+            state.denial = undefined
+            state.unknownApproval = true
+            this.checkProgress(job.id, true)
+          }
+          return
+        }
         state.current = undefined
         clearTimeout(state.timer)
         return
@@ -787,6 +824,7 @@ export class VoiceJobs {
         } else {
           state.settled.add(key)
           if (!state.waiting.delete(key)) return
+          if (event.type === 'approval.settled') state.unknownApproval = true
           if (payload.reason && payload.reason !== 'resolved') state.current = undefined
         }
         this.checkProgress(job.id, true)
