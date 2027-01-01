@@ -106,7 +106,7 @@ import { dashboardProfilePath, dashboardProfileQuery } from '../state/dashboardP
 import { RECONNECT_ATTEMPTS, isRefusalClose, reconnectDelayMs } from '@shared/liveReconnect'
 import { NO_PHONE_READS, loadPhoneReads, phoneTool, type PhoneReads } from '../state/phoneReads'
 import { NO_CALL_BROWSER, callBrowserBlock, callTool, loadCallBrowser, withCallBrowser, type CallBrowser } from '../state/callBrowser'
-import { CONDUIT_CANVAS_TOOL_NAME, callCanvasBlock, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
+import { CONDUIT_CANVAS_TOOL_NAME, callCanvasBlock, resetCanvasState, withCallCanvas, workCallCanvas } from '../state/conduitCanvas'
 import { CanvasPane } from './CanvasPane'
 import { ECHO_TAIL_MS, SpeakerGate, echoDelay, micLatency, talksOver } from '../state/speakerGate'
 import { ReplyRecord } from '../state/replyRecord'
@@ -474,6 +474,8 @@ export function LocalLiveCall({
     stopPlayback()
     void context.current?.close().catch(() => undefined)
     context.current = null
+    // The canvas pane belonged to this call: the next call starts with none.
+    resetCanvasState()
   }
 
   const fail = (message: string) => {

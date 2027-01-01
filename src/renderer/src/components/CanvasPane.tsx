@@ -28,6 +28,9 @@ function useAtom<T>(store: ReadableAtom<T>): T {
   )
 }
 
+const POLL_MS = 1200
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
 export interface CanvasPaneProps {
   profile?: string
   onClose?: () => void
@@ -42,7 +45,33 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const ctrlRef = useRef<CanvasController | null>(null)
   const lastAppliedKeyRef = useRef<string | null>(null)
+  const noteTimerRef = useRef<number | null>(null)
   const [statusNote, setStatusNote] = useState<{ text: string; error?: boolean } | null>(null)
+
+  const clearNoteTimer = () => {
+    if (noteTimerRef.current !== null) {
+      window.clearTimeout(noteTimerRef.current)
+      noteTimerRef.current = null
+    }
+  }
+
+  // A note in the header; `sticky` keeps an error up until a successful poll clears it.
+  const showNote = (text: string, error = false, sticky = false) => {
+    clearNoteTimer()
+    setStatusNote({ text, error })
+    if (sticky) return
+    noteTimerRef.current = window.setTimeout(() => {
+      noteTimerRef.current = null
+      setStatusNote(null)
+    }, error ? 4000 : 2200)
+  }
+
+  useEffect(
+    () => () => {
+      if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current)
+    },
+    []
+  )
 
   useEffect(() => {
     if (!open || !stageRef.current) return
@@ -52,6 +81,10 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
         const cid = $activeCanvasId.get()
         if (!cid) return
         void commitCanvasUserOp(cid, [{ op: 'pin', id, pin: { x, y } }], { profile, summary: `pinned ${id}` })
+          .then(saved => {
+            if (!saved) showNote(`Could not pin ${id}`, true)
+          })
+          .catch(err => showNote(`Could not pin ${id}: ${reason(err)}`, true))
       }
     })
     ctrlRef.current = ctrl
@@ -79,13 +112,39 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
   useEffect(() => {
     if (!open || !canvasId) return
     let live = true
-    const poll = () => {
-      if (!live) return
-      void fetchCanvas(canvasId, profile)
+    let inFlight = false
+    let failing = false
+    const stop = new AbortController()
+    const syncFailed = 'Canvas sync failed'
+    const poll = async () => {
+      if (!live || inFlight) return
+      inFlight = true
+      try {
+        const fresh = await fetchCanvas(canvasId, profile, stop.signal)
+        if (!live || stop.signal.aborted) return
+        if (fresh) {
+          if (failing) {
+            failing = false
+            setStatusNote(current => (current?.error && current.text.startsWith(syncFailed) ? null : current))
+          }
+        } else if (!failing) {
+          failing = true
+          showNote(syncFailed, true, true)
+        }
+      } catch (err) {
+        if (!live || stop.signal.aborted) return
+        if (!failing) {
+          failing = true
+          showNote(`${syncFailed}: ${reason(err)}`, true, true)
+        }
+      } finally {
+        inFlight = false
+      }
     }
-    const timer = window.setInterval(poll, 1200)
+    const timer = window.setInterval(() => void poll(), POLL_MS)
     return () => {
       live = false
+      stop.abort()
       window.clearInterval(timer)
     }
   }, [open, canvasId, profile])
@@ -97,27 +156,53 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
     try {
       const png = await ctrlRef.current.exportPng(2)
       const res = await uploadCanvasRaster(doc.id, png, profile)
-      setStatusNote(res ? { text: `Saved PNG (${Math.round(res.bytes / 1024)} KB)` } : { text: 'Raster upload failed', error: true })
-      window.setTimeout(() => setStatusNote(null), 2600)
+      if (res) showNote(`Saved PNG (${Math.round(res.bytes / 1024)} KB)`)
+      else showNote('Raster upload failed', true)
     } catch {
-      setStatusNote({ text: 'Could not rasterize canvas', error: true })
-      window.setTimeout(() => setStatusNote(null), 2600)
+      showNote('Could not rasterize canvas', true)
     }
   }
 
   const handleSnapshot = async () => {
     const name = `snap-rev-${doc.rev}`
-    const saved = await saveCanvasSnapshot(doc.id, name, profile)
-    setStatusNote(saved ? { text: `Bookmarked ${name}` } : { text: 'Snapshot failed', error: true })
-    window.setTimeout(() => setStatusNote(null), 2200)
+    try {
+      const saved = await saveCanvasSnapshot(doc.id, name, profile)
+      if (saved) showNote(`Bookmarked ${name}`)
+      else showNote('Snapshot failed', true)
+    } catch (err) {
+      showNote(`Snapshot failed: ${reason(err)}`, true)
+    }
   }
 
-  const handleToggleAutoEnrich = () => {
-    void commitCanvasUserOp(doc.id, [], {
-      profile,
-      auto_enrich: !doc.auto_enrich,
-      summary: doc.auto_enrich ? 'auto-enrich off' : 'auto-enrich on'
-    })
+  const handleToggleAutoEnrich = async () => {
+    try {
+      const saved = await commitCanvasUserOp(doc.id, [], {
+        profile,
+        auto_enrich: !doc.auto_enrich,
+        summary: doc.auto_enrich ? 'auto-enrich off' : 'auto-enrich on'
+      })
+      if (!saved) showNote('Could not change auto-enrich', true)
+    } catch (err) {
+      showNote(`Could not change auto-enrich: ${reason(err)}`, true)
+    }
+  }
+
+  const handleUndo = async () => {
+    try {
+      const saved = await undoCanvas(doc.id, profile)
+      if (!saved) showNote('Undo failed', true)
+    } catch (err) {
+      showNote(`Undo failed: ${reason(err)}`, true)
+    }
+  }
+
+  const handleRedo = async () => {
+    try {
+      const saved = await redoCanvas(doc.id, profile)
+      if (!saved) showNote('Redo failed', true)
+    } catch (err) {
+      showNote(`Redo failed: ${reason(err)}`, true)
+    }
   }
 
   const actorBadge =
@@ -181,13 +266,13 @@ export function CanvasPane({ profile, onClose }: CanvasPaneProps) {
           ) : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button type="button" className="secondary" onClick={handleToggleAutoEnrich} title="Toggle optional background auto-enrich by Hermes">
+          <button type="button" className="secondary" onClick={() => void handleToggleAutoEnrich()} title="Toggle optional background auto-enrich by Hermes">
             {doc.auto_enrich ? 'Auto-enrich: On' : 'Auto-enrich: Off'}
           </button>
-          <button type="button" className="secondary" disabled={!doc.can_undo} onClick={() => void undoCanvas(doc.id, profile)}>
+          <button type="button" className="secondary" disabled={!doc.can_undo} onClick={() => void handleUndo()}>
             Undo
           </button>
-          <button type="button" className="secondary" disabled={!doc.can_redo} onClick={() => void redoCanvas(doc.id, profile)}>
+          <button type="button" className="secondary" disabled={!doc.can_redo} onClick={() => void handleRedo()}>
             Redo
           </button>
           <button type="button" className="secondary" onClick={() => ctrlRef.current?.applyCamera({ mode: 'fit' })}>

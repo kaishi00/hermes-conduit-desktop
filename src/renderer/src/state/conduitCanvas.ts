@@ -91,6 +91,20 @@ export const $canvasOpen = atom<boolean>(false)
 export const $canvasError = atom<string | null>(null)
 export const $canvasLastActor = atom<string | null>(null)
 
+// Bumped by resetCanvasState: a reply to a request made for an ended call is dropped instead of
+// filling the atoms again for the next call.
+let canvasEpoch = 0
+
+/** The call that showed a canvas ended: clear it, so the next call starts with none. */
+export function resetCanvasState(): void {
+  canvasEpoch += 1
+  $canvasOpen.set(false)
+  $activeCanvasId.set(null)
+  $activeCanvasDoc.set(null)
+  $canvasError.set(null)
+  $canvasLastActor.set(null)
+}
+
 const CANVAS_DIRECTIVE_RE = /(?:^|(?<=\s))::canvas\{\s*id="([a-z0-9][a-z0-9_-]{1,63})"\s*\}/g
 
 export function parseCanvasDirectives(text: string): string[] {
@@ -132,8 +146,10 @@ function profilePath(subpath: string, profile?: string): string {
   return dashboardProfilePath(`${CANVAS_BASE_PATH}${subpath}`, profile)
 }
 
-export async function fetchCanvas(canvasId: string, profile?: string): Promise<CanvasDoc | null> {
-  const res = (await gateway.http('GET', profilePath(`/${encodeURIComponent(canvasId)}`, profile))) as { ok?: boolean; canvas?: CanvasDoc } | null
+export async function fetchCanvas(canvasId: string, profile?: string, signal?: AbortSignal): Promise<CanvasDoc | null> {
+  const epoch = canvasEpoch
+  const res = (await gateway.http('GET', profilePath(`/${encodeURIComponent(canvasId)}`, profile), undefined, undefined, signal)) as { ok?: boolean; canvas?: CanvasDoc } | null
+  if (epoch !== canvasEpoch) return null
   if (res?.ok && res.canvas) {
     $activeCanvasId.set(res.canvas.id)
     $activeCanvasDoc.set(res.canvas)
@@ -148,6 +164,7 @@ export async function commitCanvasUserOp(
   ops: Record<string, unknown>[],
   options: { profile?: string; summary?: string; auto_enrich?: boolean } = {}
 ): Promise<CanvasDoc | null> {
+  const epoch = canvasEpoch
   const cur = $activeCanvasDoc.get()
   const res = (await gateway.http('POST', profilePath(`/${encodeURIComponent(canvasId)}/commit`, options.profile), {
     actor: 'user',
@@ -156,6 +173,7 @@ export async function commitCanvasUserOp(
     summary: options.summary ?? '',
     ...(options.auto_enrich !== undefined ? { auto_enrich: options.auto_enrich } : {})
   })) as { ok?: boolean; canvas?: CanvasDoc } | null
+  if (epoch !== canvasEpoch) return null
   if (res?.ok && res.canvas) {
     $activeCanvasDoc.set(res.canvas)
     $canvasLastActor.set('user')
@@ -165,10 +183,12 @@ export async function commitCanvasUserOp(
 }
 
 export async function undoCanvas(canvasId: string, profile?: string): Promise<CanvasDoc | null> {
+  const epoch = canvasEpoch
   const res = (await gateway.http('POST', profilePath(`/${encodeURIComponent(canvasId)}/undo`, profile), { actor: 'user', steps: 1 })) as {
     ok?: boolean
     canvas?: CanvasDoc
   } | null
+  if (epoch !== canvasEpoch) return null
   if (res?.ok && res.canvas) {
     $activeCanvasDoc.set(res.canvas)
     return res.canvas
@@ -177,10 +197,12 @@ export async function undoCanvas(canvasId: string, profile?: string): Promise<Ca
 }
 
 export async function redoCanvas(canvasId: string, profile?: string): Promise<CanvasDoc | null> {
+  const epoch = canvasEpoch
   const res = (await gateway.http('POST', profilePath(`/${encodeURIComponent(canvasId)}/redo`, profile), { actor: 'user' })) as {
     ok?: boolean
     canvas?: CanvasDoc
   } | null
+  if (epoch !== canvasEpoch) return null
   if (res?.ok && res.canvas) {
     $activeCanvasDoc.set(res.canvas)
     return res.canvas
@@ -189,10 +211,12 @@ export async function redoCanvas(canvasId: string, profile?: string): Promise<Ca
 }
 
 export async function saveCanvasSnapshot(canvasId: string, name: string, profile?: string): Promise<CanvasDoc | null> {
+  const epoch = canvasEpoch
   const res = (await gateway.http('POST', profilePath(`/${encodeURIComponent(canvasId)}/snapshot`, profile), { actor: 'user', name })) as {
     ok?: boolean
     canvas?: CanvasDoc
   } | null
+  if (epoch !== canvasEpoch) return null
   if (res?.ok && res.canvas) {
     $activeCanvasDoc.set(res.canvas)
     return res.canvas
@@ -224,7 +248,21 @@ export async function workCallCanvas(
   }
   const args = restoredArgs(stringArgs, canvasSchema.tool.parameters as Record<string, unknown>)
   const action = String(args.action ?? '').trim().toLowerCase()
-  const cid = String(args.canvas_id ?? $activeCanvasId.get() ?? '').trim()
+  // `open` makes a new canvas unless the caller named one: the canvas left from an earlier action
+  // (or an earlier call) is not reused.
+  const explicitCid = String(args.canvas_id ?? '').trim()
+  const cid = explicitCid || String($activeCanvasId.get() ?? '').trim()
+  const epoch = canvasEpoch
+  const showCanvas = (doc: CanvasDoc) => {
+    if (epoch !== canvasEpoch) return
+    $activeCanvasId.set(doc.id)
+    $activeCanvasDoc.set(doc)
+    $canvasLastActor.set('live')
+    $canvasOpen.set(true)
+  }
+  const applyDoc = (doc: CanvasDoc) => {
+    if (epoch === canvasEpoch) $activeCanvasDoc.set(doc)
+  }
   try {
     if (action === 'open') {
       const res = (await gateway.http('POST', profilePath('', ctx.profile), {
@@ -234,13 +272,10 @@ export async function workCallCanvas(
         session_id: ctx.sessionId ?? '',
         auto_enrich: Boolean(args.auto_enrich),
         actor: 'live',
-        ...(cid ? { canvas_id: cid } : {})
+        ...(explicitCid ? { canvas_id: explicitCid } : {})
       })) as { ok?: boolean; canvas?: CanvasDoc; canvas_id?: string; rev?: number }
       if (res?.ok && res.canvas) {
-        $activeCanvasId.set(res.canvas.id)
-        $activeCanvasDoc.set(res.canvas)
-        $canvasLastActor.set('live')
-        $canvasOpen.set(true)
+        showCanvas(res.canvas)
         return { status: 'ok', result: JSON.stringify({ canvas_id: res.canvas.id, rev: res.canvas.rev }) }
       }
       return { status: 'error', error: 'Could not open canvas.' }
@@ -273,10 +308,7 @@ export async function workCallCanvas(
         auto_enrich: args.auto_enrich
       })) as { ok?: boolean; canvas?: CanvasDoc; rev?: number; rebased_from?: number | null; digest?: string }
       if (res?.ok && res.canvas) {
-        $activeCanvasId.set(res.canvas.id)
-        $activeCanvasDoc.set(res.canvas)
-        $canvasLastActor.set('live')
-        $canvasOpen.set(true)
+        showCanvas(res.canvas)
         return {
           status: 'ok',
           result: JSON.stringify({ canvas_id: cid, rev: res.rev, rebased_from: res.rebased_from, digest: res.digest })
@@ -291,7 +323,7 @@ export async function workCallCanvas(
         camera: args.camera ?? { mode: 'fit' }
       })) as { ok?: boolean; canvas?: CanvasDoc; rev?: number }
       if (res?.ok && res.canvas) {
-        $activeCanvasDoc.set(res.canvas)
+        applyDoc(res.canvas)
         return { status: 'ok', result: JSON.stringify({ canvas_id: cid, rev: res.rev }) }
       }
       return { status: 'error', error: 'Viewport update failed.' }
@@ -303,7 +335,7 @@ export async function workCallCanvas(
         name: args.snapshot_name ?? 'snapshot'
       })) as { ok?: boolean; canvas?: CanvasDoc; snapshot?: string; rev?: number }
       if (res?.ok && res.canvas) {
-        $activeCanvasDoc.set(res.canvas)
+        applyDoc(res.canvas)
         return { status: 'ok', result: JSON.stringify({ canvas_id: cid, snapshot: res.snapshot, rev: res.rev }) }
       }
       return { status: 'error', error: 'Snapshot failed.' }
@@ -316,7 +348,7 @@ export async function workCallCanvas(
         rev: args.base_rev
       })) as { ok?: boolean; canvas?: CanvasDoc; rev?: number; restored_rev?: number }
       if (res?.ok && res.canvas) {
-        $activeCanvasDoc.set(res.canvas)
+        applyDoc(res.canvas)
         return { status: 'ok', result: JSON.stringify({ canvas_id: cid, rev: res.rev, restored_rev: res.restored_rev }) }
       }
       return { status: 'error', error: 'Restore failed.' }
@@ -328,7 +360,7 @@ export async function workCallCanvas(
         steps: args.steps ?? 1
       })) as { ok?: boolean; canvas?: CanvasDoc; rev?: number }
       if (res?.ok && res.canvas) {
-        $activeCanvasDoc.set(res.canvas)
+        applyDoc(res.canvas)
         return { status: 'ok', result: JSON.stringify({ canvas_id: cid, rev: res.rev }) }
       }
       return { status: 'error', error: `Canvas ${action} failed.` }
