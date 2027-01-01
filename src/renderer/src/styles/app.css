@@ -11777,6 +11777,15 @@ div.agent-tool {
   justify-content: space-between;
   gap: 8px;
 }
+.cron-report-actions {
+  display: flex;
+  gap: 2px;
+}
+/* ⋯ sits at the card's right edge: its menu opens back over the card. */
+.cron-report-actions .message-menu {
+  left: auto;
+  right: 0;
+}
 .cron-report-body {
   font-size: 14px;
   min-width: 0;
