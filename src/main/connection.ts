@@ -280,7 +280,7 @@ const dashboardReads = new Set([
   ...[
     'capabilities', 'profiles/avatars', 'workstreams', 'workstreams/settings', 'waiting', 'guests', 'guests/chat-authors', 'chats/sync', 'chats/done', 'bots/read',
     'sessions/usage', 'sessions/live-work', 'sessions/kanban-tasks', 'sessions/reply-speeds',
-    'memory/context', 'personality', 'web-search/status', 'conduit-prefs', 'project-pins', 'pages', 'feeds'
+    'memory/context', 'personality', 'web-search/status', 'conduit-prefs', 'config-profile', 'project-pins', 'pages', 'feeds'
   ].map(route => `/api/plugins/conduit_push/${route}`)
 ])
 

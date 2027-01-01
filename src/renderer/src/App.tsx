@@ -55,6 +55,8 @@ import { FilesPanel } from './components/FilesPanel'
 import { ColumnDivider } from './components/ColumnDivider'
 import { LastCallTrace } from './components/LastCallTrace'
 import { CrashReportBanner, DeviceReportsSetting } from './components/DeviceReports'
+import { ConfigProfileBanner } from './components/ConfigProfileBanner'
+import { useConfigProfile } from './state/useConfigProfile'
 import { UpdatesNotice, UpdatesSetting, useAppUpdate } from './components/UpdatesSetting'
 import { GlowContext, useGlowColors } from './components/GlowColors'
 import { useVoiceList, withVoice } from './state/voiceList'
@@ -423,7 +425,7 @@ import { ownerClient, type OwnerClient } from './state/guestReadiness'
 import { liveGuestShare } from './state/guestShare'
 import { GUESTS_CAPABILITY, isGuestPrivate, refreshGuestChats, useGuestChats, withGuestStarter, type GuestsHttp } from './state/guests'
 import { readLinkName } from './state/roomLinks'
-import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
+import { connectLink, isConnectUrl, isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
 import { ChatRowsSetting } from './components/ChatRowsSetting'
@@ -1112,6 +1114,13 @@ function Shell({
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
         if (newChat) void openNewChatLink(newChat)
+        return
+      }
+      if (isConnectUrl(url)) {
+        const parsed = connectLink(url)
+        if (parsed) {
+          setSection('settings')
+        }
         return
       }
       setLinkRequest({ url, at: Date.now() })
@@ -3381,6 +3390,7 @@ function Shell({
   const shownInvite = openInvite ? roomInvites.invites.find(i => i.id === openInvite) : undefined
   const roomCopies = useRoomCopies(connected, status.url ?? '', roomInvites.capabilities)
   const roomDrafts = useRoomDrafts(connected, status.url ?? '', roomInvites.capabilities)
+  const configProfile = useConfigProfile(connected, status.url ?? '', 'default', roomInvites.capabilities)
   const [newGroupOpen, setNewGroupOpen] = useState(false)
   const [openDraft, setOpenDraft] = useState<string | null>(null)
   const shownDraft = openDraft ? roomDrafts.drafts.find(d => d.id === openDraft) : undefined
@@ -5395,6 +5405,15 @@ function Shell({
         </div>
       ) : null}
       <CrashReportBanner />
+      <ConfigProfileBanner
+        state={configProfile.state}
+        dismissed={configProfile.dismissed}
+        onDismiss={configProfile.dismiss}
+        onReapplyDefaults={configProfile.reapplyDefaults}
+        onKeepDefaults={configProfile.keepDefaults}
+        onCheckNow={configProfile.checkNow}
+        checking={configProfile.checking}
+      />
       <div
         className={codeRoot ? 'body code-open' : 'body'}
         style={
