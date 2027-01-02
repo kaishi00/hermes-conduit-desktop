@@ -31,7 +31,7 @@ export function hostFileName(path: string): string {
  */
 export function saveDialogOptions(name: string): { defaultPath: string; filters?: Electron.FileFilter[] } {
   const ext = extname(name.trim()).slice(1).toLowerCase()
-  if (!/^[\p{L}\p{N}][\p{L}\p{N}_+-]{0,19}$/u.test(ext)) return { defaultPath: name }
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}_+-]{0,19}$/u.test(ext)) return { defaultPath: name }
   return {
     defaultPath: name,
     filters: [

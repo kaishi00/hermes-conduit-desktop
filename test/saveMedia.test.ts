@@ -75,6 +75,8 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(saveDialogOptions('Отчёт.рф').filters?.[0]).toEqual({ name: 'РФ', extensions: ['рф'] })
     expect(saveDialogOptions('notes.中文').filters?.[0]).toEqual({ name: '中文', extensions: ['中文'] })
     expect(saveDialogOptions('Отчёт')).toEqual({ defaultPath: 'Отчёт' })
+    // A decomposed extension (e + combining acute) is still the file's own.
+    expect(saveDialogOptions('notes.e\u0301').filters?.[0]?.extensions).toEqual(['e\u0301'])
     // No plain extension: the dialog stays as it was, with no filter to pick from.
     expect(saveDialogOptions('README')).toEqual({ defaultPath: 'README' })
     expect(saveDialogOptions('.rc')).toEqual({ defaultPath: '.rc' })
