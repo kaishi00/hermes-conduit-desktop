@@ -71,6 +71,10 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(saveDialogOptions('archive.tar.gz').filters?.[0]).toEqual({ name: 'GZ', extensions: ['gz'] })
     expect(saveDialogOptions('hermes.crt').filters?.[0]).toEqual({ name: 'CRT', extensions: ['crt'] })
     expect(saveDialogOptions('notes.pdf ').filters?.[0]).toEqual({ name: 'PDF', extensions: ['pdf'] })
+    // An extension need not be Latin: a Cyrillic or Chinese one is still the file's own.
+    expect(saveDialogOptions('Отчёт.рф').filters?.[0]).toEqual({ name: 'РФ', extensions: ['рф'] })
+    expect(saveDialogOptions('notes.中文').filters?.[0]).toEqual({ name: '中文', extensions: ['中文'] })
+    expect(saveDialogOptions('Отчёт')).toEqual({ defaultPath: 'Отчёт' })
     // No plain extension: the dialog stays as it was, with no filter to pick from.
     expect(saveDialogOptions('README')).toEqual({ defaultPath: 'README' })
     expect(saveDialogOptions('.rc')).toEqual({ defaultPath: '.rc' })
