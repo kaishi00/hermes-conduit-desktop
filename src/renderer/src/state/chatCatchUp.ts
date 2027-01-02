@@ -48,13 +48,40 @@ export async function newestRowId(http: Http, storedId: string, profile?: string
  * so the first answer only sets it). A turn this window followed live drew
  * its rows from events, which carry no row ids, so the rows it stored are
  * `adopt`ed, not read again. Rows another process wrote meanwhile ride
- * along unread until the store next moves without a turn of ours.
+ * along unread until the store next moves without a turn of ours — and a
+ * catch-up that landed while the chat was busy is checked against what
+ * the live turn itself committed (`liveRowsCover`) before anything is
+ * adopted.
  */
 export function catchUpStep(tip: number | null, drawn: number | null, followedLive: boolean): 'none' | 'adopt' | 'reload' {
   if (tip === null) return 'none'
   if (drawn === null) return 'adopt'
   if (tip <= drawn) return 'none'
   return followedLive ? 'adopt' : 'reload'
+}
+
+/**
+ * The stored rows a turn this window followed live committed, as the gateway names them in
+ * `message.complete`'s `persisted_turn`: the row ids of its suffix, and whether that list
+ * accounts for every row of the turn (missing ids are unproven, never negative).
+ */
+export interface LiveTurnRows {
+  ids: number[]
+  complete: boolean
+}
+
+/**
+ * Whether every row between `drawn` and `tip` is one a turn this window followed live stored.
+ *
+ * Adopting the newest row is sound only for what this window's own live events drew. Another
+ * process's row is stored with a row id of its own, so it leaves a hole in the live turn's
+ * committed row list or sits past its end; then the chat is read instead of adopted.
+ */
+export function liveRowsCover(tip: number, drawn: number | null, rows: LiveTurnRows | null): boolean {
+  if (drawn === null || !rows?.complete || tip <= drawn) return false
+  const ids = new Set(rows.ids)
+  for (let id = drawn + 1; id <= tip; id++) if (!ids.has(id)) return false
+  return true
 }
 
 /**

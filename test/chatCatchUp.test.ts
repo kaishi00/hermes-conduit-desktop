@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catchUpStep, drawFromElsewhere, messageStartingTurn, newestRowId, readOver, readUntilAnswered, tipOf } from '../src/renderer/src/state/chatCatchUp'
+import { catchUpStep, drawFromElsewhere, liveRowsCover, messageStartingTurn, newestRowId, readOver, readUntilAnswered, tipOf } from '../src/renderer/src/state/chatCatchUp'
 import { addPendingUser, applyEvent, emptyTranscript, fromHistory, olderPagesOf, prependOlder, startsElsewhere, type TranscriptState, type UserItem } from '../src/renderer/src/state/transcript'
 
 describe('tipOf', () => {
@@ -54,6 +54,26 @@ describe('catchUpStep', () => {
     expect(catchUpStep(12, null, false)).toBe('adopt')
     expect(catchUpStep(null, 10, false)).toBe('none')
     expect(catchUpStep(null, null, true)).toBe('none')
+  })
+})
+
+describe('liveRowsCover', () => {
+  it('covers the rows between drawn and tip when the live turn’s committed list names each', () => {
+    expect(liveRowsCover(4, 1, { ids: [2, 3, 4], complete: true })).toBe(true)
+    expect(liveRowsCover(3, 1, { ids: [1, 2, 3], complete: true })).toBe(true)
+  })
+
+  it('leaves a hole when another process’s row sits between them, or past the live rows', () => {
+    expect(liveRowsCover(4, 1, { ids: [2, 4], complete: true })).toBe(false)
+    expect(liveRowsCover(4, 1, { ids: [2, 3], complete: true })).toBe(false)
+    expect(liveRowsCover(4, 2, { ids: [2, 4], complete: true })).toBe(false)
+  })
+
+  it('refuses an incomplete row list, an unknown drawn row, and nothing to adopt', () => {
+    expect(liveRowsCover(3, 1, { ids: [2, 3], complete: false })).toBe(false)
+    expect(liveRowsCover(3, null, { ids: [2, 3], complete: true })).toBe(false)
+    expect(liveRowsCover(3, 1, null)).toBe(false)
+    expect(liveRowsCover(3, 3, { ids: [2, 3], complete: true })).toBe(false)
   })
 })
 

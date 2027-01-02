@@ -106,12 +106,14 @@ import {
   catchUpStep,
   drawFromElsewhere,
   ELSEWHERE_READS_MS,
+  liveRowsCover,
   messageStartingTurn,
   newestRowId,
   readOver,
   readUntilAnswered,
   rowsForElsewhere,
-  tipOf
+  tipOf,
+  type LiveTurnRows
 } from './chatCatchUp'
 
 type Action =
@@ -562,6 +564,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   const gapPending = useRef(false)
   /** A read of the whole chat that failed: its newest row alone can't say it's current, so the next check reads it whole. */
   const readOwed = useRef(false)
+  /** A catch-up that landed while the chat was busy (a turn running here, a send on its way) and went unread. */
+  const catchUpWhileBusy = useRef(false)
+  /** The rows a turn this window followed live committed, as its message.complete named them (chatCatchUp.ts). */
+  const liveTurnRows = useRef<LiveTurnRows | null>(null)
   /** The read for the message of a turn another app started (chatCatchUp.ts); a newer one replaces it. */
   const elsewhereRead = useRef(0)
   const readFromElsewhere = useRef(() => {})
@@ -693,6 +699,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     if (!sameDraft) draftOverrides.current = takeDraft(keptDrafts.current, draft === undefined ? null : draftKey)
     drawnTip.current = null
     followedLive.current = false
+    catchUpWhileBusy.current = false
+    liveTurnRows.current = null
     reloadedAt.current = 0
     gapPending.current = false
     readOwed.current = false
@@ -829,6 +837,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         drawnTip.current = tipOf(rows ?? result.messages)
         // A turn still running is followed from here, and stores its rows as it goes.
         followedLive.current = result.running === true
+        catchUpWhileBusy.current = false
+        liveTurnRows.current = null
         // `hermes dashboard` sends no `pending`: the gateway's queue the live-work read gave stays (liveWork.ts).
         setQueue(kept => queueFrom(result.pending, result) ?? kept.filter(row => row.readOnly))
         if (!rows) {
@@ -967,6 +977,20 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (event.type === 'message.start' && startsElsewhere(transcriptRef.current)) readFromElsewhere.current()
         // What a turn followed here stores isn't news to this chat (chatCatchUp.ts).
         followedLive.current = true
+        // The rows this window's own live turn committed, when Hermes names them: the catch-up adopts
+        // only what they account for, never a row another process stored while the turn ran.
+        if (event.type === 'message.complete') {
+          const persisted = (event.payload as { persisted_turn?: { row_ids?: unknown; complete?: unknown } | null } | undefined)?.persisted_turn
+          const ids = Array.isArray(persisted?.row_ids)
+            ? persisted.row_ids.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
+            : []
+          if (ids.length) {
+            const had = liveTurnRows.current
+            liveTurnRows.current = { ids: [...(had?.ids ?? []), ...ids], complete: (had?.complete ?? true) && persisted?.complete === true }
+          } else if (persisted) {
+            liveTurnRows.current = { ids: liveTurnRows.current?.ids ?? [], complete: false }
+          }
+        }
         if (STREAMING_DELTAS.has(event.type)) {
           deltas.current.push(event)
           // A hidden or minimized window gets no frames: a timer flushes there instead, so deltas never pile up.
@@ -1198,6 +1222,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (result.running === true) gapPending.current = true
       drawnTip.current = tipOf(rows ?? result.messages)
       followedLive.current = result.running === true
+      catchUpWhileBusy.current = false
+      liveTurnRows.current = null
       // `hermes dashboard` sends no `pending`: the gateway's queue the live-work read gave stays (liveWork.ts).
       setQueue(kept => queueFrom(result.pending, result) ?? kept.filter(row => row.readOnly))
       if (!rows) {
@@ -1239,7 +1265,12 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     const busy = () => readOver(transcriptRef.current)
     // Events were lost between two sockets while the chat was busy: it asks again until it can be read,
     // and is then read whatever its newest row, since a turn followed live may have lost its start.
-    if (busy()) return gapPending.current ? CATCH_UP_SETTLE_MS : null
+    if (busy()) {
+      // A catch-up that lands while the chat is busy is kept: once at rest the chat is read,
+      // not adopted, since the newest row may belong to another process (chatCatchUp.ts).
+      catchUpWhileBusy.current = true
+      return gapPending.current ? CATCH_UP_SETTLE_MS : null
+    }
     if (gapPending.current || readOwed.current) {
       gapPending.current = false
       catchingUp.current = true
@@ -1257,13 +1288,25 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     const checked = check.begin()
     try {
       const tip = await newestRowId((method, path) => gateway.http(method, path), stored, profile)
-      if (ticket !== request.current || busy()) return null
-      const step = catchUpStep(tip, drawnTip.current, followedLive.current)
+      if (ticket !== request.current) return null
+      if (busy()) {
+        catchUpWhileBusy.current = true
+        return null
+      }
+      let step = catchUpStep(tip, drawnTip.current, followedLive.current)
+      // A catch-up that landed while this chat was busy went unread: the newest row may be
+      // another process's, stored while our live turn ran. Adopt only what that turn's committed
+      // rows account for; otherwise read the chat, so its rows are drawn.
+      if (step === 'adopt' && tip !== null && drawnTip.current !== null && catchUpWhileBusy.current && !liveRowsCover(tip, drawnTip.current, liveTurnRows.current)) {
+        step = 'reload'
+      }
       if (step !== 'reload') check.pass()
       if (step === 'none') return null
       if (step === 'adopt') {
         drawnTip.current = tip
         followedLive.current = false
+        catchUpWhileBusy.current = false
+        liveTurnRows.current = null
         return null
       }
       // A turn elsewhere stores rows as it goes: the chat is read again at most this often while it does.
@@ -2465,6 +2508,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Another device may have started a turn on the refreshed runtime.
         // Include its prefix now and read back the whole exchange on completion.
         followedLive.current = resumed.running === true
+        catchUpWhileBusy.current = false
+        liveTurnRows.current = null
         if (resumed.running === true) {
           gapPending.current = true
           // Even a turn with no delta yet owns its final row, never an earlier reply.
