@@ -199,6 +199,87 @@ describe('rows another process wrote into the open chat (desktop#432)', () => {
     hook.unmount()
   }, 15_000)
 
+  it('reads the chat again when another process stored a row while this window’s turn ran', async () => {
+    const before = [{ role: 'user', text: 'Hi', row_id: 1 }]
+    const after = [
+      ...before,
+      { role: 'user', text: 'Go', row_id: 2 },
+      { role: 'assistant', text: 'Done.', row_id: 3 },
+      { role: 'assistant', text: 'A scheduled note.', row_id: 4 }
+    ]
+    resumes = [stored(before), stored(after)]
+    const hook = open({ id: 's3', connected: true })
+    await until(() => texts(hook).length === 1, 'the chat opening')
+    await act(async () => void hook.result().send('Go'))
+    emit({ type: 'message.start', session_id: 'live-3' })
+    emit({ type: 'message.delta', session_id: 'live-3', payload: { text: 'Done.' } })
+    // While this turn runs, a gateway-hosted job stores row 4 (rows 2-3 are this turn's own).
+    newest = 4
+    emit({ type: 'sessions.changed' })
+    await act(async () => new Promise(resolve => setTimeout(resolve, 1_700)))
+    // A running turn is still left alone, and the move is remembered.
+    expect(reads).toEqual([])
+    expect(resumeCalls()).toBe(1)
+    emit({ type: 'message.complete', session_id: 'live-3', payload: { text: 'Done.' } })
+    emit({ type: 'sessions.changed' })
+    await until(() => resumeCalls() === 2, 'the chat being read again after the turn')
+    await settle()
+    expect(texts(hook)).toEqual(['Hi', 'Go', 'Done.', 'A scheduled note.'])
+    hook.unmount()
+  }, 20_000)
+
+  it('adopts the live turn’s rows after a store move mid-turn, when the turn’s committed rows account for them', async () => {
+    resumes = [stored([{ role: 'user', text: 'Hi', row_id: 1 }])]
+    const hook = open({ id: 's3', connected: true })
+    await until(() => texts(hook).length === 1, 'the chat opening')
+    await act(async () => void hook.result().send('Go'))
+    emit({ type: 'message.start', session_id: 'live-3' })
+    // The store moves while this turn runs; the turn names the rows it committed.
+    newest = 3
+    emit({ type: 'sessions.changed' })
+    await act(async () => new Promise(resolve => setTimeout(resolve, 1_700)))
+    expect(reads).toEqual([])
+    emit({
+      type: 'message.complete',
+      session_id: 'live-3',
+      payload: { text: 'Done.', persisted_turn: { row_ids: [2, 3], complete: true, final_assistant_row_id: 3 } }
+    })
+    emit({ type: 'sessions.changed' })
+    await until(() => reads.length === 1, 'the newest row being asked for')
+    await settle()
+    expect(resumeCalls()).toBe(1)
+    expect(texts(hook)).toEqual(['Hi', 'Go', 'Done.'])
+    hook.unmount()
+  }, 20_000)
+
+  it('reads the chat again when the turn’s committed row ids leave a hole another process wrote into', async () => {
+    const before = [{ role: 'user', text: 'Hi', row_id: 1 }]
+    const after = [
+      ...before,
+      { role: 'user', text: 'Go', row_id: 2 },
+      { role: 'assistant', text: 'A scheduled note.', row_id: 3 },
+      { role: 'assistant', text: 'Done.', row_id: 4 }
+    ]
+    resumes = [stored(before), stored(after)]
+    const hook = open({ id: 's3', connected: true })
+    await until(() => texts(hook).length === 1, 'the chat opening')
+    await act(async () => void hook.result().send('Go'))
+    emit({ type: 'message.start', session_id: 'live-3' })
+    newest = 4
+    emit({ type: 'sessions.changed' })
+    await act(async () => new Promise(resolve => setTimeout(resolve, 1_700)))
+    emit({
+      type: 'message.complete',
+      session_id: 'live-3',
+      payload: { text: 'Done.', persisted_turn: { row_ids: [2, 4], complete: true, final_assistant_row_id: 4 } }
+    })
+    emit({ type: 'sessions.changed' })
+    await until(() => resumeCalls() === 2, 'the chat being read again')
+    await settle()
+    expect(texts(hook)).toEqual(['Hi', 'Go', 'A scheduled note.', 'Done.'])
+    hook.unmount()
+  }, 20_000)
+
   it('leaves a running turn alone', async () => {
     resumes = [stored([{ role: 'user', text: 'Hi', row_id: 1 }])]
     const hook = open({ id: 's3', connected: true })
