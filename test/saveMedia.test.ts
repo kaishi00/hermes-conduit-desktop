@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ReadableStream } from 'node:stream/web'
-import { dataUrlBytes as hostBytes, hostFileName, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, chatExportPath, chatExportName, isDownloadPath, isMissingRoutePage, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
+import { dataUrlBytes as hostBytes, hostFileName, saveDialogOptions, hostFilePath, isDashboardPage, isPartOf, kanbanAttachmentPath, chatExportPath, chatExportName, isDownloadPath, isMissingRoutePage, streamToFile, STALE_PART_MS } from '../src/main/hostFiles'
 import { copyPicture, dataUrlBytes, pictureFileName } from '../src/renderer/src/state/saveMedia'
 
 describe('saving pictures, files and audio to this computer', () => {
@@ -59,6 +60,32 @@ describe('saving pictures, files and audio to this computer', () => {
     expect(hostFileName('C:\\Users\\h\\a:b?.txt')).toBe('a_b_.txt')
     expect(hostFileName('/tmp/')).toBe('tmp')
     expect(hostFileName('..')).toBe('file')
+  })
+
+  it('gives the save dialog a filter for the file\'s own extension, so Windows keeps it (issue 2778)', () => {
+    expect(saveDialogOptions('Resume.pdf')).toEqual({
+      defaultPath: 'Resume.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }, { name: 'All Files', extensions: ['*'] }]
+    })
+    expect(saveDialogOptions('Resume.PDF').filters?.[0]).toEqual({ name: 'PDF', extensions: ['pdf'] })
+    expect(saveDialogOptions('archive.tar.gz').filters?.[0]).toEqual({ name: 'GZ', extensions: ['gz'] })
+    expect(saveDialogOptions('hermes.crt').filters?.[0]).toEqual({ name: 'CRT', extensions: ['crt'] })
+    expect(saveDialogOptions('notes.pdf ').filters?.[0]).toEqual({ name: 'PDF', extensions: ['pdf'] })
+    // No plain extension: the dialog stays as it was, with no filter to pick from.
+    expect(saveDialogOptions('README')).toEqual({ defaultPath: 'README' })
+    expect(saveDialogOptions('.rc')).toEqual({ defaultPath: '.rc' })
+    expect(saveDialogOptions('file.')).toEqual({ defaultPath: 'file.' })
+    expect(saveDialogOptions('a.b c')).toEqual({ defaultPath: 'a.b c' })
+    expect(saveDialogOptions('x.' + 'e'.repeat(21))).toEqual({ defaultPath: 'x.' + 'e'.repeat(21) })
+  })
+
+  it('every save dialog in the main window asks for the file\'s own filter (issue 2778)', () => {
+    const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8')
+    for (const handler of ['guestSaveFile', 'saveHostFile', 'saveBytes', 'saveKanbanAttachment', 'saveCertificate']) {
+      const body = source.split(`ipcMain.handle(IPC.${handler}`)[1]?.split('ipcMain.handle(')[0] ?? ''
+      expect(body, handler).toContain('saveDialogOptions(')
+      expect(body, handler).not.toMatch(/showSaveDialog\([^\n]*\{\s*defaultPath:/)
+    }
   })
 
   it("reads from the dashboard, in a secondary bot's profile", () => {
