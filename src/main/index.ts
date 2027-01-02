@@ -77,7 +77,7 @@ import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } fro
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir, hostname } from 'node:os'
-import { hostFileName, hostFilePath, dataUrlBytes, sentBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
+import { hostFileName, saveDialogOptions, hostFilePath, dataUrlBytes, sentBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
@@ -2116,7 +2116,8 @@ function registerIpc(): void {
       if (fetched.kind !== 'ready') return 'failed'
       const window = BrowserWindow.fromWebContents(event.sender)
       const name = safeName(String(file?.name ?? ''))
-      const picked = window ? await dialog.showSaveDialog(window, { defaultPath: name }) : await dialog.showSaveDialog({ defaultPath: name })
+      const options = saveDialogOptions(name)
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
       if (picked.canceled || !picked.filePath) return 'cancelled'
       await copyFile(fetched.path, picked.filePath)
       return 'saved'
@@ -2181,7 +2182,8 @@ function registerIpc(): void {
     if (!checked) return false
     const owner = BrowserWindow.fromWebContents(event.sender)
     const file = `${checked.name.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'hermes'}.crt`
-    const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
+    const options = saveDialogOptions(file)
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return false
     await writeFile(picked.filePath, checked.pem)
     shell.showItemInFolder(picked.filePath)
@@ -2243,7 +2245,8 @@ function registerIpc(): void {
     if (typeof path !== 'string' || !path) return t("Couldn't open this file")
     const owner = BrowserWindow.fromWebContents(event.sender)
     const name = hostFileName(path)
-    const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: name }) : await dialog.showSaveDialog({ defaultPath: name })
+    const options = saveDialogOptions(name)
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return 'cancelled'
     const shownProfile = typeof profile === 'string' ? profile : undefined
     try {
@@ -2407,7 +2410,8 @@ function registerIpc(): void {
     if (typeof name !== 'string' || !(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
     const owner = BrowserWindow.fromWebContents(event.sender)
     const file = hostFileName(name)
-    const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
+    const options = saveDialogOptions(file)
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return false
     await writeFile(picked.filePath, sentBytes(bytes))
     return true
@@ -2418,7 +2422,8 @@ function registerIpc(): void {
     const owner = BrowserWindow.fromWebContents(event.sender)
     const original = typeof filename === 'string' && filename ? filename : id
     const name = hostFileName(original)
-    const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: name }) : await dialog.showSaveDialog({ defaultPath: name })
+    const options = saveDialogOptions(name)
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || !picked.filePath) return 'cancelled'
     try {
       const stop = new AbortController()

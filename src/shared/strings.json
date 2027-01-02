@@ -2234,6 +2234,21 @@
     "zh-Hans": "所有类别",
     "zh-Hant": "所有類別"
   },
+  "All Files": {
+    "de": "Alle Dateien",
+    "es": "Todos los archivos",
+    "fr": "Tous les fichiers",
+    "id": "Semua file",
+    "it": "Tutti i file",
+    "ja": "すべてのファイル",
+    "ko": "모든 파일",
+    "pl": "Wszystkie pliki",
+    "pt-BR": "Todos os arquivos",
+    "ru": "Все файлы",
+    "tr": "Tüm dosyalar",
+    "zh-Hans": "所有文件",
+    "zh-Hant": "所有檔案"
+  },
   "All Sources": {
     "de": "Alle Quellen",
     "es": "Todas las fuentes",

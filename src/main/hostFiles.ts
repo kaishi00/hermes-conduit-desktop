@@ -6,10 +6,11 @@
 import { createWriteStream } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
+import { t } from '../shared/i18n'
 
 /** How long a download may go without a byte before the save gives up. */
 export const DOWNLOAD_IDLE_MS = 60_000
@@ -19,6 +20,25 @@ export function hostFileName(path: string): string {
   const last = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
   const clean = last.replace(/[<>:"|?*\u0000-\u001f]/g, '_').trim()
   return clean && clean !== '.' && clean !== '..' ? clean.slice(0, 200) : 'file'
+}
+
+/**
+ * A save dialog's options for a file of this name. Windows appends a file's
+ * extension only when a filter names it (electron/electron#38794), so without
+ * a filter a name edited in the box was saved without its extension (#2778).
+ * "All Files" stays as the way to save under another name; a name without a
+ * plain extension keeps the dialog as it was.
+ */
+export function saveDialogOptions(name: string): { defaultPath: string; filters?: Electron.FileFilter[] } {
+  const ext = extname(name.trim()).slice(1).toLowerCase()
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}_+-]{0,19}$/u.test(ext)) return { defaultPath: name }
+  return {
+    defaultPath: name,
+    filters: [
+      { name: ext.toUpperCase(), extensions: [ext] },
+      { name: t('All Files'), extensions: ['*'] }
+    ]
+  }
 }
 
 /** The Kanban plugin's download route for an attachment, naming the board when one is picked. */
